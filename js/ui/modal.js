@@ -12,6 +12,12 @@
 
   const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+  // База совпадает с `.modal { z-index: 500 }` из components.css; каждая
+  // следующая открытая модалка выше предыдущей на шаг — иначе окно,
+  // стоящее в DOM раньше, уходит под уже открытое.
+  const MODAL_BASE_Z = 500;
+  const MODAL_Z_STEP = 10;
+
   const openStack = [];
   let pendingConfirm = null;
 
@@ -39,10 +45,15 @@
 
     modal.hidden = false;
     modal.classList.add("is-open");
+    modal.style.zIndex = String(MODAL_BASE_Z + openStack.length * MODAL_Z_STEP);
     document.body.classList.add("modal-open");
     openStack.push(modal);
 
     function onKeydown(event) {
+      // Esc и Tab обрабатывает только верхняя модалка: иначе Esc закроет
+      // окно под текущим (например, редактор группы под поиском станций).
+      if (openStack[openStack.length - 1] !== modal) return;
+
       if (event.key === "Escape") {
         event.preventDefault();
         close(modal, { reason: "escape" });
@@ -79,10 +90,14 @@
       modal.removeEventListener("click", onBackdrop);
       modal.classList.remove("is-open");
       modal.hidden = true;
-      document.body.classList.remove("modal-open");
+      modal.style.removeProperty("z-index");
 
       const index = openStack.indexOf(modal);
       if (index !== -1) openStack.splice(index, 1);
+
+      // Прокрутку возвращаем только когда закрылась последняя модалка:
+      // иначе под открытым окном дёргается страница.
+      if (openStack.length === 0) document.body.classList.remove("modal-open");
 
       if (typeof opts.onClose === "function") {
         try { opts.onClose(reason); } catch (error) { console.error(error); }

@@ -1,0 +1,97 @@
+/**
+ * css/repair.css — «Корректировка станции»: кнопки под списком источников
+ * и чек-лист найденных потоков в #modal-repair.
+ * Подключается последним, существующие css-файлы не трогаются.
+ */
+
+.sources-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.repair-hint {
+  margin-bottom: 10px;
+  font-size: 0.79rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.repair-status {
+  margin-bottom: 10px;
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+
+/* Чек-лист кандидатов: одна колонка, каждая строка — провайдер, битрейт,
+   домен и статус проверки. */
+.repair-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  max-height: 320px;
+  padding: 6px;
+}
+
+.repair-item {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.repair-item__body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.repair-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.repair-item__provider {
+  font-weight: 650;
+  color: var(--text);
+}
+
+.repair-item__bitrate {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.repair-item__url {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.repair-item__state {
+  margin-left: auto;
+  font-size: 0.74rem;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+.repair-item__state[data-state="online"],
+.repair-item__state[data-state="fallback"] {
+  color: var(--accent);
+}
+
+.repair-item__state[data-state="checking"] {
+  color: var(--warning);
+}
+
+.repair-item__state[data-state="offline"] {
+  color: var(--danger);
+}
+
+@media (max-width: 520px) {
+  .repair-item__state {
+    margin-left: 0;
+  }
+}

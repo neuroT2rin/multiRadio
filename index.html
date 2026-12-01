@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="css/components.css" />
   <link rel="stylesheet" href="css/player.css" />
   <link rel="stylesheet" href="css/visualizer.css" />
+  <link rel="stylesheet" href="css/repair.css" />
 </head>
 <body>
   <a class="skip-link" href="#main">Перейти к содержимому</a>
@@ -504,7 +505,10 @@
             <p class="field__hint">Для каждой ссылки укажите свой битрейт. При запуске выбирается источник с максимальным битрейтом; если он не отвечает — следующий по убыванию. Пустой битрейт считается неизвестным.</p>
             <div class="sources-list" id="st-sources" role="group" aria-labelledby="st-sources-label"></div>
             <p class="field__error" data-error-for="sources"></p>
-            <button class="btn btn-outline btn-sm" type="button" id="st-add-source">+ Добавить источник</button>
+            <div class="sources-actions">
+              <button class="btn btn-outline btn-sm" type="button" id="st-add-source">+ Добавить источник</button>
+              <button class="btn btn-outline btn-sm" type="button" id="st-repair" data-command="station:repair" hidden>🔎 Найти потоки</button>
+            </div>
             <datalist id="bitrate-options">
               <option value="64"></option>
               <option value="96"></option>
@@ -532,6 +536,29 @@
           <button class="btn btn-primary" type="submit" id="station-submit">Добавить</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Корректировка станции: дополнительные потоки из каталогов -->
+  <div class="modal" id="modal-repair" role="dialog" aria-modal="true" aria-labelledby="repair-modal-title" hidden>
+    <div class="modal__backdrop" data-close-modal></div>
+    <div class="modal__panel modal__panel--wide" role="document">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="repair-modal-title">Дополнительные потоки</h2>
+          <p class="modal__subtitle" id="repair-modal-subtitle"></p>
+        </div>
+        <button class="icon-btn modal__close" type="button" data-close-modal aria-label="Закрыть">✕</button>
+      </header>
+      <div class="modal__body">
+        <p class="repair-hint" id="repair-hint"></p>
+        <p class="repair-status" id="repair-status" role="status" hidden></p>
+        <div class="checklist repair-list" id="repair-list" role="group" aria-label="Найденные потоки"></div>
+      </div>
+      <footer class="modal__footer">
+        <button class="btn btn-ghost" type="button" data-close-modal>Отмена</button>
+        <button class="btn btn-primary" type="button" id="repair-submit">Добавить выбранные</button>
+      </footer>
     </div>
   </div>
 
@@ -868,6 +895,7 @@
   <script src="js/ui/equalizer.js"></script>
   <script src="js/ui/station-form.js"></script>
   <script src="js/ui/station-search.js"></script>
+  <script src="js/ui/station-repair.js"></script>
   <script src="js/ui/settings.js"></script>
   <script src="js/ui/info.js"></script>
   <script src="js/ui/stats.js"></script>

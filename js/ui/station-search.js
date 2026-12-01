@@ -585,8 +585,14 @@
     event.preventDefault();
 
     if (item.hasAttribute("data-group-create")) {
-      // Фокус возвращаем на шеврон: после закрытия редактора он вернётся сюда.
-      closeGroupMenu({ refocus: true });
+      // Меню закрываем до открытия редактора и сразу уводим фокус из него:
+      // модалка запоминает текущий activeElement и вернёт фокус туда при
+      // закрытии. Фокус в скрытом списке потеряется вместе с меню.
+      const toggle = menuContext ? menuContext.button : null;
+      closeGroupMenu({ refocus: false });
+      if (toggle && typeof toggle.focus === "function") {
+        try { toggle.focus({ preventScroll: true }); } catch (error) { toggle.focus(); }
+      }
       if (MR.groupsUI && typeof MR.groupsUI.openEditor === "function") {
         MR.groupsUI.openEditor(null);
       }

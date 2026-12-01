@@ -28,6 +28,7 @@
   let summary = null;
   let sourcesList = null;
   let addSourceButton = null;
+  let repairButton = null;
   let editingId = null;
 
   function sourceRows() {
@@ -220,6 +221,42 @@
     });
   }
 
+  /** Черновик формы для соседних модулей (например, «Найти потоки»). */
+  function getDraft() {
+    return {
+      id: editingId,
+      name: dom.$("#st-name", modal) ? dom.$("#st-name", modal).value : "",
+      genre: dom.$("#st-genre", modal) ? dom.$("#st-genre", modal).value : "",
+      sources: collectSources(),
+    };
+  }
+
+  /**
+   * Добавляет строки источников в форму (без записи в store) и возвращает
+   * число реально добавленных: больше, чем позволяет config.audio.maxSources,
+   * строк не появится.
+   */
+  function appendSources(sources) {
+    if (!sourcesList) return 0;
+    const room = Math.max(0, config.audio.maxSources - sourceRows().length);
+    const list = (Array.isArray(sources) ? sources : []).slice(0, room);
+
+    list.forEach(function (source) {
+      const data = source || {};
+      sourcesList.appendChild(createSourceRow({
+        url: data.url || "",
+        bitrate: data.bitrate || 0,
+      }));
+    });
+
+    if (list.length) {
+      clearErrors();
+      reindexRows();
+    }
+
+    return list.length;
+  }
+
   function open(options) {
     const opts = options || {};
     const mode = opts.mode === "edit" ? "edit" : "add";
@@ -243,6 +280,12 @@
       shareButton.hidden = !station;
       if (station) shareButton.dataset.stationId = station.id;
       else delete shareButton.dataset.stationId;
+    }
+    if (repairButton) {
+      // Корректировка по каталогам имеет смысл только для существующей станции.
+      repairButton.hidden = !station;
+      repairButton.disabled = false;
+      repairButton.removeAttribute("aria-busy");
     }
 
     const group = station ? store.getGroupOfStation(station.id) : null;
@@ -359,6 +402,7 @@
     summary = dom.$("#station-form-error");
     sourcesList = dom.$("#st-sources");
     addSourceButton = dom.$("#st-add-source");
+    repairButton = dom.$("#st-repair");
     if (!modal || !form) return;
 
     MR.commands.register("station:add", function () { open({ mode: "add" }); });
@@ -410,5 +454,7 @@
   MR.stationForm = {
     init: init,
     open: open,
+    getDraft: getDraft,
+    appendSources: appendSources,
   };
 })(window);
