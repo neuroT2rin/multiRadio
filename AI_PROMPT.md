@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.7.0** · обновлено: 2026-11-25
+> Версия проекта: **2.8.0** · обновлено: 2026-12-02
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -37,6 +37,8 @@ grep -n "data-command=" index.html
 grep -rn "MR.store.on(" js/ui js/visualizer
 grep -n "function renderProgress" js/ui/header.js
 grep -n "case\|drawSpectrum\|drawAurora\|drawOrbit" js/visualizer/background.js
+grep -rn "perfMode" js/                          # где учтён производительный режим
+grep -n "function getOrderedStations\|function isStationWorking" js/core/state.js
 ```
 
 ---
@@ -51,11 +53,25 @@ MultiRadio — одностраничное интернет-радио **без
   При запуске выбирается доступный источник с максимальным битрейтом, затем
   остальные по убыванию.
 - Плеер: play/pause, стоп, next/prev, громкость, mute.
+  Громкость меняется и колесом мыши при наведении на блок громкости.
 - 10-полосный эквалайзер (Web Audio `BiquadFilterNode`), 7 пресетов.
-- Группы станций и избранное, поиск и фильтры.
-- Проверка станций на откликаемость каждые 90 с + вручную, прогресс в шапке.
+- Группы станций и избранное, поиск и фильтры. Фильтр «Только рабочие»
+  показывает лишь станции, у которых есть живой источник, и обновляется
+  прямо во время проверки.
+- Перетаскивание станций и групп: удержание мыши/пальца «поднимает» плашку,
+  за указателем летит 3D-карточка станции или «папка» группы. Порядок
+  сохраняется: избранное, станции внутри группы, порядок групп.
+- Корректировка станции: в форме редактирования кнопка «Найти потоки» ищет
+  ту же станцию по всем каталогам и по согласию добавляет найденные потоки
+  в список источников.
+- Проверка станций без таймера: автоматически проверяются только станции,
+  которые ещё не проверялись (и новые/изменённые — сразу), прогресс в шапке.
+- Три уровня прозрачности панелей (плотные / полупрозрачные / стекло),
+  компактное меню «Вид» с плиткой режимов.
 - Визуализация: три режима полосы потока в плеере и полноэкранный Canvas
-  (5 режимов), включаемый кнопкой «Визуализация» в шапке.
+  (6 режимов), включаемый кнопкой «Визуализация» в шапке.
+- Производительный режим: остаётся плеер и избранные станции, без
+  визуализации, проверок, буфера, записи и статистики.
 - Всё состояние — `localStorage`, экспорт/импорт JSON, миграция v1.
 - Поиск станций по каталогам (Radio Browser, SomaFM, Radio Paradise, Radio France,
   Radio Record, HostingRadio) с добавлением найденного в свою коллекцию или в группу.
@@ -93,7 +109,9 @@ Web Audio API, Canvas 2D, localStorage. Никаких npm-пакетов, фр�
    `innerHTML` с именами станций/групп/URL (XSS).
 7. **Никаких `alert`, `confirm`, `prompt`.** Только `MR.toast` и `MR.modal`.
 8. **Один `requestAnimationFrame` на приложение** — в `visualizer/index.js`.
-   Не запускать свои rAF-циклы в других модулях.
+   Не запускать свои rAF-циклы в других модулях. Единственное исключение —
+   `ui/reorder.js`: временный цикл живёт только во время жеста перетаскивания
+   и отменяется на `pointerup`/`cancel`.
 9. **Кнопки действий** — `<button type="button" data-command="...">`.
    Без `type="button"` кнопка внутри формы отправит форму.
 10. **Русские подписи** в UI и комментарии; имена функций/полей — английские.
@@ -105,15 +123,17 @@ Web Audio API, Canvas 2D, localStorage. Никаких npm-пакетов, фр�
 ```
 index.html
 css/  base.css · layout.css · components.css · player.css · visualizer.css
+      panels.css · nav-view.css · repair.css · reorder.css · performance.css
 js/
   config/     app.js · stations.js · equalizer.js · search-providers.js
   core/       utils.js · storage.js · state.js · dom.js
   services/   analyser.js · audio.js · network.js · health.js · radio-search.js
               stats.js · recordings.js · recorder.js · timemachine.js · share.js
   ui/         toast.js · modal.js · commands.js · views.js · nav.js · header.js
-              player.js · stations.js · groups.js · equalizer.js · station-form.js
-              station-search.js · settings.js · info.js · stats.js · sleep-timer.js
-              voice-search.js · recorder.js · recordings.js · timemachine.js · theme.js
+              player.js · stations.js · groups.js · reorder.js · equalizer.js
+              station-form.js · station-search.js · station-repair.js · settings.js
+              info.js · stats.js · sleep-timer.js · voice-search.js · recorder.js
+              recordings.js · timemachine.js · theme.js · panels.js · performance.js
   visualizer/ mini.js · background.js · index.js
   main.js
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
@@ -127,10 +147,16 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → storage → state → dom → analyser → audio → network → health → radio-search
 → stats → recordings → recorder → timemachine → share
 → toast → modal → commands → views → nav → header → player → stations → groups
-→ equalizer → station-form → station-search → settings → info → stats → sleep-timer
-→ voice-search → recorder → recordings → timemachine → theme
+→ reorder → equalizer → station-form → station-search → station-repair → settings
+→ info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
+→ theme → panels → performance
 → visualizer/mini → visualizer/background → visualizer/index → main
 ```
+
+**Порядок `<link>`:** `base → layout → components → player → visualizer →
+panels → nav-view → repair → reorder → performance`. `panels.css` обязан идти
+после `components.css` (перекрывает `.card`), `nav-view.css` — после
+`layout.css` (меню «Вид»), `performance.css` — последним (перекрывает всё).
 
 Зависимости направлены **вниз**: `ui/` и `visualizer/` знают о `core/` и
 `services/`; `services/` знают о `core/`; `core/` не знает о UI/DOM
@@ -142,18 +168,18 @@ utils → config/app → config/stations → config/equalizer → config/search-
 
 | Файл | Отвечает за | Ключевые функции / экспорт |
 |---|---|---|
-| `js/config/app.js` | Версия, ключ хранилища, интервалы, лимиты (источники/битрейт), 4 раздела, 6 режимов фона, окно тайм-машины, подписи статусов | `MR.config` (`views`, `visualizerModes`, `audio.maxSources`), `MR.config.playbackLabels` |
+| `js/config/app.js` | Версия, ключи хранилища, интервалы, лимиты (источники/битрейт), 4 раздела, 6 режимов фона, окно тайм-машины, уровни прозрачности, подписи статусов | `MR.config` (`views`, `visualizerModes`, `audio.maxSources`, `panelOpacities`, `autocheckKey`, `health.autocheckDebounceMs`), `MR.config.playbackLabels`, `panelOpacityLabels` |
 | `js/config/stations.js` | 8 стартовых станций с источниками и битрейтами | `MR.defaults.stations` |
 | `js/config/equalizer.js` | 10 полос EQ, 7 пресетов | `MR.defaults.eqBands`, `eqPresets`, `findPreset(gains)` |
 | `js/config/search-providers.js` | Реестр 6 каталогов для поиска станций, страны/языки, резервный каталог | `MR.searchProviders` (`providers`, `countries`, `languages`, `fallbackStations`) |
 | `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid` |
 | `js/core/storage.js` | Безопасный localStorage + memory fallback | `get`, `set`, `remove`, `size`, `isAvailable` |
-| `js/core/state.js` | Единое состояние, действия, события, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
+| `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
 | `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `next`, `prev`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent` |
-| `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы | `init`, `check`, `dispose` |
-| `js/services/health.js` | Проверка каждого URL через `Audio(preload=metadata)`, пул, прогресс, гейт автопроверки | `init`, `run({manual})`, `dispose`, `isRunning` |
+| `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются) | `init`, `check`, `dispose` |
+| `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probe` |
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) | `init`, `getSummary`, `reset`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память | `supported`, `isPersistent`, `save`, `list`, `get`, `remove`, `clear` |
@@ -166,13 +192,17 @@ utils → config/app → config/stations → config/equalizer → config/search-
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи» | `init`, `apply`, `set(view)` |
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки | `init`, `closeAll` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки, `document.title` | `init` |
-| `js/ui/player.js` | Карточка «сейчас играет», управление, громкость, чипы битрейта/источника, `Space` | `init`, `render` |
-| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры, вид «список/плитка», точки здоровья (с учётом битрейта) | `init`, `render` |
-| `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка» | `init`, `render`, `openEditor(groupId)` |
+| `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, `Space` | `init`, `render` |
+| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка | `init`, `render` |
+| `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп | `init`, `render`, `openEditor(groupId)` |
+| `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): призрак-карточка/папка, щель, автопрокрутка, клавиатура | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
+| `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
+| `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
+| `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, пресеты, индикаторы | `init`, `tick(analysis)`, `update` |
-| `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Ссылка» | `init`, `open({mode, stationId})` |
+| `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Найти потоки» и «Ссылка» | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
-| `js/ui/settings.js` | Настройки вида, compat, буфер, автопроверка, export/import (drag&drop только JSON), reset | `init`, `open` |
+| `js/ui/settings.js` | Настройки вида, прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop только JSON), reset | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: отсчёт и остановка радио | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
@@ -183,13 +213,18 @@ utils → config/app → config/stations → config/equalizer → config/search-
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира | `init`, `render` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель) | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode` |
-| `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI и режим визуализации | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()` |
+| `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
 | `js/main.js` | Инициализация, uptime, cleanup | — |
 | `css/base.css` | Сброс, токены, типографика, утилиты | `:root` переменные, `.sr-only`, `.skip-link` |
 | `css/layout.css` | Шапка, меню, прогресс, сетка, футер, адаптив | `.app-header`, `.main-nav`, `.health-progress`, `.app-container` |
 | `css/components.css` | Кнопки, бейджи, формы, модалки, тосты, группы, настройки | `.btn`, `.badge`, `.modal`, `.toast`, `.group-card` |
-| `css/player.css` | Плеер, вкладки, станции, EQ, мини-визуализатор | `.player-card`, `.station-row`, `.eq-band` |
+| `css/player.css` | Плеер, вкладки, станции, EQ, мини-визуализатор, подсказка громкости | `.player-card`, `.station-row`, `.eq-band`, `.volume-wheel-hint` |
 | `css/visualizer.css` | Фоновая визуализация и режим визуализации | `.bg-visualizer`, `body.is-viz-mode` |
+| `css/panels.css` | Три уровня прозрачности панелей (`.card`) | `html[data-panels]`, `--panel-bg-a/b`, `--panel-blur` |
+| `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle` |
+| `css/repair.css` | Окно «Корректировка станции» | `.repair-list`, `.repair-item`, `.repair-status` |
+| `css/reorder.css` | Призрак перетаскивания (карточка/папка) и щель | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering` |
+| `css/performance.css` | Производительный режим: скрытие тяжёлого UI, бейдж, пункт меню | `body.is-perf-mode`, `.perf-badge` |
 
 ---
 
@@ -203,7 +238,7 @@ utils → config/app → config/stations → config/equalizer → config/search-
                sources: [{ url, bitrate }] }],  // bitrate — целое кбит/с, 0 = неизвестен
   favorites: Set<id>,
   groups: [{ id, name, stationIds: [] }],        // станция максимум в одной группе
-  filters: { favoritesOnly, groupId, query },
+  filters: { favoritesOnly, workingOnly, groupId, query },
   view: 'stations' | 'favorites' | 'equalizer' | 'recordings',
 
   playback: {
@@ -227,25 +262,32 @@ utils → config/app → config/stations → config/equalizer → config/search-
         miniMode: 'wave'|'ribbon'|'sparkle',
         stationView: 'list'|'grid', theme: 'dark'|'light', compatMode,
         bufferEnabled, bufferMinutes,   // 1|2|3|5|10, по умолчанию 3
-        autoHealthCheck }               // по умолчанию true
+        autoHealthCheck,                // по умолчанию true
+        panelOpacity: 'solid'|'soft'|'glass',   // по умолчанию 'soft'
+        perfMode }                      // производительный режим, по умолчанию false
 }
 ```
 
-`Probe = { ok: bool, reason: 'timeout'|'media-error'|'offline'|'invalid-url'|'no-url'|null }`
+`Probe = { ok: bool, reason: 'timeout'|'media-error'|'offline'|'invalid-url'|'no-url'|'now-playing'|null }`
+
+Порядок списков: в фильтре группы — `group.stationIds`; в «Все станции» —
+группы в порядке `state.groups`, внутри каждой её `stationIds`, затем станции
+без группы в порядке `state.stations`. Порядок избранного — порядок вставки в
+`Set` (поэтому `moveFavorite` пересобирает Set).
 
 ### 5.2 Методы
 
 | Группа | Сигнатуры |
 |---|---|
 | Жизненный цикл | `init()`, `on(event, fn) → off`, `emit(event, detail)`, `save()`, `saveNow()`, `serialize()`, `hydrate(data)` |
-| Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getHealth(id)`, `getHealthSummary()` |
+| Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getHealth(id)`, `getHealthSummary()` |
 | Станции | `addStation(input) → {ok, station?, errors}`, `updateStation(id, input) → {ok, station, errors, streamChanged}`, `removeStation(id)`, `validateStationInput(input, excludeId?)` |
-| Избранное | `toggleFavorite(id)`, `clearFavorites()` |
-| Группы | `addGroup({name, stationIds})`, `updateGroup(id, input)`, `deleteGroup(id)`, `assignStationToGroup(stationId, groupId\|null)`, `removeStationFromGroup(stationId, groupId)`, `validateGroupInput(input, excludeId?)` |
-| Фильтры | `setFilters({favoritesOnly?, groupId?, query?})`, `clearFilters()` |
+| Избранное | `toggleFavorite(id)`, `clearFavorites()`, `moveFavorite(stationId, targetId\|null, place)` |
+| Группы | `addGroup({name, stationIds})`, `updateGroup(id, input)`, `deleteGroup(id)`, `assignStationToGroup(stationId, groupId\|null)`, `removeStationFromGroup(stationId, groupId)`, `moveGroupStation(groupId, stationId, targetId\|null, place)`, `moveGroup(groupId, targetId\|null, place)`, `validateGroupInput(input, excludeId?)` |
+| Фильтры | `setFilters({favoritesOnly?, workingOnly?, groupId?, query?})`, `clearFilters()` |
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `applyEqPreset(key)`, `resetEq()` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
-| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)` |
+| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)` |
 | Данные | `exportData() → v2-объект`, `importData(obj, {mode:'replace'\|'merge'}) → {ok, mode, counts\|error}`, `resetAll()`, `restoreDefaultStations()` |
 
 ### 5.3 Входные данные
@@ -288,7 +330,8 @@ utils → config/app → config/stations → config/equalizer → config/search-
 | `health` | — | результат проверки |
 | `health:progress` | `state.healthProgress`* | старт/шаг/финиш проверки |
 | `network` | `state.network`* | смена сети |
-| `ui` | — | фон/режим/мини-режим/compat/буфер/автопроверка |
+| `ui` | — | фон/режим/мини-режим/панели/compat/буфер/автопроверка/производительный режим |
+| `timemachine` | — | позиция в буфере эфира (живой эфир / отмотка) |
 | `stats` | — | обновилась статистика прослушивания |
 | `record` | — | старт/стоп записи (кнопка REC) |
 | `record:saved` | `entry` | запись сохранена в архив (`MR.recordings.save`) |
@@ -308,9 +351,18 @@ payload**. Обработчик обязан делать `payload = payload || 
   favorites: [id], groups: [{ id, name, stationIds }],
   volume, muted, eq: { gains: [10], preset }, view,
   ui: { bgEnabled, mode, miniMode, stationView, theme, compatMode,
-        bufferEnabled, bufferMinutes, autoHealthCheck }
+        bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode }
 }
 ```
+
+`panelOpacity` проверяется по `MR.config.panelOpacities` (иначе `"soft"`),
+`perfMode` — булево. Оба поля пишутся в снимок и восстанавливаются.
+
+Отдельный ключ автопроверки — `multiradio:autocheck:v1`:
+`{ v: 1, stations: { [id]: { sig, at } } }`, где `sig` — подпись источников
+(`url|bitrate`, по строке на источник). Станция проверяется автоматически
+только при отсутствии/устаревании подписи (§10). Ключ чистится от удалённых
+станций и ограничен `config.health.autocheckLimit`.
 
 `miniMode` — режим визуализации потока в плеере; при загрузке проверяется по
 `MR.config.miniVisualizerModes`, неизвестное значение откатывается к `wave`.
@@ -341,7 +393,8 @@ payload**. Обработчик обязан делать `payload = payload || 
 |---|---|
 | `view:stations`, `view:favorites`, `view:equalizer`, `view:recordings` | `ui/views.js` |
 | `station:add` | `ui/station-form.js` |
-| `station:edit`, `station:play`, `station:favorite`, `filter:favorites`, `stations:view` | `ui/stations.js` |
+| `station:edit`, `station:play`, `station:favorite`, `filter:working`, `stations:view` | `ui/stations.js` |
+| `station:repair` | `ui/station-repair.js` (кнопка `#st-repair` в форме станции) |
 | `station:share` | `ui/station-form.js` (через `MR.share`) |
 | `group:create`, `group:edit`, `group:delete`, `group:filter`, `group:clear-filter`, `group:remove-station`, `group:toggle` | `ui/groups.js` |
 | `group:share` | `ui/groups.js` (через `MR.share`) |
@@ -357,6 +410,8 @@ payload**. Обработчик обязан делать `payload = payload || 
 | `recordings:clear` | `ui/recordings.js` |
 | `settings:open`, `settings:export`, `settings:import`, `settings:reset`, `settings:restore-stations` | `ui/settings.js` |
 | `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` |
+| `ui:panel-opacity` | `ui/panels.js` |
+| `ui:perf-mode` | `ui/performance.js` |
 
 Новую команду регистрировать **до** первого клика (в `init()`), иначе
 `commands.run` напишет warning.
@@ -394,11 +449,11 @@ document.querySelector("#stations-list").appendChild(row);
 
 ## 7. DOM- и CSS-контракт
 
-Разметка — `index.html` (≈700 строк). Часто используемые id:
+Разметка — `index.html` (≈980 строк). Часто используемые id:
 
 ```text
 Шапка:    app-header, main-nav, nav-toggle, viz-toggle, theme-toggle,
-          theme-icon, sleep-timer, sleep-timer-label, network-badge,
+          theme-icon, perf-badge, sleep-timer, sleep-timer-label, network-badge,
           network-badge-text, stream-status, health-progress,
           health-progress-fill, health-progress-label
 Плеер:    station-name, station-genre, station-bitrate-chip, station-source-chip,
@@ -407,7 +462,7 @@ document.querySelector("#stations-list").appendChild(row);
           mini-canvas, mini-hint, timemachine, timemachine-live, timemachine-lag
 Вкладки:  tab-stations, tab-favorites, tab-equalizer, tab-recordings,
           panel-stations, panel-favorites, panel-equalizer, panel-recordings,
-          stations-search, voice-search-btn, voice-live, filter-favorites,
+          stations-search, voice-search-btn, voice-live, filter-working,
           group-filter-chip, group-filter-name,
           stations-count, stations-list, stations-empty, favorites-list,
           favorites-empty, eq-presets, eq-controls, eq-hint,
@@ -418,14 +473,18 @@ document.querySelector("#stations-list").appendChild(row);
           group-modal-subtitle, gr-name, group-station-options, group-submit,
           group-delete, group-form-error, group-share
 Станция:  modal-station, station-form, station-modal-title, station-modal-subtitle,
-          st-name, st-emoji, st-genre, st-sources, st-add-source, bitrate-options,
-          st-group, station-submit, station-delete, station-share, station-form-error
+          st-name, st-emoji, st-genre, st-sources, st-add-source, st-repair,
+          bitrate-options, st-group, station-submit, station-delete, station-share,
+          station-form-error
+Ремонт:   modal-repair, repair-modal-title, repair-modal-subtitle, repair-hint,
+          repair-status, repair-list, repair-submit
 Поиск:    modal-search, search-modal-title, search-query, search-country,
           search-genre, search-language, search-count, search-status, search-clear,
           search-error, search-results, search-empty
 Статистика: modal-stats, stats-modal-title, stats-total, stats-stations,
           stats-genres, stats-empty
-Настройки: modal-settings, setting-bg, setting-mode, setting-compat,
+Настройки: modal-settings, setting-bg, setting-mode, setting-panel-opacity,
+          setting-perf-mode, setting-compat,
           setting-buffer, setting-buffer-minutes, setting-auto-health, import-file,
           settings-version, settings-storage
 Поделиться: modal-share, share-title, share-subtitle, share-preview, share-warning,
@@ -445,9 +504,11 @@ document.querySelector("#stations-list").appendChild(row);
 и «Источники и сеть»; `.content-side` — «Быстрые действия» (Станция → Поиск →
 Статистика → Настройки), под ними «Группы станций». Статистика и поиск — модальные
 панели, не сайдбар. Отдельной панели визуализации нет: режимы и фон — в меню
-«Вид» и в настройках. В меню «Вид» три блока: «Фон» (`ui:toggle-bg`), «Режим
-визуализации» (`ui:mode`, полный экран, 6 режимов) и «Визуализация потока»
-(`ui:mini-mode`, полоса в плеере).
+«Вид» и в настройках. Меню «Вид» — компактный поповер (≈344 px) из четырёх
+блоков: плитка 3×2 «Режим визуализации» (`ui:mode`), ряд «Полоса потока»
+(`ui:mini-mode`), ряд «Панели» (`ui:panel-opacity`) и переключатели
+«Фоновая визуализация» (`ui:toggle-bg`) и «Производительный режим»
+(`ui:perf-mode`).
 
 **Состояния бейджей:** `[data-state]` на `.badge`: `pending|online|restricted|offline`
 (сеть), `idle|connecting|buffering|playing|paused|error|blocked` (плеер).
@@ -474,21 +535,33 @@ document.querySelector("#stations-list").appendChild(row);
 | Тосты | `.toast-region`, `.toast--success|error|warning|info` |
 | Импорт | `.import-drop`, `.is-dragover` |
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]` |
+| Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]` |
+| Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-border` |
+| Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
+| Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]` |
+| Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__name/__meta/__foot/__chip`, `.reorder-gap`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied` |
+| Производительный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle` |
 
 **CSS-файлы:** базовые токены (`--bg-0`, `--surface`, `--accent`, `--danger`,
 `--radius-*`, `--header-height`) — только `base.css`. Не хардкодить цвета в
 компонентах, если есть токен. Исключение: градиенты Canvas — они заданы
 константами в `mini.js`/`background.js`.
 
+Новые фичи держат стили в отдельных файлах: `panels.css` (прозрачность),
+`nav-view.css` (меню «Вид»), `repair.css`, `reorder.css`, `performance.css`.
+Не переносить их правила в `components.css` без причины — так проще мержить.
+
 **Темы:** `html[data-theme="light"]` переопределяет токены в `base.css` и
 добавляет блок в конце каждого css-файла (компоненты, каркас, плеер, фон).
 Новый компонент со своим `background` обязан получить пару в светлом блоке,
 иначе он останется тёмным. Canvas в светлой теме инвертируется фильтром.
 
-**Прозрачность панелей:** `.card` намеренно полупрозрачный
-(градиент `rgba(17,28,46,0.76)` → `rgba(9,16,28,0.82)` + `blur(16px)`), чтобы
-фоновая визуализация умеренно просвечивала. Не опускать альфу ниже ~0.7:
-пропадёт контраст текста на светлых участках спектра.
+**Прозрачность панелей:** `.card` управляется `html[data-panels]`
+(`css/panels.css`): `solid` — альфа 0.98/0.99 без размытия, `soft` — прежний
+вид (0.76/0.82 + `blur(16px)`), `glass` — 0.54/0.58 + `blur(24px)` и мягкая
+тень под текстом. Для `glass` контраст держится размытием и `text-shadow`,
+поэтому тезис «альфа не ниже 0.7» относится только к теме по умолчанию:
+не опускай альфу ниже 0.5 и проверяй текст на светлом спектре.
 
 **Адаптив:** 1080px — мобильное меню; 980px — одна колонка; 720px — компактный
 плеер; 520px — скрыт сетевой бейдж.
@@ -517,6 +590,9 @@ document.querySelector("#stations-list").appendChild(row);
 - `state.playback.sourceLabel` — «320 kbps · лучший источник» / «128 kbps · резерв N из M».
 - `toggle()`: играет → pause; пауза с загруженным src → resume;
   ошибка → повтор с `urlIndex=0`.
+- `next()`/`prev()` идут по **видимому** списку (`getVisibleStations()`), поэтому
+  в производительном режиме листают только избранное, а при фильтре группы —
+  станции этой группы. Если видимый список пуст — по всем станциям.
 - **Буфер эфира** играет через отдельную шину `getBufferBus()` — собственный
   `GainNode` в том же `AudioContext` (второй контекст и второй `<audio>` не
   создаются). Живой эфир глушится `setBufferSilent(true)`, но продолжает
@@ -541,8 +617,20 @@ document.querySelector("#stations-list").appendChild(row);
     wave: Uint8Array, beat: boolean }
   ```
 - `visualizer/index.js::frame` раздаёт данные: `mini.draw(analysis)`,
-  `eqUI.tick(analysis)` (~20 Гц), `bg.draw(analysis, dt, now)` (30 fps при игре,
-  ~16 fps в режиме визуализации без звука, ~9 fps в паузе). Не создавай второй rAF.
+  `eqUI.tick(analysis)` (~20 Гц, только когда открыта вкладка «Эквалайзер»),
+  `bg.draw(analysis, dt, now)` (30 fps при игре, ~16 fps в режиме визуализации
+  без звука, ~9 fps в паузе). Не создавай второй rAF.
+- **Экономия в простое:** если музыка на паузе, фон выключен и эквалайзер не
+  показан, кадр не читает анализатор и ничего не рисует — обновляется только
+  подсказка `#mini-hint` (~1.4 раза в секунду). Не добавляй работу в этот путь.
+- **Производительный режим** (`ui.perfMode`) полностью останавливает цикл
+  (`stopLoop()`), прячет canvas и запрещает `ui:viz-mode` с тостом. Выход из
+  режима возвращает цикл через `applyUi()`; `MR.visualizer.setPerfMode(bool)`
+  — принудительное применение, `isPerfMode` — чтение флага.
+- В `mini.js` буферы кадра (точки волны, ленты, `targets`) создаются один раз:
+  в `draw()` не должно быть `new Array/ Float32Array/ slice()/ reverse()`.
+  Градиент «искр» кешируется по квантованному уровню (`sparkFloorCache`),
+  кеш сбрасывается в `measure()` при resize.
 - `MR.bg` режимы: `spectrum` (круговой спектр), `aurora` (волны), `orbit` (орбиты),
   `tunnel` (непрерывный полёт сквозь органический 3D-туннель), `spiral`
   (кохлеарный спектр: угол = лог частоты, радиус/яркость = энергия бина,
@@ -598,19 +686,57 @@ document.querySelector("#stations-list").appendChild(row);
   «только резерв» — когда лучший недоступен, но другой источник жив;
 - адрес, который сейчас звучит, не проверяется повторно (`reason: "now-playing"`):
   второй запрос к тому же потоку может оборвать вещание;
-- автораз в 90 с (только видимая вкладка) выполняется, только если
-  `state.ui.autoHealthCheck !== false`; переключатель — `#setting-auto-health`;
-  вручную — `MR.health.run({manual:true})`, работает всегда;
-- повторный запуск при `running` игнорируется (для manual — тост).
+- **таймера нет.** Автопроверка событийная и проверяет только станции без
+  актуальной метки (`multiradio:autocheck:v1`):
+  • старт приложения (через 250 мс) — все непроверенные;
+  • событие `stations` — новые и изменённые станции (debounce 500 мс);
+  • возврат сети (`network.status === "online"` / `window.online`) и
+    возврат на вкладку — непроверенные.
+  Фоновые триггеры уважают `state.ui.autoHealthCheck !== false`, а проверка
+  только что добавленной/изменённой станции выполняется всегда. Пока прогон
+  идёт, новые запросы ставятся в очередь (один отложенный прогон);
+- переключатель — `#setting-auto-health` («Проверять новые станции в фоне»);
+  вручную — `MR.health.run({manual:true})`, работает всегда, кроме
+  производительного режима;
+- `run({stationIds})` ограничивает прогон списком; `runUnverified(reason)` —
+  только непроверенные; повторный запуск при `running` игнорируется
+  (для manual — тост). Исключение внутри прогона не оставляет `running=true`
+  (обёртка try/catch);
+- в производительном режиме `run()` сразу возвращает `{ok:false, reason:"perf-mode"}`.
 
 **Network** (`services/network.js`): `navigator.onLine`, `navigator.connection`,
-проверка двух control-хостов через `fetch(..., {mode:'no-cors'})`.
+проверка двух control-хостов через `fetch(..., {mode:'no-cors'})` (в
+производительном режиме запросы не выполняются).
 Статусы: `online` / `restricted` (возможен VPN/фильтр) / `offline`.
 VPN точно определить нельзя — не обещать этого.
 
 **Прогресс в шапке:** `health:progress` → `ui/header.js::renderProgress`:
 `hidden=false` + `.is-active`, ширина `done/total`, подпись
 «Проверка станций · X/Y», после финиша 1.5 с показывается сводка и полоса скрывается.
+
+### 10.1 Производительный режим (`ui.perfMode`)
+
+Включается в меню «Вид» (`ui:perf-mode`), в настройках (`#setting-perf-mode`)
+и бейджем `#perf-badge` в шапке (он же — быстрый выход). Оркестратор —
+`js/ui/performance.js`, оформление — `css/performance.css`.
+
+Что выключается (проверять при правках любого из модулей):
+1. **Визуализация** — цикл rAF остановлен, `#bg-visualizer` и `.mini-visualizer`
+   скрыты, `ui:viz-mode` отвечает тостом. Выход из режима возвращает цикл.
+2. **Проверки станций** — `MR.health.run()` не запускается (тост для ручного),
+   автоматические триггеры молчат, полоса прогресса скрыта.
+3. **Буфер эфира** — `MR.timemachine.isEnabled()` false: захват PCM остановлен,
+   ползунок и LIVE скрыты, сохранённый `ui.bufferEnabled` не меняется.
+4. **Запись** — `MR.recorder.start()` отказывает с тостом, кнопка REC скрыта.
+5. **Статистика** — тик не накапливает секунды; счётчики заморожены.
+6. **Список станций** — `getVisibleStations()` оставляет только избранное
+   (счётчик показывает «N из M»), поиск, группы, чипы и сайдбар скрыты,
+   вкладки «Эквалайзер»/«Записи» недоступны (`views.js` пропускает скрытые).
+7. **Поиск по каталогам и контроль сети** — не выполняются.
+
+Не добавляй в режим новых «тяжёлых» путей и не забывай гейтить новый сервис:
+правило простое — если сервис тратит CPU/сеть/память в фоне, он должен
+проверять `store.state.ui.perfMode`.
 
 ---
 
@@ -643,7 +769,14 @@ VPN точно определить нельзя — не обещать это�
 | Прогресс/статусы в шапке | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса |
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
 | Настройки, export/import | `ui/settings.js`, `state.js::exportData/importData` | те же + `modal-settings`/`modal-import`/`components.css` | экспорт→импорт, v1-файл, замена, слияние, drop файла в любое место окна, буфер, автопроверка |
-| Автопроверка станций | `state.js` (`ui.autoHealthCheck`), `services/health.js`, `ui/settings.js` | те же + `index.html` | тумблер, serialize/reload, ручной запуск при выключенной авто |
+| Автопроверка станций | `services/health.js` (метки, триггеры), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js` | `tests/autocheck.test.js`, добавить/изменить станцию → проверяется только она, reload |
+| Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы |
+| Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter`, светлая тема, reload |
+| Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` | те же | плитка 3×2, сегменты, клавиатура, 390px drawer |
+| Производительный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное, reload |
+| «Только рабочие» | `state.js` (`isStationWorking`, `getVisibleStations`), `ui/stations.js` | те же | живая станция видна, мёртвая/непроверенная скрыта, обновление во время проверки |
+| Перетаскивание порядка | `js/ui/reorder.js`, `css/reorder.css`, `state.js` (`moveFavorite`/`moveGroupStation`/`moveGroup`), `ui/stations.js`, `ui/groups.js` | те же | избранное, группа, группы; «Все станции» — drop запрещён; touch; reload |
+| Громкость колесом | `ui/player.js`, `css/player.css` | те же | колесо над `.volume-control`, шаг 5%, preventDefault, подсказка, mute |
 | Подвал / ссылки проекта | `index.html` (footer), `css/layout.css` | те же | ссылка, `rel`, 390/1440, светлая тема |
 | Тема, цвета, отступы | `css/base.css` + конкретный css | css | визуальный просмотр |
 | Адаптив | `css/layout.css`, `css/player.css`, `css/components.css` | css | 390/768/1440 |
@@ -677,10 +810,10 @@ VPN точно определить нельзя — не обещать это�
 ### C. Добавить режим визуализации
 1. `config/app.js`: имя в `visualizerModes`.
 2. `background.js`: функция `drawMyMode(...)` + ветка в `draw()`.
-3. `index.html`: кнопка в меню «Вид» (`data-command="ui:mode"`) и `<option>`
-   в `#setting-mode`; отдельной панели визуализации в сайдбаре нет.
+3. `index.html`: плитка в меню «Вид» (`data-command="ui:mode"`, `.view-tile`)
+   и `<option>` в `#setting-mode`; отдельной панели визуализации в сайдбаре нет.
 4. `visualizer/index.js`: ничего, если режим берётся из `store.state.ui.mode`.
-5. Проверить DPR/resize/reduced-motion.
+5. Проверить DPR/resize/reduced-motion и что плитка не ломает 3×2.
 
 ### D. Изменить оформление
 1. Сначала токены в `base.css`. 2. Затем конкретный css-файл.
@@ -712,11 +845,31 @@ VPN точно определить нельзя — не обещать это�
 ### H. Добавить режим визуализации потока (мини)
 1. `config/app.js`: имя в `miniVisualizerModes`.
 2. `mini.js`: функция отрисовки + ветка в `draw()` и `drawIdle()`.
-3. `index.html`: пункт в меню «Вид → Визуализация потока»:
-   `data-command="ui:mini-mode" data-mini-mode="..."`.
+   Буферы точек — общие, не аллоцируй в кадре.
+3. `index.html`: сегмент в меню «Вид → Полоса потока»:
+   `data-command="ui:mini-mode" data-mini-mode="..."` (класс `.view-segment`).
 4. `state.js`: ничего, если режим валидируется по `miniVisualizerModes`;
    `nav.js` синхронизирует `aria-checked` по `state.ui.miniMode`.
 5. Проверить переключение на паузе и во время игры, reload (persist).
+
+### I. Добавить фоновый сервис (таймер, сеть, буфер)
+1. Если сервис работает постоянно — предусмотри `perfMode`-гейт
+   (`store.state.ui.perfMode`) и `dispose()`.
+2. Тяжёлую работу не запускай в `init()` без задержки: дай интерфейсу
+   отрисоваться (`setTimeout(..., 250)`).
+3. Не плоди таймеры: один `setInterval` на сервис, очистка в `dispose()`.
+4. Проверить, что выход из производительного режима возвращает сервис в работу.
+
+### J. Добавить перетаскивание/порядок
+1. Порядок живёт в сторе: `group.stationIds`, массив `state.groups`,
+   порядок вставки `favorites`. Новый порядок — новое действие стора,
+   не прямая мутация из UI.
+2. `MR.reorder.attach(container, options)` — `kind`, `allowDrop()`,
+   `onDrop(sourceId, targetId, place)`. Не дублируй pointer-логику.
+3. Пока идёт жест, список не перерисовывается: `scheduleRender` откладывает
+   рендер (`MR.reorder.isBusy()`), иначе DOM под пальцем исчезнет.
+4. Проверить: клик работает как раньше, Esc отменяет, touch-скролл до
+   удержания не блокируется, порядок выживает reload.
 
 ---
 
@@ -805,6 +958,37 @@ VPN точно определить нельзя — не обещать это�
   GainNode шины. Остановка/смена станции/выключение настройки сбрасывают буфер.
   Перемотка применяется один раз по `change`; `input` только помечает dragging.
   В compat-режиме Web Audio нет: буфер недоступен, ползунок скрыт.
+- **Модалки стека:** `MR.modal.open()` выдаёт растущий inline `z-index`
+  (`500 + 10 * глубина`), `close()` снимает его. `body.modal-open` снимается
+  только при закрытии последней модалки, а `Esc`/`Tab` обрабатывает только
+  верхняя — иначе редактор группы закрывался бы вместе с окном поиска.
+- **Порядок списков** (`getVisibleStations`) строится по группам, а не по
+  порядку ввода. Не сортируй `state.stations` и не полагайся на него в UI:
+  порядок задают `group.stationIds` и порядок `state.groups`.
+- **Перерисовки от проверки станций сглажены**: `health` → 220 мс троттлинг
+  (`scheduleHealthRender`). Не подписывай список напрямую на событие `health`,
+  иначе 200 строк будут перестраиваться десятки раз за прогон.
+- **Пока идёт перетаскивание**, `stations.js`/`groups.js` откладывают рендер
+  (`MR.reorder.isBusy()`); после drop отложенный рендер выполняется. Не вызывай
+  `render()` через `innerHTML` из обработчиков pointer-событий.
+- Призрак перетаскивания собирается из данных стора (`stationGhostData`/
+  `groupGhostData`), а не клонированием строки: новый поле в карточке — добавь
+  туда. Размеры карточки — компактные (`clamp(...)`), не на всю ширину списка.
+- **Производительный режим** глушит сервисы (§10.1). Если добавляешь фоновую
+  работу (таймер, сеть, canvas, аудио-захват) — проверь `ui.perfMode`.
+- В производительном режиме фильтр избранного применяется в сторе
+  (`getVisibleStations`), а не в UI: не дублируй фильтрацию в `stations.js`.
+- Колесо громкости: `preventDefault()` только когда курсор реально над
+  `.volume-control`; `ctrlKey` (зум) и `deltaY === 0` игнорируются. Подсказка
+  `.volume-wheel-hint` создаётся в JS, её не нужно держать в разметке.
+- «Корректировка станции» **не сохраняет** изменения сама: она добавляет
+  строки источников в форму (`MR.stationForm.appendSources`), сохранение —
+  штатной кнопкой, чтобы отработала валидация и правило «поток уже занят».
+- `hydrate()` ограничивает объём данных (`config.limits.stations/groups`):
+  раздутый JSON не должен завешивать интерфейс. Не убирай эти проверки.
+- Панельная прозрачность — атрибут `html[data-panels]` из `ui/panels.js`;
+  `ui.panelOpacity` — единственный источник истины. Не хардкодь альфу панелей
+  в новых компонентах, используй переменные `--panel-*`.
 
 ---
 
@@ -825,8 +1009,8 @@ node --check js/path/to/file.js
 
 **Логика (обязательно при изменении store/config/сервисов):**
 ```bash
-node tests/store.test.js        # 29 passed
-node tests/autocheck.test.js    # 7 passed
+node tests/store.test.js        # 44 passed
+node tests/autocheck.test.js    # 20 passed
 node tests/search.test.js       # 23 passed
 node tests/share.test.js        # 21 passed
 node tests/recordings.test.js   # 7 passed
@@ -855,6 +1039,19 @@ node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/scree
 `console.error`/исключения.
 Ожидается `consoleErrors: []`, `exceptions: []`, `localPlayback.state: "playing"`.
 
+Дополнительно стоит проверять отдельными CDP-скриптами (эти сценарии в smoke
+не входят, но обязательны при правках соответствующих модулей):
+- «Вид»: меню-поповер, плитка 3×2, сегменты панели/полосы, `html[data-panels]`,
+  computed `backdrop-filter` для `solid/soft/glass`, светлая тема;
+- перетаскивание: призрак станции и папки, щель, порядок избранного/группы/
+  групп с reload, запрет drop в «Все станции», touch-удержание на 390px;
+- «Только рабочие»: пусто без проверок, 1–2 живые станции, обновление во время
+  проверки, счётчик «N из M»;
+- производительный режим: `body.is-perf-mode`, остановка rAF (счётчик кадров),
+  запрет проверок/поиска/записи, только избранное, выход по бейджу, persist;
+- колесо громкости: `+5%` за деление, `defaultPrevented`, подсказка, mute;
+- корректировка станции: окно поверх формы, дедуп URL, лимит 6, сохранение формы.
+
 **Минимальный ручной чек-лист:**
 - меню открывается/закрывается, `Esc` работает;
 - вкладки переключаются, фильтр группы включает вкладку станций;
@@ -863,7 +1060,9 @@ node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/scree
 - play/pause меняет иконку и статус; при CORS — compat и звук;
 - прогресс-бар появляется при проверке и исчезает;
 - кнопка «Визуализация» скрывает панели, фон занимает экран, `Esc` возвращает всё;
-- мобильная ширина 390px без горизонтального скролла.
+- мобильная ширина 390px без горизонтального скролла;
+- производительный режим включается/выключается без перезагрузки, бейдж виден;
+- перетаскивание мышью и пальцем не мешает обычному клику по станции.
 
 ---
 
@@ -871,9 +1070,12 @@ node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/scree
 
 - [ ] Логика меняется только через `MR.store`; события публикуются.
 - [ ] Нет новых `innerHTML` с пользовательскими данными.
-- [ ] Нет `alert/confirm/prompt` и второго rAF/AudioContext.
-- [ ] `node --check` пройден; `store` 29/29 и специализированные тесты зелёные.
-- [ ] Для визуальных правок проверены 390px и 1440px.
+- [ ] Нет `alert/confirm/prompt` и второго rAF/AudioContext
+      (исключение — временный цикл перетаскивания, он живёт только во время жеста).
+- [ ] `node --check` пройден; `store` 44/44, `autocheck` 20/20 и остальные
+      специализированные тесты зелёные.
+- [ ] Для визуальных правок проверены 390px и 1440px, светлая тема.
+- [ ] Новая фоновая работа гейтится производительным режимом.
 - [ ] Для новой команды/модуля/поля обновлены `AI_PROMPT.md` и, при
       необходимости, `ARCHITECTURE.md`/`README.md`.
 - [ ] В ответе указано, какие файлы изменены и чем проверено.
