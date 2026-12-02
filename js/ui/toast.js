@@ -53,8 +53,11 @@
 
     region.appendChild(toast);
 
-    while (activeToasts().length > LIMIT) {
-      dismiss(activeToasts()[0]);
+    // Один проход по списку вместо повторного filter на каждой итерации.
+    const active = activeToasts();
+    let excess = active.length - LIMIT;
+    for (let i = 0; excess > 0; i += 1, excess -= 1) {
+      dismiss(active[i]);
     }
 
     let timer = null;

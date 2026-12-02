@@ -219,7 +219,25 @@
    * @param {{manual?: boolean, stationIds?: string[], reason?: string}} [options]
    *        stationIds ограничивает проверку списком; без него проверяются все станции.
    */
+  /**
+   * Публичная обёртка: любое исключение внутри прогона не должно оставить
+   * флаг running включённым навсегда (иначе автопроверки больше не запустятся).
+   */
   async function run(options) {
+    try {
+      return await executeRun(options);
+    } catch (error) {
+      running = false;
+      pendingRun = false;
+      try {
+        store.setHealthProgress({ running: false, finishedAt: Date.now() });
+      } catch (progressError) { /* noop */ }
+      console.warn("[MultiRadio] Проверка станций прервана:", error);
+      return { ok: false, reason: "exception" };
+    }
+  }
+
+  async function executeRun(options) {
     const manual = Boolean(options && options.manual);
     const requestedIds = options && Array.isArray(options.stationIds) ? options.stationIds : null;
 
@@ -234,8 +252,7 @@
       return { ok: false, reason: "perf-mode" };
     }
 
-    if (running) {
-      if (manual) {
+    if (running) {      if (manual) {
         store.emit("notice", { level: "info", message: "Проверка уже идёт — дождитесь результата." });
       } else {
         // Станции, пришедшие во время прогона, проверим сразу после него.

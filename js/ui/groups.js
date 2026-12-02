@@ -31,6 +31,8 @@
   let query = "";
   /** id группы, у которой раскрыт список станций (не более одной). */
   let expandedGroupId = null;
+  /** Токен отложенного измерения высоты списка групп. */
+  let measureToken = 0;
   /** Перерисовка, отложенная на время перетаскивания. */
   let dragRenderPending = false;
 
@@ -328,14 +330,25 @@
     container.appendChild(fragment);
 
     // Больше пяти групп — показываем пять и включаем прокрутку.
+    // Измерение откладываем на кадр: к этому моменту браузер уже посчитал
+    // раскладку, и getBoundingClientRect не вызывает принудительный reflow.
     if (groups.length > 5) {
-      const cards = container.querySelectorAll(".group-card");
-      if (cards.length > 5) {
+      const token = ++measureToken;
+      requestAnimationFrame(function () {
+        if (token !== measureToken) return;
+        // Панель может быть скрыта (производительный режим / мобильный drawer):
+        // тогда размеры нулевые и max-height ставить нельзя.
+        if (!container.getClientRects().length) return;
+        const cards = container.querySelectorAll(".group-card");
+        if (cards.length <= 5) return;
         const listRect = container.getBoundingClientRect();
         const fifthRect = cards[4].getBoundingClientRect();
-        container.style.maxHeight = Math.ceil(fifthRect.bottom - listRect.top) + "px";
-        container.classList.add("is-scrollable");
-      }
+        const next = Math.ceil(fifthRect.bottom - listRect.top);
+        if (next > 0) {
+          container.style.maxHeight = next + "px";
+          container.classList.add("is-scrollable");
+        }
+      });
     }
   }
 

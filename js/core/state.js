@@ -267,6 +267,9 @@
     let stations = [];
     if (Array.isArray(payload.stations)) {
       payload.stations.forEach(function (raw) {
+        // Жёсткий лимит: повреждённый или специально раздутый JSON
+        // не должен завешивать интерфейс тысячами станций.
+        if (stations.length >= config.limits.stations) return;
         const station = normalizeStation(raw, usedStationIds);
         if (station) stations.push(station);
       });
@@ -283,6 +286,7 @@
     const groups = [];
 
     (Array.isArray(payload.groups) ? payload.groups : []).forEach(function (raw) {
+      if (groups.length >= config.limits.groups) return;
       const group = normalizeGroup(raw, stationIds, usedGroupIds, usedGroupNames);
       if (!group) return;
       if (raw && typeof raw.id === "string") groupIdMap.set(raw.id, group.id);

@@ -75,8 +75,26 @@
     const dt = Math.min(80, ts - lastTs);
     lastTs = ts;
 
-    const analysis = MR.analyser.read(ts);
     const playing = Boolean(store.state.playback.isPlaying);
+    const background = showBackground();
+    // Эквалайзер виден только на своей вкладке — данные анализатора нужны только там.
+    const eqVisible = store.state.view === "equalizer" && !vizMode;
+
+    // Пауза, фон выключен, эквалайзер не показан: читать спектр незачем.
+    // Оставляем только редкое обновление подсказки, чтобы не жечь CPU впустую.
+    if (!playing && !background && !eqVisible) {
+      if (miniNeedsIdle) {
+        MR.mini.drawIdle();
+        miniNeedsIdle = false;
+      }
+      if (ts - lastEqAt > 700) {
+        updateHints(null);
+        lastEqAt = ts;
+      }
+      return;
+    }
+
+    const analysis = MR.analyser.read(ts);
 
     if (playing) {
       MR.mini.draw(analysis);
@@ -86,12 +104,14 @@
       miniNeedsIdle = false;
     }
 
-    if (ts - lastEqAt > 50) {
+    if (eqVisible && ts - lastEqAt > 50) {
       MR.eqUI.tick(analysis);
+      lastEqAt = ts;
+    } else if (ts - lastEqAt > 50) {
       lastEqAt = ts;
     }
 
-    if (bgEnabled || vizMode) {
+    if (background) {
       const bgInterval = playing ? 33 : vizMode ? 60 : 110;
       if (ts - lastBgAt >= bgInterval) {
         MR.bg.draw(analysis, lastBgAt ? ts - lastBgAt : 16, ts);

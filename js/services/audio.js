@@ -666,11 +666,12 @@
 
     const station = store.findStation(playback.stationId);
     if (!station) {
-      if (store.state.stations.length === 0) {
+      const order = playbackOrder();
+      if (!order.length) {
         store.emit("notice", { level: "info", message: "Сначала добавьте хотя бы одну станцию." });
         return;
       }
-      playStation(store.state.stations[0].id);
+      playStation(order[0].id);
       return;
     }
 
@@ -692,8 +693,17 @@
     });
   }
 
+  /**
+   * Порядок переключения next/prev: видимый список (избранное в производительном
+   * режиме, фильтр группы или поиск), а если он пуст — все станции.
+   */
+  function playbackOrder() {
+    const visible = store.getVisibleStations();
+    return visible.length ? visible : store.state.stations;
+  }
+
   function next() {
-    const stations = store.state.stations;
+    const stations = playbackOrder();
     if (!stations.length) return;
     const index = stations.findIndex(function (station) {
       return station.id === store.state.playback.stationId;
@@ -703,7 +713,7 @@
   }
 
   function prev() {
-    const stations = store.state.stations;
+    const stations = playbackOrder();
     if (!stations.length) return;
     const index = stations.findIndex(function (station) {
       return station.id === store.state.playback.stationId;

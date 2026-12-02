@@ -28,6 +28,7 @@
   let groupChipName = null;
   let viewButtons = [];
   let renderQueued = false;
+  let healthRenderTimer = null;
   /** Во время перетаскивания DOM под пальцем не перерисовываем. */
   let dragRenderPending = false;
 
@@ -265,6 +266,18 @@
     applyViewMode();
   }
 
+  /**
+   * Проверка станций присылает событие на каждый источник: без троттлинга
+   * список из 200 строк перестраивался бы десятки раз за прогон.
+   */
+  function scheduleHealthRender() {
+    if (healthRenderTimer) return;
+    healthRenderTimer = setTimeout(function () {
+      healthRenderTimer = null;
+      scheduleRender();
+    }, 220);
+  }
+
   function scheduleRender() {
     if (isDragActive()) {
       dragRenderPending = true;
@@ -372,7 +385,7 @@
     store.on("groups", scheduleRender);
     store.on("filters", scheduleRender);
     store.on("playback", scheduleRender);
-    store.on("health", scheduleRender);
+    store.on("health", scheduleHealthRender);
     store.on("ui", function () {
       applyViewMode();
       // Настройки вида могут менять состав списка (например, производительный режим).

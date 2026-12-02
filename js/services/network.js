@@ -51,6 +51,8 @@
 
   async function check() {
     if (checking) return;
+    // Производительный режим не тратит трафик на контрольные запросы.
+    if (store.state.ui && store.state.ui.perfMode) return;
     checking = true;
 
     const online = global.navigator ? global.navigator.onLine !== false : true;

@@ -27,6 +27,25 @@
   const SPARK_LIMIT = 90;
   const SPARK_HUES = [188, 205, 262, 300];
 
+  /* Буферы кадра: создаются один раз, чтобы rAF не мусорил аллокациями. */
+  function createPointSet(count) {
+    const points = new Array(count);
+    for (let i = 0; i < count; i += 1) points[i] = { x: 0, y: 0 };
+    return points;
+  }
+
+  const targets = new Float32Array(POINTS);
+  const waveTop = createPointSet(POINTS);
+  const waveBottom = createPointSet(POINTS);
+  const waveBottomReversed = createPointSet(POINTS);
+  const ribbonSets = [];
+  for (let layer = 0; layer < RIBBON_LAYERS; layer += 1) {
+    ribbonSets.push(createPointSet(POINTS));
+  }
+  /** Кеш градиентов «искр»: уровень квантуем, чтобы не создавать градиент каждый кадр. */
+  const sparkFloorCache = new Map();
+  const SPARK_FLOOR_STEPS = 12;
+
   let canvas = null;
   let ctx = null;
   let width = 0;
@@ -57,12 +76,13 @@
     width = nextWidth;
     height = nextHeight;
     dpr = nextDpr;
+    // Градиенты «искр» привязаны к высоте холста — после resize их нужно создать заново.
+    sparkFloorCache.clear();
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    fillGradient = ctx.createLinearGradient(0, 0, 0, height);
-    fillGradient.addColorStop(0, "rgba(34, 211, 238, 0.58)");
+    fillGradient = ctx.createLinearGradient(0, 0, 0, height);    fillGradient.addColorStop(0, "rgba(34, 211, 238, 0.58)");
     fillGradient.addColorStop(0.5, "rgba(56, 189, 248, 0.34)");
     fillGradient.addColorStop(1, "rgba(167, 139, 250, 0.52)");
 
@@ -95,7 +115,6 @@
   }
 
   function targetLevels(spectrum) {
-    const targets = new Float32Array(POINTS);
     for (let i = 0; i < POINTS; i += 1) {
       const t = i / (POINTS - 1);
       // Края мягко сходятся к нулю, чтобы волна не обрывалась на границе.
@@ -119,18 +138,20 @@
 
   function buildPoints() {
     const middle = height / 2;
-    const top = new Array(POINTS);
-    const bottom = new Array(POINTS);
     const last = POINTS - 1;
 
     for (let i = 0; i < POINTS; i += 1) {
       const x = (i / last) * width;
       const amplitude = Math.max(0.8, levels[i] * height * 0.46);
-      top[i] = { x: x, y: middle - amplitude };
-      bottom[i] = { x: x, y: middle + amplitude };
+      const top = waveTop[i];
+      const bottom = waveBottom[i];
+      top.x = x;
+      top.y = middle - amplitude;
+      bottom.x = x;
+      bottom.y = middle + amplitude;
     }
 
-    return { top: top, bottom: bottom };
+    return { top: waveTop, bottom: waveBottom };
   }
 
   /** Сглаженная кривая Catmull-Rom, добавленная к текущему пути. */
@@ -171,7 +192,14 @@
 
     const points = buildPoints();
     const middle = height / 2;
-    const reversedBottom = points.bottom.slice().reverse();
+
+    // Зеркальная «лента»: нижний гребень обходим в обратном порядке
+    // через заранее созданный массив-отражение (без slice().reverse()).
+    const last = POINTS - 1;
+    for (let i = 0; i < POINTS; i += 1) {
+      waveBottomReversed[i] = points.bottom[last - i];
+    }
+    const reversedBottom = waveBottomReversed;
 
     // Зеркальная «лента»: верхний гребень, правый край, нижний гребень.
     ctx.beginPath();
@@ -240,7 +268,7 @@
       const baseY = height * (0.24 + layer * 0.155);
       const amplitude = height * (0.3 - layer * 0.035);
       const phase = now * (0.0008 + layer * 0.00035) + layer * 1.6;
-      const points = new Array(POINTS);
+      const points = ribbonSets[layer];
 
       for (let i = 0; i < POINTS; i += 1) {
         const t = i / (POINTS - 1);
@@ -251,10 +279,9 @@
           height * 0.006 * (0.4 + treble);
         const throb = bass * height * 0.02 * Math.sin(layer * 1.3);
 
-        points[i] = {
-          x: t * width,
-          y: baseY - value * amplitude * taper + drift + tremble + throb,
-        };
+        const point = points[i];
+        point.x = t * width;
+        point.y = baseY - value * amplitude * taper + drift + tremble + throb;
       }
 
       ctx.beginPath();
@@ -335,10 +362,23 @@
   }
 
   function drawSparkleFloor(level, bass) {
-    const floor = ctx.createLinearGradient(0, height, 0, height * 0.15);
-    floor.addColorStop(0, "rgba(34, 211, 238, " + (0.16 + level * 0.28) + ")");
-    floor.addColorStop(0.55, "rgba(56, 189, 248, " + (0.05 + bass * 0.14) + ")");
-    floor.addColorStop(1, "rgba(56, 189, 248, 0)");
+    // Градиент дорогой: квантуем уровень и кешируем по паре (level, bass).
+    const step = Math.round(utils.clamp(level, 0, 1) * SPARK_FLOOR_STEPS);
+    const bassStep = Math.round(utils.clamp(bass, 0, 1) * SPARK_FLOOR_STEPS);
+    const key = step + ":" + bassStep;
+    let floor = sparkFloorCache.get(key);
+
+    if (!floor) {
+      const levelValue = step / SPARK_FLOOR_STEPS;
+      const bassValue = bassStep / SPARK_FLOOR_STEPS;
+      floor = ctx.createLinearGradient(0, height, 0, height * 0.15);
+      floor.addColorStop(0, "rgba(34, 211, 238, " + (0.16 + levelValue * 0.28) + ")");
+      floor.addColorStop(0.55, "rgba(56, 189, 248, " + (0.05 + bassValue * 0.14) + ")");
+      floor.addColorStop(1, "rgba(56, 189, 248, 0)");
+      if (sparkFloorCache.size > 200) sparkFloorCache.clear();
+      sparkFloorCache.set(key, floor);
+    }
+
     ctx.fillStyle = floor;
     ctx.fillRect(0, height * 0.15, width, height * 0.85);
 
