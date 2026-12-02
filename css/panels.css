@@ -48,8 +48,8 @@ html {
   /* Стекло: на волосок прозрачнее «полупрозрачных», фон глубже и чище. */
   --lvl-glass-panel-a: rgba(255, 255, 255, 0.025);
   --lvl-glass-panel-b: rgba(0, 0, 0, 0.075);
-  --lvl-glass-panel-blur: 22px;
-  --lvl-glass-filter: saturate(190%) brightness(0.6);
+  --lvl-glass-panel-blur: 3px;
+  --lvl-glass-filter: saturate(160%) brightness(0.7);
 }
 
 /* Уровни: светлая тема */
@@ -76,8 +76,8 @@ html[data-theme="light"] {
 
   --lvl-glass-panel-a: rgba(255, 255, 255, 0.2);
   --lvl-glass-panel-b: rgba(255, 255, 255, 0.1);
-  --lvl-glass-panel-blur: 22px;
-  --lvl-glass-filter: saturate(160%) brightness(1.04);
+  --lvl-glass-panel-blur: 2px;
+  --lvl-glass-filter: saturate(160%) brightness(1.02);
 }
 
 /* --------------------------------------------------------------------------
