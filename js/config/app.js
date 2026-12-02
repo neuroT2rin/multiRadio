@@ -11,6 +11,8 @@
     version: "2.7.0",
     storageKey: "multiradio:state:v2",
     statsKey: "multiradio:stats:v1",
+    /** Отметки «станция уже проверялась автоматически» (без таймера). */
+    autocheckKey: "multiradio:autocheck:v1",
 
     views: ["stations", "favorites", "equalizer", "recordings"],
     stationViews: ["list", "grid"],
@@ -26,12 +28,14 @@
     },
 
     health: {
-      /** Период автоматической проверки станций. */
-      intervalMs: 90000,
       /** Таймаут одного источника. */
       probeTimeoutMs: 6000,
       /** Сколько источников проверять одновременно. */
       concurrency: 10,
+      /** Пауза перед автопроверкой после добавления/правки станции (debounce). */
+      autocheckDebounceMs: 500,
+      /** Максимум отметок автопроверки в хранилище (старые вытесняются). */
+      autocheckLimit: 200,
     },
 
     audio: {

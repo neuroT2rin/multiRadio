@@ -381,7 +381,9 @@
       autoHealthCheckbox.addEventListener("change", function () {
         const enabled = store.setAutoHealthCheck(autoHealthCheckbox.checked);
         if (!enabled) {
-          MR.toast.info("Автопроверка станций выключена: ручная проверка остаётся доступной.");
+          MR.toast.info("Автопроверка в фоне выключена: новая станция всё равно проверяется при добавлении.");
+        } else {
+          MR.toast.info("Автопроверка в фоне включена: непроверенные станции проверяются при старте, возврате на вкладку и восстановлении сети.");
         }
       });
     }
