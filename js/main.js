@@ -79,6 +79,7 @@
     MR.eqUI.init();
     MR.stationForm.init();
     MR.stationSearch.init();
+    MR.stationRepair.init();
     MR.settingsUI.init();
     MR.infoUI.init();
     MR.statsUI.init();
