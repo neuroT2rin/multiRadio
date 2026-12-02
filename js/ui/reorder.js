@@ -3,13 +3,14 @@
  *
  * Плашка «поднимается» по удержанию (≈180 мс) и превращается в компактную
  * 3D-карточку (станция) или «папку» (группа), которая летит за указателем.
- * Точка захвата сохраняется: призрак позиционируется так, чтобы под указателем
+ * Точка захвата — жёсткая: призрак позиционируется так, чтобы под указателем
  * осталась именно та точка плашки, за которую взялись (пропорционально
- * масштабируется на меньший размер карточки).
+ * масштабируется на меньший размер карточки), и трансформация наклона/масштаба
+ * идёт вокруг этой точки (transform-origin), поэтому карточка не «догоняет»
+ * курсор и не отрывается от него даже на быстром движении.
  *
- * Позиция и наклон — две пружины-демпфера (POS_OMEGA / TILT_OMEGA):
- * при быстром движении карточка отстаёт и наклоняется, при остановке
- * доворачивается по инерции и успокаивается ровно под точкой захвата.
+ * Пружина осталась только у наклона (TILT_OMEGA): при быстром движении карточка
+ * доворачивается, при остановке — по инерции возвращается в нейтраль.
  *
  * Порядок меняется только там, где это разрешено: избранное, станции внутри
  * выбранной группы и список групп. В «Все станции» порядок задаётся группами,
@@ -37,8 +38,6 @@
   const TILE_SCALE = 0.85;      // призрак в плитке — 85% плитки
 
   /* --- Физика ----------------------------------------------------------- */
-  const POS_OMEGA = 20;         // ω пружины позиции, с⁻¹
-  const POS_ZETA = 0.9;         // ζ: отставание без заметных колебаний
   const TILT_OMEGA = 10.5;      // ω угловой пружины, с⁻¹
   const TILT_ZETA = 0.62;       // ζ: доворот по инерции и успокоение
   const VELOCITY_TAU = 0.085;   // с, затухание скорости указателя
@@ -222,11 +221,9 @@
       overGroupNode: null,
       overGroupAllowed: false,
       overGroupCurrent: false,
-      // Пружины: позиция призрака, наклон и скорость указателя.
+      // Пружины: наклон и скорость указателя. Позиция жёсткая — без пружины.
       px: event.clientX,
       py: event.clientY,
-      vx: 0,
-      vy: 0,
       targetX: event.clientX,
       targetY: event.clientY,
       velX: 0,
@@ -309,8 +306,6 @@
     updateTargetPoint(s);
     s.px = s.targetX;
     s.py = s.targetY;
-    s.vx = 0;
-    s.vy = 0;
     paint(s);
 
     s.lastFrame = 0;
@@ -531,6 +526,12 @@
     s.anchorX = utils.clamp(s.grabNx * s.ghostW, insetX, s.ghostW - insetX);
     s.anchorY = utils.clamp(s.grabNy * s.ghostH, insetY, s.ghostH - insetY);
 
+    // Наклон и масштаб крутятся вокруг точки захвата: даже при повороте она
+    // остаётся ровно под курсором (иначе край карточки уезжает на несколько px).
+    if (s.ghostFloat) {
+      s.ghostFloat.style.transformOrigin = round(s.anchorX) + "px " + round(s.anchorY) + "px";
+    }
+
     if (s.dropAllowed) {
       const gap = document.createElement("div");
       gap.className = "reorder-gap" + (isGrid(s.container) ? " reorder-gap--grid" : "");
@@ -607,21 +608,20 @@
 
       updateTargetPoint(s);
 
+      // Позиция — жёстко по точке захвата: никакого позиционного лага,
+      // иначе курсор «отрывается» от места нажатия на быстром движении.
+      s.px = s.targetX;
+      s.py = s.targetY;
+
       let steps = Math.ceil(dt / PHYS_STEP);
       if (steps < 1) steps = 1;
       if (steps > PHYS_MAX_STEPS) steps = PHYS_MAX_STEPS;
       const h = dt / steps;
 
-      const kPos = POS_OMEGA * POS_OMEGA;
-      const cPos = 2 * POS_ZETA * POS_OMEGA;
       const kTilt = TILT_OMEGA * TILT_OMEGA;
       const cTilt = 2 * TILT_ZETA * TILT_OMEGA;
 
       for (let i = 0; i < steps; i += 1) {
-        s.vx += (kPos * (s.targetX - s.px) - cPos * s.vx) * h;
-        s.px += s.vx * h;
-        s.vy += (kPos * (s.targetY - s.py) - cPos * s.vy) * h;
-        s.py += s.vy * h;
         s.tiltVX += (kTilt * (s.wantTiltX - s.tiltX) - cTilt * s.tiltVX) * h;
         s.tiltX += s.tiltVX * h;
         s.tiltVY += (kTilt * (s.wantTiltY - s.tiltY) - cTilt * s.tiltVY) * h;
@@ -1017,12 +1017,12 @@
       return;
     }
 
-    if (s.reduced) {
-      updateTargetPoint(s);
-      s.px = s.targetX;
-      s.py = s.targetY;
-      paint(s);
-    }
+    // Карточка следует за курсором без задержки: позиция обновляется прямо
+    // в обработчике, не дожидаясь кадра. Наклон доводит тикер.
+    updateTargetPoint(s);
+    s.px = s.targetX;
+    s.py = s.targetY;
+    paint(s);
 
     updateTarget(s);
     updateGroupHover(s);

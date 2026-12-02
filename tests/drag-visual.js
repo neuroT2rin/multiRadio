@@ -2,9 +2,10 @@
  * tests/drag-visual.js — визуальная проверка перетаскивания через Chrome DevTools Protocol.
  *
  * Проверяет измеримые вещи, за которые отвечает визуальная часть перетаскивания:
- * привязку точки захвата под курсором, компактность «летящей» карточки/папки,
- * инерционный лаг и возврат, подсветку группы и drop станции в группу, порядок
- * групп, а также снимает скриншоты для приёмки стиля.
+ * жёсткую привязку точки захвата под курсором, компактность «летящей»
+ * карточки/папки, инерционный наклон (пружина осталась у наклона), подсветку
+ * группы и drop станции в группу, порядок групп, а также снимает скриншоты для
+ * приёмки стиля.
  *
  * Запуск:
  *   node tests/drag-visual.js "<file:///.../index.html>" "<ws-endpoint>" [outDir]
@@ -355,9 +356,9 @@ async function measureGhost() {
 }
 
 /**
- * Ждёт, пока призрак визуально остановится: позицию доводит пружина, и
- * фиксированная пауза на быстрой машине иногда застаёт карточку в пути
- * (ложный fail проверки якоря). Возвращает последний замер.
+ * Ждёт, пока призрак визуально остановится: наклон доводит пружина, и
+ * фиксированная пауза на быстрой машине иногда застаёт карточку в пути.
+ * Возвращает последний замер.
  */
 async function waitGhostSettled(timeoutMs) {
   const started = Date.now();
@@ -377,8 +378,7 @@ async function waitGhostSettled(timeoutMs) {
   return previous;
 }
 
-function anchorOffsets(ghost, cursorX, cursorY, fractionX, fractionY) {
-  if (!ghost) return { dx: Infinity, dy: Infinity, distance: Infinity };
+function anchorOffsets(ghost, cursorX, cursorY, fractionX, fractionY) {  if (!ghost) return { dx: Infinity, dy: Infinity, distance: Infinity };
   const dx = ghost.left + fractionX * ghost.width - cursorX;
   const dy = ghost.top + fractionY * ghost.height - cursorY;
   return { dx: dx, dy: dy, distance: Math.sqrt(dx * dx + dy * dy) };
@@ -390,6 +390,27 @@ function anchorDetail(ghost, cursorX, cursorY, fractionX, fractionY, offsets, to
     format(ghost.top + fractionY * ghost.height) + "), курсор=(" +
     format(cursorX) + "; " + format(cursorY) + "), отклонение=(" +
     format(offsets.dx) + "; " + format(offsets.dy) + ") px, допуск " + tolerance + " px";
+}
+
+/**
+ * Угол наклона призрака в градусах (из matrix3d). Позиция карточки жёсткая,
+ * поэтому «пружинность» жеста проверяется именно по наклону.
+ */
+async function measureGhostTilt() {
+  return evaluate(`(() => {
+    const node = document.querySelector('.reorder-ghost__float');
+    if (!node) return null;
+    const transform = getComputedStyle(node).transform;
+    if (!transform || transform === 'none') return 0;
+    if (transform.indexOf('matrix3d') !== 0) return 0;
+    const parts = transform.slice(9, -1).split(',').map(Number);
+    if (parts.length !== 16) return null;
+    const deg = (rad) => (rad * 180) / Math.PI;
+    // CSS matrix3d — по столбцам: m11=a1, m22=a6, m32=a7, m13=a9.
+    const rotX = deg(Math.atan2(-parts[6], parts[5]));
+    const rotY = deg(Math.atan2(-parts[8], parts[0]));
+    return Math.max(Math.abs(rotX), Math.abs(rotY));
+  })()`);
 }
 
 async function cleanupState() {
@@ -614,15 +635,23 @@ async function runScenarios() {
       await mouseMove(cursorX, cursorY);
     }
 
-    // Сразу после быстрого движения: карточка должна отставать, но не безнадёжно.
+    // Карточка не должна отставать от курсора: якорь едет вместе с указателем.
     const moving = await measureGhost();
     const lag = anchorOffsets(moving, cursorX, cursorY, point.fractionX, point.fractionY);
-    check("лаг при быстром движении",
-      Boolean(moving) && lag.distance >= 2 && lag.distance <= 45,
+    check("якорь не отрывается от курсора",
+      Boolean(moving) && lag.distance <= 2,
       moving
-        ? "отклонение точки захвата " + format(lag.distance) + " px (dx=" + format(lag.dx) +
-          ", dy=" + format(lag.dy) + "); нужно 2..45 px"
+        ? "отклонение точки захвата на скорости " + format(lag.distance) + " px (dx=" +
+          format(lag.dx) + ", dy=" + format(lag.dy) + "); нужно ≤ 2 px"
         : ".reorder-ghost не найден во время движения");
+
+    // Пружина осталась у наклона: на скорости карточка повёрнута.
+    const tilt = await measureGhostTilt();
+    check("инерционный наклон на скорости",
+      tilt !== null && tilt > 0.5,
+      tilt === null
+        ? "не удалось прочитать matrix3d"
+        : "наклон ≈ " + format(tilt) + "°; нужно > 0.5°");
 
     await sleep(400);
     const rest = await waitGhostSettled(1500);
