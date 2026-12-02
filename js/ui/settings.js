@@ -13,6 +13,7 @@
   let modal = null;
   let bgCheckbox = null;
   let modeSelect = null;
+  let panelOpacitySelect = null;
   let compatCheckbox = null;
   let bufferCheckbox = null;
   let bufferMinutesSelect = null;
@@ -127,6 +128,7 @@
   function syncControls() {
     if (bgCheckbox) bgCheckbox.checked = Boolean(store.state.ui.bgEnabled);
     if (modeSelect) modeSelect.value = store.state.ui.mode;
+    if (panelOpacitySelect) panelOpacitySelect.value = store.state.ui.panelOpacity;
     if (compatCheckbox) compatCheckbox.checked = Boolean(store.state.ui.compatMode);
 
     const bufferEnabled = store.state.ui.bufferEnabled !== false;
@@ -291,6 +293,7 @@
     modal = dom.$("#modal-settings");
     bgCheckbox = dom.$("#setting-bg");
     modeSelect = dom.$("#setting-mode");
+    panelOpacitySelect = dom.$("#setting-panel-opacity");
     compatCheckbox = dom.$("#setting-compat");
     bufferCheckbox = dom.$("#setting-buffer");
     bufferMinutesSelect = dom.$("#setting-buffer-minutes");
@@ -348,6 +351,18 @@
       });
     }
 
+    if (panelOpacitySelect) {
+      // Подписи — из единого места (config.panelOpacityLabels).
+      Array.prototype.forEach.call(panelOpacitySelect.options, function (option) {
+        if (config.panelOpacityLabels[option.value]) {
+          option.textContent = config.panelOpacityLabels[option.value];
+        }
+      });
+      panelOpacitySelect.addEventListener("change", function () {
+        store.setPanelOpacity(panelOpacitySelect.value);
+      });
+    }
+
     if (compatCheckbox) {
       compatCheckbox.addEventListener("change", function () {
         store.setCompatMode(compatCheckbox.checked);
@@ -397,6 +412,7 @@
     store.on("ui", function () {
       if (bgCheckbox) bgCheckbox.checked = Boolean(store.state.ui.bgEnabled);
       if (modeSelect) modeSelect.value = store.state.ui.mode;
+      if (panelOpacitySelect) panelOpacitySelect.value = store.state.ui.panelOpacity;
       if (compatCheckbox) compatCheckbox.checked = Boolean(store.state.ui.compatMode);
       if (bufferCheckbox) bufferCheckbox.checked = store.state.ui.bufferEnabled !== false;
       if (bufferMinutesSelect) {

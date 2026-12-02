@@ -18,6 +18,8 @@
     visualizerModes: ["spectrum", "aurora", "orbit", "tunnel", "spiral", "voice"],
     /** Режимы компактной визуализации потока в плеере. */
     miniVisualizerModes: ["wave", "ribbon", "sparkle"],
+    /** Три уровня прозрачности панелей (`.card`). */
+    panelOpacities: ["solid", "soft", "glass"],
 
     /** «Машина времени»: сколько минут эфира держать в памяти. */
     timemachine: {
@@ -65,5 +67,12 @@
     paused: "Пауза",
     error: "Ошибка потока",
     blocked: "Нужен клик",
+  };
+
+  /** Подписи уровней прозрачности панелей. */
+  MR.config.panelOpacityLabels = {
+    solid: "Плотные",
+    soft: "Полупрозрачные",
+    glass: "Стекло",
   };
 })(window);

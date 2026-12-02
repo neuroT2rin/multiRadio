@@ -26,6 +26,8 @@
   <link rel="stylesheet" href="css/components.css" />
   <link rel="stylesheet" href="css/player.css" />
   <link rel="stylesheet" href="css/visualizer.css" />
+  <link rel="stylesheet" href="css/panels.css" />
+  <link rel="stylesheet" href="css/nav-view.css" />
 </head>
 <body>
   <a class="skip-link" href="#main">Перейти к содержимому</a>
@@ -80,41 +82,70 @@
           <button class="nav-btn" type="button" aria-expanded="false" aria-haspopup="true">
             Вид <span class="nav-btn__chev" aria-hidden="true">▾</span>
           </button>
-          <div class="nav-menu">
-            <p class="nav-menu__label">Фон</p>
-            <button class="nav-item" type="button" role="menuitemcheckbox" aria-checked="true" data-command="ui:toggle-bg">
-              <span class="nav-item__ico" aria-hidden="true">🌌</span> Фоновая визуализация
-            </button>
+          <div class="nav-menu nav-menu--view">
+            <section class="view-section" role="group" aria-label="Режим визуализации">
+              <p class="nav-menu__label">Режим визуализации</p>
+              <div class="view-grid">
+                <button class="nav-item view-tile" type="button" role="menuitemradio" aria-checked="true" data-command="ui:mode" data-mode="spectrum" title="Круговой спектр">
+                  <span class="nav-item__ico view-tile__ico" aria-hidden="true">🌈</span>
+                  <span class="view-tile__label">Спектр</span>
+                </button>
+                <button class="nav-item view-tile" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mode" data-mode="aurora" title="Аврора">
+                  <span class="nav-item__ico view-tile__ico" aria-hidden="true">🌊</span>
+                  <span class="view-tile__label">Аврора</span>
+                </button>
+                <button class="nav-item view-tile" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mode" data-mode="orbit" title="Орбиты">
+                  <span class="nav-item__ico view-tile__ico" aria-hidden="true">🪐</span>
+                  <span class="view-tile__label">Орбиты</span>
+                </button>
+                <button class="nav-item view-tile" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mode" data-mode="tunnel" title="Туннель">
+                  <span class="nav-item__ico view-tile__ico" aria-hidden="true">🕳</span>
+                  <span class="view-tile__label">Туннель</span>
+                </button>
+                <button class="nav-item view-tile" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mode" data-mode="spiral" title="Спираль">
+                  <span class="nav-item__ico view-tile__ico" aria-hidden="true">🌀</span>
+                  <span class="view-tile__label">Спираль</span>
+                </button>
+                <button class="nav-item view-tile" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mode" data-mode="voice" title="Голос">
+                  <span class="nav-item__ico view-tile__ico" aria-hidden="true">🎙</span>
+                  <span class="view-tile__label">Голос</span>
+                </button>
+              </div>
+            </section>
+
+            <section class="view-section" role="group" aria-label="Полоса потока">
+              <p class="nav-menu__label">Полоса потока</p>
+              <div class="view-segments">
+                <button class="nav-item view-segment" type="button" role="menuitemradio" aria-checked="true" data-command="ui:mini-mode" data-mini-mode="wave">
+                  <span class="nav-item__ico view-segment__ico" aria-hidden="true">〰️</span>
+                  <span>Волна</span>
+                </button>
+                <button class="nav-item view-segment" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mini-mode" data-mini-mode="ribbon">
+                  <span class="nav-item__ico view-segment__ico" aria-hidden="true">🎗</span>
+                  <span>Ленты</span>
+                </button>
+                <button class="nav-item view-segment" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mini-mode" data-mini-mode="sparkle">
+                  <span class="nav-item__ico view-segment__ico" aria-hidden="true">✨</span>
+                  <span>Искры</span>
+                </button>
+              </div>
+            </section>
+
+            <section class="view-section" role="group" aria-label="Прозрачность панелей">
+              <p class="nav-menu__label">Панели</p>
+              <div class="view-segments">
+                <button class="nav-item view-segment" type="button" role="menuitemradio" aria-checked="false" data-command="ui:panel-opacity" data-opacity="solid">Плотные</button>
+                <button class="nav-item view-segment" type="button" role="menuitemradio" aria-checked="true" data-command="ui:panel-opacity" data-opacity="soft">Полупрозрачные</button>
+                <button class="nav-item view-segment" type="button" role="menuitemradio" aria-checked="false" data-command="ui:panel-opacity" data-opacity="glass">Стекло</button>
+              </div>
+            </section>
+
             <div class="nav-divider"></div>
-            <p class="nav-menu__label">Режим визуализации</p>
-            <button class="nav-item" type="button" role="menuitemradio" aria-checked="true" data-command="ui:mode" data-mode="spectrum">
-              <span class="nav-item__ico" aria-hidden="true">🌈</span> Круговой спектр
-            </button>
-            <button class="nav-item" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mode" data-mode="aurora">
-              <span class="nav-item__ico" aria-hidden="true">🌊</span> Аврора
-            </button>
-            <button class="nav-item" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mode" data-mode="orbit">
-              <span class="nav-item__ico" aria-hidden="true">🪐</span> Орбиты
-            </button>
-            <button class="nav-item" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mode" data-mode="tunnel">
-              <span class="nav-item__ico" aria-hidden="true">🕳</span> Туннель
-            </button>
-            <button class="nav-item" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mode" data-mode="spiral">
-              <span class="nav-item__ico" aria-hidden="true">🌀</span> Спираль
-            </button>
-            <button class="nav-item" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mode" data-mode="voice">
-              <span class="nav-item__ico" aria-hidden="true">🎙</span> Голос
-            </button>
-            <div class="nav-divider"></div>
-            <p class="nav-menu__label">Визуализация потока</p>
-            <button class="nav-item" type="button" role="menuitemradio" aria-checked="true" data-command="ui:mini-mode" data-mini-mode="wave">
-              <span class="nav-item__ico" aria-hidden="true">〰️</span> Волна
-            </button>
-            <button class="nav-item" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mini-mode" data-mini-mode="ribbon">
-              <span class="nav-item__ico" aria-hidden="true">🎗</span> Ленты
-            </button>
-            <button class="nav-item" type="button" role="menuitemradio" aria-checked="false" data-command="ui:mini-mode" data-mini-mode="sparkle">
-              <span class="nav-item__ico" aria-hidden="true">✨</span> Искры
+
+            <button class="nav-item view-bg-toggle" type="button" role="menuitemcheckbox" aria-checked="true" data-command="ui:toggle-bg">
+              <span class="nav-item__ico" aria-hidden="true">🌌</span>
+              <span class="view-bg-toggle__text">Фоновая визуализация</span>
+              <span class="view-bg-toggle__check" aria-hidden="true">✓</span>
             </button>
           </div>
         </div>
@@ -607,6 +638,17 @@
               <option value="voice">Голос</option>
             </select>
           </label>
+          <label class="settings-row" for="setting-panel-opacity">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Прозрачность панелей</span>
+              <span class="settings-row__hint">Плотные — без размытия, «стекло» — сильное размытие фона.</span>
+            </span>
+            <select class="input input--compact" id="setting-panel-opacity">
+              <option value="solid">Плотные</option>
+              <option value="soft">Полупрозрачные</option>
+              <option value="glass">Стекло</option>
+            </select>
+          </label>
           <label class="settings-row" for="setting-compat">
             <span class="settings-row__text">
               <span class="settings-row__title">Режим совместимости</span>
@@ -877,6 +919,7 @@
   <script src="js/ui/recordings.js"></script>
   <script src="js/ui/timemachine.js"></script>
   <script src="js/ui/theme.js"></script>
+  <script src="js/ui/panels.js"></script>
   <!-- Визуализация -->
   <script src="js/visualizer/mini.js"></script>
   <script src="js/visualizer/background.js"></script>

@@ -449,6 +449,40 @@ test("действия буфера возвращают фактическое 
   assert.strictEqual(store.state.ui.bufferEnabled, true);
 });
 
+console.log("\nПрозрачность панелей");
+test("по умолчанию панели полупрозрачные", () => {
+  reset();
+  assert.strictEqual(store.state.ui.panelOpacity, "soft");
+  assert.deepStrictEqual(MR.config.panelOpacities, ["solid", "soft", "glass"]);
+  assert.strictEqual(MR.config.panelOpacityLabels.glass, "Стекло");
+});
+
+test("hydrate валидирует panelOpacity и сохраняет выбор", () => {
+  store.hydrate({ version: 2, ui: { panelOpacity: "glass" } });
+  assert.strictEqual(store.state.ui.panelOpacity, "glass");
+  assert.strictEqual(store.serialize().ui.panelOpacity, "glass");
+
+  store.hydrate({ version: 2, ui: { panelOpacity: "нечто" } });
+  assert.strictEqual(store.state.ui.panelOpacity, "soft");
+
+  store.hydrate({ version: 2, ui: {} });
+  assert.strictEqual(store.state.ui.panelOpacity, "soft");
+});
+
+test("setPanelOpacity возвращает фактическое значение", () => {
+  reset();
+  assert.strictEqual(store.setPanelOpacity("solid"), "solid");
+  assert.strictEqual(store.state.ui.panelOpacity, "solid");
+  assert.strictEqual(store.setPanelOpacity("unknown"), "solid");
+
+  store.setPanelOpacity("glass");
+  const saved = store.serialize();
+  assert.strictEqual(saved.ui.panelOpacity, "glass");
+
+  store.hydrate(saved);
+  assert.strictEqual(store.state.ui.panelOpacity, "glass");
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 
 if (failures.length > 0) {

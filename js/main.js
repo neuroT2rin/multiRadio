@@ -85,6 +85,7 @@
     MR.sleepTimer.init();
     MR.voiceSearch.init();
     MR.themeUI.init();
+    MR.panelsUI.init();
     MR.visualizer.init();
 
     // 4. Обмен ссылками: модалки и команды готовы, можно читать #share=.
