@@ -20,8 +20,12 @@
   const MOVE_CANCEL = 10;       // движение до удержания отменяет подготовку
   const EDGE = 48;              // зона автопрокрутки у края контейнера
   const MAX_SCROLL_STEP = 16;   // пикселей за кадр на краю зоны
-  const TILT_MAX = 11;          // максимальный наклон карточки, градусы
+  const TILT_MAX = 11;          // максимальный наклон карточки станции, градусы
+  const TILT_MAX_GROUP = 8;     // наклон «папки» группы, градусы
   const REFRESH_MS = 80;        // троттлинг пересчёта геометрии
+  const GHOST_OFFSET_X = 18;    // карточка правее указателя
+  const GHOST_OFFSET_Y = -18;   // центр карточки чуть выше указателя
+  const GHOST_MARGIN = 8;       // отступ от края вьюпорта
 
   const KINDS = {
     station: { selector: ".station-row", idAttr: "stationId" },
@@ -146,8 +150,10 @@
       ghost: null,
       gap: null,
       rect: null,
-      grabX: 0,
-      grabY: 0,
+      ghostSize: { width: 0, height: 0 },
+      ghostFloat: null,
+      ghostShadow: null,
+      tiltMax: opts.kind === "group" ? TILT_MAX_GROUP : TILT_MAX,
       siblings: [],
       sourcePos: 0,
       insertIndex: null,
@@ -234,27 +240,169 @@
     });
   }
 
+  /* ------------------------------------------------------------------------
+     Призрак: компактная карточка станции или «папка» группы
+     ------------------------------------------------------------------------ */
+
+  function ghostEmoji(text) {
+    const node = document.createElement("span");
+    node.className = "reorder-ghost__emoji";
+    node.setAttribute("aria-hidden", "true");
+    node.textContent = text;
+    return node;
+  }
+
+  function ghostBody(name, meta, foot) {
+    const body = document.createElement("span");
+    body.className = "reorder-ghost__body";
+
+    const nameNode = document.createElement("span");
+    nameNode.className = "reorder-ghost__name";
+    nameNode.textContent = name;
+    body.appendChild(nameNode);
+
+    if (meta) {
+      const metaNode = document.createElement("span");
+      metaNode.className = "reorder-ghost__meta";
+      metaNode.textContent = meta;
+      body.appendChild(metaNode);
+    }
+
+    if (foot) {
+      const footNode = document.createElement("span");
+      footNode.className = "reorder-ghost__foot";
+
+      const dot = document.createElement("span");
+      dot.className = "health-dot";
+      dot.setAttribute("data-health", foot.health || "unknown");
+
+      const chip = document.createElement("span");
+      chip.className = "reorder-ghost__chip";
+      chip.textContent = foot.chip;
+
+      footNode.appendChild(dot);
+      footNode.appendChild(chip);
+      body.appendChild(footNode);
+    }
+
+    return body;
+  }
+
+  function textFrom(node, selector) {
+    const found = node && node.querySelector ? node.querySelector(selector) : null;
+    return found ? String(found.textContent || "").trim() : "";
+  }
+
+  function stationHealthState(stationId) {
+    const store = MR.store;
+    if (!store || !store.getHealth) return "unknown";
+
+    const health = store.getHealth(stationId);
+    if (!health) {
+      const progress = store.state && store.state.healthProgress;
+      return progress && progress.running ? "checking" : "unknown";
+    }
+
+    const probes = Array.isArray(health.sources) ? health.sources : [];
+    if (!probes.length) return "unknown";
+
+    const station = store.findStation ? store.findStation(stationId) : null;
+    const order = station && store.getPlaybackOrder ? store.getPlaybackOrder(station) : [];
+    const best = probes[order[0]];
+    if (best && best.ok) return "online";
+
+    const fallbackOk = order.some(function (index) {
+      return probes[index] && probes[index].ok;
+    });
+    return fallbackOk ? "fallback" : "offline";
+  }
+
+  function stationGhostData(s) {
+    const store = MR.store;
+    const station = store && store.findStation ? store.findStation(s.id) : null;
+
+    if (station) {
+      const bitrate = store.getStationBitrate ? store.getStationBitrate(station) : 0;
+      const group = store.getGroupOfStation ? store.getGroupOfStation(station.id) : null;
+      const genre = station.genre || "Жанр не указан";
+      return {
+        emoji: station.emoji || "📻",
+        name: station.name,
+        meta: group ? genre + " · " + group.name : genre,
+        health: stationHealthState(station.id),
+        chip: utils.formatBitrate(bitrate),
+      };
+    }
+
+    // Запасной вариант: данных стора нет — берём подписи из самой плашки.
+    return {
+      emoji: textFrom(s.node, ".station-row__emoji") || "📻",
+      name: textFrom(s.node, ".station-row__name") || "Станция",
+      meta: textFrom(s.node, ".station-row__meta") || "",
+      health: "unknown",
+      chip: "— kbps",
+    };
+  }
+
+  function groupGhostData(s) {
+    const store = MR.store;
+    const group = store && store.getGroup ? store.getGroup(s.id) : null;
+
+    if (group) {
+      const count = group.stationIds.length;
+      return {
+        emoji: "📁",
+        name: group.name,
+        meta: count + " " + utils.pluralRu(count, "station"),
+      };
+    }
+
+    const fallbackName = textFrom(s.node, ".group-card__name") || "Группа";
+    return { emoji: "📁", name: fallbackName, meta: textFrom(s.node, ".group-card__count") };
+  }
+
   function buildGhost(s) {
-    const ghost = s.node.cloneNode(true);
-    ghost.classList.add("reorder-ghost", "reorder-ghost--" + s.opts.kind);
-    ghost.classList.remove("is-dragging", "is-active");
-    if (!s.dropAllowed) ghost.classList.add("reorder-ghost--denied");
-    ghost.setAttribute("aria-hidden", "true");
-    ghost.removeAttribute("id");
-    Array.prototype.forEach.call(ghost.querySelectorAll("[id]"), function (child) {
-      child.removeAttribute("id");
-    });
-    Array.prototype.forEach.call(ghost.querySelectorAll("button, a, input, select, textarea"), function (child) {
-      child.setAttribute("tabindex", "-1");
-    });
+    const wrapper = document.createElement("div");
+    wrapper.className = "reorder-ghost reorder-ghost--" + s.opts.kind;
+    if (isGrid(s.container)) wrapper.classList.add("reorder-ghost--tile");
+    if (!s.dropAllowed) wrapper.classList.add("reorder-ghost--denied");
+    wrapper.setAttribute("aria-hidden", "true");
 
-    ghost.style.width = round(s.rect.width) + "px";
-    ghost.style.transform = "translate3d(" + round(s.rect.left) + "px," + round(s.rect.top) + "px,0)";
-    document.body.appendChild(ghost);
+    const float = document.createElement("div");
+    float.className = "reorder-ghost__float";
 
-    s.grabX = s.startX - s.rect.left;
-    s.grabY = s.startY - s.rect.top;
-    s.ghost = ghost;
+    const shadow = document.createElement("span");
+    shadow.className = "reorder-ghost__shadow";
+    shadow.setAttribute("aria-hidden", "true");
+
+    const card = document.createElement("div");
+    card.className = "reorder-ghost__card";
+
+    if (s.opts.kind === "group") {
+      const data = groupGhostData(s);
+      card.appendChild(ghostEmoji(data.emoji));
+      card.appendChild(ghostBody(data.name, data.meta, null));
+    } else {
+      const data = stationGhostData(s);
+      card.appendChild(ghostEmoji(data.emoji));
+      card.appendChild(ghostBody(data.name, data.meta, { health: data.health, chip: data.chip }));
+    }
+
+    float.appendChild(shadow);
+    float.appendChild(card);
+    wrapper.appendChild(float);
+    document.body.appendChild(wrapper);
+
+    // В плиточном виде призрак повторяет размер плитки, в списке ширина — из CSS.
+    if (isGrid(s.container)) {
+      wrapper.style.width = round(s.rect.width) + "px";
+      wrapper.style.height = round(s.rect.height) + "px";
+    }
+
+    s.ghost = wrapper;
+    s.ghostFloat = float;
+    s.ghostShadow = shadow;
+    s.ghostSize = { width: wrapper.offsetWidth, height: wrapper.offsetHeight };
 
     if (s.dropAllowed) {
       const gap = document.createElement("div");
@@ -270,14 +418,27 @@
 
   function positionGhost(s) {
     if (!s.ghost) return;
-    const left = s.x - s.grabX;
-    const top = s.y - s.grabY;
-    let transform = "translate3d(" + round(left) + "px," + round(top) + "px,0)";
-    if (!reducedMotion()) {
-      transform += " perspective(780px) rotateX(" + round(s.tiltX) + "deg)" +
-        " rotateY(" + round(s.tiltY) + "deg) scale(1.03)";
+
+    const size = s.ghostSize || { width: 0, height: 0 };
+    const maxLeft = Math.max(GHOST_MARGIN, global.innerWidth - size.width - GHOST_MARGIN);
+    const maxTop = Math.max(GHOST_MARGIN, global.innerHeight - size.height - GHOST_MARGIN);
+    const left = utils.clamp(s.x + GHOST_OFFSET_X, GHOST_MARGIN, maxLeft);
+    const top = utils.clamp(s.y - size.height / 2 + GHOST_OFFSET_Y, GHOST_MARGIN, maxTop);
+
+    s.ghost.style.transform = "translate3d(" + round(left) + "px," + round(top) + "px,0)";
+
+    if (reducedMotion()) return;
+
+    if (s.ghostFloat) {
+      s.ghostFloat.style.transform = "perspective(900px) rotateX(" + round(s.tiltX) + "deg)" +
+        " rotateY(" + round(s.tiltY) + "deg) scale(1.04) translateZ(0)";
     }
-    s.ghost.style.transform = transform;
+    if (s.ghostShadow) {
+      s.ghostShadow.style.setProperty("--mr-shadow-x", round(-s.tiltY * 1.8) + "px");
+      s.ghostShadow.style.setProperty("--mr-shadow-scale", String(round(1 - Math.abs(s.tiltX) / 160)));
+      s.ghostShadow.style.setProperty("--mr-shadow-opacity",
+        String(round(0.55 - Math.abs(s.tiltX) / 120)));
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -482,8 +643,8 @@
     const vx = s.x - s.lastX;
     const vy = s.y - s.lastY;
     if (!reducedMotion()) {
-      s.wantTiltY = utils.clamp(vx * 0.55, -TILT_MAX, TILT_MAX);
-      s.wantTiltX = utils.clamp(-vy * 0.55, -TILT_MAX, TILT_MAX);
+      s.wantTiltY = utils.clamp(-vx * 0.55, -s.tiltMax, s.tiltMax);
+      s.wantTiltX = utils.clamp(-vy * 0.55, -s.tiltMax, s.tiltMax);
     }
 
     positionGhost(s);

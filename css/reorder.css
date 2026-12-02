@@ -53,7 +53,7 @@ body.is-reordering {
 }
 
 /* --------------------------------------------------------------------------
-   Призрак: общая «летящая» карточка
+   Призрак: компактная «летящая» карточка
    -------------------------------------------------------------------------- */
 
 .reorder-ghost {
@@ -62,91 +62,139 @@ body.is-reordering {
   left: 0;
   z-index: 480;
   box-sizing: border-box;
+  width: clamp(260px, 24vw, 320px);
   margin: 0;
   list-style: none;
   pointer-events: none;
-  transform-origin: 50% 50%;
   will-change: transform;
 }
 
-.reorder-ghost::after {
+.reorder-ghost__float {
+  position: relative;
+  transform-style: preserve-3d;
+  transform-origin: 60% 50%;
+  will-change: transform;
+}
+
+/* Тень-подложка «парит» под карточкой и смещается при наклоне. */
+.reorder-ghost__shadow {
   position: absolute;
-  inset: 0;
-  z-index: 0;
+  right: 6%;
+  bottom: -14px;
+  left: 6%;
+  height: 26px;
   pointer-events: none;
   content: "";
-  background: linear-gradient(115deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0) 40%);
-  border-radius: inherit;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0) 72%);
+  filter: blur(9px);
+  transform: translate3d(var(--mr-shadow-x, 0px), 8px, 0) scaleX(var(--mr-shadow-scale, 1));
+  opacity: var(--mr-shadow-opacity, 0.55);
 }
 
-/* --------------------------------------------------------------------------
-   Призрак станции — «карточка»
-   -------------------------------------------------------------------------- */
-
-.reorder-ghost--station {
+.reorder-ghost__card {
+  position: relative;
+  z-index: 1;
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  align-items: center;
+  gap: 13px;
+  box-sizing: border-box;
+  min-height: 104px;
+  padding: 14px 16px;
   overflow: hidden;
-  background-color: #0b1424;
-  background-image: linear-gradient(150deg, rgba(30, 52, 84, 0.99), rgba(8, 14, 27, 0.99));
-  border: 1px solid rgba(56, 189, 248, 0.6);
+  background-color: #0c1728;
+  background-image:
+    linear-gradient(150deg, rgba(56, 189, 248, 0.14), rgba(56, 189, 248, 0.04) 52%, rgba(167, 139, 250, 0.12));
+  border: 1px solid rgba(56, 189, 248, 0.55);
   border-radius: 18px;
   box-shadow:
-    0 28px 60px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(56, 189, 248, 0.12),
-    0 0 44px rgba(56, 189, 248, 0.22);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(56, 189, 248, 0.3),
+    0 0 36px rgba(56, 189, 248, 0.18);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
 }
 
-.reorder-ghost--station .station-row__main {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 14px 16px 6px;
+/* Лёгкий блик по стеклу. */
+.reorder-ghost__card::after {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  content: "";
+  background: linear-gradient(115deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(255, 255, 255, 0.05) 26%,
+    rgba(255, 255, 255, 0) 52%);
+  border-radius: inherit;
+  mix-blend-mode: screen;
 }
 
-.reorder-ghost--station .station-row__emoji {
-  width: 52px;
-  height: 52px;
-  font-size: 1.7rem;
-  background: linear-gradient(145deg, rgba(56, 189, 248, 0.22), rgba(167, 139, 250, 0.18));
+.reorder-ghost__emoji {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  font-size: 1.55rem;
+  background: linear-gradient(150deg, rgba(56, 189, 248, 0.24), rgba(167, 139, 250, 0.18));
   border-radius: 14px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 8px 18px rgba(0, 0, 0, 0.3);
 }
 
-.reorder-ghost--station .station-row__body {
-  width: 100%;
+.reorder-ghost__body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
-.reorder-ghost--station .station-row__name {
-  font-size: 0.98rem;
+.reorder-ghost__name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--text);
-  white-space: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.reorder-ghost--station .station-row__meta {
-  font-size: 0.78rem;
+.reorder-ghost__meta {
+  overflow: hidden;
+  font-size: 12px;
   color: var(--text-muted);
-  white-space: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.reorder-ghost--station .station-row__actions {
-  justify-content: flex-start;
-  padding: 0 14px 12px;
+.reorder-ghost__foot {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: 8px;
+  margin-top: 2px;
 }
 
-/* Кнопки ★/✎ в призраке не нужны — только health-точка. */
-.reorder-ghost--station .station-row__actions .icon-btn {
-  display: none;
-}
-
-.reorder-ghost--station .health-dot {
+.reorder-ghost__foot .health-dot {
   width: 9px;
   height: 9px;
   margin-right: 0;
-  box-shadow: 0 0 10px rgba(52, 211, 153, 0.55);
+}
+
+.reorder-ghost__chip {
+  padding: 1px 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: var(--radius-pill);
 }
 
 /* --------------------------------------------------------------------------
@@ -154,79 +202,111 @@ body.is-reordering {
    -------------------------------------------------------------------------- */
 
 .reorder-ghost--group {
-  overflow: visible;
+  width: clamp(230px, 21vw, 290px);
+}
+
+.reorder-ghost--group .reorder-ghost__card {
+  min-height: 92px;
   padding: 16px 16px 14px;
-  background-color: #120f22;
-  background-image: linear-gradient(150deg, rgba(52, 38, 86, 0.99), rgba(12, 12, 30, 0.99));
-  border: 1px solid rgba(167, 139, 250, 0.6);
-  border-radius: 6px 16px 16px 16px;
+  overflow: visible;
+  background-color: #151027;
+  background-image:
+    linear-gradient(150deg, rgba(167, 139, 250, 0.2), rgba(167, 139, 250, 0.05) 54%, rgba(56, 189, 248, 0.08));
+  border-color: rgba(167, 139, 250, 0.55);
+  border-radius: 8px 18px 18px 18px;
   box-shadow:
-    0 26px 58px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(167, 139, 250, 0.12),
-    0 0 40px rgba(167, 139, 250, 0.24);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(167, 139, 250, 0.28),
+    0 0 36px rgba(167, 139, 250, 0.22);
 }
 
 /* Ярлычок папки. */
-.reorder-ghost--group::before {
+.reorder-ghost--group .reorder-ghost__card::before {
   position: absolute;
   top: -10px;
   left: 14px;
-  width: 46%;
+  width: 45%;
   height: 11px;
   content: "";
-  background: linear-gradient(150deg, rgba(62, 45, 102, 0.97), rgba(38, 27, 66, 0.97));
-  border: 1px solid rgba(167, 139, 250, 0.6);
+  background: linear-gradient(150deg, rgba(167, 139, 250, 0.34), rgba(167, 139, 250, 0.14));
+  border: 1px solid rgba(167, 139, 250, 0.55);
   border-bottom: 0;
   border-radius: 9px 9px 0 0;
 }
 
-.reorder-ghost--group .group-card__head {
-  gap: 6px;
+.reorder-ghost--group .reorder-ghost__emoji {
+  width: 44px;
+  height: 44px;
+  font-size: 1.35rem;
+  background: linear-gradient(150deg, rgba(167, 139, 250, 0.3), rgba(56, 189, 248, 0.14));
 }
 
-.reorder-ghost--group .group-card__chev {
-  display: none;
-}
-
-.reorder-ghost--group .group-card__name {
-  font-size: 0.95rem;
-}
-
-.reorder-ghost--group .group-card__name::before {
-  margin-right: 7px;
-  content: "📁";
-}
-
-.reorder-ghost--group .group-card__count {
-  color: rgba(214, 200, 255, 0.72);
-}
-
-.reorder-ghost--group .group-card__actions,
-.reorder-ghost--group .group-card__stations,
-.reorder-ghost--group .group-card__empty {
-  display: none !important;
+.reorder-ghost--group .reorder-ghost__meta {
+  font-size: 12px;
+  color: rgba(214, 200, 255, 0.75);
 }
 
 /* --------------------------------------------------------------------------
-   Запрещённый drop — «приглушённая» карточка с красноватой штриховкой
+   Плиточный вид: призрак повторяет размер плитки
    -------------------------------------------------------------------------- */
 
-.reorder-ghost--denied {
+.reorder-ghost--tile .reorder-ghost__float {
+  height: 100%;
+}
+
+.reorder-ghost--tile .reorder-ghost__card {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  padding: 12px 13px;
+  border-radius: 14px;
+}
+
+.reorder-ghost--tile .reorder-ghost__emoji {
+  width: 40px;
+  height: 40px;
+  font-size: 1.2rem;
+  border-radius: 11px;
+}
+
+.reorder-ghost--tile .reorder-ghost__body {
+  width: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   Запрещённый drop — приглушённая карточка с красноватой штриховкой
+   -------------------------------------------------------------------------- */
+
+.reorder-ghost--denied .reorder-ghost__card {
+  background-color: #1a1016;
+  background-image:
+    linear-gradient(150deg, rgba(248, 113, 113, 0.14), rgba(12, 16, 28, 0.5) 60%);
   border-color: rgba(248, 113, 113, 0.7);
   box-shadow:
     0 22px 46px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(248, 113, 113, 0.26),
+    0 0 0 1px rgba(248, 113, 113, 0.28),
     0 0 26px rgba(248, 113, 113, 0.18);
-  filter: saturate(0.7);
 }
 
-.reorder-ghost--denied::after {
+.reorder-ghost--denied .reorder-ghost__card::after {
   background:
     repeating-linear-gradient(45deg,
-      rgba(248, 113, 113, 0.11) 0 9px,
+      rgba(248, 113, 113, 0.12) 0 9px,
       rgba(248, 113, 113, 0) 9px 18px);
+  mix-blend-mode: normal;
+}
+
+.reorder-ghost--denied .reorder-ghost__emoji {
+  background: linear-gradient(150deg, rgba(248, 113, 113, 0.22), rgba(248, 113, 113, 0.08));
+}
+
+.reorder-ghost--denied .reorder-ghost__chip {
+  color: var(--danger);
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.3);
 }
 
 /* --------------------------------------------------------------------------
@@ -236,31 +316,45 @@ body.is-reordering {
 .reorder-gap {
   flex: 0 0 auto;
   box-sizing: border-box;
-  background: rgba(56, 189, 248, 0.06);
-  border: 1px dashed rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.07);
+  border: 1.5px dashed rgba(56, 189, 248, 0.5);
   border-radius: 12px;
-  box-shadow: inset 0 0 20px rgba(56, 189, 248, 0.12);
-  animation: reorder-gap-in 0.16s var(--ease-out) both;
+  box-shadow: inset 0 0 24px rgba(56, 189, 248, 0.12);
+  animation: reorder-gap-pulse 1.2s ease-in-out infinite;
 }
 
 .reorder-gap--grid {
   width: 100%;
 }
 
-@keyframes reorder-gap-in {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
+@keyframes reorder-gap-pulse {
+  0%,
+  100% {
+    opacity: 0.6;
   }
-  to {
+  50% {
     opacity: 1;
-    transform: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .reorder-gap {
     animation: none;
+    opacity: 0.85;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Мобильная ширина
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 720px) {
+  .reorder-ghost--station {
+    width: min(300px, 78vw);
+  }
+
+  .reorder-ghost--group {
+    width: min(280px, 74vw);
   }
 }
 
@@ -268,49 +362,76 @@ body.is-reordering {
    Светлая тема
    -------------------------------------------------------------------------- */
 
-html[data-theme="light"] .reorder-ghost--station {
+html[data-theme="light"] .reorder-ghost__card {
   background-color: #ffffff;
-  background-image: linear-gradient(150deg, #ffffff, #eef4fb);
-  border-color: rgba(14, 116, 180, 0.5);
+  background-image:
+    linear-gradient(150deg, rgba(56, 189, 248, 0.16), rgba(56, 189, 248, 0.05) 52%, rgba(167, 139, 250, 0.12));
+  border-color: rgba(14, 116, 180, 0.45);
   box-shadow:
-    0 26px 52px rgba(15, 34, 60, 0.28),
-    0 0 0 1px rgba(14, 116, 180, 0.1),
-    0 0 34px rgba(56, 189, 248, 0.22);
+    0 24px 54px rgba(15, 34, 60, 0.3),
+    0 0 0 1px rgba(14, 116, 180, 0.16),
+    0 0 30px rgba(56, 189, 248, 0.2);
 }
 
-html[data-theme="light"] .reorder-ghost--station .station-row__emoji {
-  background: linear-gradient(145deg, rgba(56, 189, 248, 0.18), rgba(167, 139, 250, 0.14));
+html[data-theme="light"] .reorder-ghost__card::after {
+  background: linear-gradient(115deg,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0.16) 30%,
+    rgba(255, 255, 255, 0) 58%);
+  mix-blend-mode: normal;
 }
 
-html[data-theme="light"] .reorder-ghost--station .station-row__name {
+html[data-theme="light"] .reorder-ghost__name {
   color: var(--text);
 }
 
-html[data-theme="light"] .reorder-ghost--group {
-  background-color: #ffffff;
-  background-image: linear-gradient(150deg, #ffffff, #f1edff);
-  border-color: rgba(109, 74, 196, 0.45);
-  box-shadow:
-    0 26px 52px rgba(15, 34, 60, 0.28),
-    0 0 0 1px rgba(109, 74, 196, 0.1),
-    0 0 34px rgba(139, 92, 246, 0.2);
-}
-
-html[data-theme="light"] .reorder-ghost--group::before {
-  background: linear-gradient(150deg, #ffffff, #ece5ff);
-  border-color: rgba(109, 74, 196, 0.45);
-}
-
-html[data-theme="light"] .reorder-ghost--group .group-card__count {
+html[data-theme="light"] .reorder-ghost__meta {
   color: var(--text-muted);
 }
 
-html[data-theme="light"] .reorder-gap {
-  background: rgba(56, 189, 248, 0.08);
-  border-color: rgba(14, 116, 180, 0.45);
+html[data-theme="light"] .reorder-ghost__emoji {
+  background: linear-gradient(150deg, rgba(56, 189, 248, 0.22), rgba(167, 139, 250, 0.16));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
 }
 
-html[data-theme="light"] .station-row.is-dragging,
-html[data-theme="light"] .group-card.is-dragging {
-  background: rgba(255, 255, 255, 0.55);
+html[data-theme="light"] .reorder-ghost__chip {
+  color: #0b5f86;
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(14, 116, 180, 0.3);
+}
+
+html[data-theme="light"] .reorder-ghost--group .reorder-ghost__card {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(150deg, rgba(167, 139, 250, 0.2), rgba(167, 139, 250, 0.06) 54%, rgba(56, 189, 248, 0.08));
+  border-color: rgba(109, 74, 196, 0.45);
+  box-shadow:
+    0 24px 54px rgba(15, 34, 60, 0.3),
+    0 0 0 1px rgba(109, 74, 196, 0.16),
+    0 0 30px rgba(139, 92, 246, 0.2);
+}
+
+html[data-theme="light"] .reorder-ghost--group .reorder-ghost__card::before {
+  background: linear-gradient(150deg, rgba(167, 139, 250, 0.34), rgba(167, 139, 250, 0.16));
+  border-color: rgba(109, 74, 196, 0.45);
+}
+
+html[data-theme="light"] .reorder-ghost--group .reorder-ghost__meta {
+  color: var(--text-muted);
+}
+
+html[data-theme="light"] .reorder-ghost--denied .reorder-ghost__card {
+  background-color: #fff5f5;
+  background-image:
+    linear-gradient(150deg, rgba(248, 113, 113, 0.14), rgba(255, 255, 255, 0.4) 60%);
+  border-color: rgba(185, 28, 28, 0.5);
+}
+
+html[data-theme="light"] .reorder-ghost__shadow {
+  background: radial-gradient(ellipse at center, rgba(15, 34, 60, 0.35), rgba(15, 34, 60, 0) 72%);
+}
+
+html[data-theme="light"] .reorder-gap {
+  background: rgba(56, 189, 248, 0.09);
+  border-color: rgba(14, 116, 180, 0.45);
 }
