@@ -47,6 +47,10 @@
   const TILT_Z_GAIN = 10;       // градусы на px/мс (rotateZ — поворот сторон)
   const TILT_Z_MAX = 12;        // кламп поворота вокруг Z, градусы
   const TILT_Z_MAX_GROUP = 10;  // то же для «папки»
+  // Инверсия наклона по горизонтали (право ↔ лево): знак вклада X-скорости
+  // в rotateY/rotateZ. +1 — зеркальный наклон (движение вправо доворачивает
+  // карточку как раньше доворачивало влево), −1 — прежнее направление.
+  const TILT_X_SIGN = 1;
   const LIFT_MS = 120;          // подъём 0.94 → 1.0, мс
   const LIFT_FROM = 0.94;
   const PHYS_STEP = 1 / 120;    // подшаг интегратора, с
@@ -614,9 +618,9 @@
       s.velY *= decay;
 
       s.wantTiltX = utils.clamp(-s.velY * TILT_GAIN, -s.tiltMax, s.tiltMax);
-      s.wantTiltY = utils.clamp(-s.velX * TILT_GAIN, -s.tiltMax, s.tiltMax);
+      s.wantTiltY = utils.clamp(TILT_X_SIGN * s.velX * TILT_GAIN, -s.tiltMax, s.tiltMax);
       // Поворот вокруг Z: «стороны карточки разворачиваются» на скорости.
-      s.wantTiltZ = utils.clamp(-s.velX * TILT_Z_GAIN, -s.tiltZMax, s.tiltZMax);
+      s.wantTiltZ = utils.clamp(TILT_X_SIGN * s.velX * TILT_Z_GAIN, -s.tiltZMax, s.tiltZMax);
 
       updateTargetPoint(s);
 
