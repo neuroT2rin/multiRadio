@@ -464,7 +464,7 @@ async function scrollToScene() {
     if (group) {
       const groupTop = group.getBoundingClientRect().top + window.scrollY;
       const target = Math.min(maxScroll, Math.max(0, groupTop - Math.round(window.innerHeight * 0.6)));
-      window.scrollTo(0, target);
+      window.scrollTo({ top: target, behavior: 'instant' });
     } else if (row) {
       row.scrollIntoView({ block: 'center' });
     }
@@ -816,7 +816,7 @@ async function runScenarios() {
       if (!list) return false;
       const top = list.getBoundingClientRect().top + window.scrollY;
       const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      window.scrollTo(0, Math.min(maxScroll, Math.max(0, top - 220)));
+      window.scrollTo({ top: Math.min(maxScroll, Math.max(0, top - 220)), behavior: 'instant' });
       return true;
     })()`);
     await sleep(400);
@@ -1014,7 +1014,7 @@ async function runScenarios() {
     await sleep(500);
     await evaluate(`(() => {
       if (MR.store.clearFilters) MR.store.clearFilters();
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, behavior: 'instant' });
       return true;
     })()`);
     await sleep(300);
@@ -1100,6 +1100,9 @@ async function main() {
         : "страница не загрузилась за 20 с (нет #stations-list .station-row)");
 
     if (!loaded) throw new Error("страница не загрузилась");
+    // В base.css включён smooth scroll: пока страница «доезжает», координаты
+    // карточек уезжают и замеры якоря/цели становятся нестабильными.
+    await evaluate("document.documentElement.style.scrollBehavior = 'auto'; true");
     await sleep(500);
 
     await runScenarios();
