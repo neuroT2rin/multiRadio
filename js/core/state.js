@@ -69,6 +69,7 @@
         miniMode: "wave",
         stationView: "list",
         theme: "dark",
+        panelOpacity: "soft",
         compatMode: false,
         bufferEnabled: true,
         bufferMinutes: config.timemachine.defaultMinutes,
@@ -347,6 +348,9 @@
     const miniMode = config.miniVisualizerModes.indexOf(ui.miniMode) !== -1 ? ui.miniMode : "wave";
     const stationView = config.stationViews.indexOf(ui.stationView) !== -1 ? ui.stationView : "list";
     const theme = config.themes.indexOf(ui.theme) !== -1 ? ui.theme : "dark";
+    const panelOpacity = config.panelOpacities.indexOf(ui.panelOpacity) !== -1
+      ? ui.panelOpacity
+      : "soft";
     const bufferMinutesValue = Number(ui.bufferMinutes);
     const bufferMinutes = config.timemachine.options.indexOf(bufferMinutesValue) !== -1
       ? bufferMinutesValue
@@ -366,6 +370,7 @@
       miniMode: miniMode,
       stationView: stationView,
       theme: theme,
+      panelOpacity: panelOpacity,
       compatMode: Boolean(ui.compatMode),
       bufferEnabled: ui.bufferEnabled !== false,
       bufferMinutes: bufferMinutes,
@@ -434,6 +439,7 @@
         miniMode: state.ui.miniMode,
         stationView: state.ui.stationView,
         theme: state.ui.theme,
+        panelOpacity: state.ui.panelOpacity,
         compatMode: state.ui.compatMode,
         bufferEnabled: state.ui.bufferEnabled,
         bufferMinutes: state.ui.bufferMinutes,
@@ -1131,6 +1137,15 @@
     return theme;
   }
 
+  /** Уровень прозрачности панелей: solid | soft | glass. */
+  function setPanelOpacity(value) {
+    if (config.panelOpacities.indexOf(value) === -1) return state.ui.panelOpacity;
+    state.ui = Object.assign({}, state.ui, { panelOpacity: value });
+    emit("ui");
+    save();
+    return value;
+  }
+
   function setCompatMode(enabled) {
     state.ui = Object.assign({}, state.ui, { compatMode: Boolean(enabled) });
     emit("ui");
@@ -1401,6 +1416,7 @@
     setMiniMode: setMiniMode,
     setStationView: setStationView,
     setTheme: setTheme,
+    setPanelOpacity: setPanelOpacity,
     setCompatMode: setCompatMode,
     setBufferEnabled: setBufferEnabled,
     setBufferMinutes: setBufferMinutes,
