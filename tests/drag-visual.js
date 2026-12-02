@@ -354,6 +354,29 @@ async function measureGhost() {
   })()`);
 }
 
+/**
+ * Ждёт, пока призрак визуально остановится: позицию доводит пружина, и
+ * фиксированная пауза на быстрой машине иногда застаёт карточку в пути
+ * (ложный fail проверки якоря). Возвращает последний замер.
+ */
+async function waitGhostSettled(timeoutMs) {
+  const started = Date.now();
+  let previous = await measureGhost();
+  if (!previous) return null;
+  await sleep(80);
+  while (Date.now() - started < (timeoutMs || 1500)) {
+    const current = await measureGhost();
+    if (!current) return null;
+    if (Math.abs(current.left - previous.left) < 0.3 &&
+        Math.abs(current.top - previous.top) < 0.3) {
+      return current;
+    }
+    previous = current;
+    await sleep(80);
+  }
+  return previous;
+}
+
 function anchorOffsets(ghost, cursorX, cursorY, fractionX, fractionY) {
   if (!ghost) return { dx: Infinity, dy: Infinity, distance: Infinity };
   const dx = ghost.left + fractionX * ghost.width - cursorX;
@@ -544,7 +567,7 @@ async function runScenarios() {
     firstDrag.cursorY = cursorY;
 
     await sleep(350);
-    const rest = await measureGhost();
+    const rest = await waitGhostSettled(1500);
     firstDrag.ghost = rest;
 
     const offsets = anchorOffsets(rest, cursorX, cursorY, point.fractionX, point.fractionY);
@@ -602,12 +625,12 @@ async function runScenarios() {
         : ".reorder-ghost не найден во время движения");
 
     await sleep(400);
-    const rest = await measureGhost();
+    const rest = await waitGhostSettled(1500);
     const settled = anchorOffsets(rest, cursorX, cursorY, point.fractionX, point.fractionY);
     check("возврат после остановки",
       Boolean(rest) && settled.distance < 6,
       rest
-        ? "отклонение после паузы 400 мс: " + format(settled.distance) + " px (dx=" +
+        ? "отклонение после остановки: " + format(settled.distance) + " px (dx=" +
           format(settled.dx) + ", dy=" + format(settled.dy) + "); нужно < 6 px"
         : ".reorder-ghost исчез после паузы");
 
