@@ -345,7 +345,7 @@
     if (!wasEditing) {
       // Новая станция должна быть видна, даже если включён фильтр.
       store.setView("stations");
-      store.setFilters({ favoritesOnly: false, groupId: null, query: "" });
+      store.setFilters({ favoritesOnly: false, workingOnly: false, groupId: null, query: "" });
       highlightCreatedStation(station.id);
       return;
     }
