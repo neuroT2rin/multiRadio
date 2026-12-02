@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.8.1** · обновлено: 2026-12-02
+> Версия проекта: **2.8.2** · обновлено: 2026-12-02
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -220,7 +220,7 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | `css/components.css` | Кнопки, бейджи, формы, модалки, тосты, группы, настройки | `.btn`, `.badge`, `.modal`, `.toast`, `.group-card` |
 | `css/player.css` | Плеер, вкладки, станции, EQ, мини-визуализатор, подсказка громкости | `.player-card`, `.station-row`, `.eq-band`, `.volume-wheel-hint` |
 | `css/visualizer.css` | Фоновая визуализация и режим визуализации | `.bg-visualizer`, `body.is-viz-mode` |
-| `css/panels.css` | Три уровня прозрачности панелей (`.card`) | `html[data-panels]`, `--panel-bg-a/b`, `--panel-blur` |
+| `css/panels.css` | Три уровня прозрачности панелей и общая кромка (карточки, модалки, меню, тосты); меню и модалки берут уровень на шаг плотнее режима | `html[data-panels]`, `--lvl-<уровень>-*` → `--panel-*`/`--sheet-*`/`--menu-*`, `--edge`, `--rim` |
 | `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle` |
 | `css/repair.css` | Окно «Корректировка станции» | `.repair-list`, `.repair-item`, `.repair-status` |
 | `css/reorder.css` | Призрак перетаскивания (карточка/папка) и щель | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering` |
@@ -536,7 +536,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Импорт | `.import-drop`, `.is-dragover` |
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]` |
 | Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]` |
-| Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-border` |
+| Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--lvl-<уровень>-*` → `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-filter`, `--sheet-*`, `--menu-*`, `--edge`/`--rim` |
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]` |
 | Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__name/__meta/__foot/__chip`, `.reorder-gap`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied` |
@@ -557,23 +557,36 @@ document.querySelector("#stations-list").appendChild(row);
 иначе он останется тёмным. Canvas в светлой теме инвертируется фильтром.
 
 **Прозрачность панелей и кромка.** Всё в `css/panels.css`, состояние — `ui.panelOpacity`
-(`html[data-panels]`). Два независимых слоя:
+(`html[data-panels]`). Три независимых слоя:
 
 1. **Кромка одинакова во всех режимах**: радиус 24px у `.card` и модалок, 20px у
    меню, 16px у тостов; волосяная рамка `--edge` (white 7.5% / в светлой теме
    8% тёмного), верхний внутренний блик `--rim` через `box-shadow: inset 0 1px 0`
    и мягкая рассеянная тень без цветного ореола. Цветная неоновая линия
-   `.card::before` отключена — не возвращай.
-2. **Режимы** (`--panel-*` для карточек, `--sheet-*` для модалок, `--menu-*` для
-   меню и тостов): `solid` — плотные 0.985/0.995 без размытия; `soft` — 0.74/0.8
-   + `blur(18px)`; `glass` — почти без матовости и цвета: белая плёнка 6% → 2%,
-   `blur(36px) saturate(175%) brightness(0.7)` (фон темнеет вместо плотной
-   заливки), усиленная кромка `--edge` 14%.
+   `.card::before` отключена — не возвращай. У прозрачных режимов кромка
+   усилена: `soft` — 14%, `glass` — 17% (в светлой теме — тёмная рамка).
+2. **Три уровня** заданы один раз переменными `--lvl-<уровень>-*`
+   (`solid` / `soft` / `glass`, `panel`/`sheet`/`menu` + `filter`; отдельный блок
+   для светлой темы), а режим только раскладывает их по поверхностям
+   (`--panel-*`, `--sheet-*`, `--menu-*`):
+   - `solid` — плотные 0.985/0.995 без размытия;
+   - `soft` — **прежнее «стекло»**: белая плёнка 6% → 2% тёмного,
+     `blur(36px) saturate(175%) brightness(0.7)` (фон темнеет вместо плотной
+     заливки), панель заметно просвечивает;
+   - `glass` — **новый, ещё менее матовый** уровень: плёнка 2.5% → 7.5%
+     затемнения, `blur(22px) saturate(190%) brightness(0.6)` — фон виден чётче,
+     чем у `soft`, контраст держат затемнение и `text-shadow`.
 
-Меню и модалки сознательно плотнее карточек (`--menu-*` ≥ 0.9, `--sheet-*` ≥ 0.8
-для glass): в них мелкие элементы управления, и текст страницы не должен
-«просвечивать» сквозь пункты. Не опускай `--panel-bg-*` ниже ~0.04 и не убирай
-`text-shadow` у glass: на светлом спектре текст иначе теряет контраст.
+3. **Меню, тосты и модалки не имеют своих значений**: они берут уровень на шаг
+   плотнее текущего режима — `solid → solid`, `soft → solid`, `glass → soft`
+   (`--menu-*`/`--sheet-*` ссылаются на `--lvl-*` соседа). Поэтому выпадающее
+   меню никогда не бывает прозрачнее панели, над которой открылось. Не задавай
+   меню и модалкам собственную альфу — именно так возникал баг «меню прозрачнее
+   панели».
+
+Не убирай `text-shadow` у `soft`/`glass` (и `--text-muted/--text-dim` в светлой
+теме): на светлом спектре текст иначе теряет контраст. На экранах ≤720px
+`--panel-blur` уменьшается (24px у `soft`, 18px у `glass`), меню/модалки — 26px.
 
 **Адаптив:** 1080px — мобильное меню; 980px — одна колонка; 720px — компактный
 плеер; 520px — скрыт сетевой бейдж.
@@ -783,7 +796,7 @@ VPN точно определить нельзя — не обещать это�
 | Настройки, export/import | `ui/settings.js`, `state.js::exportData/importData` | те же + `modal-settings`/`modal-import`/`components.css` | экспорт→импорт, v1-файл, замена, слияние, drop файла в любое место окна, буфер, автопроверка |
 | Автопроверка станций | `services/health.js` (метки, триггеры), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js` | `tests/autocheck.test.js`, добавить/изменить станцию → проверяется только она, reload |
 | Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы |
-| Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter`, светлая тема, reload |
+| Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
 | Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` | те же | плитка 3×2, сегменты, клавиатура, 390px drawer |
 | Производительный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное, reload |
 | «Только рабочие» | `state.js` (`isStationWorking`, `getVisibleStations`), `ui/stations.js` | те же | живая станция видна, мёртвая/непроверенная скрыта, обновление во время проверки |
@@ -1000,11 +1013,13 @@ VPN точно определить нельзя — не обещать это�
   раздутый JSON не должен завешивать интерфейс. Не убирай эти проверки.
 - Панельная прозрачность — атрибут `html[data-panels]` из `ui/panels.js`;
   `ui.panelOpacity` — единственный источник истины. Не хардкодь альфу панелей
-  в новых компонентах: для карточек есть `--panel-bg-*`/`--panel-blur`,
-  для модалок — `--sheet-*`, для меню и тостов — `--menu-*`, кромка —
-  `--edge`/`--rim`. Новый «панельный» компонент должен получить кромку тем же
-  способом (`border: 1px solid var(--edge)` + `inset 0 1px 0 var(--rim)`),
-  иначе он выпадет из общей стилистики.
+  в новых компонентах: плотность берётся из уровней `--lvl-<уровень>-*`
+  (карточки — `--panel-*`, модалки — `--sheet-*`, меню и тосты — `--menu-*`,
+  кромка — `--edge`/`--rim`). Меню и модалки **не получают своих значений**:
+  это всегда уровень на шаг плотнее режима (`soft → solid`, `glass → soft`),
+  иначе меню снова окажется прозрачнее панели. Новый «панельный» компонент
+  должен получить кромку тем же способом (`border: 1px solid var(--edge)` +
+  `inset 0 1px 0 var(--rim)`), иначе он выпадет из общей стилистики.
 - «Фоновая визуализация» — **первая** строка меню «Вид», без заголовка «Фон»:
   не переставляй её вниз при добавлении новых секций и не возвращай подпись.
 

@@ -1,21 +1,87 @@
 /* ==========================================================================
    panels.css — поверхности приложения.
 
-   Здесь два независимых слоя:
+   1. Кромка: волосяная рамка, верхний внутренний блик и мягкая тень —
+      как у панелей в свежих версиях Telegram для iOS.
+   2. Три уровня «матовости» (`html[data-panels]`, ставит ui/panels.js):
+        solid  — плотные панели, без размытия;
+        soft   — заметно просвечивают цветом фона (прежнее «стекло»);
+        glass  — чистое стекло: подложки почти нет, читаемость держат
+                 размытие, затемнение фона и тень под текстом.
+   3. У каждого уровня свой полный набор поверхностей. Меню, тосты и модалки
+      не выдумывают плотность: они берут уровень на шаг плотнее текущего
+      режима (solid → solid, soft → solid, glass → soft). Поэтому выпадающее
+      меню не бывает прозрачнее панели, над которой открылось.
 
-   1. Кромка (одинаковая во всех режимах): волосяная рамка, тонкий верхний
-      блик внутри и мягкая рассеянная тень — как у панелей в свежих версиях
-      Telegram для iOS: без цветных обводок и «неонового» свечения.
-   2. Три уровня прозрачности (`html[data-panels]`, ставит ui/panels.js):
-      solid — плотные панели, soft — прежняя полупрозрачность, glass — почти
-      без матовости и без цветного налёта, только размытие и лёгкое затемнение.
-
-   Файл подключается после components.css/layout.css, поэтому его правила с
-   html[data-panels] перебивают базовые .card/.modal__panel/.nav-menu/.toast.
+   Уровни задаются переменными `--lvl-<уровень>-*`, режим лишь раскладывает
+   их по поверхностям: `--panel-*` (карточки), `--menu-*` (меню, тосты),
+   `--sheet-*` (модалки).
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
-   Кромка, радиусы и тени — общие для всех режимов
+   Уровни: тёмная тема (по умолчанию)
+   -------------------------------------------------------------------------- */
+
+html {
+  /* Плотные: почти непрозрачная подложка, без размытия. */
+  --lvl-solid-panel-a: rgba(17, 27, 45, 0.985);
+  --lvl-solid-panel-b: rgba(10, 17, 30, 0.995);
+  --lvl-solid-panel-blur: 0px;
+  --lvl-solid-filter: saturate(100%);
+  --lvl-solid-sheet-a: rgba(19, 30, 50, 0.99);
+  --lvl-solid-sheet-b: rgba(11, 19, 33, 1);
+  --lvl-solid-menu-a: rgba(15, 23, 38, 0.99);
+  --lvl-solid-menu-b: rgba(10, 15, 26, 1);
+
+  /* Полупрозрачные: цвет фона просвечивает, размытие среднее. */
+  --lvl-soft-panel-a: rgba(255, 255, 255, 0.06);
+  --lvl-soft-panel-b: rgba(0, 0, 0, 0.14);
+  --lvl-soft-panel-blur: 36px;
+  --lvl-soft-filter: saturate(175%) brightness(0.7);
+  --lvl-soft-sheet-a: rgba(14, 20, 32, 0.82);
+  --lvl-soft-sheet-b: rgba(8, 12, 20, 0.86);
+  --lvl-soft-sheet-blur: 40px;
+  --lvl-soft-menu-a: rgba(13, 19, 31, 0.9);
+  --lvl-soft-menu-b: rgba(8, 12, 20, 0.93);
+  --lvl-soft-menu-blur: 40px;
+
+  /* Стекло: на волосок прозрачнее «полупрозрачных», фон глубже и чище. */
+  --lvl-glass-panel-a: rgba(255, 255, 255, 0.025);
+  --lvl-glass-panel-b: rgba(0, 0, 0, 0.075);
+  --lvl-glass-panel-blur: 22px;
+  --lvl-glass-filter: saturate(190%) brightness(0.6);
+}
+
+/* Уровни: светлая тема */
+html[data-theme="light"] {
+  --lvl-solid-panel-a: rgba(255, 255, 255, 0.985);
+  --lvl-solid-panel-b: rgba(247, 250, 255, 0.995);
+  --lvl-solid-panel-blur: 0px;
+  --lvl-solid-filter: saturate(100%);
+  --lvl-solid-sheet-a: rgba(255, 255, 255, 0.99);
+  --lvl-solid-sheet-b: rgba(246, 250, 255, 1);
+  --lvl-solid-menu-a: rgba(255, 255, 255, 0.99);
+  --lvl-solid-menu-b: rgba(248, 251, 255, 1);
+
+  --lvl-soft-panel-a: rgba(255, 255, 255, 0.34);
+  --lvl-soft-panel-b: rgba(255, 255, 255, 0.18);
+  --lvl-soft-panel-blur: 36px;
+  --lvl-soft-filter: saturate(140%) brightness(1.06);
+  --lvl-soft-sheet-a: rgba(255, 255, 255, 0.8);
+  --lvl-soft-sheet-b: rgba(244, 249, 255, 0.78);
+  --lvl-soft-sheet-blur: 40px;
+  --lvl-soft-menu-a: rgba(255, 255, 255, 0.9);
+  --lvl-soft-menu-b: rgba(246, 250, 255, 0.89);
+  --lvl-soft-menu-blur: 40px;
+
+  --lvl-glass-panel-a: rgba(255, 255, 255, 0.2);
+  --lvl-glass-panel-b: rgba(255, 255, 255, 0.1);
+  --lvl-glass-panel-blur: 22px;
+  --lvl-glass-filter: saturate(160%) brightness(1.04);
+}
+
+/* --------------------------------------------------------------------------
+   Кромка, радиусы и тени
    -------------------------------------------------------------------------- */
 
 html[data-panels] {
@@ -24,10 +90,8 @@ html[data-panels] {
   --menu-radius: 20px;
   --toast-radius: 16px;
 
-  /* Волосяная рамка: чуть светлее фона, без цветного оттенка. */
   --edge: rgba(255, 255, 255, 0.075);
   --edge-strong: rgba(255, 255, 255, 0.11);
-  /* Верхний внутренний блик — он и даёт «стеклянную» кромку. */
   --rim: rgba(255, 255, 255, 0.055);
   --rim-strong: rgba(255, 255, 255, 0.085);
 
@@ -60,101 +124,68 @@ html[data-theme="light"][data-panels] {
 }
 
 /* --------------------------------------------------------------------------
-   Режимы: тёмная тема
+   Раскладка уровней по режимам
    -------------------------------------------------------------------------- */
 
-/* Плотные: почти непрозрачная подложка, без размытия — максимум контраста. */
+/* Плотные: всё одного уровня. */
 html[data-panels="solid"] {
-  --panel-bg-a: rgba(17, 27, 45, 0.985);
-  --panel-bg-b: rgba(10, 17, 30, 0.995);
-  --panel-blur: 0px;
-  --panel-filter: saturate(100%);
-  --sheet-bg-a: rgba(19, 30, 50, 0.99);
-  --sheet-bg-b: rgba(11, 19, 33, 1);
-  --sheet-blur: 0px;
-  --menu-bg-a: rgba(15, 23, 38, 0.99);
-  --menu-bg-b: rgba(10, 15, 26, 1);
-  --menu-blur: 0px;
+  --panel-bg-a: var(--lvl-solid-panel-a);
+  --panel-bg-b: var(--lvl-solid-panel-b);
+  --panel-blur: var(--lvl-solid-panel-blur);
+  --panel-filter: var(--lvl-solid-filter);
+  --sheet-bg-a: var(--lvl-solid-sheet-a);
+  --sheet-bg-b: var(--lvl-solid-sheet-b);
+  --sheet-blur: var(--lvl-solid-panel-blur);
+  --menu-bg-a: var(--lvl-solid-menu-a);
+  --menu-bg-b: var(--lvl-solid-menu-b);
+  --menu-blur: var(--lvl-solid-panel-blur);
 }
 
-/* Полупрозрачные: фоновая визуализация умеренно просвечивает. */
+/* Полупрозрачные: карточки просвечивают, меню и модалки — на шаг плотнее. */
 html[data-panels="soft"] {
-  --panel-bg-a: rgba(17, 28, 46, 0.74);
-  --panel-bg-b: rgba(9, 16, 28, 0.8);
-  --panel-blur: 18px;
-  --panel-filter: saturate(125%);
-  --sheet-bg-a: rgba(18, 29, 50, 0.92);
-  --sheet-bg-b: rgba(11, 18, 32, 0.95);
-  --sheet-blur: 22px;
-  --menu-bg-a: rgba(15, 23, 38, 0.95);
-  --menu-bg-b: rgba(10, 16, 28, 0.96);
-  --menu-blur: 26px;
-}
+  --panel-bg-a: var(--lvl-soft-panel-a);
+  --panel-bg-b: var(--lvl-soft-panel-b);
+  --panel-blur: var(--lvl-soft-panel-blur);
+  --panel-filter: var(--lvl-soft-filter);
+  --sheet-bg-a: var(--lvl-solid-sheet-a);
+  --sheet-bg-b: var(--lvl-solid-sheet-b);
+  --sheet-blur: var(--lvl-solid-panel-blur);
+  --menu-bg-a: var(--lvl-solid-menu-a);
+  --menu-bg-b: var(--lvl-solid-menu-b);
+  --menu-blur: var(--lvl-solid-panel-blur);
 
-/*
-   Стекло: подложки почти без цвета и без «молочной» плёнки. Прозрачность даёт
-   размытие и лёгкое затемнение фона (brightness), а не заливка. Меню и модалки
-   чуть плотнее карточек: в них мелкие элементы управления, им нужен контраст.
-*/
-html[data-panels="glass"] {
-  --panel-bg-a: rgba(255, 255, 255, 0.06);
-  --panel-bg-b: rgba(0, 0, 0, 0.14);
-  --panel-blur: 36px;
-  --panel-filter: saturate(175%) brightness(0.7);
-  --sheet-bg-a: rgba(14, 20, 32, 0.82);
-  --sheet-bg-b: rgba(8, 12, 20, 0.86);
-  --sheet-blur: 40px;
-  /* Меню и тосты без затемняющей подложки: им нужна плотнее база, иначе
-     текст страницы «просвечивает» сквозь пункты. */
-  --menu-bg-a: rgba(13, 19, 31, 0.9);
-  --menu-bg-b: rgba(8, 12, 20, 0.93);
-  --menu-blur: 40px;
-  /* У стекла кромка заметнее: она и «держит» форму панели. */
+  /* У просвечивающих панелей кромка заметнее: она держит форму. */
   --edge: rgba(255, 255, 255, 0.14);
   --edge-strong: rgba(255, 255, 255, 0.17);
   --rim: rgba(255, 255, 255, 0.1);
   --rim-strong: rgba(255, 255, 255, 0.13);
 }
 
-/* --------------------------------------------------------------------------
-   Режимы: светлая тема
-   -------------------------------------------------------------------------- */
+/* Стекло: карточки чище, меню и модалки — уровень «полупрозрачных». */
+html[data-panels="glass"] {
+  --panel-bg-a: var(--lvl-glass-panel-a);
+  --panel-bg-b: var(--lvl-glass-panel-b);
+  --panel-blur: var(--lvl-glass-panel-blur);
+  --panel-filter: var(--lvl-glass-filter);
+  --sheet-bg-a: var(--lvl-soft-sheet-a);
+  --sheet-bg-b: var(--lvl-soft-sheet-b);
+  --sheet-blur: var(--lvl-soft-sheet-blur);
+  --menu-bg-a: var(--lvl-soft-menu-a);
+  --menu-bg-b: var(--lvl-soft-menu-b);
+  --menu-blur: var(--lvl-soft-menu-blur);
 
-html[data-theme="light"][data-panels="solid"] {
-  --panel-bg-a: rgba(255, 255, 255, 0.985);
-  --panel-bg-b: rgba(247, 250, 255, 0.995);
-  --panel-blur: 0px;
-  --sheet-bg-a: rgba(255, 255, 255, 0.99);
-  --sheet-bg-b: rgba(246, 250, 255, 1);
-  --sheet-blur: 0px;
-  --menu-bg-a: rgba(255, 255, 255, 0.99);
-  --menu-bg-b: rgba(248, 251, 255, 1);
-  --menu-blur: 0px;
+  --edge: rgba(255, 255, 255, 0.17);
+  --edge-strong: rgba(255, 255, 255, 0.2);
+  --rim: rgba(255, 255, 255, 0.12);
+  --rim-strong: rgba(255, 255, 255, 0.15);
 }
 
-html[data-theme="light"][data-panels="soft"] {
-  --panel-bg-a: rgba(255, 255, 255, 0.9);
-  --panel-bg-b: rgba(246, 250, 255, 0.94);
-  --panel-blur: 18px;
-  --sheet-bg-a: rgba(255, 255, 255, 0.95);
-  --sheet-bg-b: rgba(246, 250, 255, 0.97);
-  --sheet-blur: 22px;
-  --menu-bg-a: rgba(255, 255, 255, 0.94);
-  --menu-bg-b: rgba(247, 250, 255, 0.96);
-  --menu-blur: 26px;
-}
-
+html[data-theme="light"][data-panels="soft"],
 html[data-theme="light"][data-panels="glass"] {
-  --panel-bg-a: rgba(255, 255, 255, 0.34);
-  --panel-bg-b: rgba(255, 255, 255, 0.18);
-  --panel-blur: 36px;
-  --panel-filter: saturate(140%) brightness(1.06);
-  --sheet-bg-a: rgba(255, 255, 255, 0.8);
-  --sheet-bg-b: rgba(244, 249, 255, 0.78);
-  --sheet-blur: 40px;
-  --menu-bg-a: rgba(255, 255, 255, 0.9);
-  --menu-bg-b: rgba(246, 250, 255, 0.89);
-  --menu-blur: 40px;
+  --edge: rgba(16, 28, 46, 0.14);
+  --edge-strong: rgba(16, 28, 46, 0.18);
+  --rim: rgba(255, 255, 255, 0.95);
+  --rim-strong: rgba(255, 255, 255, 0.98);
 }
 
 /* --------------------------------------------------------------------------
@@ -179,14 +210,20 @@ html[data-panels] .card::before {
   content: none;
 }
 
-/* На стекле контраст держит мягкая тень под текстом, а не плотная подложка. */
+/* На прозрачных панелях контраст держит тень под текстом, а не подложка. */
+html[data-panels="soft"] .card,
 html[data-panels="glass"] .card {
   text-shadow: 0 1px 2px rgba(2, 6, 16, 0.45);
 }
 
+html[data-theme="light"][data-panels="soft"] .card,
 html[data-theme="light"][data-panels="glass"] .card {
   text-shadow: 0 1px 1px rgba(255, 255, 255, 0.6);
-  /* На светлом стекле приглушённый текст иначе «тонет» в фоне. */
+}
+
+/* На светлом стекле приглушённый текст иначе «тонет» в фоне. */
+html[data-theme="light"][data-panels="soft"] .card,
+html[data-theme="light"][data-panels="glass"] .card {
   --text-muted: #3f5069;
   --text-dim: #556881;
 }
@@ -204,10 +241,12 @@ html[data-panels] .modal__panel {
   backdrop-filter: blur(var(--sheet-blur)) var(--panel-filter);
 }
 
+html[data-panels="soft"] .modal__panel,
 html[data-panels="glass"] .modal__panel {
-  text-shadow: 0 1px 2px rgba(2, 6, 16, 0.4);
+  text-shadow: 0 1px 2px rgba(2, 6, 16, 0.35);
 }
 
+html[data-theme="light"][data-panels="soft"] .modal__panel,
 html[data-theme="light"][data-panels="glass"] .modal__panel {
   text-shadow: none;
 }
@@ -228,7 +267,7 @@ html[data-theme="light"][data-panels="glass"] .modal__panel {
 }
 
 /* --------------------------------------------------------------------------
-   Тосты
+   Тосты — та же плотность, что у меню
    -------------------------------------------------------------------------- */
 
 html[data-panels] .toast {
@@ -246,12 +285,19 @@ html[data-panels] .toast--error { border-left-color: var(--danger); }
 html[data-panels] .toast--warning { border-left-color: var(--warning); }
 html[data-panels] .toast--info { border-left-color: var(--accent); }
 
-/* На узких экранах тяжёлый blur дороже: уменьшаем радиус, вид остаётся стеклянным. */
+/* --------------------------------------------------------------------------
+   Узкие экраны: тяжёлый blur дороже, уменьшаем радиус
+   -------------------------------------------------------------------------- */
+
 @media (max-width: 720px) {
+  html[data-panels="soft"] {
+    --panel-blur: 24px;
+  }
+
   html[data-panels="glass"] {
-    --panel-blur: 22px;
-    --sheet-blur: 24px;
-    --menu-blur: 24px;
+    --panel-blur: 18px;
+    --sheet-blur: 26px;
+    --menu-blur: 26px;
   }
 }
 
