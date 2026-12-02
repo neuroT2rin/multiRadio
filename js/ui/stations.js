@@ -44,6 +44,16 @@
     scheduleRender();
   }
 
+  /**
+   * Конец жеста перетаскивания. События стора пришли, пока MR.reorder был
+   * занят, поэтому дорисовываем и список станций, и карточки групп
+   * (счётчики станций в них).
+   */
+  function finishDrag() {
+    flushDeferredRender();
+    if (MR.groupsUI && MR.groupsUI.flushDeferredRender) MR.groupsUI.flushDeferredRender();
+  }
+
   function applyViewMode() {
     const isGrid = store.state.ui.stationView === "grid";
     [list, favoritesList].forEach(function (node) {
@@ -296,6 +306,44 @@
     });
   }
 
+  /* ------------------------------------------------------------------------
+     Перетаскивание станции на карточку группы (перенос между группами)
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Hit-test, подсветку цели и подавление перестановки порядка делает
+   * MR.reorder; здесь только решение «можно ли бросить в эту группу».
+   */
+  function allowGroupDrop(sourceId, groupId) {
+    if (!sourceId || !groupId) return false;
+    // В производительном режиме (и при скрытых группах) карточек групп нет.
+    if (store.state.ui && store.state.ui.perfMode) return false;
+    if (!store.findStation(sourceId)) return false;
+    return Boolean(store.getGroup(groupId));
+  }
+
+  function onGroupDrop(sourceId, groupId) {
+    const station = store.findStation(sourceId);
+    const group = store.getGroup(groupId);
+    if (!station || !group) return false;
+
+    const current = store.getGroupOfStation(sourceId);
+    if (current && current.id === group.id) {
+      MR.toast.info("Станция уже в этой группе.", { timeout: 2400 });
+      return false;
+    }
+
+    // Стор сам убирает станцию из прежней группы и добавляет в конец целевой.
+    if (!store.assignStationToGroup(sourceId, group.id)) return false;
+
+    // Списки перерисуются по событиям groups/stations (после жеста).
+    MR.toast.success(
+      "Станция «" + station.name + "» теперь в группе «" + group.name + "».",
+      { timeout: 2600 }
+    );
+    return true;
+  }
+
   /** Перетаскивание: станции внутри выбранной группы или избранного. */
   function attachReorder() {
     if (!MR.reorder) return;
@@ -303,8 +351,10 @@
     MR.reorder.attach(list, {
       kind: "station",
       allowDrop: function () { return Boolean(store.state.filters.groupId); },
+      allowGroupDrop: allowGroupDrop,
+      onGroupDrop: onGroupDrop,
       scrollContainer: list,
-      onDragEnd: flushDeferredRender,
+      onDragEnd: finishDrag,
       onDrop: function (sourceId, targetId, place) {
         const groupId = store.state.filters.groupId;
         if (!groupId) return false;
@@ -321,8 +371,10 @@
     if (favoritesList) {
       MR.reorder.attach(favoritesList, {
         kind: "station",
+        allowGroupDrop: allowGroupDrop,
+        onGroupDrop: onGroupDrop,
         scrollContainer: favoritesList,
-        onDragEnd: flushDeferredRender,
+        onDragEnd: finishDrag,
         onDrop: function (sourceId, targetId, place) {
           return store.moveFavorite(sourceId, targetId, place);
         },

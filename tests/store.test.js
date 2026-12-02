@@ -269,6 +269,65 @@ test("станция переезжает между группами без д�
   assert.deepStrictEqual(store.getGroup(b.id).stationIds, ["drone-zone", "groove-salad"]);
 });
 
+test("перенос станции в другую группу убирает её из прежней и шлёт события", () => {
+  reset();
+  const morning = store.addGroup({ name: "Утро", stationIds: ["fip", "dfm"] }).group;
+  const evening = store.addGroup({ name: "Вечер", stationIds: [] }).group;
+
+  let groupsEvents = 0;
+  let stationsEvents = 0;
+  const offGroups = store.on("groups", () => { groupsEvents += 1; });
+  const offStations = store.on("stations", () => { stationsEvents += 1; });
+
+  assert.strictEqual(store.assignStationToGroup("fip", evening.id), true);
+  offGroups();
+  offStations();
+
+  assert.deepStrictEqual(store.getGroup(morning.id).stationIds, ["dfm"]);
+  assert.deepStrictEqual(store.getGroup(evening.id).stationIds, ["fip"]);
+  assert.strictEqual(store.getGroupOfStation("fip").id, evening.id);
+  assert.ok(groupsEvents >= 1, "событие groups не пришло");
+  assert.ok(stationsEvents >= 1, "событие stations не пришло");
+
+  // В фильтре прежней группы станции больше нет — это ожидаемое поведение.
+  store.setFilters({ groupId: morning.id });
+  assert.deepStrictEqual(store.getVisibleStations().map((s) => s.id), ["dfm"]);
+});
+
+test("после серии переносов станция остаётся ровно в одной группе", () => {
+  reset();
+  const a = store.addGroup({ name: "A", stationIds: ["groove-salad"] }).group;
+  const b = store.addGroup({ name: "B" }).group;
+  const c = store.addGroup({ name: "C" }).group;
+
+  assert.strictEqual(store.assignStationToGroup("groove-salad", b.id), true);
+  assert.strictEqual(store.assignStationToGroup("groove-salad", c.id), true);
+
+  const holders = store.state.groups.filter((group) => group.stationIds.includes("groove-salad"));
+  assert.strictEqual(holders.length, 1);
+  assert.strictEqual(holders[0].id, c.id);
+  assert.deepStrictEqual(store.getGroup(a.id).stationIds, []);
+  assert.deepStrictEqual(store.getGroup(b.id).stationIds, []);
+  assert.deepStrictEqual(store.getGroup(c.id).stationIds, ["groove-salad"]);
+});
+
+test("перенос в группу ставит станцию в конец и сохраняется в снимке", () => {
+  reset();
+  const group = store.addGroup({ name: "Эфир", stationIds: ["fip", "dfm"] }).group;
+
+  assert.strictEqual(store.assignStationToGroup("groove-salad", group.id), true);
+  assert.deepStrictEqual(store.getGroup(group.id).stationIds, ["fip", "dfm", "groove-salad"]);
+
+  // Неизвестная группа — отказ без побочных эффектов (UI такой дроп не начнёт).
+  assert.strictEqual(store.assignStationToGroup("dfm", "nope"), false);
+  assert.deepStrictEqual(store.getGroup(group.id).stationIds, ["fip", "dfm", "groove-salad"]);
+
+  store.saveNow();
+  const saved = MR.storage.get(MR.config.storageKey, null);
+  const savedGroup = saved.groups.find((item) => item.id === group.id);
+  assert.deepStrictEqual(savedGroup.stationIds, ["fip", "dfm", "groove-salad"]);
+});
+
 test("редактирование группы переименовывает и меняет состав", () => {
   reset();
   const group = store.addGroup({ name: "Утро", stationIds: ["groove-salad", "fip"] }).group;
