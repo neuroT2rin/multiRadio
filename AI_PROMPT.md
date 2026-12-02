@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.8.4** · обновлено: 2026-12-02
+> Версия проекта: **2.9.0** · обновлено: 2026-12-02
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -59,8 +59,11 @@ MultiRadio — одностраничное интернет-радио **без
   показывает лишь станции, у которых есть живой источник, и обновляется
   прямо во время проверки.
 - Перетаскивание станций и групп: удержание мыши/пальца «поднимает» плашку,
-  за указателем летит 3D-карточка станции или «папка» группы. Порядок
-  сохраняется: избранное, станции внутри группы, порядок групп.
+  карточка цепляется за точку захвата (за что потянул — за то и держишь),
+  летит за указателем с пружинной инерцией и доворачивается на скорости.
+  Порядок сохраняется: избранное, станции внутри группы, порядок групп.
+  Станцию можно бросить на карточку группы — она перейдёт в неё, а из
+  прежней группы уйдёт.
 - Корректировка станции: в форме редактирования кнопка «Найти потоки» ищет
   ту же станцию по всем каталогам и по согласию добавляет найденные потоки
   в список источников.
@@ -193,9 +196,9 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки | `init`, `closeAll` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки, `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, `Space` | `init`, `render` |
-| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка | `init`, `render` |
-| `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп | `init`, `render`, `openEditor(groupId)` |
-| `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): призрак-карточка/папка, щель, автопрокрутка, клавиатура | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
+| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы | `init`, `render` |
+| `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
+| `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): привязка к точке захвата, компактная 3D-карточка/«папка», пружинная физика с инерцией, щель, автопрокрутка, клавиатура, drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
 | `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
@@ -223,7 +226,7 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | `css/panels.css` | Три уровня прозрачности панелей и общая кромка (карточки, модалки, меню, тосты); меню и модалки берут уровень на шаг плотнее режима | `html[data-panels]`, `--lvl-<уровень>-*` → `--panel-*`/`--sheet-*`/`--menu-*`, `--edge`, `--rim` |
 | `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle` |
 | `css/repair.css` | Окно «Корректировка станции» | `.repair-list`, `.repair-item`, `.repair-status` |
-| `css/reorder.css` | Призрак перетаскивания (карточка/папка) и щель | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering` |
+| `css/reorder.css` | Призрак перетаскивания (карточка/папка), щель и подсветка группы-цели | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering`, `.group-card.is-reorder-target` |
 | `css/performance.css` | Производительный режим: скрытие тяжёлого UI, бейдж, пункт меню, заголовок «Избранные» вместо вкладок | `body.is-perf-mode`, `.perf-badge`, `.perf-favorites-label` |
 
 ---
@@ -539,7 +542,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--lvl-<уровень>-*` → `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-filter`, `--sheet-*`, `--menu-*`, `--edge`/`--rim` |
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]` |
-| Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__name/__meta/__foot/__chip`, `.reorder-gap`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied` |
+| Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied/--over-group`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__head/__name/__meta/__meta-text/__chip/__dot`, `.reorder-ghost__target[.is-current]`, `.reorder-gap[--grid]`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied`, `body.is-reordering--over-group`, `.group-card.is-reorder-target[--current]` |
 | Производительный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle`, `.perf-favorites-label` |
 
 **CSS-файлы:** базовые токены (`--bg-0`, `--surface`, `--accent`, `--danger`,
@@ -810,7 +813,8 @@ VPN точно определить нельзя — не обещать это�
 | Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` | те же | плитка 3×2, сегменты, клавиатура, 390px drawer |
 | Производительный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное, вкладки заменены заголовком «Избранные», reload |
 | «Только рабочие» | `state.js` (`isStationWorking`, `getVisibleStations`), `ui/stations.js` | те же | живая станция видна, мёртвая/непроверенная скрыта, обновление во время проверки |
-| Перетаскивание порядка | `js/ui/reorder.js`, `css/reorder.css`, `state.js` (`moveFavorite`/`moveGroupStation`/`moveGroup`), `ui/stations.js`, `ui/groups.js` | те же | избранное, группа, группы; «Все станции» — drop запрещён; touch; reload |
+| Перетаскивание порядка | `js/ui/reorder.js`, `css/reorder.css`, `state.js` (`moveFavorite`/`moveGroupStation`/`moveGroup`/`assignStationToGroup`), `ui/stations.js`, `ui/groups.js` | те же | `tests/drag-visual.js` (`ok: true`): якорь, компактность, лаг/возврат, группы; touch; reload |
+| Станция → группа (drop) | `ui/reorder.js` (`allowGroupDrop`/`onGroupDrop`, `groupTargets`), `ui/stations.js`, `state.js` (`assignStationToGroup`) | `ui/stations.js` (+ `ui/reorder.js` только если меняется хит-тест) | `tests/drag-visual.js` (пункты про подсветку и перенос), `tests/store.test.js` |
 | Громкость колесом | `ui/player.js`, `css/player.css` | те же | колесо над `.volume-control`, шаг 5%, preventDefault, подсказка, mute |
 | Подвал / ссылки проекта | `index.html` (footer), `css/layout.css` | те же | ссылка, `rel`, 390/1440, светлая тема |
 | Тема, цвета, отступы | `css/base.css` + конкретный css | css | визуальный просмотр |
@@ -900,7 +904,11 @@ VPN точно определить нельзя — не обещать это�
    порядок вставки `favorites`. Новый порядок — новое действие стора,
    не прямая мутация из UI.
 2. `MR.reorder.attach(container, options)` — `kind`, `allowDrop()`,
-   `onDrop(sourceId, targetId, place)`. Не дублируй pointer-логику.
+   `onDrop(sourceId, targetId, place)`, `allowGroupDrop(sourceId, groupId)`,
+   `onGroupDrop(sourceId, groupId)`. Не дублируй pointer-логику: hit-test групп,
+   подсветку (`is-reorder-target`, `body.is-reordering--over-group`,
+   `reorder-ghost--over-group`) и подавление перестановки порядка при дропе
+   на группу модуль делает сам.
 3. Пока идёт жест, список не перерисовывается: `scheduleRender` откладывает
    рендер (`MR.reorder.isBusy()`), иначе DOM под пальцем исчезнет.
 4. Проверить: клик работает как раньше, Esc отменяет, touch-скролл до
@@ -1007,8 +1015,17 @@ VPN точно определить нельзя — не обещать это�
   (`MR.reorder.isBusy()`); после drop отложенный рендер выполняется. Не вызывай
   `render()` через `innerHTML` из обработчиков pointer-событий.
 - Призрак перетаскивания собирается из данных стора (`stationGhostData`/
-  `groupGhostData`), а не клонированием строки: новый поле в карточке — добавь
-  туда. Размеры карточки — компактные (`clamp(...)`), не на всю ширину списка.
+  `groupGhostData`), а не клонированием строки: новое поле в карточке — добавь
+  туда. Карточка компактная (218×58), «папка» — 202×62; не увеличивай их до
+  размера плашки.
+- **Точка захвата призрака** пропорциональна точке нажатия на плашке
+  (`anchor = grabN * ghostSize`), а не фиксированный offset: карточка висит
+  под той точкой, за которую её взяли. Не возвращай фиксированные смещения.
+- **Группы-цели дропа кэшируются** (`groupTargets`), в кадре нет
+  `querySelector`/`getBoundingClientRect`; пересчёт — вне кадра по scroll/
+  resize и автопрокрутке. Подсветка — ровно одна `.group-card.is-reorder-target`.
+- Призрак после отпускания гаснет ~150 мс, но `isBusy()` снимается сразу:
+  списки перерисовываются штатно, призрак живёт отдельно и удаляет себя сам.
 - **Производительный режим** глушит сервисы (§10.1). Если добавляешь фоновую
   работу (таймер, сеть, canvas, аудио-захват) — проверь `ui.perfMode`.
 - В производительном режиме фильтр избранного применяется в сторе
@@ -1082,12 +1099,26 @@ node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/scree
 `console.error`/исключения.
 Ожидается `consoleErrors: []`, `exceptions: []`, `localPlayback.state: "playing"`.
 
+**Визуальная приёмка перетаскивания (CDP):**
+```bash
+node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
+```
+Проверяет: точку захвата (якорь под курсором ≤6 px после остановки; захват за
+левый верх и за правый низ дают разные привязки), компактность карточки
+(218×58 против строки), лаг 2–45 px на рывке и возврат <6 px, подсветку группы
+(`.is-reorder-target`, `body.is-reordering--over-group`), drop в группу с
+переносом membership и тостом, «папку» группы (202×62), изменение порядка
+групп, скриншоты `drag-station.png`, `drag-station-light.png`,
+`drag-mobile.png`, `over-group.png`, `group-ghost.png` и чистый DOM/консоль
+после жестов. Ожидается `ok: true` (33 проверки).
+
 Дополнительно стоит проверять отдельными CDP-скриптами (эти сценарии в smoke
 не входят, но обязательны при правках соответствующих модулей):
 - «Вид»: меню-поповер, плитка 3×2, сегменты панели/полосы, `html[data-panels]`,
   computed `backdrop-filter` для `solid/soft/glass`, светлая тема;
-- перетаскивание: призрак станции и папки, щель, порядок избранного/группы/
-  групп с reload, запрет drop в «Все станции», touch-удержание на 390px;
+- перетаскивание: `tests/drag-visual.js` (якорь, компактность, лаг/возврат,
+  drop в группу, скриншоты); отдельно touch-удержание на 390px и порядок
+  избранного/группы/групп после reload;
 - «Только рабочие»: пусто без проверок, 1–2 живые станции, обновление во время
   проверки, счётчик «N из M»;
 - производительный режим: `body.is-perf-mode`, остановка rAF (счётчик кадров),
@@ -1115,8 +1146,9 @@ node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/scree
 - [ ] Нет новых `innerHTML` с пользовательскими данными.
 - [ ] Нет `alert/confirm/prompt` и второго rAF/AudioContext
       (исключение — временный цикл перетаскивания, он живёт только во время жеста).
-- [ ] `node --check` пройден; `store` 44/44, `autocheck` 20/20 и остальные
-      специализированные тесты зелёные.
+- [ ] `node --check` пройден; `store` 47/47, `autocheck` 20/20 и остальные
+      специализированные тесты зелёные; для правок перетаскивания —
+      `tests/drag-visual.js` (`ok: true`).
 - [ ] Для визуальных правок проверены 390px и 1440px, светлая тема.
 - [ ] Новая фоновая работа гейтится производительным режимом.
 - [ ] Для новой команды/модуля/поля обновлены `AI_PROMPT.md` и, при
