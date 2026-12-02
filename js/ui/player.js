@@ -9,12 +9,26 @@
   const store = MR.store;
   const utils = MR.utils;
 
+  // Колесо мыши над блоком громкости: шаг, нормализация дельты, троттлинг.
+  const WHEEL_STEP = 0.05;
+  const WHEEL_NOTCH_PX = 120;
+  const WHEEL_LINE_PX = 16;
+  const WHEEL_PAGE_PX = 400;
+  const WHEEL_THROTTLE_MS = 40;
+  const WHEEL_HINT_MS = 850;
+  const WHEEL_ACC_LIMIT = WHEEL_NOTCH_PX * 2;
+
   let card = null;
   let playIcon = null;
   let volumeInput = null;
   let volumeValue = null;
   let muteButton = null;
   let miniHint = null;
+  let volumeControl = null;
+  let wheelHint = null;
+  let wheelAccumulator = 0;
+  let wheelLastStepAt = 0;
+  let wheelHintTimer = 0;
 
   function bitrateText(station) {
     if (!station) return "— kbps";
@@ -86,12 +100,96 @@
       volumeInput.setAttribute("aria-valuetext", percent + "%");
     }
     if (volumeValue) volumeValue.textContent = percent + "%";
+    if (wheelHint) wheelHint.textContent = percent + "%";
 
     if (muteButton) {
       muteButton.setAttribute("aria-pressed", String(muted));
       muteButton.setAttribute("aria-label", muted ? "Включить звук" : "Выключить звук");
       dom.setText("#mute-icon", muted || percent === 0 ? "🔇" : (percent < 45 ? "🔈" : "🔊"));
     }
+  }
+
+  /**
+   * Нормализует deltaY колеса в пиксели: pixels · lines ×16 · pages ×400.
+   * Возвращает 0 для горизонтальной прокрутки и непригодных значений.
+   */
+  function normalizeWheelDelta(event) {
+    const delta = Number(event.deltaY);
+    if (!Number.isFinite(delta) || delta === 0) return 0;
+
+    if (event.deltaMode === 1) return delta * WHEEL_LINE_PX;
+    if (event.deltaMode === 2) return (delta > 0 ? 1 : -1) * WHEEL_PAGE_PX;
+    return delta;
+  }
+
+  function ensureWheelHint() {
+    if (wheelHint && wheelHint.parentNode === volumeControl) return wheelHint;
+
+    wheelHint = dom.el("span", {
+      class: "volume-wheel-hint",
+      attrs: { "aria-hidden": "true" },
+      text: Math.round(store.state.volume * 100) + "%",
+    });
+    volumeControl.appendChild(wheelHint);
+    return wheelHint;
+  }
+
+  function hideWheelFeedback() {
+    wheelHintTimer = 0;
+    wheelAccumulator = 0; // жест закончился — не копим дельту между прокрутками
+    if (volumeControl) volumeControl.classList.remove("is-wheeling");
+    if (wheelHint) wheelHint.classList.remove("is-visible");
+  }
+
+  function showWheelFeedback() {
+    if (!volumeControl) return;
+
+    const hint = ensureWheelHint();
+    hint.textContent = Math.round(store.state.volume * 100) + "%";
+    hint.classList.add("is-visible");
+    volumeControl.classList.add("is-wheeling");
+
+    if (wheelHintTimer) clearTimeout(wheelHintTimer);
+    wheelHintTimer = setTimeout(hideWheelFeedback, WHEEL_HINT_MS);
+  }
+
+  /** Колесо над блоком громкости: 5% за деление, мелкие дельты копятся. */
+  function onVolumeWheel(event) {
+    if (!volumeControl) return;
+
+    const delta = normalizeWheelDelta(event);
+    if (!delta) return;
+    if (event.ctrlKey) return; // Ctrl+колесо — масштаб браузера
+
+    // Курсор над блоком громкости — прокрутку страницы забираем себе.
+    event.preventDefault();
+
+    wheelAccumulator = utils.clamp(
+      wheelAccumulator + delta,
+      -WHEEL_ACC_LIMIT,
+      WHEEL_ACC_LIMIT
+    );
+
+    showWheelFeedback();
+
+    const now = Date.now();
+    if (now - wheelLastStepAt < WHEEL_THROTTLE_MS) return;
+
+    const notches = Math.trunc(wheelAccumulator / WHEEL_NOTCH_PX);
+    if (!notches) return;
+
+    const sign = notches < 0 ? -1 : 1; // вверх (deltaY < 0) — громче
+    wheelAccumulator -= sign * WHEEL_NOTCH_PX;
+    wheelLastStepAt = now;
+
+    const next = utils.clamp(store.state.volume - sign * WHEEL_STEP, 0, 1);
+    if (next === store.state.volume) return;
+
+    if (store.state.muted) {
+      store.toggleMute();
+      MR.toast.success("Звук включён", { timeout: 1800 });
+    }
+    store.setVolume(next);
   }
 
   function renderCompatHint() {
@@ -111,6 +209,7 @@
     muteButton = dom.$("#mute-btn");
     miniHint = dom.$("#mini-hint");
     if (!card) return;
+    volumeControl = dom.$(".volume-control", card);
 
     MR.commands.registerMany({
       "playback:toggle": function () { MR.audio.toggle(); },
@@ -121,9 +220,14 @@
     });
 
     if (volumeInput) {
+      volumeInput.title = "Громкость: колесо мыши при наведении";
       volumeInput.addEventListener("input", function (event) {
         store.setVolume(Number(event.target.value) / 100);
       });
+    }
+
+    if (volumeControl) {
+      volumeControl.addEventListener("wheel", onVolumeWheel, { passive: false });
     }
 
     document.addEventListener("keydown", function (event) {
