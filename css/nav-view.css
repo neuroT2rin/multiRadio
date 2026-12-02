@@ -72,7 +72,6 @@ html[data-theme="light"] .nav-menu--view {
 .nav-menu--view .nav-item.view-tile[aria-checked="true"] {
   background: var(--view-active-bg);
   border-color: var(--view-accent-line);
-  box-shadow: inset 0 0 0 1px var(--view-accent-line);
 }
 
 .nav-menu--view .nav-item.view-tile[aria-checked="true"]:hover {
@@ -115,21 +114,30 @@ html[data-theme="light"] .nav-menu--view {
 .nav-menu--view .nav-item.view-segment[aria-checked="true"] {
   background: var(--view-active-bg);
   border-color: var(--view-accent-line);
-  box-shadow: inset 0 0 0 1px var(--view-accent-line);
 }
 
 .nav-menu--view .nav-item.view-segment[aria-checked="true"]:hover {
   background: var(--view-active-hover);
 }
 
-/* --- Строка-переключатель фона ------------------------------------------- */
+/* --- Строка-переключатель фона: первая в меню, без заголовка ------------ */
 
 .nav-menu--view .view-bg-toggle {
-  margin-top: 2px;
-  padding: 10px;
+  margin-top: 0;
+  padding: 10px 12px;
   background: var(--view-tile-bg);
   border: 1px solid var(--border-soft);
   border-radius: 12px;
+}
+
+.nav-menu--view .view-bg-toggle + .view-section {
+  margin-top: var(--view-gap);
+}
+
+.nav-menu--view .view-bg-toggle__ico {
+  width: auto;
+  font-size: 0.95rem;
+  line-height: 1;
 }
 
 .nav-menu--view .view-bg-toggle:hover {
@@ -202,7 +210,7 @@ html[data-theme="light"] .nav-menu--view {
   }
 
   .nav-menu--view .view-bg-toggle {
-    margin-top: 4px;
+    margin-top: 0;
   }
 }
 

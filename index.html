@@ -86,6 +86,12 @@
             Вид <span class="nav-btn__chev" aria-hidden="true">▾</span>
           </button>
           <div class="nav-menu nav-menu--view">
+            <button class="nav-item view-bg-toggle" type="button" role="menuitemcheckbox" aria-checked="true" data-command="ui:toggle-bg">
+              <span class="nav-item__ico view-bg-toggle__ico" aria-hidden="true">🌌</span>
+              <span class="view-bg-toggle__text">Фоновая визуализация</span>
+              <span class="view-bg-toggle__check" aria-hidden="true">✓</span>
+            </button>
+
             <section class="view-section" role="group" aria-label="Режим визуализации">
               <p class="nav-menu__label">Режим визуализации</p>
               <div class="view-grid">
@@ -144,12 +150,6 @@
             </section>
 
             <div class="nav-divider"></div>
-
-            <button class="nav-item view-bg-toggle" type="button" role="menuitemcheckbox" aria-checked="true" data-command="ui:toggle-bg">
-              <span class="nav-item__ico" aria-hidden="true">🌌</span>
-              <span class="view-bg-toggle__text">Фоновая визуализация</span>
-              <span class="view-bg-toggle__check" aria-hidden="true">✓</span>
-            </button>
 
             <button class="nav-item view-perf-toggle" type="button" role="menuitemcheckbox" aria-checked="false" data-command="ui:perf-mode" title="Только плеер и избранные станции, без визуализации и проверок">
               <span class="nav-item__ico" aria-hidden="true">⚡</span>
