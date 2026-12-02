@@ -30,6 +30,7 @@
   <link rel="stylesheet" href="css/nav-view.css" />
   <link rel="stylesheet" href="css/repair.css" />
   <link rel="stylesheet" href="css/reorder.css" />
+  <link rel="stylesheet" href="css/performance.css" />
 </head>
 <body>
   <a class="skip-link" href="#main">Перейти к содержимому</a>
@@ -149,6 +150,12 @@
               <span class="view-bg-toggle__text">Фоновая визуализация</span>
               <span class="view-bg-toggle__check" aria-hidden="true">✓</span>
             </button>
+
+            <button class="nav-item view-perf-toggle" type="button" role="menuitemcheckbox" aria-checked="false" data-command="ui:perf-mode" title="Только плеер и избранные станции, без визуализации и проверок">
+              <span class="nav-item__ico" aria-hidden="true">⚡</span>
+              <span class="view-perf-toggle__text">Производительный режим</span>
+              <span class="view-perf-toggle__check" aria-hidden="true">✓</span>
+            </button>
           </div>
         </div>
 
@@ -209,6 +216,10 @@
       </nav>
 
       <div class="header-meta">
+        <button class="perf-badge" type="button" id="perf-badge" data-command="ui:perf-mode" aria-pressed="false" title="Производительный режим включён — нажмите, чтобы выключить">
+          <span class="perf-badge__dot" aria-hidden="true"></span>
+          <span class="perf-badge__label">Производительный</span>
+        </button>
         <button class="icon-btn theme-btn" type="button" id="theme-toggle" data-command="ui:theme" aria-pressed="false" aria-label="Включить светлую тему" title="Светлая тема">
           <span id="theme-icon" aria-hidden="true">☀</span>
         </button>
@@ -677,6 +688,16 @@
               <option value="glass">Стекло</option>
             </select>
           </label>
+          <label class="settings-row" for="setting-perf-mode">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Производительный режим</span>
+              <span class="settings-row__hint">Только плеер и избранные станции: без визуализации, проверок, буфера, записи и статистики. Максимальная отзывчивость.</span>
+            </span>
+            <span class="switch switch--inline" aria-hidden="true">
+              <input type="checkbox" id="setting-perf-mode" />
+              <span class="switch__track"><span class="switch__knob"></span></span>
+            </span>
+          </label>
           <label class="settings-row" for="setting-compat">
             <span class="settings-row__text">
               <span class="settings-row__title">Режим совместимости</span>
@@ -950,6 +971,7 @@
   <script src="js/ui/timemachine.js"></script>
   <script src="js/ui/theme.js"></script>
   <script src="js/ui/panels.js"></script>
+  <script src="js/ui/performance.js"></script>
   <!-- Визуализация -->
   <script src="js/visualizer/mini.js"></script>
   <script src="js/visualizer/background.js"></script>

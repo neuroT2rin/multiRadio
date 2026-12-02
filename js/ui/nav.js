@@ -86,6 +86,10 @@
     nav.querySelectorAll('[data-command="ui:panel-opacity"]').forEach(function (item) {
       item.setAttribute("aria-checked", String(item.dataset.opacity === state.ui.panelOpacity));
     });
+
+    nav.querySelectorAll('[data-command="ui:perf-mode"]').forEach(function (item) {
+      item.setAttribute("aria-checked", String(Boolean(state.ui.perfMode)));
+    });
   }
 
   function init() {

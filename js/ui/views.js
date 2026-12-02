@@ -28,23 +28,28 @@
 
   function onTabKeydown(event) {
     const current = event.currentTarget;
-    const index = tabs.indexOf(current);
     let nextIndex = null;
 
+    // Скрытые разделы (например, в производительном режиме) не участвуют.
+    const visibleTabs = tabs.filter(function (tab) {
+      return tab.offsetParent !== null && !tab.hidden;
+    });
+    if (visibleTabs.length === 0) return;
+
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      nextIndex = (index + 1) % tabs.length;
+      nextIndex = (visibleTabs.indexOf(current) + 1) % visibleTabs.length;
     } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      nextIndex = (index - 1 + tabs.length) % tabs.length;
+      nextIndex = (visibleTabs.indexOf(current) - 1 + visibleTabs.length) % visibleTabs.length;
     } else if (event.key === "Home") {
       nextIndex = 0;
     } else if (event.key === "End") {
-      nextIndex = tabs.length - 1;
+      nextIndex = visibleTabs.length - 1;
     }
 
     if (nextIndex === null) return;
 
     event.preventDefault();
-    const next = tabs[nextIndex];
+    const next = visibleTabs[nextIndex];
     next.focus();
     store.setView(next.dataset.command.split(":")[1]);
   }

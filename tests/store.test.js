@@ -640,6 +640,51 @@ test("setPanelOpacity возвращает фактическое значени
   assert.strictEqual(store.state.ui.panelOpacity, "glass");
 });
 
+console.log("\nПроизводительный режим");
+test("по умолчанию выключен и сохраняется в снимке", () => {
+  reset();
+  assert.strictEqual(store.state.ui.perfMode, false);
+  assert.strictEqual(store.setPerfMode(true), true);
+  assert.strictEqual(store.serialize().ui.perfMode, true);
+
+  const saved = store.serialize();
+  store.hydrate(saved);
+  assert.strictEqual(store.state.ui.perfMode, true);
+
+  store.hydrate({ version: 2, ui: {} });
+  assert.strictEqual(store.state.ui.perfMode, false);
+});
+
+test("в производительном режиме видно только избранное", () => {
+  reset();
+  assert.ok(store.state.stations.length > 2);
+  const all = store.state.stations.length;
+
+  store.toggleFavorite(store.state.stations[0].id);
+  store.toggleFavorite(store.state.stations[2].id);
+  assert.strictEqual(store.getVisibleStations().length, all);
+
+  store.setPerfMode(true);
+  const visible = store.getVisibleStations();
+  assert.strictEqual(visible.length, 2);
+  assert.ok(visible.every((station) => store.state.favorites.has(station.id)));
+
+  store.setPerfMode(false);
+  assert.strictEqual(store.getVisibleStations().length, all);
+});
+
+test("setPerfMode возвращает фактическое значение и шлёт событие ui", () => {
+  reset();
+  const events = [];
+  const off = store.on("ui", () => events.push("ui"));
+  assert.strictEqual(store.setPerfMode(true), true);
+  assert.strictEqual(store.setPerfMode(true), true);
+  assert.strictEqual(events.length, 1);
+  assert.strictEqual(store.setPerfMode(false), false);
+  assert.strictEqual(events.length, 2);
+  off();
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 
 if (failures.length > 0) {

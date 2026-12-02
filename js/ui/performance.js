@@ -1,0 +1,98 @@
+/**
+ * ui/performance.js — производительный режим.
+ *
+ * Что делает режим:
+ *  • остаётся плеер и только избранные станции (фильтр в store.getVisibleStations);
+ *  • полностью останавливается цикл визуализации (ни мини-полосы, ни фона);
+ *  • отключаются проверки станций, буфер эфира, запись и статистика;
+ *  • прячется всё «тяжёлое» и второстепенное в интерфейсе (css/performance.css).
+ *
+ * Режим хранится в state.ui.perfMode, поэтому переживает перезагрузку.
+ */
+(function (global) {
+  "use strict";
+
+  const MR = (global.MR = global.MR || {});
+  const dom = MR.dom;
+  const store = MR.store;
+
+  let checkbox = null;
+  let badge = null;
+
+  function isOn() {
+    return Boolean(store.state.ui.perfMode);
+  }
+
+  /** Приводит DOM к текущему значению режима. */
+  function apply() {
+    const on = isOn();
+
+    document.body.classList.toggle("is-perf-mode", on);
+    document.documentElement.dataset.perf = on ? "on" : "off";
+
+    // Выходим из полноэкранной визуализации и снимаем буфер, если они были активны.
+    if (on) {
+      if (MR.visualizer && MR.visualizer.isVizMode && MR.visualizer.isVizMode()) {
+        MR.visualizer.setVizMode(false);
+      }
+      if (MR.timemachine && MR.timemachine.isBufferPlaying && MR.timemachine.isBufferPlaying()) {
+        MR.timemachine.returnLive();
+      }
+      if (MR.recorder && typeof MR.recorder.isRecording === "function" && MR.recorder.isRecording()) {
+        MR.recorder.stop();
+      }
+      // Разделы «Эквалайзер» и «Записи» в режиме недоступны.
+      if (store.state.view === "equalizer" || store.state.view === "recordings") {
+        store.setView("stations");
+      }
+    }
+
+    if (MR.visualizer && typeof MR.visualizer.setPerfMode === "function") {
+      MR.visualizer.setPerfMode(on);
+    }
+
+    if (checkbox) checkbox.checked = on;
+    if (badge) badge.setAttribute("aria-pressed", String(on));
+  }
+
+  function toggle() {
+    const next = store.setPerfMode(!isOn());
+    store.emit("notice", {
+      level: "info",
+      message: next
+        ? "Производительный режим включён: только плеер и избранные станции."
+        : "Производительный режим выключен: визуализация и проверки вернулись.",
+    });
+    return next;
+  }
+
+  function init() {
+    checkbox = dom.$("#setting-perf-mode");
+    badge = dom.$("#perf-badge");
+
+    MR.commands.register("ui:perf-mode", toggle);
+
+    if (checkbox) {
+      checkbox.addEventListener("change", function () {
+        store.setPerfMode(checkbox.checked);
+        store.emit("notice", {
+          level: "info",
+          message: checkbox.checked
+            ? "Производительный режим включён: только плеер и избранные станции."
+            : "Производительный режим выключен: визуализация и проверки вернулись.",
+        });
+      });
+    }
+
+    store.on("ui", apply);
+    store.on("view", apply);
+    apply();
+  }
+
+  MR.performance = {
+    init: init,
+    apply: apply,
+    toggle: toggle,
+    get isEnabled() { return isOn(); },
+  };
+})(window);

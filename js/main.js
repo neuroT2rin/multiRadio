@@ -88,6 +88,7 @@
     MR.themeUI.init();
     MR.panelsUI.init();
     MR.visualizer.init();
+    MR.performance.init();
 
     // 4. Обмен ссылками: модалки и команды готовы, можно читать #share=.
     MR.share.init();

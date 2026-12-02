@@ -105,6 +105,14 @@
   function start() {
     if (recorder) return false;
 
+    if (store.state.ui.perfMode) {
+      store.emit("notice", {
+        level: "info",
+        message: "В производительном режиме запись отключена.",
+      });
+      return false;
+    }
+
     if (!supported()) {
       store.emit("notice", {
         level: "warning",

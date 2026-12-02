@@ -838,6 +838,15 @@
 
   function openPanel() {
     if (!modal) return;
+
+    if (store.state.ui.perfMode) {
+      store.emit("notice", {
+        level: "info",
+        message: "В производительном режиме поиск по каталогам отключён.",
+      });
+      return;
+    }
+
     if (MR.modal.isOpen(modal)) {
       if (queryInput) queryInput.focus();
       return;

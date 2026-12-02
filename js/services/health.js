@@ -223,6 +223,17 @@
     const manual = Boolean(options && options.manual);
     const requestedIds = options && Array.isArray(options.stationIds) ? options.stationIds : null;
 
+    // Производительный режим: никаких проверок и сетевых запросов.
+    if (store.state.ui.perfMode) {
+      if (manual) {
+        store.emit("notice", {
+          level: "info",
+          message: "В производительном режиме проверки отключены.",
+        });
+      }
+      return { ok: false, reason: "perf-mode" };
+    }
+
     if (running) {
       if (manual) {
         store.emit("notice", { level: "info", message: "Проверка уже идёт — дождитесь результата." });

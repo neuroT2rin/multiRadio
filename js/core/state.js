@@ -74,6 +74,8 @@
         bufferEnabled: true,
         bufferMinutes: config.timemachine.defaultMinutes,
         autoHealthCheck: true,
+        /** Производительный режим: только избранное и плеер, без визуализации и проверок. */
+        perfMode: false,
       },
 
       loadedAt: Date.now(),
@@ -375,6 +377,7 @@
       bufferEnabled: ui.bufferEnabled !== false,
       bufferMinutes: bufferMinutes,
       autoHealthCheck: ui.autoHealthCheck !== false,
+      perfMode: Boolean(ui.perfMode),
     };
     state.filters = { favoritesOnly: false, workingOnly: false, groupId: null, query: "" };
     state.health = {};
@@ -444,6 +447,7 @@
         bufferEnabled: state.ui.bufferEnabled,
         bufferMinutes: state.ui.bufferMinutes,
         autoHealthCheck: state.ui.autoHealthCheck,
+        perfMode: state.ui.perfMode,
       },
     };
   }
@@ -533,6 +537,8 @@
   function getVisibleStations() {
     const query = state.filters.query.trim().toLowerCase();
     return getOrderedStations().filter(function (station) {
+      // Производительный режим оставляет только избранные станции.
+      if (state.ui.perfMode && !state.favorites.has(station.id)) return false;
       if (state.filters.favoritesOnly && !state.favorites.has(station.id)) return false;
       if (state.filters.workingOnly && !isStationWorking(station.id)) return false;
       if (query) {
@@ -1296,6 +1302,19 @@
     return state.ui.autoHealthCheck;
   }
 
+  /**
+   * Производительный режим: остаётся плеер и избранные станции, без визуализации,
+   * фоновых проверок, буфера эфира, записи и статистики.
+   */
+  function setPerfMode(enabled) {
+    const next = Boolean(enabled);
+    if (state.ui.perfMode === next) return state.ui.perfMode;
+    state.ui = Object.assign({}, state.ui, { perfMode: next });
+    emit("ui");
+    save();
+    return state.ui.perfMode;
+  }
+
   /* ------------------------------------------------------------------------
      Импорт / экспорт / сброс
      ------------------------------------------------------------------------ */
@@ -1540,6 +1559,7 @@
     setBufferEnabled: setBufferEnabled,
     setBufferMinutes: setBufferMinutes,
     setAutoHealthCheck: setAutoHealthCheck,
+    setPerfMode: setPerfMode,
 
     exportData: exportData,
     importData: importData,

@@ -20,6 +20,7 @@
   let bgEnabled = true;
   let vizMode = false;
   let reducedMotion = false;
+  let perfMode = false;
   let savedScroll = 0;
 
   const MINI_HINTS = {
@@ -50,7 +51,24 @@
     setMiniHint(MINI_HINTS.idle);
   }
 
+  function startLoop() {
+    if (rafId || reducedMotion || perfMode) return;
+    lastTs = 0;
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function stopLoop() {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+
   function frame(ts) {
+    // В производительном режиме цикл не должен работать вовсе.
+    if (perfMode) {
+      rafId = null;
+      return;
+    }
+
     rafId = requestAnimationFrame(frame);
 
     if (!lastTs) lastTs = ts;
@@ -85,12 +103,13 @@
   }
 
   function showBackground() {
-    return bgEnabled || vizMode;
+    return !perfMode && (bgEnabled || vizMode);
   }
 
   function applyUi() {
     const ui = store.state.ui;
     bgEnabled = Boolean(ui.bgEnabled);
+    perfMode = Boolean(ui.perfMode);
 
     const container = dom.$("#bg-visualizer");
     if (container) container.classList.toggle("is-hidden", !showBackground());
@@ -98,12 +117,19 @@
     MR.bg.setMode(ui.mode);
     MR.mini.setMode(ui.miniMode);
 
+    if (perfMode) {
+      // Полная производительность: ни одного кадра визуализации.
+      stopLoop();
+      return;
+    }
+
     if (reducedMotion) {
       // При включённом «уменьшении движения» рисуем один статичный кадр.
       if (showBackground()) MR.bg.draw(null, 0, 4000);
       MR.mini.drawIdle();
-    } else if (showBackground()) {
-      lastBgAt = 0;
+    } else {
+      if (showBackground()) lastBgAt = 0;
+      startLoop();
     }
 
     updateHints(null);
@@ -116,6 +142,14 @@
     const willEnable = Boolean(next);
 
     if (willEnable === vizMode) return;
+
+    if (willEnable && perfMode) {
+      store.emit("notice", {
+        level: "info",
+        message: "В производительном режиме визуализация отключена.",
+      });
+      return;
+    }
 
     vizMode = willEnable;
     document.body.classList.toggle("is-viz-mode", vizMode);
@@ -223,7 +257,7 @@
     });
 
     if (!reducedMotion) {
-      rafId = requestAnimationFrame(frame);
+      startLoop();
     }
   }
 
@@ -234,10 +268,17 @@
     MR.mini.dispose();
   }
 
+  /** Принудительно применяет настройки (в т.ч. производительный режим). */
+  function setPerfMode() {
+    applyUi();
+  }
+
   MR.visualizer = {
     init: init,
     dispose: dispose,
     setVizMode: setVizMode,
+    setPerfMode: setPerfMode,
     isVizMode: function () { return vizMode; },
+    get isPerfMode() { return perfMode; },
   };
 })(window);

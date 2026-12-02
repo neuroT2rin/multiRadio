@@ -179,6 +179,8 @@
     });
 
     tickTimer = setInterval(function () {
+      // Производительный режим не накапливает статистику.
+      if (store.state.ui.perfMode) return;
       if (startedAt) {
         commit(Date.now());
         saveNow();

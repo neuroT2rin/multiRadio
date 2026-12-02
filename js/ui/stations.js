@@ -215,7 +215,12 @@
     }
 
     let emptyMessage = { title: "Ничего не найдено", text: "Попробуйте изменить запрос или сбросить фильтры." };
-    if (store.state.filters.workingOnly) {
+    if (store.state.ui.perfMode) {
+      emptyMessage = {
+        title: "В избранном пусто",
+        text: "Производительный режим показывает только избранные станции. Выключите его в меню «Вид», чтобы увидеть все.",
+      };
+    } else if (store.state.filters.workingOnly) {
       emptyMessage = {
         title: "Нет рабочих станций",
         text: "Дождитесь окончания проверки или снимите фильтр.",
@@ -235,7 +240,7 @@
 
     if (countLabel) {
       const filtered = store.state.filters.favoritesOnly || store.state.filters.workingOnly ||
-        store.state.filters.groupId || store.state.filters.query;
+        store.state.filters.groupId || store.state.filters.query || store.state.ui.perfMode;
       const text = filtered
         ? visible.length + " из " + all.length + " " + utils.pluralRu(all.length, "station")
         : all.length + " " + utils.pluralRu(all.length, "station");
@@ -368,7 +373,11 @@
     store.on("filters", scheduleRender);
     store.on("playback", scheduleRender);
     store.on("health", scheduleRender);
-    store.on("ui", applyViewMode);
+    store.on("ui", function () {
+      applyViewMode();
+      // Настройки вида могут менять состав списка (например, производительный режим).
+      scheduleRender();
+    });
 
     attachReorder();
     render();

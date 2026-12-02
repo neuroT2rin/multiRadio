@@ -1,0 +1,178 @@
+/* ==========================================================================
+   performance.css — производительный режим.
+
+   Включается классом body.is-perf-mode (и html[data-perf="on"]).
+   Остаётся плеер, избранные станции и управление громкостью; визуализация,
+   проверки, буфер, запись, статистика и группы скрыты или отключены в JS.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Что убираем из интерфейса
+   -------------------------------------------------------------------------- */
+
+body.is-perf-mode #bg-visualizer,
+body.is-perf-mode .mini-visualizer,
+body.is-perf-mode #viz-toggle,
+body.is-perf-mode .health-progress,
+body.is-perf-mode .player-art__pulse,
+body.is-perf-mode .content-side,
+body.is-perf-mode .info-card,
+body.is-perf-mode #voice-search-btn,
+body.is-perf-mode #voice-live,
+body.is-perf-mode .view-switch,
+body.is-perf-mode #filter-working,
+body.is-perf-mode #group-filter-chip,
+body.is-perf-mode .timemachine,
+body.is-perf-mode .timemachine-live-wrap,
+body.is-perf-mode #record-btn,
+body.is-perf-mode #record-chip,
+body.is-perf-mode #tab-equalizer,
+body.is-perf-mode #tab-recordings,
+body.is-perf-mode .eq-meters {
+  display: none !important;
+}
+
+/* Поиск в списке станций не нужен: осталось только избранное. */
+body.is-perf-mode .toolbar .search {
+  display: none !important;
+}
+
+body.is-perf-mode .toolbar {
+  gap: 8px;
+}
+
+/* Одна колонка: сайдбар скрыт. */
+body.is-perf-mode .content-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Плеер без полосы визуализации выглядит компактнее. */
+body.is-perf-mode .player-card {
+  padding-bottom: 18px;
+}
+
+/* Вкладки: остаются «Все станции» (по факту — избранное) и «Избранные». */
+body.is-perf-mode .view-tab {
+  font-size: 0.86rem;
+}
+
+/* --------------------------------------------------------------------------
+   Бейдж режима в шапке
+   -------------------------------------------------------------------------- */
+
+.perf-badge {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  background: rgba(52, 211, 153, 0.14);
+  color: var(--success);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transition: background 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+
+.perf-badge:hover {
+  background: rgba(52, 211, 153, 0.22);
+  border-color: rgba(52, 211, 153, 0.7);
+}
+
+.perf-badge__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+body.is-perf-mode .perf-badge {
+  display: inline-flex;
+}
+
+/* На узких экранах бейдж схлопывается до иконки. */
+@media (max-width: 720px) {
+  body.is-perf-mode .perf-badge__label {
+    display: none;
+  }
+
+  .perf-badge {
+    padding: 7px 10px;
+  }
+}
+
+/* Пункт меню «Производительный режим» — как остальные переключатели «Вид». */
+.view-perf-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.view-perf-toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.view-perf-toggle[aria-checked="true"] {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: var(--success);
+}
+
+.view-perf-toggle__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.view-perf-toggle__check {
+  opacity: 0;
+  font-weight: 700;
+  transition: opacity 0.15s var(--ease);
+}
+
+.view-perf-toggle[aria-checked="true"] .view-perf-toggle__check {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   Светлая тема
+   -------------------------------------------------------------------------- */
+
+html[data-theme="light"] .perf-badge {
+  border-color: rgba(11, 122, 82, 0.35);
+  background: rgba(11, 122, 82, 0.1);
+  color: var(--success);
+}
+
+html[data-theme="light"] .view-perf-toggle {
+  background: rgba(24, 42, 70, 0.05);
+}
+
+html[data-theme="light"] .view-perf-toggle[aria-checked="true"] {
+  background: rgba(11, 122, 82, 0.12);
+  border-color: rgba(11, 122, 82, 0.4);
+}
+
+/* --------------------------------------------------------------------------
+   Меньше движения — меньше анимаций
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .perf-badge,
+  .view-perf-toggle__check {
+    transition: none;
+  }
+}
