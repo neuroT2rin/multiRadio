@@ -401,15 +401,15 @@ async function measureGhostTilt() {
     const node = document.querySelector('.reorder-ghost__float');
     if (!node) return null;
     const transform = getComputedStyle(node).transform;
-    if (!transform || transform === 'none') return 0;
-    if (transform.indexOf('matrix3d') !== 0) return 0;
+    if (!transform || transform === 'none') return { deg: 0, m12: 0 };
+    if (transform.indexOf('matrix3d') !== 0) return { deg: 0, m12: 0 };
     const parts = transform.slice(9, -1).split(',').map(Number);
     if (parts.length !== 16) return null;
-    const deg = (rad) => (rad * 180) / Math.PI;
-    // CSS matrix3d — по столбцам: m11=a1, m22=a6, m32=a7, m13=a9.
-    const rotX = deg(Math.atan2(-parts[6], parts[5]));
-    const rotY = deg(Math.atan2(-parts[8], parts[0]));
-    return Math.max(Math.abs(rotX), Math.abs(rotY));
+    // Полный угол поворота из следа матрицы: работает и при Rz * Rx * Ry.
+    const trace = parts[0] + parts[5] + parts[10];
+    const deg = Math.acos(Math.max(-1, Math.min(1, (trace - 1) / 2))) * 180 / Math.PI;
+    // m12 (a5) — вклад поворота вокруг Z, то есть «разворота сторон».
+    return { deg: deg, m12: parts[4] };
   })()`);
 }
 
@@ -645,14 +645,6 @@ async function runScenarios() {
           format(lag.dx) + ", dy=" + format(lag.dy) + "); нужно ≤ 2 px"
         : ".reorder-ghost не найден во время движения");
 
-    // Пружина осталась у наклона: на скорости карточка повёрнута.
-    const tilt = await measureGhostTilt();
-    check("инерционный наклон на скорости",
-      tilt !== null && tilt > 0.5,
-      tilt === null
-        ? "не удалось прочитать matrix3d"
-        : "наклон ≈ " + format(tilt) + "°; нужно > 0.5°");
-
     await sleep(400);
     const rest = await waitGhostSettled(1500);
     const settled = anchorOffsets(rest, cursorX, cursorY, point.fractionX, point.fractionY);
@@ -703,7 +695,68 @@ async function runScenarios() {
     await waitFor(CLEAN_DOM_EXPRESSION, 2000, 50);
   });
 
-  // --- 3. Подсветка группы и drop станции в группу ----------------------
+  // --- 3. Наклон: синтетический быстрый жест ----------------------------
+  // Input.dispatchMouseEvent в headless идёт с большими паузами, поэтому
+  // скорость указателя занижена и пружина наклона не успевает развернуться.
+  // Здесь жест рассылается внутри страницы с шагом 16 мс — как живая рука.
+  await stage("инерционный наклон на быстром жесте", async () => {
+    await scrollToScene();
+    const started = await evaluate(`(() => {
+      const row = document.querySelector('#stations-list .station-row');
+      if (!row) return null;
+      const rect = row.getBoundingClientRect();
+      window.__synthDrag = { x: rect.left + rect.width * 0.3, y: rect.top + rect.height * 0.55 };
+      row.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, cancelable: true, composed: true,
+        clientX: window.__synthDrag.x, clientY: window.__synthDrag.y,
+        pointerId: 7, pointerType: 'mouse', isPrimary: true,
+        button: 0, buttons: 1,
+      }));
+      return window.__synthDrag;
+    })()`);
+    if (!started) {
+      check("призрак для проверки наклона", false, "нет строки станции");
+      check("инерционный наклон на скорости", false, "жест не начался");
+      check("стороны карточки разворачиваются (rotateZ)", false, "жест не начался");
+      return;
+    }
+    await sleep(300);
+    check("призрак для проверки наклона", Boolean(await measureGhost()),
+      "синтетический pointerdown, удержание 300 мс");
+
+    await evaluate(`(async () => {
+      let x = window.__synthDrag.x;
+      let y = window.__synthDrag.y;
+      for (let i = 0; i < 20; i += 1) {
+        x += 24; y += 8;
+        document.dispatchEvent(new PointerEvent('pointermove', {
+          bubbles: true, clientX: x, clientY: y,
+          pointerId: 7, pointerType: 'mouse', isPrimary: true, buttons: 1,
+        }));
+        await new Promise((resolve) => setTimeout(resolve, 16));
+      }
+      return true;
+    })()`);
+
+    // Один принудительный кадр: в headless rAF без него почти не тикает.
+    await cdp.send("Page.captureScreenshot", { format: "png" });
+    const tilt = await measureGhostTilt();
+    check("инерционный наклон на скорости",
+      Boolean(tilt) && tilt.deg > 6,
+      tilt
+        ? "наклон " + format(tilt.deg) + "° после жеста 24 px/16 мс; нужно > 6°"
+        : ".reorder-ghost не найден");
+    check("стороны карточки разворачиваются (rotateZ)",
+      Boolean(tilt) && Math.abs(tilt.m12) > 0.02,
+      tilt ? "m12 = " + format(tilt.m12) + "; нужно |m12| > 0.02" : "transform не прочитан");
+
+    await evaluate(`document.dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true, pointerId: 7, pointerType: 'mouse',
+    }))`);
+    await waitFor(CLEAN_DOM_EXPRESSION, 2000, 50);
+  });
+
+  // --- 4. Подсветка группы и drop станции в группу ----------------------
   await stage("drop станции в группу", async () => {
     if (!secondGroupId) {
       check("подсветка группы при наведении", false, "в сторе нет второй группы");

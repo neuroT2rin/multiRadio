@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "2.9.2",
+    version: "2.10.0",
     storageKey: "multiradio:state:v2",
     statsKey: "multiradio:stats:v1",
     /** Отметки «станция уже проверялась автоматически» (без таймера). */

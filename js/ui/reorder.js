@@ -38,12 +38,15 @@
   const TILE_SCALE = 0.85;      // призрак в плитке — 85% плитки
 
   /* --- Физика ----------------------------------------------------------- */
-  const TILT_OMEGA = 8;         // ω угловой пружины, с⁻¹: мягче, без «щелчка»
-  const TILT_ZETA = 0.9;        // ζ: почти критическое — без упругого отскока
-  const VELOCITY_TAU = 0.4;     // с, затухание скорости/инерции (400 мс)
-  const TILT_GAIN = 26;         // градусы на px/мс: большие отклонения
-  const TILT_MAX = 18;          // кламп наклона карточки станции, градусы
-  const TILT_MAX_GROUP = 15;    // кламп наклона «папки», градусы
+  const TILT_OMEGA = 18;        // ω угловой пружины, с⁻¹: быстрый отклик
+  const TILT_ZETA = 0.75;       // ζ: живой доворот без длинной «резинки»
+  const VELOCITY_TAU = 0.25;    // с, затухание скорости/инерции
+  const TILT_GAIN = 28;         // градусы на px/мс (rotateX/rotateY)
+  const TILT_MAX = 40;          // кламп наклона карточки станции, градусы
+  const TILT_MAX_GROUP = 32;    // кламп наклона «папки», градусы
+  const TILT_Z_GAIN = 10;       // градусы на px/мс (rotateZ — поворот сторон)
+  const TILT_Z_MAX = 12;        // кламп поворота вокруг Z, градусы
+  const TILT_Z_MAX_GROUP = 10;  // то же для «папки»
   const LIFT_MS = 120;          // подъём 0.94 → 1.0, мс
   const LIFT_FROM = 0.94;
   const PHYS_STEP = 1 / 120;    // подшаг интегратора, с
@@ -230,13 +233,17 @@
       velY: 0,
       tiltX: 0,
       tiltY: 0,
+      tiltZ: 0,
       tiltVX: 0,
       tiltVY: 0,
+      tiltVZ: 0,
       wantTiltX: 0,
       wantTiltY: 0,
+      wantTiltZ: 0,
       scale: LIFT_FROM,
       scaleT: 0,
       tiltMax: opts.kind === "group" ? TILT_MAX_GROUP : TILT_MAX,
+      tiltZMax: opts.kind === "group" ? TILT_Z_MAX_GROUP : TILT_Z_MAX,
       // Флаг снимается один раз на жест: matchMedia в кадре не дёргаем.
       reduced: reducedMotion(),
     };
@@ -563,8 +570,10 @@
     if (!s.ghostFloat) return;
     const tiltX = s.reduced ? 0 : s.tiltX;
     const tiltY = s.reduced ? 0 : s.tiltY;
+    const tiltZ = s.reduced ? 0 : s.tiltZ;
     s.ghostFloat.style.transform =
-      "translateZ(0) rotateX(" + round(tiltX) + "deg) rotateY(" + round(tiltY) + "deg)" +
+      "translateZ(0) rotateZ(" + round(tiltZ) + "deg)" +
+      " rotateX(" + round(tiltX) + "deg) rotateY(" + round(tiltY) + "deg)" +
       " scale(" + roundScale(s.scale) + ")";
   }
 
@@ -595,6 +604,7 @@
       s.py = s.targetY;
       s.tiltX = 0;
       s.tiltY = 0;
+      s.tiltZ = 0;
       s.scale = 1;
     } else {
       // Скорость указателя затухает — наклон сам возвращается к нулю,
@@ -605,6 +615,8 @@
 
       s.wantTiltX = utils.clamp(-s.velY * TILT_GAIN, -s.tiltMax, s.tiltMax);
       s.wantTiltY = utils.clamp(-s.velX * TILT_GAIN, -s.tiltMax, s.tiltMax);
+      // Поворот вокруг Z: «стороны карточки разворачиваются» на скорости.
+      s.wantTiltZ = utils.clamp(-s.velX * TILT_Z_GAIN, -s.tiltZMax, s.tiltZMax);
 
       updateTargetPoint(s);
 
@@ -626,11 +638,14 @@
         s.tiltX += s.tiltVX * h;
         s.tiltVY += (kTilt * (s.wantTiltY - s.tiltY) - cTilt * s.tiltVY) * h;
         s.tiltY += s.tiltVY * h;
+        s.tiltVZ += (kTilt * (s.wantTiltZ - s.tiltZ) - cTilt * s.tiltVZ) * h;
+        s.tiltZ += s.tiltVZ * h;
       }
 
       // Жёсткий кламп угла: наклон не выходит за ±tiltMax даже на овершуте.
       s.tiltX = utils.clamp(s.tiltX, -s.tiltMax, s.tiltMax);
       s.tiltY = utils.clamp(s.tiltY, -s.tiltMax, s.tiltMax);
+      s.tiltZ = utils.clamp(s.tiltZ, -s.tiltZMax, s.tiltZMax);
 
       if (s.scaleT < 1) {
         s.scaleT = Math.min(1, s.scaleT + dt / (LIFT_MS / 1000));

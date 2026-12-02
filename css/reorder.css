@@ -70,7 +70,7 @@ body.is-reordering {
   margin: 0;
   list-style: none;
   pointer-events: none;
-  perspective: 900px;
+  perspective: 220px;
   will-change: transform;
   -webkit-user-select: none;
   user-select: none;
