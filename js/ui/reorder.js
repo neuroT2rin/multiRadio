@@ -37,7 +37,7 @@
   const TILE_SCALE = 0.85;      // призрак в плитке — 85% плитки
 
   /* --- Физика ----------------------------------------------------------- */
-  const POS_OMEGA = 18;         // ω пружины позиции, с⁻¹
+  const POS_OMEGA = 20;         // ω пружины позиции, с⁻¹
   const POS_ZETA = 0.9;         // ζ: отставание без заметных колебаний
   const TILT_OMEGA = 10.5;      // ω угловой пружины, с⁻¹
   const TILT_ZETA = 0.62;       // ζ: доворот по инерции и успокоение
@@ -203,7 +203,7 @@
       lastFrame: 0,
       ghost: null,
       ghostFloat: null,
-      ghostBadge: null,
+      ghostTarget: null,
       ghostW: 0,
       ghostH: 0,
       anchorX: 0,
@@ -356,23 +356,36 @@
     return node;
   }
 
-  /** Тело карточки станции: имя и одна строка «мета · health-dot · битрейт». */
-  function stationGhostBody(data) {
+  /**
+   * Тело карточки станции: строка 1 — имя + чип битрейта,
+   * строка 2 — health-dot + «жанр · группа».
+   */
+  function stationGhostBody(s, data) {
     const body = document.createElement("span");
     body.className = "reorder-ghost__body";
-    body.appendChild(ghostName(data.name));
+
+    const head = document.createElement("span");
+    head.className = "reorder-ghost__head";
+    head.appendChild(ghostName(data.name));
+    head.appendChild(ghostChip(data.chip, ""));
+    body.appendChild(head);
 
     const meta = ghostMetaRow();
-    meta.appendChild(ghostMetaText(data.meta));
-
     const dot = document.createElement("span");
     dot.className = "reorder-ghost__dot health-dot";
     dot.setAttribute("data-health", data.health);
     dot.setAttribute("aria-hidden", "true");
     meta.appendChild(dot);
-
-    meta.appendChild(ghostChip(data.chip, ""));
+    meta.appendChild(ghostMetaText(data.meta));
     body.appendChild(meta);
+
+    // Вторая строка на время «над группой»: заменяет мету, высота не меняется.
+    const target = document.createElement("span");
+    target.className = "reorder-ghost__target";
+    target.setAttribute("aria-hidden", "true");
+    body.appendChild(target);
+    s.ghostTarget = target;
+
     return body;
   }
 
@@ -491,18 +504,12 @@
     } else {
       const data = stationGhostData(s);
       card.appendChild(ghostEmoji(data.emoji));
-      card.appendChild(stationGhostBody(data));
+      card.appendChild(stationGhostBody(s, data));
     }
-
-    // Бейдж «→ группа» — абсолютный, высоту карточки не меняет.
-    const badge = document.createElement("span");
-    badge.className = "reorder-ghost__badge";
-    badge.setAttribute("aria-hidden", "true");
 
     float.appendChild(card);
     wrapper.appendChild(shadow);
     wrapper.appendChild(float);
-    wrapper.appendChild(badge);
     document.body.appendChild(wrapper);
 
     // В плиточном виде призрак — 85% плитки, а не вся плитка.
@@ -515,7 +522,6 @@
 
     s.ghost = wrapper;
     s.ghostFloat = float;
-    s.ghostBadge = badge;
     s.ghostW = wrapper.offsetWidth;
     s.ghostH = wrapper.offsetHeight;
 
@@ -868,9 +874,9 @@
       s.ghost.classList.remove("reorder-ghost--over-group");
       if (!s.dropAllowed) s.ghost.classList.add("reorder-ghost--denied");
     }
-    if (s.ghostBadge) {
-      s.ghostBadge.textContent = "";
-      s.ghostBadge.classList.remove("is-current");
+    if (s.ghostTarget) {
+      s.ghostTarget.textContent = "";
+      s.ghostTarget.classList.remove("is-current");
     }
     document.body.classList.remove("is-reordering--over-group");
     if (s.container) s.container.classList.remove("is-reordering--over-group");
@@ -914,11 +920,11 @@
       // Над разрешённой группой «запрещённый drop» больше не актуален.
       s.ghost.classList.remove("reorder-ghost--denied");
     }
-    if (s.ghostBadge) {
-      s.ghostBadge.textContent = current
+    if (s.ghostTarget) {
+      s.ghostTarget.textContent = current
         ? "Уже в «" + next.name + "»"
         : "→ " + next.name;
-      s.ghostBadge.classList.toggle("is-current", current);
+      s.ghostTarget.classList.toggle("is-current", current);
     }
   }
 
@@ -1179,7 +1185,7 @@
     s.active = false;
     s.ghost = null;
     s.ghostFloat = null;
-    s.ghostBadge = null;
+    s.ghostTarget = null;
     s.gap = null;
     s.siblings = [];
     s.scrollers = [];
