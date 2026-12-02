@@ -483,5 +483,7 @@
     init: init,
     render: render,
     openEditor: openEditor,
+    // Жест мог начаться в списке станций: тогда onDragEnd вызывает этот flush.
+    flushDeferredRender: flushDeferredRender,
   };
 })(window);
