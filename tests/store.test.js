@@ -334,6 +334,163 @@ test("сводка учитывает лучший битрейт", () => {
   assert.strictEqual(summary.offline, 1);
 });
 
+console.log("\nПорядок списков и фильтр «Только рабочие»");
+test("isStationWorking: нужен health и хотя бы один ok-источник", () => {
+  reset();
+  assert.strictEqual(store.isStationWorking("fip"), false);
+
+  store.setHealth("fip", {
+    sources: [{ ok: false, reason: "timeout" }, { ok: true }],
+    checkedAt: Date.now(),
+  });
+  store.setHealth("dfm", {
+    sources: [{ ok: false, reason: "timeout" }],
+    checkedAt: Date.now(),
+  });
+
+  assert.strictEqual(store.isStationWorking("fip"), true);
+  assert.strictEqual(store.isStationWorking("dfm"), false);
+  assert.strictEqual(store.isStationWorking("groove-salad"), false);
+  assert.strictEqual(store.isStationWorking("nope"), false);
+});
+
+test("фильтр workingOnly показывает только рабочие станции", () => {
+  reset();
+  store.setHealth("fip", { sources: [{ ok: true }], checkedAt: Date.now() });
+  store.setHealth("dfm", { sources: [{ ok: false, reason: "media-error" }], checkedAt: Date.now() });
+
+  store.setFilters({ workingOnly: true });
+  assert.strictEqual(store.state.filters.workingOnly, true);
+  assert.deepStrictEqual(store.getVisibleStations().map((s) => s.id), ["fip"]);
+
+  store.setFilters({ workingOnly: false });
+  assert.strictEqual(store.getVisibleStations().length, 8);
+
+  store.setFilters({ workingOnly: true });
+  store.clearFilters();
+  assert.strictEqual(store.state.filters.workingOnly, false);
+  assert.strictEqual(store.getVisibleStations().length, 8);
+});
+
+test("workingOnly работает вместе с фильтром группы и поиском", () => {
+  reset();
+  const group = store.addGroup({ name: "Рабочие", stationIds: ["fip", "dfm"] }).group;
+  store.setHealth("fip", { sources: [{ ok: true }], checkedAt: Date.now() });
+  store.setHealth("dfm", { sources: [{ ok: false, reason: "offline" }], checkedAt: Date.now() });
+
+  store.setFilters({ groupId: group.id, workingOnly: true });
+  assert.deepStrictEqual(store.getVisibleStations().map((s) => s.id), ["fip"]);
+
+  store.setFilters({ query: "dfm" });
+  assert.deepStrictEqual(store.getVisibleStations().map((s) => s.id), []);
+});
+
+test("moveFavorite меняет порядок избранного и не теряет элементы", () => {
+  reset();
+  ["fip", "dfm", "groove-salad"].forEach((id) => store.toggleFavorite(id));
+  assert.deepStrictEqual(Array.from(store.state.favorites), ["fip", "dfm", "groove-salad"]);
+
+  assert.strictEqual(store.moveFavorite("groove-salad", "fip", "before"), true);
+  assert.deepStrictEqual(Array.from(store.state.favorites), ["groove-salad", "fip", "dfm"]);
+  assert.strictEqual(store.state.favorites.size, 3);
+
+  assert.strictEqual(store.moveFavorite("groove-salad", "dfm", "after"), true);
+  assert.deepStrictEqual(Array.from(store.state.favorites), ["fip", "dfm", "groove-salad"]);
+
+  assert.strictEqual(store.moveFavorite("fip", null, "after"), true);
+  assert.deepStrictEqual(Array.from(store.state.favorites), ["dfm", "groove-salad", "fip"]);
+  assert.strictEqual(store.state.favorites.size, 3);
+
+  store.saveNow();
+  const saved = MR.storage.get(MR.config.storageKey, null);
+  assert.deepStrictEqual(saved.favorites, ["dfm", "groove-salad", "fip"]);
+});
+
+test("moveFavorite отклоняет неизвестные id и повтор источника", () => {
+  reset();
+  store.toggleFavorite("fip");
+  store.toggleFavorite("dfm");
+
+  assert.strictEqual(store.moveFavorite("fip", "fip", "before"), false);
+  assert.strictEqual(store.moveFavorite("fip", "nope", "before"), false);
+  assert.strictEqual(store.moveFavorite("nope", "fip", "before"), false);
+  assert.strictEqual(store.moveFavorite("drone-zone", "fip", "before"), false);
+  assert.deepStrictEqual(Array.from(store.state.favorites), ["fip", "dfm"]);
+});
+
+test("moveGroupStation переставляет станции внутри группы", () => {
+  reset();
+  const group = store.addGroup({ name: "Порядок", stationIds: ["fip", "dfm", "groove-salad"] }).group;
+
+  assert.strictEqual(store.moveGroupStation(group.id, "groove-salad", "fip", "before"), true);
+  assert.deepStrictEqual(store.getGroup(group.id).stationIds, ["groove-salad", "fip", "dfm"]);
+
+  assert.strictEqual(store.moveGroupStation(group.id, "groove-salad", null, "after"), true);
+  assert.deepStrictEqual(store.getGroup(group.id).stationIds, ["fip", "dfm", "groove-salad"]);
+
+  assert.strictEqual(store.moveGroupStation(group.id, "fip", "dfm", "after"), true);
+  assert.deepStrictEqual(store.getGroup(group.id).stationIds, ["dfm", "fip", "groove-salad"]);
+  assert.strictEqual(store.getGroup(group.id).stationIds.length, 3);
+
+  store.setFilters({ groupId: group.id });
+  assert.deepStrictEqual(store.getVisibleStations().map((s) => s.id), ["dfm", "fip", "groove-salad"]);
+});
+
+test("moveGroupStation валидирует группу, станцию и цель", () => {
+  reset();
+  const group = store.addGroup({ name: "Валидация", stationIds: ["fip", "dfm"] }).group;
+
+  assert.strictEqual(store.moveGroupStation("nope", "fip", "dfm", "before"), false);
+  assert.strictEqual(store.moveGroupStation(group.id, "groove-salad", "fip", "before"), false);
+  assert.strictEqual(store.moveGroupStation(group.id, "fip", "groove-salad", "before"), false);
+  assert.strictEqual(store.moveGroupStation(group.id, "fip", "fip", "before"), false);
+  assert.deepStrictEqual(store.getGroup(group.id).stationIds, ["fip", "dfm"]);
+  assert.strictEqual(store.getGroupOfStation("groove-salad"), null);
+});
+
+test("moveGroup переставляет группы и сохраняет состав", () => {
+  reset();
+  const a = store.addGroup({ name: "A", stationIds: ["fip"] }).group;
+  const b = store.addGroup({ name: "B", stationIds: ["dfm"] }).group;
+  const c = store.addGroup({ name: "C", stationIds: [] }).group;
+  assert.deepStrictEqual(store.state.groups.map((g) => g.id), [a.id, b.id, c.id]);
+
+  assert.strictEqual(store.moveGroup(c.id, a.id, "before"), true);
+  assert.deepStrictEqual(store.state.groups.map((g) => g.id), [c.id, a.id, b.id]);
+  assert.deepStrictEqual(store.getGroup(a.id).stationIds, ["fip"]);
+
+  assert.strictEqual(store.moveGroup(a.id, null, "after"), true);
+  assert.deepStrictEqual(store.state.groups.map((g) => g.id), [c.id, b.id, a.id]);
+  assert.strictEqual(store.state.groups.length, 3);
+
+  assert.strictEqual(store.moveGroup(a.id, "nope", "before"), false);
+  assert.strictEqual(store.moveGroup(a.id, a.id, "before"), false);
+  assert.strictEqual(store.moveGroup("nope", a.id, "before"), false);
+
+  const visible = store.getVisibleStations().map((s) => s.id);
+  assert.strictEqual(visible[0], "dfm"); // группа B, затем A (fip), затем C (пусто)
+  assert.strictEqual(visible[1], "fip");
+});
+
+test("getVisibleStations в «Все станции» идёт по группам, затем без группы", () => {
+  reset();
+  const first = store.addGroup({ name: "Первая", stationIds: ["dfm", "fip"] }).group;
+  const second = store.addGroup({ name: "Вторая", stationIds: ["groove-salad"] }).group;
+
+  const ungrouped = store.state.stations
+    .filter((station) => first.stationIds.indexOf(station.id) === -1 &&
+      second.stationIds.indexOf(station.id) === -1)
+    .map((station) => station.id);
+
+  assert.deepStrictEqual(
+    store.getVisibleStations().map((s) => s.id),
+    ["dfm", "fip", "groove-salad"].concat(ungrouped)
+  );
+
+  store.setFilters({ groupId: first.id });
+  assert.deepStrictEqual(store.getVisibleStations().map((s) => s.id), ["dfm", "fip"]);
+});
+
 console.log("\nСохранение и импорт");
 test("сохранение и восстановление снимка", () => {
   reset();

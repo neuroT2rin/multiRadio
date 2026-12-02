@@ -23,11 +23,25 @@
   let favoritesEmpty = null;
   let countLabel = null;
   let searchInput = null;
-  let favoritesChip = null;
+  let workingChip = null;
   let groupChip = null;
   let groupChipName = null;
   let viewButtons = [];
   let renderQueued = false;
+  /** Во время перетаскивания DOM под пальцем не перерисовываем. */
+  let dragRenderPending = false;
+
+  function isDragActive() {
+    if (!MR.reorder) return false;
+    if (MR.reorder.isBusy) return MR.reorder.isBusy();
+    return MR.reorder.isDragging();
+  }
+
+  function flushDeferredRender() {
+    if (!dragRenderPending) return;
+    dragRenderPending = false;
+    scheduleRender();
+  }
 
   function applyViewMode() {
     const isGrid = store.state.ui.stationView === "grid";
@@ -183,9 +197,10 @@
 
     const all = store.state.stations;
     const visible = store.getVisibleStations();
-    const favorites = all.filter(function (station) {
-      return store.state.favorites.has(station.id);
-    });
+    // Порядок избранного — порядок вставки в Set (его меняет перетаскивание).
+    const favorites = Array.from(store.state.favorites)
+      .map(function (stationId) { return store.findStation(stationId); })
+      .filter(Boolean);
 
     list.innerHTML = "";
     const fragment = document.createDocumentFragment();
@@ -200,7 +215,12 @@
     }
 
     let emptyMessage = { title: "Ничего не найдено", text: "Попробуйте изменить запрос или сбросить фильтры." };
-    if (store.state.filters.favoritesOnly) {
+    if (store.state.filters.workingOnly) {
+      emptyMessage = {
+        title: "Нет рабочих станций",
+        text: "Дождитесь окончания проверки или снимите фильтр.",
+      };
+    } else if (store.state.filters.favoritesOnly) {
       emptyMessage = { title: "В избранном пусто", text: "Нажмите ★ у станции — она появится здесь." };
     } else if (store.state.filters.groupId) {
       const group = store.getGroup(store.state.filters.groupId);
@@ -214,8 +234,8 @@
     updateEmptyState(favoritesEmpty, favorites, all.length, emptyMessage);
 
     if (countLabel) {
-      const filtered = store.state.filters.favoritesOnly || store.state.filters.groupId ||
-        store.state.filters.query;
+      const filtered = store.state.filters.favoritesOnly || store.state.filters.workingOnly ||
+        store.state.filters.groupId || store.state.filters.query;
       const text = filtered
         ? visible.length + " из " + all.length + " " + utils.pluralRu(all.length, "station")
         : all.length + " " + utils.pluralRu(all.length, "station");
@@ -227,8 +247,8 @@
       searchInput.value = store.state.filters.query;
     }
 
-    if (favoritesChip) {
-      favoritesChip.setAttribute("aria-pressed", String(store.state.filters.favoritesOnly));
+    if (workingChip) {
+      workingChip.setAttribute("aria-pressed", String(store.state.filters.workingOnly));
     }
 
     if (groupChip && groupChipName) {
@@ -241,12 +261,55 @@
   }
 
   function scheduleRender() {
+    if (isDragActive()) {
+      dragRenderPending = true;
+      return;
+    }
     if (renderQueued) return;
     renderQueued = true;
     requestAnimationFrame(function () {
       renderQueued = false;
+      // К этому моменту мог начаться жест — не разрушаем DOM под пальцем.
+      if (isDragActive()) {
+        dragRenderPending = true;
+        return;
+      }
       render();
     });
+  }
+
+  /** Перетаскивание: станции внутри выбранной группы или избранного. */
+  function attachReorder() {
+    if (!MR.reorder) return;
+
+    MR.reorder.attach(list, {
+      kind: "station",
+      allowDrop: function () { return Boolean(store.state.filters.groupId); },
+      scrollContainer: list,
+      onDragEnd: flushDeferredRender,
+      onDrop: function (sourceId, targetId, place) {
+        const groupId = store.state.filters.groupId;
+        if (!groupId) return false;
+        return store.moveGroupStation(groupId, sourceId, targetId, place);
+      },
+      onReject: function () {
+        MR.toast.info(
+          "Порядок в «Все станции» задаётся группами — перетащите внутри группы или в «Избранных».",
+          { timeout: 4200 }
+        );
+      },
+    });
+
+    if (favoritesList) {
+      MR.reorder.attach(favoritesList, {
+        kind: "station",
+        scrollContainer: favoritesList,
+        onDragEnd: flushDeferredRender,
+        onDrop: function (sourceId, targetId, place) {
+          return store.moveFavorite(sourceId, targetId, place);
+        },
+      });
+    }
   }
 
   function init() {
@@ -256,7 +319,7 @@
     favoritesEmpty = dom.$("#favorites-empty");
     countLabel = dom.$("#stations-count");
     searchInput = dom.$("#stations-search");
-    favoritesChip = dom.$("#filter-favorites");
+    workingChip = dom.$("#filter-working");
     groupChip = dom.$("#group-filter-chip");
     groupChipName = dom.$("#group-filter-name");
     viewButtons = dom.$$(".view-switch__btn");
@@ -281,8 +344,8 @@
         const stationId = payload && payload.dataset ? payload.dataset.stationId : "";
         if (stationId) MR.stationForm.open({ mode: "edit", stationId: stationId });
       },
-      "filter:favorites": function () {
-        store.setFilters({ favoritesOnly: !store.state.filters.favoritesOnly });
+      "filter:working": function () {
+        store.setFilters({ workingOnly: !store.state.filters.workingOnly });
       },
       "stations:view": function (payload) {
         const view = payload && payload.dataset ? payload.dataset.stationView : "";
@@ -307,6 +370,7 @@
     store.on("health", scheduleRender);
     store.on("ui", applyViewMode);
 
+    attachReorder();
     render();
   }
 

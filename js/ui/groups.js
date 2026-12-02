@@ -31,6 +31,8 @@
   let query = "";
   /** id группы, у которой раскрыт список станций (не более одной). */
   let expandedGroupId = null;
+  /** Перерисовка, отложенная на время перетаскивания. */
+  let dragRenderPending = false;
 
   /* ------------------------------------------------------------------------
      Модальное окно
@@ -357,6 +359,21 @@
     store.setFilters({ favoritesOnly: false, groupId: groupId });
   }
 
+  /** Пока идёт перетаскивание, не перерисовываем список под указателем. */
+  function requestRender() {
+    if (MR.reorder && MR.reorder.isBusy && MR.reorder.isBusy()) {
+      dragRenderPending = true;
+      return;
+    }
+    render();
+  }
+
+  function flushDeferredRender() {
+    if (!dragRenderPending) return;
+    dragRenderPending = false;
+    render();
+  }
+
   function init() {
     container = dom.$("#groups-list");
     empty = dom.$("#groups-empty");
@@ -431,9 +448,20 @@
       });
     }
 
-    store.on("groups", render);
-    store.on("stations", render);
-    store.on("filters", render);
+    store.on("groups", requestRender);
+    store.on("stations", requestRender);
+    store.on("filters", requestRender);
+
+    if (MR.reorder) {
+      MR.reorder.attach(container, {
+        kind: "group",
+        scrollContainer: container,
+        onDragEnd: flushDeferredRender,
+        onDrop: function (sourceId, targetId, place) {
+          return store.moveGroup(sourceId, targetId, place);
+        },
+      });
+    }
 
     render();
   }
