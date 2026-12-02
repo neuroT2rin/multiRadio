@@ -1,7 +1,8 @@
 /* ==========================================================================
-   reorder.css — перетаскивание станций и групп: призрак, щель, курсоры
+   reorder.css — перетаскивание станций и групп: призрак, щель, цель-группа
    Все стили перетаскивания живут здесь, чтобы не пересекаться с другими
-   ветками. Базовые токены берутся из base.css.
+   ветками. Базовые токены берутся из base.css, кромка — из panels.css
+   (--edge/--rim, с запасными значениями: файл подключается раньше panels.js).
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
@@ -35,8 +36,10 @@ body.is-reordering .group-card__toggle {
 }
 
 body.is-reordering {
+  touch-action: none;
   -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .stations-list.is-reordering--denied,
@@ -53,7 +56,7 @@ body.is-reordering {
 }
 
 /* --------------------------------------------------------------------------
-   Призрак: компактная «летящая» карточка
+   Призрак: обёртка и 3D-слой
    -------------------------------------------------------------------------- */
 
 .reorder-ghost {
@@ -62,71 +65,85 @@ body.is-reordering {
   left: 0;
   z-index: 480;
   box-sizing: border-box;
-  width: clamp(260px, 24vw, 320px);
+  width: 218px;
   margin: 0;
   list-style: none;
   pointer-events: none;
+  perspective: 900px;
   will-change: transform;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .reorder-ghost__float {
   position: relative;
+  z-index: 2;
+  transform-origin: 50% 45%;
   transform-style: preserve-3d;
-  transform-origin: 60% 50%;
   will-change: transform;
 }
 
-/* Тень-подложка «парит» под карточкой и смещается при наклоне. */
+/* Тень-подложка «парит» под карточкой и не вращается вместе с ней. */
 .reorder-ghost__shadow {
   position: absolute;
-  right: 6%;
-  bottom: -14px;
-  left: 6%;
-  height: 26px;
+  right: 8%;
+  bottom: -15px;
+  left: 8%;
+  z-index: 0;
+  height: 22px;
   pointer-events: none;
   content: "";
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0) 72%);
-  filter: blur(9px);
-  transform: translate3d(var(--mr-shadow-x, 0px), 8px, 0) scaleX(var(--mr-shadow-scale, 1));
-  opacity: var(--mr-shadow-opacity, 0.55);
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.58), rgba(0, 0, 0, 0) 72%);
+  filter: blur(10px);
+  opacity: 0.62;
+  transform: translate3d(0, 6px, 0);
+  will-change: transform;
 }
+
+/* --------------------------------------------------------------------------
+   Карточка станции: компактная стеклянная плашка
+   -------------------------------------------------------------------------- */
 
 .reorder-ghost__card {
   position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 13px;
+  gap: 10px;
   box-sizing: border-box;
-  min-height: 104px;
-  padding: 14px 16px;
+  min-height: 58px;
+  padding: 9px 12px;
   overflow: hidden;
-  background-color: #0c1728;
+  background-color: var(--surface-2);
   background-image:
-    linear-gradient(150deg, rgba(56, 189, 248, 0.14), rgba(56, 189, 248, 0.04) 52%, rgba(167, 139, 250, 0.12));
-  border: 1px solid rgba(56, 189, 248, 0.55);
-  border-radius: 18px;
+    linear-gradient(152deg,
+      rgba(56, 189, 248, 0.2),
+      rgba(56, 189, 248, 0.05) 46%,
+      rgba(167, 139, 250, 0.16));
+  border: 1px solid var(--edge, rgba(255, 255, 255, 0.16));
+  border-radius: 14px;
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(56, 189, 248, 0.3),
-    0 0 36px rgba(56, 189, 248, 0.18);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+    inset 0 1px 0 var(--rim, rgba(255, 255, 255, 0.11)),
+    inset 0 0 0 1px rgba(56, 189, 248, 0.1),
+    0 2px 4px rgba(2, 6, 14, 0.4),
+    0 14px 28px -10px rgba(2, 6, 14, 0.68),
+    0 28px 54px -22px rgba(2, 6, 14, 0.55);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
 }
 
-/* Лёгкий блик по стеклу. */
+/* Лёгкий блик по стеклу (без mix-blend-mode — дешевле для композитора). */
 .reorder-ghost__card::after {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 3;
   pointer-events: none;
   content: "";
-  background: linear-gradient(115deg,
-    rgba(255, 255, 255, 0.2) 0%,
-    rgba(255, 255, 255, 0.05) 26%,
-    rgba(255, 255, 255, 0) 52%);
+  background: linear-gradient(112deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.05) 24%,
+    rgba(255, 255, 255, 0) 50%);
   border-radius: inherit;
-  mix-blend-mode: screen;
 }
 
 .reorder-ghost__emoji {
@@ -135,14 +152,15 @@ body.is-reordering {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  font-size: 1.55rem;
-  background: linear-gradient(150deg, rgba(56, 189, 248, 0.24), rgba(167, 139, 250, 0.18));
-  border-radius: 14px;
+  width: 34px;
+  height: 34px;
+  font-size: 1.1rem;
+  line-height: 1;
+  background: linear-gradient(150deg, rgba(56, 189, 248, 0.24), rgba(167, 139, 250, 0.16));
+  border-radius: 10px;
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 8px 18px rgba(0, 0, 0, 0.3);
+    0 4px 10px -4px rgba(2, 6, 14, 0.7);
 }
 
 .reorder-ghost__body {
@@ -151,103 +169,115 @@ body.is-reordering {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
 }
 
 .reorder-ghost__name {
   overflow: hidden;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.2;
   color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .reorder-ghost__meta {
-  overflow: hidden;
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.25;
   color: var(--text-muted);
+}
+
+.reorder-ghost__meta-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.reorder-ghost__foot {
-  display: flex;
-  align-items: center;
-  align-self: flex-end;
-  gap: 8px;
-  margin-top: 2px;
-}
-
-.reorder-ghost__foot .health-dot {
-  width: 9px;
-  height: 9px;
+.reorder-ghost__meta .health-dot {
+  width: 8px;
+  height: 8px;
   margin-right: 0;
 }
 
 .reorder-ghost__chip {
+  flex: 0 0 auto;
   padding: 1px 7px;
   font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
   color: var(--accent);
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.28);
+  white-space: nowrap;
+  background: var(--accent-soft, rgba(56, 189, 248, 0.12));
+  border: 1px solid rgba(56, 189, 248, 0.3);
   border-radius: var(--radius-pill);
 }
 
 /* --------------------------------------------------------------------------
-   Призрак группы — «папка»
+   Призрак группы — «папка» с язычком и счётчиком
    -------------------------------------------------------------------------- */
 
 .reorder-ghost--group {
-  width: clamp(230px, 21vw, 290px);
+  width: 202px;
 }
 
 .reorder-ghost--group .reorder-ghost__card {
-  min-height: 92px;
-  padding: 16px 16px 14px;
+  min-height: 62px;
+  padding: 10px 12px;
+  /* Язычок папки выходит за верхнюю кромку карточки. */
   overflow: visible;
-  background-color: #151027;
   background-image:
-    linear-gradient(150deg, rgba(167, 139, 250, 0.2), rgba(167, 139, 250, 0.05) 54%, rgba(56, 189, 248, 0.08));
-  border-color: rgba(167, 139, 250, 0.55);
-  border-radius: 8px 18px 18px 18px;
+    linear-gradient(152deg,
+      rgba(167, 139, 250, 0.26),
+      rgba(167, 139, 250, 0.06) 48%,
+      rgba(56, 189, 248, 0.1));
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(167, 139, 250, 0.28),
-    0 0 36px rgba(167, 139, 250, 0.22);
+    inset 0 1px 0 var(--rim, rgba(255, 255, 255, 0.11)),
+    inset 0 0 0 1px rgba(167, 139, 250, 0.12),
+    0 2px 4px rgba(2, 6, 14, 0.4),
+    0 14px 28px -10px rgba(2, 6, 14, 0.68),
+    0 28px 54px -22px rgba(2, 6, 14, 0.55);
 }
 
-/* Ярлычок папки. */
 .reorder-ghost--group .reorder-ghost__card::before {
   position: absolute;
-  top: -10px;
-  left: 14px;
-  width: 45%;
-  height: 11px;
+  top: -9px;
+  left: 12px;
+  width: 52px;
+  height: 10px;
   content: "";
-  background: linear-gradient(150deg, rgba(167, 139, 250, 0.34), rgba(167, 139, 250, 0.14));
-  border: 1px solid rgba(167, 139, 250, 0.55);
+  background: linear-gradient(160deg, rgba(167, 139, 250, 0.42), rgba(167, 139, 250, 0.16));
+  border: 1px solid var(--edge, rgba(255, 255, 255, 0.16));
   border-bottom: 0;
-  border-radius: 9px 9px 0 0;
+  border-radius: 8px 8px 0 0;
+  box-shadow: inset 0 1px 0 var(--rim, rgba(255, 255, 255, 0.11));
 }
 
 .reorder-ghost--group .reorder-ghost__emoji {
-  width: 44px;
-  height: 44px;
-  font-size: 1.35rem;
-  background: linear-gradient(150deg, rgba(167, 139, 250, 0.3), rgba(56, 189, 248, 0.14));
+  background: linear-gradient(150deg, rgba(167, 139, 250, 0.34), rgba(56, 189, 248, 0.12));
 }
 
-.reorder-ghost--group .reorder-ghost__meta {
-  font-size: 12px;
-  color: rgba(214, 200, 255, 0.75);
+.reorder-ghost__chip--group {
+  font-variant-numeric: normal;
+  color: var(--accent-2);
+  background: rgba(167, 139, 250, 0.14);
+  border-color: rgba(167, 139, 250, 0.34);
+}
+
+.reorder-ghost--group .reorder-ghost__name {
+  font-size: 13.5px;
 }
 
 /* --------------------------------------------------------------------------
-   Плиточный вид: призрак повторяет размер плитки
+   Плиточный вид: призрак — 85% плитки (размер задаёт JS)
    -------------------------------------------------------------------------- */
 
 .reorder-ghost--tile .reorder-ghost__float {
@@ -257,23 +287,28 @@ body.is-reordering {
 .reorder-ghost--tile .reorder-ghost__card {
   flex-direction: column;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: center;
+  gap: 6px;
   height: 100%;
   min-height: 0;
-  padding: 12px 13px;
-  border-radius: 14px;
+  padding: 9px 11px;
+  border-radius: 12px;
 }
 
 .reorder-ghost--tile .reorder-ghost__emoji {
-  width: 40px;
-  height: 40px;
-  font-size: 1.2rem;
-  border-radius: 11px;
+  width: 30px;
+  height: 30px;
+  font-size: 1rem;
+  border-radius: 9px;
 }
 
 .reorder-ghost--tile .reorder-ghost__body {
   width: 100%;
+  gap: 2px;
+}
+
+.reorder-ghost--tile .reorder-ghost__name {
+  font-size: 12.5px;
 }
 
 /* --------------------------------------------------------------------------
@@ -281,32 +316,105 @@ body.is-reordering {
    -------------------------------------------------------------------------- */
 
 .reorder-ghost--denied .reorder-ghost__card {
-  background-color: #1a1016;
+  background-color: #1a1017;
   background-image:
-    linear-gradient(150deg, rgba(248, 113, 113, 0.14), rgba(12, 16, 28, 0.5) 60%);
-  border-color: rgba(248, 113, 113, 0.7);
+    linear-gradient(152deg, rgba(248, 113, 113, 0.2), rgba(12, 16, 28, 0.4) 60%);
+  border-color: rgba(248, 113, 113, 0.6);
   box-shadow:
-    0 22px 46px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(248, 113, 113, 0.28),
-    0 0 26px rgba(248, 113, 113, 0.18);
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 2px 4px rgba(2, 6, 14, 0.4),
+    0 14px 28px -10px rgba(2, 6, 14, 0.68),
+    0 0 24px rgba(248, 113, 113, 0.16);
 }
 
 .reorder-ghost--denied .reorder-ghost__card::after {
   background:
     repeating-linear-gradient(45deg,
-      rgba(248, 113, 113, 0.12) 0 9px,
-      rgba(248, 113, 113, 0) 9px 18px);
-  mix-blend-mode: normal;
+      rgba(248, 113, 113, 0.1) 0 8px,
+      rgba(248, 113, 113, 0) 8px 16px);
 }
 
 .reorder-ghost--denied .reorder-ghost__emoji {
-  background: linear-gradient(150deg, rgba(248, 113, 113, 0.22), rgba(248, 113, 113, 0.08));
+  background: linear-gradient(150deg, rgba(248, 113, 113, 0.24), rgba(248, 113, 113, 0.08));
 }
 
 .reorder-ghost--denied .reorder-ghost__chip {
   color: var(--danger);
-  background: rgba(248, 113, 113, 0.12);
-  border-color: rgba(248, 113, 113, 0.3);
+  background: var(--danger-soft, rgba(248, 113, 113, 0.12));
+  border-color: rgba(248, 113, 113, 0.32);
+}
+
+.reorder-ghost--denied .reorder-ghost__name {
+  color: var(--text);
+}
+
+/* --------------------------------------------------------------------------
+   Цель — карточка группы (станцию можно бросить в «папку»)
+   -------------------------------------------------------------------------- */
+
+.group-card.is-reorder-target {
+  background: rgba(167, 139, 250, 0.12);
+  border-color: rgba(167, 139, 250, 0.62);
+  box-shadow:
+    inset 0 0 0 1px rgba(167, 139, 250, 0.24),
+    0 10px 24px -16px rgba(139, 92, 246, 0.9);
+}
+
+.group-card.is-reorder-target--current {
+  background: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.18);
+}
+
+/* Призрак «входит в группу»: фиолетовая кромка и бейдж с именем папки. */
+.reorder-ghost--over-group .reorder-ghost__card {
+  border-color: rgba(167, 139, 250, 0.7);
+  box-shadow:
+    inset 0 1px 0 var(--rim, rgba(255, 255, 255, 0.13)),
+    inset 0 0 0 1px rgba(167, 139, 250, 0.28),
+    0 2px 4px rgba(2, 6, 14, 0.4),
+    0 14px 28px -10px rgba(2, 6, 14, 0.68),
+    0 0 30px rgba(167, 139, 250, 0.26);
+}
+
+.reorder-ghost__badge {
+  position: absolute;
+  bottom: -13px;
+  left: 50%;
+  z-index: 4;
+  box-sizing: border-box;
+  max-width: calc(100% - 8px);
+  padding: 3px 10px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: #1c1236;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: linear-gradient(160deg, #c4b5fd, #a78bfa);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 8px 18px -8px rgba(0, 0, 0, 0.8);
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.12s ease-out;
+}
+
+.reorder-ghost--over-group .reorder-ghost__badge {
+  opacity: 1;
+}
+
+.reorder-ghost__badge.is-current {
+  color: #10192a;
+  background: linear-gradient(160deg, #d7dfe9, #a9b6c6);
+}
+
+/* Щель на время «над группой» приглушается: drop пойдёт в папку.
+   Пульсацию отключаем — её keyframes перебивают opacity. */
+.is-reordering--over-group .reorder-gap {
+  opacity: 0.25;
+  border-style: dotted;
+  animation: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -342,6 +450,10 @@ body.is-reordering {
     animation: none;
     opacity: 0.85;
   }
+
+  .reorder-ghost__badge {
+    transition: none;
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -350,11 +462,11 @@ body.is-reordering {
 
 @media (max-width: 720px) {
   .reorder-ghost--station {
-    width: min(300px, 78vw);
+    width: min(218px, 64vw);
   }
 
   .reorder-ghost--group {
-    width: min(280px, 74vw);
+    width: min(202px, 60vw);
   }
 }
 
@@ -365,73 +477,96 @@ body.is-reordering {
 html[data-theme="light"] .reorder-ghost__card {
   background-color: #ffffff;
   background-image:
-    linear-gradient(150deg, rgba(56, 189, 248, 0.16), rgba(56, 189, 248, 0.05) 52%, rgba(167, 139, 250, 0.12));
-  border-color: rgba(14, 116, 180, 0.45);
+    linear-gradient(152deg,
+      rgba(11, 120, 168, 0.14),
+      rgba(11, 120, 168, 0.03) 46%,
+      rgba(109, 79, 216, 0.1));
   box-shadow:
-    0 24px 54px rgba(15, 34, 60, 0.3),
-    0 0 0 1px rgba(14, 116, 180, 0.16),
-    0 0 30px rgba(56, 189, 248, 0.2);
+    inset 0 1px 0 var(--rim, rgba(255, 255, 255, 0.94)),
+    inset 0 0 0 1px rgba(11, 120, 168, 0.08),
+    0 2px 4px rgba(22, 40, 66, 0.08),
+    0 14px 28px -10px rgba(22, 40, 66, 0.22),
+    0 28px 54px -24px rgba(22, 40, 66, 0.24);
 }
 
 html[data-theme="light"] .reorder-ghost__card::after {
-  background: linear-gradient(115deg,
-    rgba(255, 255, 255, 0.55) 0%,
-    rgba(255, 255, 255, 0.16) 30%,
-    rgba(255, 255, 255, 0) 58%);
-  mix-blend-mode: normal;
-}
-
-html[data-theme="light"] .reorder-ghost__name {
-  color: var(--text);
-}
-
-html[data-theme="light"] .reorder-ghost__meta {
-  color: var(--text-muted);
+  background: linear-gradient(112deg,
+    rgba(255, 255, 255, 0.7) 0%,
+    rgba(255, 255, 255, 0.2) 26%,
+    rgba(255, 255, 255, 0) 52%);
 }
 
 html[data-theme="light"] .reorder-ghost__emoji {
-  background: linear-gradient(150deg, rgba(56, 189, 248, 0.22), rgba(167, 139, 250, 0.16));
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+  background: linear-gradient(150deg, rgba(11, 120, 168, 0.16), rgba(109, 79, 216, 0.12));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.8),
+    0 4px 10px -6px rgba(22, 40, 66, 0.4);
 }
 
 html[data-theme="light"] .reorder-ghost__chip {
-  color: #0b5f86;
-  background: rgba(56, 189, 248, 0.16);
-  border-color: rgba(14, 116, 180, 0.3);
+  border-color: rgba(11, 120, 168, 0.3);
 }
 
 html[data-theme="light"] .reorder-ghost--group .reorder-ghost__card {
-  background-color: #ffffff;
   background-image:
-    linear-gradient(150deg, rgba(167, 139, 250, 0.2), rgba(167, 139, 250, 0.06) 54%, rgba(56, 189, 248, 0.08));
-  border-color: rgba(109, 74, 196, 0.45);
+    linear-gradient(152deg,
+      rgba(109, 79, 216, 0.16),
+      rgba(109, 79, 216, 0.04) 48%,
+      rgba(11, 120, 168, 0.08));
   box-shadow:
-    0 24px 54px rgba(15, 34, 60, 0.3),
-    0 0 0 1px rgba(109, 74, 196, 0.16),
-    0 0 30px rgba(139, 92, 246, 0.2);
+    inset 0 1px 0 var(--rim, rgba(255, 255, 255, 0.94)),
+    inset 0 0 0 1px rgba(109, 79, 216, 0.1),
+    0 2px 4px rgba(22, 40, 66, 0.08),
+    0 14px 28px -10px rgba(22, 40, 66, 0.22),
+    0 28px 54px -24px rgba(22, 40, 66, 0.24);
 }
 
 html[data-theme="light"] .reorder-ghost--group .reorder-ghost__card::before {
-  background: linear-gradient(150deg, rgba(167, 139, 250, 0.34), rgba(167, 139, 250, 0.16));
-  border-color: rgba(109, 74, 196, 0.45);
+  background: linear-gradient(160deg, rgba(109, 79, 216, 0.2), rgba(109, 79, 216, 0.08));
 }
 
-html[data-theme="light"] .reorder-ghost--group .reorder-ghost__meta {
-  color: var(--text-muted);
-}
-
-html[data-theme="light"] .reorder-ghost--denied .reorder-ghost__card {
-  background-color: #fff5f5;
-  background-image:
-    linear-gradient(150deg, rgba(248, 113, 113, 0.14), rgba(255, 255, 255, 0.4) 60%);
-  border-color: rgba(185, 28, 28, 0.5);
+html[data-theme="light"] .reorder-ghost__chip--group {
+  color: var(--accent-2);
+  background: rgba(109, 79, 216, 0.1);
+  border-color: rgba(109, 79, 216, 0.28);
 }
 
 html[data-theme="light"] .reorder-ghost__shadow {
-  background: radial-gradient(ellipse at center, rgba(15, 34, 60, 0.35), rgba(15, 34, 60, 0) 72%);
+  background: radial-gradient(ellipse at center, rgba(22, 40, 66, 0.3), rgba(22, 40, 66, 0) 72%);
+  opacity: 0.5;
+}
+
+html[data-theme="light"] .reorder-ghost--denied .reorder-ghost__card {
+  background-color: #fff6f6;
+  background-image:
+    linear-gradient(152deg, rgba(194, 47, 69, 0.12), rgba(255, 255, 255, 0.4) 60%);
+  border-color: rgba(194, 47, 69, 0.45);
+}
+
+html[data-theme="light"] .reorder-ghost--over-group .reorder-ghost__card {
+  border-color: rgba(109, 79, 216, 0.55);
+  box-shadow:
+    inset 0 1px 0 var(--rim, rgba(255, 255, 255, 0.94)),
+    inset 0 0 0 1px rgba(109, 79, 216, 0.14),
+    0 2px 4px rgba(22, 40, 66, 0.08),
+    0 14px 28px -10px rgba(22, 40, 66, 0.22),
+    0 0 26px rgba(109, 79, 216, 0.16);
+}
+
+html[data-theme="light"] .group-card.is-reorder-target {
+  background: rgba(109, 79, 216, 0.1);
+  border-color: rgba(109, 79, 216, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(109, 79, 216, 0.16);
+}
+
+html[data-theme="light"] .group-card.is-reorder-target--current {
+  background: rgba(100, 116, 139, 0.1);
+  border-color: rgba(100, 116, 139, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(100, 116, 139, 0.14);
 }
 
 html[data-theme="light"] .reorder-gap {
-  background: rgba(56, 189, 248, 0.09);
-  border-color: rgba(14, 116, 180, 0.45);
+  background: rgba(11, 120, 168, 0.08);
+  border-color: rgba(11, 120, 168, 0.42);
+  box-shadow: inset 0 0 24px rgba(11, 120, 168, 0.1);
 }
