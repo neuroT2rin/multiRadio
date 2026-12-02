@@ -1,0 +1,316 @@
+/* ==========================================================================
+   reorder.css — перетаскивание станций и групп: призрак, щель, курсоры
+   Все стили перетаскивания живут здесь, чтобы не пересекаться с другими
+   ветками. Базовые токены берутся из base.css.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Плашки: курсор и поведение касаний
+   -------------------------------------------------------------------------- */
+
+.stations-list .station-row,
+.stations-list .station-row__main,
+.groups-list .group-card,
+.groups-list .group-card__toggle {
+  cursor: grab;
+}
+
+.stations-list .station-row__actions .icon-btn,
+.groups-list .group-card__actions .icon-btn {
+  cursor: pointer;
+}
+
+.stations-list .station-row,
+.groups-list .group-card {
+  /* Вертикальный скролл остаётся жестом страницы до старта удержания. */
+  touch-action: pan-y;
+}
+
+body.is-reordering,
+body.is-reordering .station-row,
+body.is-reordering .station-row__main,
+body.is-reordering .group-card,
+body.is-reordering .group-card__toggle {
+  cursor: grabbing;
+}
+
+body.is-reordering {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.stations-list.is-reordering--denied,
+.stations-list.is-reordering--denied .station-row,
+.stations-list.is-reordering--denied .station-row__main {
+  cursor: not-allowed;
+}
+
+/* Исходная плашка на время жеста убирается из потока: её место занимает
+   щель, поэтому остальные строки не «прыгают» при перестановке. */
+.station-row.is-dragging,
+.group-card.is-dragging {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Призрак: общая «летящая» карточка
+   -------------------------------------------------------------------------- */
+
+.reorder-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 480;
+  box-sizing: border-box;
+  margin: 0;
+  list-style: none;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+.reorder-ghost::after {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  content: "";
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0) 40%);
+  border-radius: inherit;
+}
+
+/* --------------------------------------------------------------------------
+   Призрак станции — «карточка»
+   -------------------------------------------------------------------------- */
+
+.reorder-ghost--station {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: hidden;
+  background-color: #0b1424;
+  background-image: linear-gradient(150deg, rgba(30, 52, 84, 0.99), rgba(8, 14, 27, 0.99));
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  border-radius: 18px;
+  box-shadow:
+    0 28px 60px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(56, 189, 248, 0.12),
+    0 0 44px rgba(56, 189, 248, 0.22);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.reorder-ghost--station .station-row__main {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px 6px;
+}
+
+.reorder-ghost--station .station-row__emoji {
+  width: 52px;
+  height: 52px;
+  font-size: 1.7rem;
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.22), rgba(167, 139, 250, 0.18));
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.reorder-ghost--station .station-row__body {
+  width: 100%;
+}
+
+.reorder-ghost--station .station-row__name {
+  font-size: 0.98rem;
+  color: var(--text);
+  white-space: normal;
+}
+
+.reorder-ghost--station .station-row__meta {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  white-space: normal;
+}
+
+.reorder-ghost--station .station-row__actions {
+  justify-content: flex-start;
+  padding: 0 14px 12px;
+}
+
+/* Кнопки ★/✎ в призраке не нужны — только health-точка. */
+.reorder-ghost--station .station-row__actions .icon-btn {
+  display: none;
+}
+
+.reorder-ghost--station .health-dot {
+  width: 9px;
+  height: 9px;
+  margin-right: 0;
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.55);
+}
+
+/* --------------------------------------------------------------------------
+   Призрак группы — «папка»
+   -------------------------------------------------------------------------- */
+
+.reorder-ghost--group {
+  overflow: visible;
+  padding: 16px 16px 14px;
+  background-color: #120f22;
+  background-image: linear-gradient(150deg, rgba(52, 38, 86, 0.99), rgba(12, 12, 30, 0.99));
+  border: 1px solid rgba(167, 139, 250, 0.6);
+  border-radius: 6px 16px 16px 16px;
+  box-shadow:
+    0 26px 58px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(167, 139, 250, 0.12),
+    0 0 40px rgba(167, 139, 250, 0.24);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* Ярлычок папки. */
+.reorder-ghost--group::before {
+  position: absolute;
+  top: -10px;
+  left: 14px;
+  width: 46%;
+  height: 11px;
+  content: "";
+  background: linear-gradient(150deg, rgba(62, 45, 102, 0.97), rgba(38, 27, 66, 0.97));
+  border: 1px solid rgba(167, 139, 250, 0.6);
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
+}
+
+.reorder-ghost--group .group-card__head {
+  gap: 6px;
+}
+
+.reorder-ghost--group .group-card__chev {
+  display: none;
+}
+
+.reorder-ghost--group .group-card__name {
+  font-size: 0.95rem;
+}
+
+.reorder-ghost--group .group-card__name::before {
+  margin-right: 7px;
+  content: "📁";
+}
+
+.reorder-ghost--group .group-card__count {
+  color: rgba(214, 200, 255, 0.72);
+}
+
+.reorder-ghost--group .group-card__actions,
+.reorder-ghost--group .group-card__stations,
+.reorder-ghost--group .group-card__empty {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   Запрещённый drop — «приглушённая» карточка с красноватой штриховкой
+   -------------------------------------------------------------------------- */
+
+.reorder-ghost--denied {
+  border-color: rgba(248, 113, 113, 0.7);
+  box-shadow:
+    0 22px 46px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(248, 113, 113, 0.26),
+    0 0 26px rgba(248, 113, 113, 0.18);
+  filter: saturate(0.7);
+}
+
+.reorder-ghost--denied::after {
+  background:
+    repeating-linear-gradient(45deg,
+      rgba(248, 113, 113, 0.11) 0 9px,
+      rgba(248, 113, 113, 0) 9px 18px);
+}
+
+/* --------------------------------------------------------------------------
+   Щель — место будущего дропа
+   -------------------------------------------------------------------------- */
+
+.reorder-gap {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  background: rgba(56, 189, 248, 0.06);
+  border: 1px dashed rgba(56, 189, 248, 0.55);
+  border-radius: 12px;
+  box-shadow: inset 0 0 20px rgba(56, 189, 248, 0.12);
+  animation: reorder-gap-in 0.16s var(--ease-out) both;
+}
+
+.reorder-gap--grid {
+  width: 100%;
+}
+
+@keyframes reorder-gap-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reorder-gap {
+    animation: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Светлая тема
+   -------------------------------------------------------------------------- */
+
+html[data-theme="light"] .reorder-ghost--station {
+  background-color: #ffffff;
+  background-image: linear-gradient(150deg, #ffffff, #eef4fb);
+  border-color: rgba(14, 116, 180, 0.5);
+  box-shadow:
+    0 26px 52px rgba(15, 34, 60, 0.28),
+    0 0 0 1px rgba(14, 116, 180, 0.1),
+    0 0 34px rgba(56, 189, 248, 0.22);
+}
+
+html[data-theme="light"] .reorder-ghost--station .station-row__emoji {
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.18), rgba(167, 139, 250, 0.14));
+}
+
+html[data-theme="light"] .reorder-ghost--station .station-row__name {
+  color: var(--text);
+}
+
+html[data-theme="light"] .reorder-ghost--group {
+  background-color: #ffffff;
+  background-image: linear-gradient(150deg, #ffffff, #f1edff);
+  border-color: rgba(109, 74, 196, 0.45);
+  box-shadow:
+    0 26px 52px rgba(15, 34, 60, 0.28),
+    0 0 0 1px rgba(109, 74, 196, 0.1),
+    0 0 34px rgba(139, 92, 246, 0.2);
+}
+
+html[data-theme="light"] .reorder-ghost--group::before {
+  background: linear-gradient(150deg, #ffffff, #ece5ff);
+  border-color: rgba(109, 74, 196, 0.45);
+}
+
+html[data-theme="light"] .reorder-ghost--group .group-card__count {
+  color: var(--text-muted);
+}
+
+html[data-theme="light"] .reorder-gap {
+  background: rgba(56, 189, 248, 0.08);
+  border-color: rgba(14, 116, 180, 0.45);
+}
+
+html[data-theme="light"] .station-row.is-dragging,
+html[data-theme="light"] .group-card.is-dragging {
+  background: rgba(255, 255, 255, 0.55);
+}

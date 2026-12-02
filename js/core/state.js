@@ -30,7 +30,7 @@
       favorites: new Set(),
       groups: [],
 
-      filters: { favoritesOnly: false, groupId: null, query: "" },
+      filters: { favoritesOnly: false, workingOnly: false, groupId: null, query: "" },
       view: "stations",
 
       playback: {
@@ -371,7 +371,7 @@
       bufferMinutes: bufferMinutes,
       autoHealthCheck: ui.autoHealthCheck !== false,
     };
-    state.filters = { favoritesOnly: false, groupId: null, query: "" };
+    state.filters = { favoritesOnly: false, workingOnly: false, groupId: null, query: "" };
     state.health = {};
     state.healthProgress = {
       running: false, done: 0, total: 0,
@@ -482,14 +482,53 @@
     }) || null;
   };
 
+  /**
+   * Порядок станций для показа: сначала группы в порядке `state.groups`
+   * (внутри — `group.stationIds`), затем станции без группы в порядке
+   * `state.stations`. Если включён фильтр группы — только она.
+   */
+  function getOrderedStations() {
+    const byId = new Map(state.stations.map(function (station) { return [station.id, station]; }));
+    const seen = new Set();
+    const ordered = [];
+
+    function push(stationId) {
+      if (seen.has(stationId)) return;
+      const station = byId.get(stationId);
+      if (!station) return;
+      seen.add(stationId);
+      ordered.push(station);
+    }
+
+    const groupId = state.filters.groupId;
+    if (groupId) {
+      const group = getGroup(groupId);
+      if (!group) return ordered;
+      group.stationIds.forEach(push);
+      return ordered;
+    }
+
+    state.groups.forEach(function (group) {
+      group.stationIds.forEach(push);
+    });
+    state.stations.forEach(function (station) { push(station.id); });
+
+    return ordered;
+  }
+
+  /** Станция реально играбельна: есть health-запись и хотя бы один ok-источник. */
+  function isStationWorking(stationId) {
+    const health = state.health[stationId];
+    if (!health) return false;
+    const probes = Array.isArray(health.sources) ? health.sources : [];
+    return probes.some(function (probe) { return Boolean(probe && probe.ok); });
+  }
+
   function getVisibleStations() {
     const query = state.filters.query.trim().toLowerCase();
-    return state.stations.filter(function (station) {
+    return getOrderedStations().filter(function (station) {
       if (state.filters.favoritesOnly && !state.favorites.has(station.id)) return false;
-      if (state.filters.groupId) {
-        const group = getGroup(state.filters.groupId);
-        if (!group || group.stationIds.indexOf(station.id) === -1) return false;
-      }
+      if (state.filters.workingOnly && !isStationWorking(station.id)) return false;
       if (query) {
         const haystack = (station.name + " " + station.genre).toLowerCase();
         if (haystack.indexOf(query) === -1) return false;
@@ -824,6 +863,45 @@
     save();
   }
 
+  /**
+   * Переставляет элемент внутри списка id: sourceId к targetId (before/after).
+   * targetId === null — в конец. Возвращает новый массив или null.
+   */
+  function reorderIds(ids, sourceId, targetId, place) {
+    const from = ids.indexOf(sourceId);
+    if (from === -1) return null;
+
+    const rest = ids.filter(function (id) { return id !== sourceId; });
+
+    if (targetId === null || targetId === undefined) {
+      rest.push(sourceId);
+      return rest;
+    }
+    if (targetId === sourceId) return null;
+
+    const target = rest.indexOf(targetId);
+    if (target === -1) return null;
+
+    rest.splice(place === "after" ? target + 1 : target, 0, sourceId);
+    return rest;
+  }
+
+  /** Порядок избранного = порядок вставки в Set. */
+  function moveFavorite(stationId, targetId, place) {
+    if (!findStation(stationId)) return false;
+    if (!state.favorites.has(stationId)) return false;
+    if (targetId !== null && targetId !== undefined && !state.favorites.has(targetId)) return false;
+
+    const next = reorderIds(Array.from(state.favorites), stationId, targetId, place);
+    if (!next) return false;
+
+    state.favorites = new Set(next);
+    emit("favorites");
+    emit("stations");
+    save();
+    return true;
+  }
+
   /* ------------------------------------------------------------------------
      Группы
      ------------------------------------------------------------------------ */
@@ -883,6 +961,42 @@
     const before = group.stationIds.length;
     group.stationIds = group.stationIds.filter(function (sid) { return sid !== stationId; });
     if (group.stationIds.length === before) return false;
+    emit("groups");
+    emit("stations");
+    save();
+    return true;
+  }
+
+  /** Перестановка станции внутри группы (порядок = group.stationIds). */
+  function moveGroupStation(groupId, stationId, targetId, place) {
+    const group = getGroup(groupId);
+    if (!group) return false;
+    if (group.stationIds.indexOf(stationId) === -1) return false;
+
+    const hasTarget = targetId !== null && targetId !== undefined;
+    if (hasTarget && group.stationIds.indexOf(targetId) === -1) return false;
+
+    const next = reorderIds(group.stationIds, stationId, hasTarget ? targetId : null, place);
+    if (!next) return false;
+
+    group.stationIds = next;
+    emit("groups");
+    emit("stations");
+    save();
+    return true;
+  }
+
+  /** Перестановка групп (порядок = state.groups). */
+  function moveGroup(groupId, targetId, place) {
+    const idList = state.groups.map(function (group) { return group.id; });
+    if (idList.indexOf(groupId) === -1) return false;
+    if (targetId !== null && targetId !== undefined && idList.indexOf(targetId) === -1) return false;
+
+    const next = reorderIds(idList, groupId, targetId, place);
+    if (!next) return false;
+
+    const byId = new Map(state.groups.map(function (group) { return [group.id, group]; }));
+    state.groups = next.map(function (id) { return byId.get(id); });
     emit("groups");
     emit("stations");
     save();
@@ -961,6 +1075,7 @@
     const next = Object.assign({}, state.filters, patch || {});
 
     state.filters.favoritesOnly = Boolean(next.favoritesOnly);
+    state.filters.workingOnly = Boolean(next.workingOnly);
     state.filters.query = cleanText(next.query, 60);
     state.filters.groupId = next.groupId && getGroup(next.groupId) ? next.groupId : null;
 
@@ -969,7 +1084,7 @@
   }
 
   function clearFilters() {
-    state.filters = { favoritesOnly: false, groupId: null, query: "" };
+    state.filters = { favoritesOnly: false, workingOnly: false, groupId: null, query: "" };
     emit("filters");
     return state.filters;
   }
@@ -1294,7 +1409,7 @@
   function resetAll() {
     storage.remove(config.storageKey);
     hydrate({});
-    state.filters = { favoritesOnly: false, groupId: null, query: "" };
+    state.filters = { favoritesOnly: false, workingOnly: false, groupId: null, query: "" };
     state.view = "stations";
     state.healthProgress = {
       running: false, done: 0, total: 0,
@@ -1355,6 +1470,7 @@
     getGroup: getGroup,
     getGroupOfStation: getGroupOfStation,
     getVisibleStations: getVisibleStations,
+    isStationWorking: isStationWorking,
     getStationSources: getStationSources,
     getStationUrls: getStationUrls,
     getPlaybackOrder: getPlaybackOrder,
@@ -1370,12 +1486,15 @@
 
     toggleFavorite: toggleFavorite,
     clearFavorites: clearFavorites,
+    moveFavorite: moveFavorite,
 
     addGroup: addGroup,
     updateGroup: updateGroup,
     deleteGroup: deleteGroup,
     assignStationToGroup: assignStationToGroup,
     removeStationFromGroup: removeStationFromGroup,
+    moveGroupStation: moveGroupStation,
+    moveGroup: moveGroup,
     validateGroupInput: validateGroupInput,
 
     setFilters: setFilters,
