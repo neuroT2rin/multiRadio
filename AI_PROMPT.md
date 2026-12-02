@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.8.2** · обновлено: 2026-12-02
+> Версия проекта: **2.8.3** · обновлено: 2026-12-02
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -224,7 +224,7 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle` |
 | `css/repair.css` | Окно «Корректировка станции» | `.repair-list`, `.repair-item`, `.repair-status` |
 | `css/reorder.css` | Призрак перетаскивания (карточка/папка) и щель | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering` |
-| `css/performance.css` | Производительный режим: скрытие тяжёлого UI, бейдж, пункт меню | `body.is-perf-mode`, `.perf-badge` |
+| `css/performance.css` | Производительный режим: скрытие тяжёлого UI, бейдж, пункт меню, заголовок «Избранные» вместо вкладок | `body.is-perf-mode`, `.perf-badge`, `.perf-favorites-label` |
 
 ---
 
@@ -540,7 +540,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]` |
 | Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__name/__meta/__foot/__chip`, `.reorder-gap`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied` |
-| Производительный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle` |
+| Производительный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle`, `.perf-favorites-label` |
 
 **CSS-файлы:** базовые токены (`--bg-0`, `--surface`, `--accent`, `--danger`,
 `--radius-*`, `--header-height`) — только `base.css`. Не хардкодить цвета в
@@ -757,6 +757,10 @@ VPN точно определить нельзя — не обещать это�
 6. **Список станций** — `getVisibleStations()` оставляет только избранное
    (счётчик показывает «N из M»), поиск, группы, чипы и сайдбар скрыты,
    вкладки «Эквалайзер»/«Записи» недоступны (`views.js` пропускает скрытые).
+   Полоса вкладок скрыта целиком (в ней остались бы два дубля — «Все станции»
+   и «Избранные»), вместо неё виден заголовок `.perf-favorites-label`
+   («Избранные»); он есть в разметке всегда и показывается только через
+   `body.is-perf-mode`.
 7. **Поиск по каталогам и контроль сети** — не выполняются.
 
 Не добавляй в режим новых «тяжёлых» путей и не забывай гейтить новый сервис:
@@ -798,7 +802,7 @@ VPN точно определить нельзя — не обещать это�
 | Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы |
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
 | Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` | те же | плитка 3×2, сегменты, клавиатура, 390px drawer |
-| Производительный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное, reload |
+| Производительный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное, вкладки заменены заголовком «Избранные», reload |
 | «Только рабочие» | `state.js` (`isStationWorking`, `getVisibleStations`), `ui/stations.js` | те же | живая станция видна, мёртвая/непроверенная скрыта, обновление во время проверки |
 | Перетаскивание порядка | `js/ui/reorder.js`, `css/reorder.css`, `state.js` (`moveFavorite`/`moveGroupStation`/`moveGroup`), `ui/stations.js`, `ui/groups.js` | те же | избранное, группа, группы; «Все станции» — drop запрещён; touch; reload |
 | Громкость колесом | `ui/player.js`, `css/player.css` | те же | колесо над `.volume-control`, шаг 5%, preventDefault, подсказка, mute |

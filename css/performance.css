@@ -37,8 +37,15 @@ body.is-perf-mode .toolbar .search {
   display: none !important;
 }
 
+/* В тулбаре остаётся только счётчик — он читается как подпись под заголовком. */
 body.is-perf-mode .toolbar {
   gap: 8px;
+  margin-bottom: 14px;
+}
+
+body.is-perf-mode .toolbar__count {
+  margin-left: 0;
+  font-size: 0.78rem;
 }
 
 /* Одна колонка: сайдбар скрыт. */
@@ -51,9 +58,24 @@ body.is-perf-mode .player-card {
   padding-bottom: 18px;
 }
 
-/* Вкладки: остаются «Все станции» (по факту — избранное) и «Избранные». */
-body.is-perf-mode .view-tab {
-  font-size: 0.86rem;
+/* Вкладки: в режиме список всегда избранный, поэтому вместо дублирующих
+   «Все станции» / «Избранные» — один заголовок. */
+body.is-perf-mode .view-tabs {
+  display: none !important;
+}
+
+.perf-favorites-label {
+  display: none;
+  margin: 0 0 14px;
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+body.is-perf-mode .perf-favorites-label {
+  display: block;
+  margin-bottom: 4px;
 }
 
 /* --------------------------------------------------------------------------
