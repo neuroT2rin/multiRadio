@@ -9,6 +9,13 @@
  * обоев нужен CORS: если canvas «испорчен», акценты возвращаются к теме и в
  * консоли появляется предупреждение — интерфейс при этом не ломается.
  *
+ * Загрузка в два этапа: сначала лёгкое превью 960 px (`thumb`) — фон
+ * появляется почти сразу, — затем на уже показанный <img> ставится `srcset`
+ * (960/1280/1920/3840), и браузер сам выбирает вариант по ширине окна и DPR.
+ * Старое изображение остаётся на экране, пока новое не декодируется, поэтому
+ * подмена не даёт вспышки. На медленной сети (saveData, 2g/3g) крупный
+ * вариант не запрашивается — остаётся превью.
+ *
  * Своего rAF и постоянных таймеров нет: единственный таймер — страж загрузки
  * изображения на 8 с. В производительном режиме фон скрыт CSS, а загрузка и
  * извлечение палитры не запускаются (экономия сети и CPU).
@@ -54,6 +61,9 @@
   let appliedPalette = null;        // фактически записанные hex-акценты
   let failedUrl = "";               // адрес, на котором сработал onerror
   let paletteToken = 0;             // защита от гонки асинхронного извлечения
+  let loadedId = "";                // id фона, для которого начата загрузка
+  let loadedStage = "none";         // none | thumb (превью) | full (srcset)
+  let fullFailedId = "";            // фон, у которого крупный вариант не пришёл
 
   /* Кеш палитр: url → Promise<палитра|null>. Ошибки кешируются как null,
      чтобы не грузить битую картинку повторно на каждое событие `ui`. */
@@ -470,34 +480,105 @@
     return layer;
   }
 
-  /** Один <img> на слой: создаётся при первом обращении, дальше только src. */
+  /**
+   * Один <img> на слой: создаётся при первом обращении, дальше только src.
+   * Обработчики — свойства onload/onerror: apply() зовёт ensureImage на каждое
+   * событие `ui`, и addEventListener копил бы одинаковые подписки.
+   */
   function ensureImage(node) {
-    if (image && image.parentNode === node) {
-      image.addEventListener("error", handleImageError);
-      return image;
-    }
+    if (image && image.parentNode === node) return image;
 
     const existing = node.querySelector("." + IMAGE_CLASS);
     if (existing) {
       image = existing;
       image.alt = image.alt || "";
-      image.addEventListener("error", handleImageError);
-      return image;
+    } else {
+      image = document.createElement("img");
+      image.className = IMAGE_CLASS;
+      image.alt = "";
+      image.decoding = "async";
+      image.setAttribute("aria-hidden", "true");
+      node.appendChild(image);
     }
 
-    image = document.createElement("img");
-    image.className = IMAGE_CLASS;
-    image.alt = "";
-    image.decoding = "async";
-    image.setAttribute("aria-hidden", "true");
-    image.addEventListener("error", handleImageError);
-    node.appendChild(image);
+    image.onerror = handleImageError;
+    image.onload = handleImageLoad;
     return image;
   }
 
+  /**
+   * Медленная сеть и экономия трафика: крупный вариант не запрашиваем,
+   * остаётся превью 960 px. Само решение принимает только этот гейт —
+   * `srcset` дальше выбирает ширину по DPR.
+   */
+  function allowsLargeImage() {
+    const connection = global.navigator && global.navigator.connection;
+    if (!connection) return true;
+    if (connection.saveData) return false;
+    const effective = String(connection.effectiveType || "");
+    return effective !== "slow-2g" && effective !== "2g" && effective !== "3g";
+  }
+
+  /** Первый этап: лёгкое превью; крупный вариант подхватит handleImageLoad. */
+  function startThumbLoad(img, bg) {
+    if (loadedId !== bg.id) fullFailedId = "";
+    loadedId = bg.id;
+    loadedStage = "thumb";
+
+    const thumb = bg.thumb || bg.url;
+    img.dataset.thumb = thumb;
+    img.removeAttribute("srcset");
+    img.removeAttribute("sizes");
+    img.fetchPriority = "high";
+
+    // Превью уже в памяти (например, вернулись из производительного режима) —
+    // событие load не придёт, крупный вариант просим сразу.
+    if (img.getAttribute("src") === thumb && img.complete && img.naturalWidth > 0) {
+      upgradeToFull(img, bg);
+      return;
+    }
+
+    img.src = thumb;
+  }
+
+  /** Второй этап: srcset — браузер сам выберет ширину под окно и DPR. */
+  function upgradeToFull(img, bg) {
+    if (!bg.srcset) return;
+    loadedStage = "full";
+    img.fetchPriority = "low";
+    img.srcset = bg.srcset;
+    img.sizes = "100vw";
+  }
+
+  function handleImageLoad() {
+    if (loadedStage !== "thumb" || loadedId !== appliedId) return;
+    if (loadedId === fullFailedId) return; // крупный уже падал — не зацикливаемся
+    const bg = findBackground(loadedId);
+    if (!bg) return;
+    if (!allowsLargeImage()) return;
+    upgradeToFull(image, bg);
+  }
+
   function handleImageError() {
+    // Ошибка чужого (уже сменённого) фона не должна гасить текущий слой.
+    if (!loadedId || loadedId !== appliedId) return;
+
+    // Крупный вариант не пришёл — остаёмся на уже показанном превью.
+    if (loadedStage === "full") {
+      fullFailedId = loadedId;
+      loadedStage = "thumb";
+      if (image) {
+        image.removeAttribute("srcset");
+        image.removeAttribute("sizes");
+        image.src = image.dataset.thumb || "";
+      }
+      console.warn("[MultiRadio] Крупный вариант фона не загрузился, остаётся превью.");
+      return;
+    }
+
     const url = image ? image.getAttribute("src") || "" : "";
     failedUrl = url;
+    loadedStage = "none";
     paletteToken += 1;
     if (layer) layer.classList.remove("is-active");
     // Без картинки возвращаем штатный фон визуализации и акценты темы.
@@ -511,8 +592,15 @@
     paletteToken += 1;
     appliedPalette = null;
     failedUrl = "";
+    loadedId = "";
+    loadedStage = "none";
 
-    if (image) image.removeAttribute("src");
+    if (image) {
+      image.removeAttribute("srcset");
+      image.removeAttribute("sizes");
+      image.removeAttribute("src");
+      delete image.dataset.thumb;
+    }
     if (layer) layer.classList.remove("is-active");
 
     const root = document.documentElement;
@@ -550,9 +638,9 @@
     const blocked = failedUrl === bg.url;
     const perf = isPerfMode();
 
-    if (!perf && !blocked && img.getAttribute("src") !== bg.url) {
-      img.src = bg.url;
-    }
+    // Загрузка идёт один раз на фон: в производительном режиме не начинается,
+    // при выходе из него — стартует (loadedId ещё не совпадает с id).
+    if (!perf && !blocked && loadedId !== id) startThumbLoad(img, bg);
 
     node.classList.toggle("is-active", !blocked);
     if (blocked) {
@@ -611,7 +699,10 @@
     appliedId = "";
     paletteCache.clear();
 
-    if (image) image.removeEventListener("error", handleImageError);
+    if (image) {
+      image.onerror = null;
+      image.onload = null;
+    }
     image = null;
     layer = null;
   }

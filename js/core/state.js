@@ -213,6 +213,12 @@
         thumb: typeof raw.thumb === "string" && utils.isHttpUrl(raw.thumb.trim())
           ? raw.thumb.trim()
           : url,
+        // Плитка в галерее (500 px) и набор вариантов для srcset (960/1280/1920/3840).
+        // У своих фонов их нет: там только `url`, поэтому поля необязательные.
+        tile: typeof raw.tile === "string" && utils.isHttpUrl(raw.tile.trim())
+          ? raw.tile.trim()
+          : "",
+        srcset: typeof raw.srcset === "string" ? raw.srcset.trim() : "",
         accent: normalizeHexColor(raw.accent),
         accent2: normalizeHexColor(raw.accent2),
         accent3: normalizeHexColor(raw.accent3),

@@ -225,7 +225,8 @@
   /** Плитка фона: превью, имя, бейдж выбора и действия для своих фонов. */
   function createGalleryTile(item) {
     const preview = dom.el("span", { class: "bg-tile__preview" });
-    const src = item.thumb || item.url || "";
+    // tile — лёгкое превью 500 px; у своих фонов его нет, берём thumb/url.
+    const src = item.tile || item.thumb || item.url || "";
 
     if (src) {
       preview.appendChild(dom.el("img", {

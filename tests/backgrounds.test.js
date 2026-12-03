@@ -99,6 +99,22 @@ test("listBackgrounds отдаёт пресеты как builtin", () => {
   list.forEach((item) => assert.strictEqual(item.builtin, true));
 });
 
+test("пресет отдаёт tile и srcset, свой фон — только url", () => {
+  reset();
+  if (!presets.length) return;
+
+  const preset = store.listBackgrounds()[0];
+  assert.ok(/\/3840px-/.test(preset.url), preset.url);
+  assert.ok(/\/960px-/.test(preset.thumb), preset.thumb);
+  assert.ok(/\/500px-/.test(preset.tile), preset.tile);
+  assert.ok(preset.srcset.indexOf("3840w") !== -1, preset.srcset);
+
+  const own = store.addBackground({ name: "Свой", url: "https://example.com/own.jpg" });
+  const custom = store.findBackground(own.background.id);
+  assert.ok(!custom.tile, "у своего фона нет tile");
+  assert.ok(!custom.srcset, "у своего фона нет srcset");
+});
+
 test("findBackground находит пресет и не находит пустой id", () => {
   reset();
   if (!presets.length) return;

@@ -794,6 +794,20 @@
     ];
   }
 
+  /**
+   * Картинка для предпросмотра: у пресета берём лёгкое превью 960 px, а не
+   * `url` 3840 — иначе модалка качала бы несколько мегабайт ради миниатюры.
+   * Своя ссылка показывается как есть.
+   */
+  function previewImageSource(background) {
+    const url = background && background.url ? String(background.url) : "";
+    if (!url || !MR.store || typeof MR.store.listBackgrounds !== "function") return url;
+    const preset = MR.store.listBackgrounds().find(function (item) {
+      return item.url === url;
+    });
+    return (preset && (preset.thumb || preset.tile)) || url;
+  }
+
   function renderBackgroundPreview(background) {
     let host = "";
     try {
@@ -813,7 +827,7 @@
     return [
       el("img", {
         class: "share-preview__image",
-        src: background.url,
+        src: previewImageSource(background),
         alt: background.name,
         loading: "lazy",
         decoding: "async",

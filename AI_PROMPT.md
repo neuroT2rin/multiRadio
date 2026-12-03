@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.11.0** · обновлено: 2026-12-03
+> Версия проекта: **2.12.0** · обновлено: 2026-12-03
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -186,7 +186,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/config/stations.js` | 8 стартовых станций с источниками и битрейтами | `MR.defaults.stations` |
 | `js/config/equalizer.js` | 10 полос EQ, 7 пресетов | `MR.defaults.eqBands`, `eqPresets`, `findPreset(gains)` |
 | `js/config/search-providers.js` | Реестр 6 каталогов для поиска станций, страны/языки, резервный каталог | `MR.searchProviders` (`providers`, `countries`, `languages`, `fallbackStations`) |
-| `js/config/backgrounds.js` | Каталог 14 готовых фонов: только URL (Wikimedia/NASA), имя, палитра акцентов, credit | `MR.backgroundPresets` |
+| `js/config/backgrounds.js` | Каталог 14 готовых фонов: путь к файлу на Wikimedia Commons, собранные адреса превью (`url` 3840, `thumb` 960, `tile` 500, `srcset` 960/1280/1920/3840), имя, палитра акцентов, credit | `MR.backgroundPresets` |
 | `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid` |
 | `js/core/storage.js` | Безопасный localStorage + memory fallback | `get`, `set`, `remove`, `size`, `isAvailable` |
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
@@ -752,6 +752,12 @@ document.querySelector("#stations-list").appendChild(row);
   задаёт `js/ui/wallpaper.js` inline-переменными на `<html>`: палитра пресета
   или цвета, извлечённые из картинки через canvas; для светлой темы они
   затемняются. Без фона всё как раньше — визуализация по умолчанию.
+- **Загрузка фона в два этапа** (`js/ui/wallpaper.js`): сначала 960 px `thumb`
+  (фон виден почти сразу), после его `load` на тот же `<img>` ставится `srcset`
+  пресета (960/1280/1920/3840 с `w`) и `sizes="100vw"` — браузер сам выбирает
+  ширину по окну и DPR, подмена происходит без вспышки (старый кадр живёт до
+  декодирования нового). На `saveData`/2g/3g крупный вариант не запрашивается.
+  Своих фонов `srcset` нет: грузится их единственный `url`.
 
 ---
 
@@ -1116,6 +1122,18 @@ VPN точно определить нельзя — не обещать это�
   `js/config/backgrounds.js` (`MR.backgroundPresets`), свои — в
   `state.backgrounds`; в `localStorage` попадают только ссылки и палитра.
   Не добавляй картинки в проект и не кешируй их в IndexedDB.
+- **Превью Wikimedia бывают только стандартных ширин** — 500/960/1280/1920/3840
+  (`js/config/backgrounds.js` собирает адреса из пути к файлу). Запросы
+  640/1024/2048/2560/2880 отдают HTTP 400 — не подставляй их «для точности».
+  `url` — 3840 (ссылка и запас для браузеров без `srcset`), `thumb` — 960
+  (первый кадр), `tile` — 500 (галерея), `srcset` — 960/1280/1920/3840.
+  Галерея обязана брать `tile`, иначе настройки тянут десятки мегабайт.
+- **Фон грузится в два этапа** (`ui/wallpaper.js`): `thumb` → `srcset` после
+  `load`; состояние держат `loadedId`/`loadedStage`. Не ставь крупный `url`
+  сразу в `src` и не убирай проверку `loadedId !== id` — иначе каждый
+  `ui`-эвент (тема, режим, панели) перезапускает загрузку. Ошибка крупного
+  варианта не должна гасить фон: остаётся превью (`fullFailedId`).
+  В производительном режиме загрузка не начинается, при выходе — стартует.
 - `#bg-wallpaper` — отдельный слой **перед** `#bg-visualizer`. Не переноси его
   внутрь визуализатора: при `ui.bgEnabled=false` контейнер получает
   `is-hidden`, и фон исчез бы вместе с ним.
@@ -1160,8 +1178,8 @@ node tests/autocheck.test.js    # 20 passed
 node tests/search.test.js       # 23 passed
 node tests/share.test.js        # 21 passed
 node tests/recordings.test.js   # 7 passed
-node tests/background-catalog.test.js   # 11 passed
-node tests/backgrounds.test.js          # 26 passed
+node tests/background-catalog.test.js   # 13 passed
+node tests/backgrounds.test.js          # 27 passed
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -1192,12 +1210,13 @@ node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/scree
 node tests/background-smoke.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 ```
 Проверяет: каталог пресетов, галерею (пресеты + пустое состояние), выбор фона,
-`html.has-wallpaper`/`data-wallpaper`, акцентные переменные, загрузку картинки,
-светлую тему, добавление своего фона по URL, ошибку невалидного URL, ссылки
-`#share=` и `#bg=`, сохранение после reload, удаление с подтверждением, 2
-колонки галереи на 390px. Ожидается `console.error: []`, `exceptions: []`,
-53/53 проверки и скриншоты `bg-gallery.png`, `bg-wallpaper-dark.png`,
-`bg-wallpaper-light.png`, `bg-share-import.png`, `bg-mobile.png`.
+`html.has-wallpaper`/`data-wallpaper`, акцентные переменные, загрузку картинки и
+второй этап (`srcset`, вариант >= 1920 px), светлую тему, добавление своего фона
+по URL, ошибку невалидного URL, ссылки `#share=` и `#bg=`, сохранение после
+reload, удаление с подтверждением, 2 колонки галереи на 390px. Ожидается
+`console.error: []`, `exceptions: []`, 55/55 проверки и скриншоты
+`bg-gallery.png`, `bg-wallpaper-dark.png`, `bg-wallpaper-light.png`,
+`bg-share-import.png`, `bg-mobile.png`.
 
 **Визуальная приёмка перетаскивания (CDP):**
 ```bash

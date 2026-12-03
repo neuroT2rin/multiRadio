@@ -154,6 +154,31 @@ async function main() {
     return null;
   }
 
+  /** Ждёт второй этап загрузки: srcset и выбранный браузером крупный вариант. */
+  async function waitForUpgrade(timeoutMs) {
+    const started = Date.now();
+    let last = { srcset: false, width: 0, current: "" };
+    while (Date.now() - started < timeoutMs) {
+      const info = await evaluate(`(() => {
+        const img = document.querySelector('#bg-wallpaper img');
+        if (!img) return null;
+        const current = img.currentSrc || '';
+        const match = current.match(/\\/(\\d+)px-/);
+        return {
+          srcset: Boolean(img.getAttribute('srcset')),
+          width: match ? Number(match[1]) : 0,
+          current: current,
+        };
+      })()`);
+      if (info) {
+        last = info;
+        if (info.srcset && info.width >= 1920) return info;
+      }
+      await sleep(400);
+    }
+    return last;
+  }
+
   /* ------------------------------------------------------------------ */
   console.log("\nКаталог и галерея");
   await navigate(pageUrl);
@@ -244,6 +269,13 @@ async function main() {
   const image = await waitForImage();
   check("изображение фона загрузилось", Boolean(image),
     image ? image.src : "нет naturalWidth");
+
+  // Второй этап: после превью 960 на <img> ставится srcset, и браузер берёт
+  // вариант под окно 1440 и DPR 1 — это 1920 px, а не 960.
+  const upgrade = await waitForUpgrade(15000);
+  check("после превью слой получил srcset", upgrade.srcset, "нет srcset");
+  check("браузер выбрал крупный вариант (>= 1920 px)", upgrade.width >= 1920,
+    upgrade.width + " px · " + upgrade.current);
 
   await evaluate('MR.modal.close("#modal-settings")');
   await sleep(800);

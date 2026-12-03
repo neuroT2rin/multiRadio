@@ -71,7 +71,7 @@ test("MR.backgroundPresets — массив из 14 фонов", () => {
 });
 
 test("у каждого фона есть все обязательные поля", () => {
-  const fields = ["id", "name", "url", "thumb", "accent", "accent2", "accent3", "ink", "credit"];
+  const fields = ["id", "name", "url", "thumb", "tile", "srcset", "accent", "accent2", "accent3", "ink", "credit"];
   each((item) => {
     fields.forEach((field) => {
       assert.strictEqual(typeof item[field], "string", "поле " + field + " должно быть строкой");
@@ -100,21 +100,48 @@ test("названия непустые, без пробелов по краям
 });
 
 console.log("\nСсылки");
-test("url и thumb — абсолютные https-ссылки Wikimedia или NASA", () => {
+test("url, thumb, tile — абсолютные https-ссылки Wikimedia или NASA", () => {
   each((item) => {
-    ["url", "thumb"].forEach((field) => {
+    ["url", "thumb", "tile"].forEach((field) => {
       assert.ok(ALLOWED_HOST.test(item[field]), field + " должен вести на Wikimedia/NASA: " + item[field]);
       assert.ok(!/\s/.test(item[field]), field + " содержит пробелы");
       assert.ok(item[field].length > 40, field + " слишком короткий");
     });
     assert.notStrictEqual(item.url, item.thumb, "url и thumb не должны совпадать");
+    assert.notStrictEqual(item.url, item.tile, "url и tile не должны совпадать");
+  });
+});
+
+test("url — 3840 px, thumb — 960 px, tile — 500 px", () => {
+  each((item) => {
+    assert.ok(/\/3840px-/.test(item.url), "url не 3840 px: " + item.url);
+    assert.ok(/\/960px-/.test(item.thumb), "thumb не 960 px: " + item.thumb);
+    assert.ok(/\/500px-/.test(item.tile), "tile не 500 px: " + item.tile);
+  });
+});
+
+test("srcset — 960/1280/1920/3840 с дескрипторами w и без tile", () => {
+  const WIDTHS = [960, 1280, 1920, 3840];
+  each((item) => {
+    const parts = item.srcset.split(",").map((part) => part.trim().split(/\s+/));
+    assert.strictEqual(parts.length, WIDTHS.length, "кандидатов: " + parts.length);
+    parts.forEach((part, index) => {
+      assert.strictEqual(part.length, 2, "кандидат без дескриптора: " + item.srcset);
+      assert.ok(ALLOWED_HOST.test(part[0]), "чужой хост в srcset: " + part[0]);
+      assert.strictEqual(part[1], WIDTHS[index] + "w", "дескриптор #" + index + ": " + part[1]);
+      assert.ok(part[0].indexOf("/" + WIDTHS[index] + "px-") !== -1,
+        "ширина #" + index + " не совпадает с адресом: " + part[0]);
+    });
+    assert.ok(item.srcset.indexOf(item.thumb) !== -1, "srcset не содержит thumb");
+    assert.ok(item.srcset.indexOf(item.url) !== -1, "srcset не содержит url");
+    assert.strictEqual(item.srcset.indexOf(item.tile), -1, "в srcset не должно быть 500 px");
   });
 });
 
 test("все ссылки уникальны", () => {
   const seen = new Set();
   each((item) => {
-    ["url", "thumb"].forEach((field) => {
+    ["url", "thumb", "tile"].forEach((field) => {
       assert.ok(!seen.has(item[field]), "повторяющаяся ссылка: " + item[field]);
       seen.add(item[field]);
     });
