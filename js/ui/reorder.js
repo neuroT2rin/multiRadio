@@ -260,7 +260,6 @@
     document.addEventListener("pointercancel", handlePointerCancel);
     document.addEventListener("keydown", handleKeyDown, true);
     document.addEventListener("scroll", handleScrollLike, true);
-    document.addEventListener("touchmove", handleTouchMove, { passive: false });
     global.addEventListener("blur", handleWindowBlur);
     global.addEventListener("resize", handleScrollLike);
   }
@@ -1000,11 +999,22 @@
      Движение и завершение
      ------------------------------------------------------------------------ */
 
+  /**
+   * Блокировка прокрутки во время активного жеста.
+   *
+   * Слушатель висит на `document` постоянно и не является пассивным: если
+   * добавить его только в `pointerdown`, iOS Safari и часть мобильных
+   * браузеров успевают начать прокрутку раньше (touch-action: pan-y разрешает
+   * её композитору), а `preventDefault` в уже начавшемся скролле игнорируется —
+   * страница «едет» вместе с перетаскиваемой карточкой. Постоянный непассивный
+   * слушатель заставляет браузер дождаться решения JS на первом touchmove.
+   * До старта перетаскивания (удержание ещё не сработало) скролл не трогаем.
+   */
   function handleTouchMove(event) {
     const s = session;
     if (!s || !s.active) return;
-    // До старта перетаскивания скролл страницы не блокируем.
-    if (event.cancelable) event.preventDefault();
+    if (!event.cancelable) return;
+    event.preventDefault();
   }
 
   function handlePointerMove(event) {
@@ -1181,7 +1191,6 @@
     document.removeEventListener("pointercancel", handlePointerCancel);
     document.removeEventListener("keydown", handleKeyDown, true);
     document.removeEventListener("scroll", handleScrollLike, true);
-    document.removeEventListener("touchmove", handleTouchMove, { passive: false });
     global.removeEventListener("blur", handleWindowBlur);
     global.removeEventListener("resize", handleScrollLike);
 
@@ -1312,6 +1321,10 @@
       delete container.__mrReorder;
     };
   }
+
+  /* Постоянный (непассивный) слушатель: должен существовать ещё до первого
+     touchmove, иначе браузер может начать прокрутку раньше нашего решения. */
+  document.addEventListener("touchmove", handleTouchMove, { passive: false });
 
   MR.reorder = {
     attach: attach,
