@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "2.10.1",
+    version: "2.11.0",
     storageKey: "multiradio:state:v2",
     statsKey: "multiradio:stats:v1",
     /** Отметки «станция уже проверялась автоматически» (без таймера). */
@@ -59,6 +59,10 @@
       stationNameLength: 60,
       genreLength: 60,
       emojiLength: 8,
+      /** Свои фоны (только URL) в коллекции. */
+      backgrounds: 30,
+      backgroundNameLength: 40,
+      backgroundUrlLength: 2048,
     },
   };
 

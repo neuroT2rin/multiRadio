@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="css/components.css" />
   <link rel="stylesheet" href="css/player.css" />
   <link rel="stylesheet" href="css/visualizer.css" />
+  <link rel="stylesheet" href="css/wallpaper.css" />
   <link rel="stylesheet" href="css/panels.css" />
   <link rel="stylesheet" href="css/nav-view.css" />
   <link rel="stylesheet" href="css/repair.css" />
@@ -34,6 +35,9 @@
 </head>
 <body>
   <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <!-- Фоновое изображение по URL: под визуализацией, позади интерфейса -->
+  <div class="bg-wallpaper" id="bg-wallpaper" aria-hidden="true"></div>
 
   <!-- Фоновая визуализация: всегда позади интерфейса -->
   <div class="bg-visualizer" id="bg-visualizer" aria-hidden="true">
@@ -734,6 +738,23 @@
           </label>
         </section>
 
+        <section class="settings-section" aria-labelledby="settings-wallpaper">
+          <h3 class="settings-section__title" id="settings-wallpaper">Фон</h3>
+          <p class="settings-section__hint">Готовые фоны и свои ссылки. Без фона остаётся живая визуализация.</p>
+          <div class="bg-gallery" id="bg-gallery" role="list"></div>
+          <div class="bg-custom">
+            <label class="sr-only" for="bg-url">Ссылка на изображение</label>
+            <input class="input" id="bg-url" type="url" placeholder="https://… прямая ссылка на изображение" autocomplete="off" spellcheck="false" />
+            <label class="sr-only" for="bg-name">Название фона</label>
+            <input class="input" id="bg-name" type="text" placeholder="Название (необязательно)" maxlength="40" autocomplete="off" />
+            <button class="btn btn-outline btn-sm" type="button" data-command="background:add-url">Добавить</button>
+          </div>
+          <p class="bg-hint" id="bg-hint" role="status" aria-live="polite"></p>
+          <div class="settings-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-command="background:clear">Без фона</button>
+          </div>
+        </section>
+
         <section class="settings-section" aria-labelledby="settings-health">
           <h3 class="settings-section__title" id="settings-health">Проверка станций</h3>
           <label class="settings-row" for="setting-auto-health">
@@ -933,6 +954,7 @@
   <script src="js/config/stations.js"></script>
   <script src="js/config/equalizer.js"></script>
   <script src="js/config/search-providers.js"></script>
+  <script src="js/config/backgrounds.js"></script>
   <script src="js/core/storage.js"></script>
   <script src="js/core/state.js"></script>
   <script src="js/core/dom.js"></script>
@@ -972,6 +994,7 @@
   <script src="js/ui/timemachine.js"></script>
   <script src="js/ui/theme.js"></script>
   <script src="js/ui/panels.js"></script>
+  <script src="js/ui/wallpaper.js"></script>
   <script src="js/ui/performance.js"></script>
   <!-- Визуализация -->
   <script src="js/visualizer/mini.js"></script>

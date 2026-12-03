@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.10.1** · обновлено: 2026-12-03
+> Версия проекта: **2.11.0** · обновлено: 2026-12-03
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -73,6 +73,10 @@ MultiRadio — одностраничное интернет-радио **без
   которые ещё не проверялись (и новые/изменённые — сразу), прогресс в шапке.
 - Три уровня прозрачности панелей (плотные / полупрозрачные / стекло),
   компактное меню «Вид» с плиткой режимов.
+- Фоны (только URL, файлов в проекте нет): галерея готовых фонов и свои ссылки,
+  выбор в настройках, передача ссылкой (`#share=` и прямая `#bg=`). Акцентные
+  цвета интерфейса подстраиваются под выбранный фон; без фона остаётся прежняя
+  живая визуализация.
 - Визуализация: три режима полосы потока в плеере и полноэкранный Canvas
   (6 режимов), включаемый кнопкой «Визуализация» в шапке.
 - Производительный режим: остаётся плеер и избранные станции, без
@@ -128,9 +132,11 @@ Web Audio API, Canvas 2D, localStorage. Никаких npm-пакетов, фр�
 ```
 index.html
 css/  base.css · layout.css · components.css · player.css · visualizer.css
-      panels.css · nav-view.css · repair.css · reorder.css · performance.css
+      wallpaper.css · panels.css · nav-view.css · repair.css · reorder.css
+      performance.css
 js/
   config/     app.js · stations.js · equalizer.js · search-providers.js
+              backgrounds.js
   core/       utils.js · storage.js · state.js · dom.js
   services/   analyser.js · audio.js · network.js · health.js · radio-search.js
               stats.js · recordings.js · recorder.js · timemachine.js · share.js
@@ -138,30 +144,33 @@ js/
               player.js · stations.js · groups.js · reorder.js · equalizer.js
               station-form.js · station-search.js · station-repair.js · settings.js
               info.js · stats.js · sleep-timer.js · voice-search.js · recorder.js
-              recordings.js · timemachine.js · theme.js · panels.js · performance.js
+              recordings.js · timemachine.js · theme.js · panels.js · wallpaper.js
+              performance.js
   visualizer/ mini.js · background.js · index.js
   main.js
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
-        recordings.test.js · browser-smoke.js
+        recordings.test.js · background-catalog.test.js · backgrounds.test.js
+        browser-smoke.js · background-smoke.js
 ```
 
 **Порядок `<script>` в `index.html` (не менять произвольно):**
 
 ```
 utils → config/app → config/stations → config/equalizer → config/search-providers
-→ storage → state → dom → analyser → audio → network → health → radio-search
-→ stats → recordings → recorder → timemachine → share
+→ config/backgrounds → storage → state → dom → analyser → audio → network
+→ health → radio-search → stats → recordings → recorder → timemachine → share
 → toast → modal → commands → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
 → info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
-→ theme → panels → performance
+→ theme → panels → wallpaper → performance
 → visualizer/mini → visualizer/background → visualizer/index → main
 ```
 
 **Порядок `<link>`:** `base → layout → components → player → visualizer →
-panels → nav-view → repair → reorder → performance`. `panels.css` обязан идти
-после `components.css` (перекрывает `.card`), `nav-view.css` — после
-`layout.css` (меню «Вид»), `performance.css` — последним (перекрывает всё).
+wallpaper → panels → nav-view → repair → reorder → performance`. `panels.css`
+обязан идти после `components.css` (перекрывает `.card`), `nav-view.css` — после
+`layout.css` (меню «Вид»), `wallpaper.css` — после `visualizer.css` (слой фона и
+галерея), `performance.css` — последним (перекрывает всё).
 
 Зависимости направлены **вниз**: `ui/` и `visualizer/` знают о `core/` и
 `services/`; `services/` знают о `core/`; `core/` не знает о UI/DOM
@@ -177,6 +186,7 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | `js/config/stations.js` | 8 стартовых станций с источниками и битрейтами | `MR.defaults.stations` |
 | `js/config/equalizer.js` | 10 полос EQ, 7 пресетов | `MR.defaults.eqBands`, `eqPresets`, `findPreset(gains)` |
 | `js/config/search-providers.js` | Реестр 6 каталогов для поиска станций, страны/языки, резервный каталог | `MR.searchProviders` (`providers`, `countries`, `languages`, `fallbackStations`) |
+| `js/config/backgrounds.js` | Каталог 14 готовых фонов: только URL (Wikimedia/NASA), имя, палитра акцентов, credit | `MR.backgroundPresets` |
 | `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid` |
 | `js/core/storage.js` | Безопасный localStorage + memory fallback | `get`, `set`, `remove`, `size`, `isAvailable` |
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
@@ -190,7 +200,7 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память | `supported`, `isPersistent`, `save`, `list`, `get`, `remove`, `clear` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `dispose` |
-| `js/services/share.js` | Ссылки `#share=` для станции/группы: encode/decode, приём, добавление | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `copy`, `clearLocation` |
+| `js/services/share.js` | Ссылки `#share=` для станции/группы/фона, прямая ссылка `#bg=`: encode/decode, приём, добавление | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/toast.js` | Тосты; слушает `notice` | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
@@ -203,11 +213,12 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура, drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
 | `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
+| `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, пресеты, индикаторы | `init`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Найти потоки» и «Ссылка» | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
-| `js/ui/settings.js` | Настройки вида, прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop только JSON), reset | `init`, `open` |
+| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop только JSON), reset | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: отсчёт и остановка радио | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
@@ -225,6 +236,7 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | `css/components.css` | Кнопки, бейджи, формы, модалки, тосты, группы, настройки | `.btn`, `.badge`, `.modal`, `.toast`, `.group-card` |
 | `css/player.css` | Плеер, вкладки, станции, EQ, мини-визуализатор, подсказка громкости | `.player-card`, `.station-row`, `.eq-band`, `.volume-wheel-hint` |
 | `css/visualizer.css` | Фоновая визуализация и режим визуализации | `.bg-visualizer`, `body.is-viz-mode` |
+| `css/wallpaper.css` | Слой фонового изображения, скрим, совместимость с canvas, галерея фонов в настройках | `.bg-wallpaper`, `html.has-wallpaper`, `.bg-gallery`, `.bg-tile` |
 | `css/panels.css` | Три уровня прозрачности панелей и общая кромка (карточки, модалки, меню, тосты); меню и модалки берут уровень на шаг плотнее режима | `html[data-panels]`, `--lvl-<уровень>-*` → `--panel-*`/`--sheet-*`/`--menu-*`, `--edge`, `--rim` |
 | `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle` |
 | `css/repair.css` | Окно «Корректировка станции» | `.repair-list`, `.repair-item`, `.repair-status` |
@@ -243,6 +255,7 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
                sources: [{ url, bitrate }] }],  // bitrate — целое кбит/с, 0 = неизвестен
   favorites: Set<id>,
   groups: [{ id, name, stationIds: [] }],        // станция максимум в одной группе
+  backgrounds: [{ id, name, url, accent, accent2, accent3, ink }], // только свои фоны; пресеты — в конфиге
   filters: { favoritesOnly, workingOnly, groupId, query },
   view: 'stations' | 'favorites' | 'equalizer' | 'recordings',
 
@@ -265,6 +278,7 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
   ui: { bgEnabled,
         mode: 'spectrum'|'aurora'|'orbit'|'tunnel'|'spiral'|'voice',
         miniMode: 'wave'|'ribbon'|'sparkle',
+        wallpaper: '',                 // id фона; "" — без фона, остаётся визуализация
         stationView: 'list'|'grid', theme: 'dark'|'light', compatMode,
         bufferEnabled, bufferMinutes,   // 1|2|3|5|10, по умолчанию 3
         autoHealthCheck,                // по умолчанию true
@@ -285,13 +299,14 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | Группа | Сигнатуры |
 |---|---|
 | Жизненный цикл | `init()`, `on(event, fn) → off`, `emit(event, detail)`, `save()`, `saveNow()`, `serialize()`, `hydrate(data)` |
-| Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getHealth(id)`, `getHealthSummary()` |
+| Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getHealth(id)`, `getHealthSummary()`, `listBackgrounds()`, `findBackground(id)` |
 | Станции | `addStation(input) → {ok, station?, errors}`, `updateStation(id, input) → {ok, station, errors, streamChanged}`, `removeStation(id)`, `validateStationInput(input, excludeId?)` |
 | Избранное | `toggleFavorite(id)`, `clearFavorites()`, `moveFavorite(stationId, targetId\|null, place)` |
 | Группы | `addGroup({name, stationIds})`, `updateGroup(id, input)`, `deleteGroup(id)`, `assignStationToGroup(stationId, groupId\|null)`, `removeStationFromGroup(stationId, groupId)`, `moveGroupStation(groupId, stationId, targetId\|null, place)`, `moveGroup(groupId, targetId\|null, place)`, `validateGroupInput(input, excludeId?)` |
 | Фильтры | `setFilters({favoritesOnly?, workingOnly?, groupId?, query?})`, `clearFilters()` |
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `applyEqPreset(key)`, `resetEq()` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
+| Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
 | Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)` |
 | Данные | `exportData() → v2-объект`, `importData(obj, {mode:'replace'\|'merge'}) → {ok, mode, counts\|error}`, `resetAll()`, `restoreDefaultStations()` |
 
@@ -305,6 +320,9 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 // Старый формат входа тоже принимается: { primary, fallbacks, bitrate }
 // Группа
 { name, stationIds: string[] }   // ошибки: name|general
+// Свой фон (только URL)
+{ name?, url, accent?, accent2?, accent3?, ink? }
+// Ошибки: { url?: "текст", name?: "текст", general?: "текст" }
 ```
 
 Правила: имя станции/группы уникально без учёта регистра; у станции 1–6
@@ -312,6 +330,10 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 внутри станции и у других станций; битрейт — целое 8–1024 кбит/с, пусто или `0`
 означает «неизвестен»; станция состоит максимум в одной группе; удаление станции
 чистит избранное, группы и здоровье.
+Фон: URL — абсолютный `http(s)` до 2048 символов, дубликатов по URL нет, имя
+необязательно (выводится из адреса), палитра — только `#rrggbb` или пусто,
+своих фонов не больше 30 (`config.limits.backgrounds`). Id фона не совпадает
+с id пресета; при повторе добавляется `-2`, `-3`.
 `id` новой станции генерируется из названия (`utils.slugify`, транслитерация
 кириллицы) и всегда соответствует `[a-z0-9-]`; при совпадении добавляется `-2`, `-3`.
 
@@ -327,6 +349,7 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | `stations` | — | добавление/удаление/правка станции, ★ |
 | `favorites` | — | изменение избранного |
 | `groups` | — | CRUD групп, membership |
+| `backgrounds` | — | добавление/удаление своего фона |
 | `filters` | — | поиск/фильтр |
 | `view` | — | смена вкладки |
 | `playback` | `state.playback`* | статус/источник |
@@ -335,7 +358,7 @@ panels → nav-view → repair → reorder → performance`. `panels.css` обя
 | `health` | — | результат проверки |
 | `health:progress` | `state.healthProgress`* | старт/шаг/финиш проверки |
 | `network` | `state.network`* | смена сети |
-| `ui` | — | фон/режим/мини-режим/панели/compat/буфер/автопроверка/производительный режим |
+| `ui` | — | фон/режим/мини-режим/выбранный фон/панели/compat/буфер/автопроверка/производительный режим |
 | `timemachine` | — | позиция в буфере эфира (живой эфир / отмотка) |
 | `stats` | — | обновилась статистика прослушивания |
 | `record` | — | старт/стоп записи (кнопка REC) |
@@ -354,14 +377,19 @@ payload**. Обработчик обязан делать `payload = payload || 
   app: "MultiRadio", version: 2, savedAt,
   stations: [{ id, name, genre, emoji, sources: [{ url, bitrate }] }],
   favorites: [id], groups: [{ id, name, stationIds }],
+  backgrounds: [{ id, name, url, accent, accent2, accent3, ink }],
   volume, muted, eq: { gains: [10], preset }, view,
-  ui: { bgEnabled, mode, miniMode, stationView, theme, compatMode,
+  ui: { bgEnabled, mode, miniMode, wallpaper, stationView, theme, compatMode,
         bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode }
 }
 ```
 
 `panelOpacity` проверяется по `MR.config.panelOpacities` (иначе `"soft"`),
 `perfMode` — булево. Оба поля пишутся в снимок и восстанавливаются.
+`wallpaper` при загрузке проверяется по объединённому списку пресетов и своих
+фонов: неизвестный id сбрасывается в `""` (без фона). `backgrounds` при
+`hydrate` фильтруется: только `http(s)`, без дублей по URL, не больше
+`config.limits.backgrounds`, id не конфликтует с пресетами.
 
 Отдельный ключ автопроверки — `multiradio:autocheck:v1`:
 `{ v: 1, stations: { [id]: { sig, at } } }`, где `sig` — подпись источников
@@ -403,6 +431,8 @@ payload**. Обработчик обязан делать `payload = payload || 
 | `station:share` | `ui/station-form.js` (через `MR.share`) |
 | `group:create`, `group:edit`, `group:delete`, `group:filter`, `group:clear-filter`, `group:remove-station`, `group:toggle` | `ui/groups.js` |
 | `group:share` | `ui/groups.js` (через `MR.share`) |
+| `background:select`, `background:clear`, `background:add-url`, `background:remove` | `ui/settings.js` |
+| `background:share` | `services/share.js` |
 | `search:open` | `ui/station-search.js` |
 | `playback:toggle`, `playback:stop`, `playback:next`, `playback:prev`, `playback:mute` | `ui/player.js` |
 | `eq:reset` | `ui/equalizer.js` |
@@ -441,6 +471,12 @@ MR.stationForm.open({ mode: "edit", stationId: "fip" });
 MR.groupsUI.openEditor(groupId);          // null → создание
 MR.commands.run("view:equalizer");
 
+// Фоны: пресеты + свои, выбор и ссылка
+const list = MR.store.listBackgrounds();          // [{..., builtin}]
+MR.store.setWallpaper("aurora");                  // "" — без фона
+const bg = MR.store.listBackgrounds().find(function (b) { return !b.builtin; });
+if (bg) MR.share.openBackgroundLink(bg.id);
+
 // Подписка и ручная отрисовка
 const off = MR.store.on("groups", () => render());
 const row = MR.dom.el("li", { class: "station-row" },
@@ -454,7 +490,7 @@ document.querySelector("#stations-list").appendChild(row);
 
 ## 7. DOM- и CSS-контракт
 
-Разметка — `index.html` (≈980 строк). Часто используемые id:
+Разметка — `index.html` (≈1010 строк). Часто используемые id:
 
 ```text
 Шапка:    app-header, main-nav, nav-toggle, viz-toggle, theme-toggle,
@@ -491,7 +527,8 @@ document.querySelector("#stations-list").appendChild(row);
 Настройки: modal-settings, setting-bg, setting-mode, setting-panel-opacity,
           setting-perf-mode, setting-compat,
           setting-buffer, setting-buffer-minutes, setting-auto-health, import-file,
-          settings-version, settings-storage
+          settings-version, settings-storage,
+          bg-gallery, bg-url, bg-name, bg-hint
 Поделиться: modal-share, share-title, share-subtitle, share-preview, share-warning,
           share-link-row, share-link, share-hint, share-copy, share-add, share-cancel
 Прочее:   modal-confirm, confirm-title, confirm-message, confirm-ok, confirm-cancel,
@@ -499,7 +536,7 @@ document.querySelector("#stations-list").appendChild(row);
           import-cancel, import-drop, info-connection, info-connection-state,
           info-source, info-bitrate, info-sources,
           info-playback, info-health, recheck-btn, recheck-label,
-          bg-visualizer, bg-canvas, uptime, toast-region
+          bg-visualizer, bg-canvas, bg-wallpaper, uptime, toast-region
 ```
 
 Полный список: `grep 'id="' index.html`. ID — контракт: если переименовываешь,
@@ -540,6 +577,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Тосты | `.toast-region`, `.toast--success|error|warning|info` |
 | Импорт | `.import-drop`, `.is-dragover` |
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]` |
+| Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default`, `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
 | Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]` |
 | Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--lvl-<уровень>-*` → `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-filter`, `--sheet-*`, `--menu-*`, `--edge`/`--rim` |
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
@@ -707,6 +745,13 @@ document.querySelector("#stations-list").appendChild(row);
 - `analysis.silent` = играет, но данных нет (обычно CORS) — подсказка `#mini-hint`.
 - `ui.bgEnabled=false` → `.bg-visualizer.is-hidden`, фон не рисуется (кроме
   режима визуализации: там фон показывается принудительно).
+- **Фон по URL** — отдельный слой `#bg-wallpaper` (id в `ui.wallpaper`), лежит
+  под canvas визуализации. Когда он активен (`html.has-wallpaper`), у
+  `.bg-visualizer` прозрачный фон и canvas работает как светящийся слой
+  (`mix-blend-mode: screen`), а скрим фона держит контраст текста. Акценты темы
+  задаёт `js/ui/wallpaper.js` inline-переменными на `<html>`: палитра пресета
+  или цвета, извлечённые из картинки через canvas; для светлой темы они
+  затемняются. Без фона всё как раньше — визуализация по умолчанию.
 
 ---
 
@@ -773,6 +818,8 @@ VPN точно определить нельзя — не обещать это�
    («Избранные»); он есть в разметке всегда и показывается только через
    `body.is-perf-mode`.
 7. **Поиск по каталогам и контроль сети** — не выполняются.
+8. **Фон по URL** — слой `#bg-wallpaper` скрыт (`display: none`), изображение
+   не загружается и палитра не считается; выбранный фон в state сохраняется.
 
 Не добавляй в режим новых «тяжёлых» путей и не забывай гейтить новый сервис:
 правило простое — если сервис тратит CPU/сеть/память в фоне, он должен
@@ -801,6 +848,7 @@ VPN точно определить нельзя — не обещать это�
 | Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс |
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
 | Передача станции/группы | `services/share.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубликат, группа |
+| Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
 | Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, удаление, fallback IDB |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
@@ -1064,6 +1112,29 @@ VPN точно определить нельзя — не обещать это�
   `inset 0 1px 0 var(--rim)`), иначе он выпадет из общей стилистики.
 - «Фоновая визуализация» — **первая** строка меню «Вид», без заголовка «Фон»:
   не переставляй её вниз при добавлении новых секций и не возвращай подпись.
+- **Фоны — только URL, файлов в репозитории нет.** Пресеты живут в
+  `js/config/backgrounds.js` (`MR.backgroundPresets`), свои — в
+  `state.backgrounds`; в `localStorage` попадают только ссылки и палитра.
+  Не добавляй картинки в проект и не кешируй их в IndexedDB.
+- `#bg-wallpaper` — отдельный слой **перед** `#bg-visualizer`. Не переноси его
+  внутрь визуализатора: при `ui.bgEnabled=false` контейнер получает
+  `is-hidden`, и фон исчез бы вместе с ним.
+- Акцентные переменные (`--accent`, `--accent-2`, `--accent-3`, `--accent-ink`,
+  `--accent-soft`, `--accent-softer`, `--glow-accent`) ставятся inline на
+  `<html>` из `ui/wallpaper.js`. При «без фона» их обязательно снимать
+  (`style.removeProperty`), иначе тема не вернётся к своим токенам.
+- Палитра из пользовательской картинки извлекается canvas'ом с
+  `crossOrigin="anonymous"`; `SecurityError`/CORS — **штатный** отказ: акценты
+  возвращаются к токенам темы, интерфейс не ломается. Не «чини» это прокси и не
+  проси отключить CORS.
+- Галерея перерисовывается по событию `backgrounds`, а выделение плитки
+  обновляется по `ui` без пересборки DOM: событие `ui` приходит и на смену
+  темы/режимов, полная перерисовка там не нужна.
+- `background:add-url` не отправляет форму: кнопка — `type="button"`, Enter в
+  полях вызывает `MR.commands.run("background:add-url")` с `preventDefault()`.
+- `#share=` для фона — base64-payload `{type:"background"}`, а прямая
+  `#bg=<url>&bgname=<имя>` — без base64 (только `http(s)` до 2048 символов).
+  После приёма обе чистятся из адресной строки, иначе импорт повторится.
 
 ---
 
@@ -1084,11 +1155,13 @@ node --check js/path/to/file.js
 
 **Логика (обязательно при изменении store/config/сервисов):**
 ```bash
-node tests/store.test.js        # 44 passed
+node tests/store.test.js        # 47 passed
 node tests/autocheck.test.js    # 20 passed
 node tests/search.test.js       # 23 passed
 node tests/share.test.js        # 21 passed
 node tests/recordings.test.js   # 7 passed
+node tests/background-catalog.test.js   # 11 passed
+node tests/backgrounds.test.js          # 26 passed
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -1113,6 +1186,18 @@ node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/scree
 «Записи» (сохранение, seek, скачивание, удаление), подвал с GitHub,
 `console.error`/исключения.
 Ожидается `consoleErrors: []`, `exceptions: []`, `localPlayback.state: "playing"`.
+
+**Фоны (CDP):**
+```bash
+node tests/background-smoke.js "file:///.../index.html" "<ws-endpoint>" [outDir]
+```
+Проверяет: каталог пресетов, галерею (пресеты + пустое состояние), выбор фона,
+`html.has-wallpaper`/`data-wallpaper`, акцентные переменные, загрузку картинки,
+светлую тему, добавление своего фона по URL, ошибку невалидного URL, ссылки
+`#share=` и `#bg=`, сохранение после reload, удаление с подтверждением, 2
+колонки галереи на 390px. Ожидается `console.error: []`, `exceptions: []`,
+53/53 проверки и скриншоты `bg-gallery.png`, `bg-wallpaper-dark.png`,
+`bg-wallpaper-light.png`, `bg-share-import.png`, `bg-mobile.png`.
 
 **Визуальная приёмка перетаскивания (CDP):**
 ```bash
@@ -1165,7 +1250,8 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
       (исключение — временный цикл перетаскивания, он живёт только во время жеста).
 - [ ] `node --check` пройден; `store` 47/47, `autocheck` 20/20 и остальные
       специализированные тесты зелёные; для правок перетаскивания —
-      `tests/drag-visual.js` (`ok: true`).
+      `tests/drag-visual.js` (`ok: true`), для фонов —
+      `tests/backgrounds.test.js` и `tests/background-smoke.js`.
 - [ ] Для визуальных правок проверены 390px и 1440px, светлая тема.
 - [ ] Новая фоновая работа гейтится производительным режимом.
 - [ ] Для новой команды/модуля/поля обновлены `AI_PROMPT.md` и, при

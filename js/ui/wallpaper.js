@@ -1,0 +1,638 @@
+/**
+ * ui/wallpaper.js — обои (фоновое изображение) и акцентные цвета интерфейса.
+ *
+ * Слой `#bg-wallpaper` лежит под canvas визуализации (z-index: 0) и содержит
+ * ровно один <img>. Выбранный фон хранится в `ui.wallpaper`, описание берётся
+ * из каталога `store.findBackground(id)`. Если в описании есть `accent`/
+ * `accent2`/`accent3`/`ink` — они применяются сразу; иначе палитра извлекается
+ * из самого изображения (`extractPalette`) на offscreen-canvas. Для внешних
+ * обоев нужен CORS: если canvas «испорчен», акценты возвращаются к теме и в
+ * консоли появляется предупреждение — интерфейс при этом не ломается.
+ *
+ * Своего rAF и постоянных таймеров нет: единственный таймер — страж загрузки
+ * изображения на 8 с. В производительном режиме фон скрыт CSS, а загрузка и
+ * извлечение палитры не запускаются (экономия сети и CPU).
+ */
+(function (global) {
+  "use strict";
+
+  const MR = (global.MR = global.MR || {});
+  const store = MR.store;
+
+  const LAYER_ID = "bg-wallpaper";
+  const IMAGE_CLASS = "bg-wallpaper__img";
+
+  /* Свои inline-переменные: при выключении фона их надо снять, чтобы тема
+     вернула значения из base.css. */
+  const ACCENT_VARS = [
+    "--accent",
+    "--accent-2",
+    "--accent-3",
+    "--accent-ink",
+    "--accent-soft",
+    "--accent-softer",
+    "--glow-accent",
+  ];
+
+  const SAMPLE_SIZE = 32;          // offscreen-canvas для разбора картинки
+  const SECTOR_COUNT = 12;         // секторов тона по 30°
+  const PALETTE_TIMEOUT = 8000;    // мс на загрузку изображения
+
+  const DARK_PANEL = { r: 16, g: 26, b: 44 };   // #101a2c — панель тёмной темы
+  const INK_DARK = { r: 4, g: 18, b: 31 };      // #04121f
+  const INK_LIGHT = { r: 255, g: 255, b: 255 };
+  const WHITE = { r: 255, g: 255, b: 255 };
+
+  const MIN_PANEL_CONTRAST = 3;     // акцент на панели (WCAG для крупных элементов)
+  const MIN_INK_CONTRAST = 4.5;     // текст на акценте
+  const LIGHT_ACCENT_MAX_LIGHTNESS = 0.42;
+
+  let layer = null;
+  let image = null;
+  let offUi = null;
+  let appliedId = "";               // id фона, уже разобранного модулем
+  let appliedPalette = null;        // фактически записанные hex-акценты
+  let failedUrl = "";               // адрес, на котором сработал onerror
+  let paletteToken = 0;             // защита от гонки асинхронного извлечения
+
+  /* Кеш палитр: url → Promise<палитра|null>. Ошибки кешируются как null,
+     чтобы не грузить битую картинку повторно на каждое событие `ui`. */
+  const paletteCache = new Map();
+
+  /* ------------------------------------------------------------------------
+     Цветовые преобразования
+     ------------------------------------------------------------------------ */
+
+  function clamp(value, min, max) {
+    if (value < min) return min;
+    if (value > max) return max;
+    return value;
+  }
+
+  function hexToRgb(value) {
+    if (typeof value !== "string") return null;
+    let hex = value.trim().replace(/^#/, "");
+    if (hex.length === 3) {
+      hex = hex.charAt(0) + hex.charAt(0) +
+        hex.charAt(1) + hex.charAt(1) +
+        hex.charAt(2) + hex.charAt(2);
+    }
+    if (!/^[0-9a-fA-F]{6}$/.test(hex)) return null;
+    return {
+      r: parseInt(hex.slice(0, 2), 16),
+      g: parseInt(hex.slice(2, 4), 16),
+      b: parseInt(hex.slice(4, 6), 16),
+    };
+  }
+
+  function rgbToHex(rgb) {
+    const parts = [rgb.r, rgb.g, rgb.b].map(function (value) {
+      const part = clamp(Math.round(value), 0, 255).toString(16);
+      return part.length === 1 ? "0" + part : part;
+    });
+    return "#" + parts.join("");
+  }
+
+  /** @returns {{h: number, s: number, l: number}} h — 0..360, s/l — 0..1 */
+  function rgbToHsl(rgb) {
+    const r = clamp(rgb.r, 0, 255) / 255;
+    const g = clamp(rgb.g, 0, 255) / 255;
+    const b = clamp(rgb.b, 0, 255) / 255;
+
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const delta = max - min;
+    const l = (max + min) / 2;
+
+    if (delta < 0.00001) return { h: 0, s: 0, l: l };
+
+    const s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+    let h;
+    if (max === r) {
+      h = (g - b) / delta + (g < b ? 6 : 0);
+    } else if (max === g) {
+      h = (b - r) / delta + 2;
+    } else {
+      h = (r - g) / delta + 4;
+    }
+    return { h: (h * 60 + 360) % 360, s: s, l: l };
+  }
+
+  function hueToRgb(p, q, t) {
+    let value = t;
+    if (value < 0) value += 1;
+    if (value > 1) value -= 1;
+    if (value < 1 / 6) return p + (q - p) * 6 * value;
+    if (value < 1 / 2) return q;
+    if (value < 2 / 3) return p + (q - p) * (2 / 3 - value) * 6;
+    return p;
+  }
+
+  function hslToRgb(hsl) {
+    const h = ((hsl.h % 360) + 360) % 360 / 360;
+    const s = clamp(hsl.s, 0, 1);
+    const l = clamp(hsl.l, 0, 1);
+
+    if (s === 0) {
+      const value = Math.round(l * 255);
+      return { r: value, g: value, b: value };
+    }
+
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    return {
+      r: Math.round(hueToRgb(p, q, h + 1 / 3) * 255),
+      g: Math.round(hueToRgb(p, q, h) * 255),
+      b: Math.round(hueToRgb(p, q, h - 1 / 3) * 255),
+    };
+  }
+
+  function shiftHue(hsl, delta) {
+    return hslToRgb({ h: hsl.h + delta, s: hsl.s, l: hsl.l });
+  }
+
+  function channelLuminance(value) {
+    const c = clamp(value, 0, 255) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  function luminance(rgb) {
+    return 0.2126 * channelLuminance(rgb.r) +
+      0.7152 * channelLuminance(rgb.g) +
+      0.0722 * channelLuminance(rgb.b);
+  }
+
+  /** Контраст по WCAG 2.x: 1..21. */
+  function contrastRatio(a, b) {
+    const first = luminance(a);
+    const second = luminance(b);
+    const light = Math.max(first, second);
+    const dark = Math.min(first, second);
+    return (light + 0.05) / (dark + 0.05);
+  }
+
+  /** Поднимает/опускает светлоту, пока контраст с фоном не станет >= min. */
+  function ensureContrast(rgb, background, min) {
+    if (contrastRatio(rgb, background) >= min) return rgb;
+
+    const hsl = rgbToHsl(rgb);
+    // На тёмной поверхности цвет высветляем, на светлой — затемняем.
+    const step = luminance(background) > 0.4 ? -0.01 : 0.01;
+    let lightness = hsl.l;
+
+    for (let i = 0; i < 100; i += 1) {
+      lightness += step;
+      if (lightness <= 0.03 || lightness >= 0.97) break;
+      const candidate = hslToRgb({ h: hsl.h, s: hsl.s, l: lightness });
+      if (contrastRatio(candidate, background) >= min) return candidate;
+    }
+    return step > 0 ? { r: 255, g: 255, b: 255 } : { r: 0, g: 0, b: 0 };
+  }
+
+  /**
+   * Светлая тема: акцент не должен «светиться» на белом (L <= 0.42), а `ink`
+   * обязан читаться на самой плашке. Если в выбранной по каппингу светлоте
+   * ни тёмный, ни белый ink не дают 4.5 — затемняем акцент ещё немного,
+   * пока не начнёт читаться один из них.
+   */
+  function darkenForLightSurface(rgb) {
+    const hsl = rgbToHsl(rgb);
+    let lightness = Math.min(hsl.l, LIGHT_ACCENT_MAX_LIGHTNESS);
+    let candidate = hslToRgb({ h: hsl.h, s: hsl.s, l: lightness });
+
+    while (lightness > 0.1) {
+      const readableOnWhite = contrastRatio(candidate, WHITE) >= MIN_PANEL_CONTRAST;
+      const bestInk = Math.max(
+        contrastRatio(candidate, INK_DARK),
+        contrastRatio(candidate, INK_LIGHT)
+      );
+      if (readableOnWhite && bestInk >= MIN_INK_CONTRAST) break;
+
+      lightness -= 0.01;
+      candidate = hslToRgb({ h: hsl.h, s: hsl.s, l: lightness });
+    }
+    return candidate;
+  }
+
+  function readableAccent(rgb) {
+    return isLightTheme()
+      ? darkenForLightSurface(rgb)
+      : ensureContrast(rgb, DARK_PANEL, MIN_PANEL_CONTRAST);
+  }
+
+  /** Цвет текста на акцентной плашке: тёмный, если он читается, иначе белый. */
+  function pickInkRgb(accentRgb) {
+    const onDark = contrastRatio(accentRgb, INK_DARK);
+    if (onDark >= MIN_INK_CONTRAST) return INK_DARK;
+
+    const onLight = contrastRatio(accentRgb, INK_LIGHT);
+    if (onLight >= MIN_INK_CONTRAST) return INK_LIGHT;
+
+    return onDark >= onLight ? INK_DARK : INK_LIGHT;
+  }
+
+  function resolveInk(accentRgb, providedHex) {
+    const provided = hexToRgb(providedHex);
+    if (provided && contrastRatio(accentRgb, provided) >= MIN_INK_CONTRAST) {
+      return provided;
+    }
+    return pickInkRgb(accentRgb);
+  }
+
+  /* ------------------------------------------------------------------------
+     Палитра
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Собирает палитру из базового акцента и (необязательных) полей каталога.
+   * Теме здесь ещё не подстраиваемся — это делает applyAccents().
+   */
+  function buildPalette(accentRgb, source) {
+    const hsl = rgbToHsl(accentRgb);
+    const bg = source || {};
+    const second = hexToRgb(bg.accent2) || shiftHue(hsl, 38);
+    const third = hexToRgb(bg.accent3) || shiftHue(hsl, -34);
+    const ink = hexToRgb(bg.ink) || pickInkRgb(accentRgb);
+
+    return {
+      accent: rgbToHex(accentRgb),
+      accent2: rgbToHex(second),
+      accent3: rgbToHex(third),
+      ink: rgbToHex(ink),
+    };
+  }
+
+  /** Палитра, заданная в каталоге фонов. null — если акцента нет. */
+  function paletteFromBackground(bg) {
+    const accent = hexToRgb(bg.accent);
+    if (!accent) return null;
+    return buildPalette(accent, bg);
+  }
+
+  /**
+   * Разбор изображения: 32×32, пиксели с насыщенностью > 0.25 и светлотой
+   * 0.15–0.9, 12 секторов тона, самый «весомый» сектор (вес — насыщенность,
+   * с поправкой на среднюю светлоту), усреднение, затем читаемость на тёмной
+   * панели.
+   */
+  function paletteFromImage(img) {
+    const canvas = document.createElement("canvas");
+    canvas.width = SAMPLE_SIZE;
+    canvas.height = SAMPLE_SIZE;
+
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+
+    context.drawImage(img, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+
+    // На «испорченном» canvas (нет CORS) getImageData бросает SecurityError —
+    // вызывающий код ловит это и возвращает null.
+    const pixels = context.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
+
+    const buckets = [];
+    for (let i = 0; i < SECTOR_COUNT; i += 1) {
+      buckets.push({ weight: 0, count: 0, r: 0, g: 0, b: 0 });
+    }
+
+    const sectorSize = 360 / SECTOR_COUNT;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] < 128) continue;
+
+      const rgb = { r: pixels[i], g: pixels[i + 1], b: pixels[i + 2] };
+      const hsl = rgbToHsl(rgb);
+      if (hsl.s < 0.25 || hsl.l < 0.15 || hsl.l > 0.9) continue;
+
+      // Серые и почти чёрные/белые пиксели не должны перетягивать средний тон.
+      const weight = hsl.s * (1 - Math.abs(hsl.l - 0.55) * 1.4);
+      if (weight <= 0) continue;
+
+      const index = Math.floor(hsl.h / sectorSize) % SECTOR_COUNT;
+      const bucket = buckets[index];
+      bucket.weight += weight;
+      bucket.count += 1;
+      bucket.r += rgb.r;
+      bucket.g += rgb.g;
+      bucket.b += rgb.b;
+    }
+
+    let best = null;
+    buckets.forEach(function (bucket) {
+      if (bucket.count === 0) return;
+      if (!best || bucket.weight > best.weight) best = bucket;
+    });
+    if (!best) return null;
+
+    const average = {
+      r: best.r / best.count,
+      g: best.g / best.count,
+      b: best.b / best.count,
+    };
+    const hsl = rgbToHsl(average);
+
+    // Доводим до «акцентного» вида: средний тон картинки часто блёклый.
+    const vivid = hslToRgb({
+      h: hsl.h,
+      s: clamp(hsl.s, 0.45, 1),
+      l: clamp(hsl.l, 0.52, 0.72),
+    });
+
+    // По контракту extractPalette приводит акцент к читаемости на тёмной панели;
+    // для светлой темы applyAccents() затемнит его ещё раз.
+    return buildPalette(ensureContrast(vivid, DARK_PANEL, MIN_PANEL_CONTRAST), null);
+  }
+
+  /**
+   * Палитра по изображению. Кешируется по url (включая null при ошибке),
+   * поэтому повторные вызовы не перезагружают картинку.
+   * @returns {Promise<{accent: string, accent2: string, accent3: string, ink: string}|null>}
+   */
+  function extractPalette(url) {
+    const src = typeof url === "string" ? url.trim() : "";
+    if (!src) return Promise.resolve(null);
+    if (paletteCache.has(src)) return paletteCache.get(src);
+
+    const promise = new Promise(function (resolve) {
+      let settled = false;
+      let timer = 0;
+      const img = new Image();
+
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+        global.clearTimeout(timer);
+        img.onload = null;
+        img.onerror = null;
+        resolve(result);
+      }
+
+      timer = global.setTimeout(function () {
+        finish(null);
+      }, PALETTE_TIMEOUT);
+
+      img.crossOrigin = "anonymous";
+      img.decoding = "async";
+
+      img.onload = function () {
+        let result = null;
+        try {
+          result = paletteFromImage(img);
+        } catch (error) {
+          console.warn("[MultiRadio] Палитра фона недоступна (CORS): " + src);
+          result = null;
+        }
+        finish(result);
+      };
+
+      img.onerror = function () {
+        finish(null);
+      };
+
+      img.src = src;
+    });
+
+    paletteCache.set(src, promise);
+    return promise;
+  }
+
+  /** Записывает акценты в inline-переменные на <html>. */
+  function applyAccents(palette) {
+    const base = hexToRgb(palette.accent);
+    if (!base) return;
+
+    const accent = readableAccent(base);
+    const hsl = rgbToHsl(accent);
+    const second = hexToRgb(palette.accent2) || shiftHue(hsl, 38);
+    const third = hexToRgb(palette.accent3) || shiftHue(hsl, -34);
+    const accent2 = readableAccent(second);
+    const accent3 = readableAccent(third);
+    const ink = resolveInk(accent, palette.ink);
+
+    const style = document.documentElement.style;
+    const r = accent.r;
+    const g = accent.g;
+    const b = accent.b;
+
+    style.setProperty("--accent", rgbToHex(accent));
+    style.setProperty("--accent-2", rgbToHex(accent2));
+    style.setProperty("--accent-3", rgbToHex(accent3));
+    style.setProperty("--accent-ink", rgbToHex(ink));
+    style.setProperty("--accent-soft", "rgba(" + r + ", " + g + ", " + b + ", 0.12)");
+    style.setProperty("--accent-softer", "rgba(" + r + ", " + g + ", " + b + ", 0.07)");
+    style.setProperty("--glow-accent", "0 0 32px rgba(" + r + ", " + g + ", " + b + ", 0.28)");
+
+    appliedPalette = {
+      accent: rgbToHex(accent),
+      accent2: rgbToHex(accent2),
+      accent3: rgbToHex(accent3),
+      ink: rgbToHex(ink),
+    };
+  }
+
+  /** Сбрасывает inline-акценты: тема возвращает свои токены из base.css. */
+  function clearAccents() {
+    const root = document.documentElement;
+    ACCENT_VARS.forEach(function (name) {
+      root.style.removeProperty(name);
+    });
+    appliedPalette = null;
+  }
+
+  /* ------------------------------------------------------------------------
+     Состояние и DOM
+     ------------------------------------------------------------------------ */
+
+  function readUi() {
+    const state = store && store.state;
+    return (state && state.ui) || {};
+  }
+
+  function readWallpaperId() {
+    const id = readUi().wallpaper;
+    return typeof id === "string" ? id.trim() : "";
+  }
+
+  function isLightTheme() {
+    return readUi().theme === "light";
+  }
+
+  function isPerfMode() {
+    return readUi().perfMode === true;
+  }
+
+  function findBackground(id) {
+    if (!id || !store || typeof store.findBackground !== "function") return null;
+    return store.findBackground(id) || null;
+  }
+
+  function getLayer() {
+    if (layer && layer.isConnected) return layer;
+    layer = document.getElementById(LAYER_ID);
+    return layer;
+  }
+
+  /** Один <img> на слой: создаётся при первом обращении, дальше только src. */
+  function ensureImage(node) {
+    if (image && image.parentNode === node) {
+      image.addEventListener("error", handleImageError);
+      return image;
+    }
+
+    const existing = node.querySelector("." + IMAGE_CLASS);
+    if (existing) {
+      image = existing;
+      image.alt = image.alt || "";
+      image.addEventListener("error", handleImageError);
+      return image;
+    }
+
+    image = document.createElement("img");
+    image.className = IMAGE_CLASS;
+    image.alt = "";
+    image.decoding = "async";
+    image.setAttribute("aria-hidden", "true");
+    image.addEventListener("error", handleImageError);
+    node.appendChild(image);
+    return image;
+  }
+
+  function handleImageError() {
+    const url = image ? image.getAttribute("src") || "" : "";
+    failedUrl = url;
+    paletteToken += 1;
+    if (layer) layer.classList.remove("is-active");
+    // Без картинки возвращаем штатный фон визуализации и акценты темы.
+    document.documentElement.classList.remove("has-wallpaper");
+    clearAccents();
+    console.warn("[MultiRadio] Фон не загрузился: " + url);
+  }
+
+  /** Снимает фон и все свои акценты — тема возвращает значения из base.css. */
+  function clearWallpaper() {
+    paletteToken += 1;
+    appliedPalette = null;
+    failedUrl = "";
+
+    if (image) image.removeAttribute("src");
+    if (layer) layer.classList.remove("is-active");
+
+    const root = document.documentElement;
+    root.classList.remove("has-wallpaper");
+    root.dataset.wallpaper = "off";
+    ACCENT_VARS.forEach(function (name) {
+      root.style.removeProperty(name);
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Публичное поведение
+     ------------------------------------------------------------------------ */
+
+  /** Идемпотентное применение выбранного фона и акцентов. */
+  function apply() {
+    const id = readWallpaperId();
+    const bg = id ? findBackground(id) : null;
+    const node = getLayer();
+
+    if (!bg || !bg.url) {
+      clearWallpaper();
+      appliedId = "";
+      return;
+    }
+
+    // Разметки слоя нет — молча выходим: модуль не должен падать.
+    if (!node) return;
+
+    const img = ensureImage(node);
+    const root = document.documentElement;
+    // Выбрали другой фон — снимаем отметку о прошлой неудаче: вернувшись
+    // к битому адресу, пользователь вправе попробовать ещё раз.
+    if (appliedId !== id) failedUrl = "";
+    const blocked = failedUrl === bg.url;
+    const perf = isPerfMode();
+
+    if (!perf && !blocked && img.getAttribute("src") !== bg.url) {
+      img.src = bg.url;
+    }
+
+    node.classList.toggle("is-active", !blocked);
+    if (blocked) {
+      root.classList.remove("has-wallpaper");
+    } else {
+      root.classList.add("has-wallpaper");
+      root.dataset.wallpaper = id;
+    }
+    appliedId = id;
+
+    // 1. Палитра из каталога — применяем сразу.
+    const palette = paletteFromBackground(bg);
+    if (palette) {
+      applyAccents(palette);
+      return;
+    }
+
+    // 2. Производительный режим: фон скрыт, canvas-разбор не запускаем.
+    //    При битой картинке извлечение тоже бессмысленно.
+    if (perf || blocked) return;
+
+    // 3. Палитра по картинке — асинхронно, с защитой от гонки.
+    const token = (paletteToken += 1);
+    extractPalette(bg.url).then(function (result) {
+      if (token !== paletteToken) return; // фон или тему успели сменить
+      if (!result) {
+        // CORS/ошибка разбора: чужие акценты не оставляем — возвращаем тему.
+        clearAccents();
+        console.warn("[MultiRadio] Не удалось извлечь палитру фона: " + bg.url);
+        return;
+      }
+      applyAccents(result);
+    });
+  }
+
+  /** Текущий применённый фон и его палитра (для настроек/отладки). */
+  function getCurrent() {
+    if (!appliedId) return null;
+    const bg = findBackground(appliedId);
+    return {
+      id: appliedId,
+      name: bg && typeof bg.name === "string" ? bg.name : "",
+      url: bg && typeof bg.url === "string" ? bg.url : "",
+      palette: appliedPalette ? Object.assign({}, appliedPalette) : null,
+      active: Boolean(layer && layer.classList.contains("is-active")),
+    };
+  }
+
+  function dispose() {
+    if (offUi) {
+      offUi();
+      offUi = null;
+    }
+
+    clearWallpaper();
+    appliedId = "";
+    paletteCache.clear();
+
+    if (image) image.removeEventListener("error", handleImageError);
+    image = null;
+    layer = null;
+  }
+
+  function init() {
+    if (offUi) dispose(); // повторный init не должен плодить подписки
+
+    const node = getLayer();
+    if (node) ensureImage(node);
+
+    if (store && typeof store.on === "function") {
+      offUi = store.on("ui", apply);
+    }
+    apply();
+  }
+
+  MR.wallpaper = {
+    init: init,
+    apply: apply,
+    dispose: dispose,
+    extractPalette: extractPalette,
+    getCurrent: getCurrent,
+  };
+})(window);

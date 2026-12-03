@@ -157,6 +157,39 @@
   ShareError.prototype = Object.create(Error.prototype);
   ShareError.prototype.constructor = ShareError;
 
+  /** Нормализует необязательный цвет палитры фона. */
+  function cleanColor(value) {
+    if (typeof value !== "string") return "";
+    const trimmed = value.trim();
+    return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed.toLowerCase() : "";
+  }
+
+  /** Ссылка на фон: только URL изображения и подпись, без исполняемых данных. */
+  function validateBackgroundNode(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return fail("Фон в ссылке повреждён");
+    }
+
+    const url = typeof raw.url === "string" ? raw.url.trim() : "";
+    if (!utils.isHttpUrl(url)) return fail("В ссылке нет допустимого адреса фона");
+    if (url.length > config.limits.backgroundUrlLength) return fail("Ссылка на фон слишком длинная");
+
+    const name = cleanText(raw.name, config.limits.backgroundNameLength) || "Фон по ссылке";
+
+    return {
+      ok: true,
+      value: {
+        name: name,
+        url: url,
+        accent: cleanColor(raw.accent),
+        accent2: cleanColor(raw.accent2),
+        accent3: cleanColor(raw.accent3),
+        ink: cleanColor(raw.ink),
+        credit: cleanText(raw.credit, 80),
+      },
+    };
+  }
+
   /**
    * Проверяет и нормализует payload.
    * @returns {{ok: boolean, payload?: object, error?: string}}
@@ -199,6 +232,15 @@
 
         if (!stations.length) return fail("В группе «" + name + "» нет станций");
         return { ok: true, payload: { v: VERSION, type: "group", group: { name: name }, stations: stations } };
+      }
+
+      if (payload.type === "background") {
+        const background = validateBackgroundNode(payload.background);
+        if (!background.ok) return background;
+        return {
+          ok: true,
+          payload: { v: VERSION, type: "background", background: background.value },
+        };
       }
     } catch (error) {
       if (error instanceof ShareError) return fail(error.message);
@@ -269,6 +311,23 @@
     };
   }
 
+  /** payload для фона: ссылка на изображение и подпись. */
+  function payloadFromBackground(background) {
+    return {
+      v: VERSION,
+      type: "background",
+      background: {
+        name: background.name,
+        url: background.url,
+        accent: background.accent,
+        accent2: background.accent2,
+        accent3: background.accent3,
+        ink: background.ink,
+        credit: background.credit,
+      },
+    };
+  }
+
   /** payload → абсолютная ссылка на текущую страницу. */
   function buildLink(payload) {
     const check = validate(payload);
@@ -286,6 +345,11 @@
     const payload = payloadFromGroup(group);
     if (!payload.stations.length) throw new Error("В группе нет станций");
     return buildLink(payload);
+  }
+
+  function buildBackgroundLink(background) {
+    if (!background || !background.url) throw new Error("Фон не найден");
+    return buildLink(payloadFromBackground(background));
   }
 
   /* ------------------------------------------------------------------------
@@ -316,14 +380,49 @@
     return "";
   }
 
+  /** Достаёт `bg=`/`bgname=` из hash или query, не обрезая URL по `&`. */
+  function extractBackgroundFrom(text) {
+    if (typeof text !== "string" || !text) return null;
+
+    const match = /(?:^[#?]|&)bg=([\s\S]*)$/.exec(text);
+    if (!match) return null;
+
+    const rest = match[1];
+    const nameAt = rest.indexOf("&bgname=");
+    const url = nameAt === -1 ? rest : rest.slice(0, nameAt);
+    const name = nameAt === -1 ? "" : rest.slice(nameAt + "&bgname=".length);
+
+    return { url: safeDecode(url), name: safeDecode(name) };
+  }
+
+  /**
+   * Прямая ссылка на фон: `#bg=<url>&bgname=<имя>` (или `?bg=`).
+   * Это «подключение по ссылке с путём к фону», без base64-обёртки.
+   * @returns {{url: string, name: string} | null}
+   */
+  function readBackgroundParam() {
+    const location = global.location;
+    if (!location) return null;
+    return extractBackgroundFrom(location.hash) || extractBackgroundFrom(location.search);
+  }
+
   /**
    * Разбирает ссылку из адресной строки.
+   * Поддерживаются `#share=<base64url>` и прямая `#bg=<url>[&bgname=<имя>]`.
    * @returns {{ok: boolean, payload?: object, error?: string}}
    */
   function parseLocation() {
     const raw = readShareParam();
-    if (!raw) return fail("В ссылке нет данных для импорта");
-    return parsePayload(raw);
+    if (raw) return parsePayload(raw);
+
+    const direct = readBackgroundParam();
+    if (!direct) return fail("В ссылке нет данных для импорта");
+
+    return validate({
+      v: VERSION,
+      type: "background",
+      background: { name: direct.name, url: direct.url },
+    });
   }
 
   /** Убирает #share из адресной строки, чтобы перезагрузка не импортировала снова. */
@@ -527,6 +626,39 @@
     };
   }
 
+  /** Фон из ссылки: добавляется в «Мои фоны» и сразу включается. */
+  function applyBackground(background) {
+    const result = MR.store.addBackground({
+      name: background.name,
+      url: background.url,
+      accent: background.accent,
+      accent2: background.accent2,
+      accent3: background.accent3,
+      ink: background.ink,
+    });
+
+    if (!result.ok) {
+      return {
+        ok: false,
+        type: "background",
+        name: background.name,
+        error: firstError(result.errors) || "Не удалось добавить фон.",
+      };
+    }
+
+    MR.store.setWallpaper(result.background.id);
+
+    return {
+      ok: true,
+      type: "background",
+      name: result.background.name,
+      backgroundId: result.background.id,
+      duplicate: Boolean(result.duplicate),
+      message: "Фон «" + result.background.name + "» " +
+        (result.duplicate ? "уже был в коллекции — включён." : "добавлен и включён."),
+    };
+  }
+
   /**
    * Добавляет данные из payload через действия стора.
    * Дубликаты по имени или URL не создаются.
@@ -537,9 +669,10 @@
     if (!check.ok) return { ok: false, type: "", error: check.error };
     if (!MR.store) return { ok: false, type: "", error: "Хранилище недоступно" };
 
-    return check.payload.type === "station"
-      ? applyStation(check.payload.station)
-      : applyGroup(check.payload);
+    const type = check.payload.type;
+    if (type === "station") return applyStation(check.payload.station);
+    if (type === "background") return applyBackground(check.payload.background);
+    return applyGroup(check.payload);
   }
 
   /* ------------------------------------------------------------------------
@@ -661,13 +794,48 @@
     ];
   }
 
+  function renderBackgroundPreview(background) {
+    let host = "";
+    try {
+      host = new URL(background.url).host;
+    } catch (error) {
+      host = "";
+    }
+
+    const meta = [host, background.credit].filter(Boolean).join(" · ");
+    const swatches = ["accent", "accent2", "accent3"]
+      .map(function (key) { return background[key]; })
+      .filter(Boolean)
+      .map(function (color) {
+        return el("span", { class: "share-swatch", style: { backgroundColor: color } });
+      });
+
+    return [
+      el("img", {
+        class: "share-preview__image",
+        src: background.url,
+        alt: background.name,
+        loading: "lazy",
+        decoding: "async",
+      }),
+      el("p", { class: "share-preview__name", text: background.name }),
+      meta ? el("p", { class: "share-preview__meta", text: meta }) : null,
+      swatches.length ? el("p", { class: "share-preview__swatches" }, swatches) : null,
+    ];
+  }
+
   function renderPreview(payload) {
     if (!preview) return;
     preview.innerHTML = "";
 
-    const nodes = payload.type === "group"
-      ? renderGroupPreview(payload)
-      : renderStationPreview(payload.station);
+    let nodes;
+    if (payload.type === "group") {
+      nodes = renderGroupPreview(payload);
+    } else if (payload.type === "background") {
+      nodes = renderBackgroundPreview(payload.background);
+    } else {
+      nodes = renderStationPreview(payload.station);
+    }
 
     nodes.forEach(function (node) {
       if (node) preview.appendChild(node);
@@ -706,14 +874,21 @@
 
     const data = check.payload;
     const isGroup = data.type === "group";
-    const name = isGroup ? data.group.name : data.station.name;
+    const isBackground = data.type === "background";
+    const name = isGroup
+      ? data.group.name
+      : isBackground ? data.background.name : data.station.name;
     const tooLong = link.length > MAX_PAYLOAD_LENGTH;
 
     mode = "link";
     currentPayload = null;
 
-    title.textContent = isGroup ? "Ссылка на группу" : "Ссылка на станцию";
-    subtitle.textContent = isGroup ? "Группа «" + name + "»" : "Станция «" + name + "»";
+    title.textContent = isBackground
+      ? "Ссылка на фон"
+      : isGroup ? "Ссылка на группу" : "Ссылка на станцию";
+    subtitle.textContent = isBackground
+      ? "Фон «" + name + "»"
+      : isGroup ? "Группа «" + name + "»" : "Станция «" + name + "»";
     renderPreview(data);
 
     if (linkInput) linkInput.value = link;
@@ -726,14 +901,18 @@
       warning.hidden = !tooLong;
       warning.textContent = tooLong
         ? "Ссылка получилась очень длинной — некоторые мессенджеры могут её обрезать. " +
-          "Попробуйте передать станции по одной."
+          "Попробуйте передать данные по частям."
         : "";
     }
 
     if (hint) {
-      hint.textContent = isGroup
-        ? "Отправьте ссылку — получатель сможет добавить группу."
-        : "Отправьте ссылку — получатель сможет добавить станцию.";
+      if (isBackground) {
+        hint.textContent = "Отправьте ссылку — получатель сможет включить этот фон.";
+      } else if (isGroup) {
+        hint.textContent = "Отправьте ссылку — получатель сможет добавить группу.";
+      } else {
+        hint.textContent = "Отправьте ссылку — получатель сможет добавить станцию.";
+      }
     }
 
     openModal({ initialFocus: linkInput });
@@ -743,13 +922,20 @@
     if (!modal) return;
 
     const isGroup = payload.type === "group";
-    const name = isGroup ? payload.group.name : payload.station.name;
+    const isBackground = payload.type === "background";
+    const name = isGroup
+      ? payload.group.name
+      : isBackground ? payload.background.name : payload.station.name;
 
     mode = "import";
     currentPayload = payload;
 
-    title.textContent = isGroup ? "Вам передали группу" : "Вам передали станцию";
-    subtitle.textContent = isGroup ? "Группа «" + name + "»" : "Станция «" + name + "»";
+    title.textContent = isBackground
+      ? "Вам передали фон"
+      : isGroup ? "Вам передали группу" : "Вам передали станцию";
+    subtitle.textContent = isBackground
+      ? "Фон «" + name + "»"
+      : isGroup ? "Группа «" + name + "»" : "Станция «" + name + "»";
     renderPreview(payload);
 
     if (linkRow) linkRow.hidden = true;
@@ -762,8 +948,11 @@
       warning.textContent = "";
     }
     if (hint) {
-      hint.textContent = "Данные добавляются только после нажатия «Добавить». " +
-        "Существующие станции не дублируются.";
+      hint.textContent = isBackground
+        ? "Фон добавится в коллекцию и включится после нажатия «Добавить». " +
+          "Ссылка на изображение остаётся в интернете."
+        : "Данные добавляются только после нажатия «Добавить». " +
+          "Существующие станции не дублируются.";
     }
 
     openModal({ initialFocus: addButton });
@@ -840,6 +1029,15 @@
     openLinkModal(payloadFromGroup(group));
   }
 
+  function shareBackground(backgroundId) {
+    const background = MR.store.findBackground(backgroundId);
+    if (!background) {
+      MR.toast.error("Фон не найден.");
+      return;
+    }
+    openLinkModal(payloadFromBackground(background));
+  }
+
   function init() {
     const dom = MR.dom;
     if (!dom) return;
@@ -867,6 +1065,10 @@
         const groupId = payload && payload.dataset ? payload.dataset.groupId : "";
         shareGroup(groupId);
       },
+      "background:share": function (payload) {
+        const backgroundId = payload && payload.dataset ? payload.dataset.backgroundId : "";
+        shareBackground(backgroundId);
+      },
     });
 
     if (copyButton) copyButton.addEventListener("click", handleCopy);
@@ -885,6 +1087,7 @@
     buildLink: buildLink,
     buildStationLink: buildStationLink,
     buildGroupLink: buildGroupLink,
+    buildBackgroundLink: buildBackgroundLink,
 
     parseLocation: parseLocation,
     apply: apply,
@@ -896,6 +1099,7 @@
     processLocation: processLocation,
     openStationLink: function (stationId) { shareStation(stationId); },
     openGroupLink: function (groupId) { shareGroup(groupId); },
+    openBackgroundLink: function (backgroundId) { shareBackground(backgroundId); },
     get isOpen() { return Boolean(modal) && !modal.hidden; },
     MAX_PAYLOAD_LENGTH: MAX_PAYLOAD_LENGTH,
   };

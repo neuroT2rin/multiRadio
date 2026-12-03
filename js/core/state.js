@@ -30,6 +30,9 @@
       favorites: new Set(),
       groups: [],
 
+      /** Свои фоны (только URL). Пресеты живут в MR.backgroundPresets. */
+      backgrounds: [],
+
       filters: { favoritesOnly: false, workingOnly: false, groupId: null, query: "" },
       view: "stations",
 
@@ -67,6 +70,8 @@
         bgEnabled: true,
         mode: "spectrum",
         miniMode: "wave",
+        /** Id выбранного фона ("" — без фона, остаётся визуализация). */
+        wallpaper: "",
         stationView: "list",
         theme: "dark",
         panelOpacity: "soft",
@@ -113,7 +118,7 @@
 
   function emitAll() {
     [
-      "stations", "favorites", "groups", "filters", "view",
+      "stations", "favorites", "groups", "backgrounds", "filters", "view",
       "playback", "volume", "eq", "health", "health:progress",
       "network", "ui",
     ].forEach(function (event) { emit(event); });
@@ -146,6 +151,115 @@
 
   function isValidId(value) {
     return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(value);
+  }
+
+  /* ------------------------------------------------------------------------
+     Фоны: только URL, без файлов в проекте
+     ------------------------------------------------------------------------ */
+
+  function normalizeHexColor(value) {
+    if (typeof value !== "string") return "";
+    const match = /^#([0-9a-fA-F]{6})$/.exec(value.trim());
+    return match ? "#" + match[1].toLowerCase() : "";
+  }
+
+  /** Имя своего фона из адреса: «…/2560px-Orion_Nebula.jpg» → «Orion Nebula». */
+  function deriveBackgroundName(url) {
+    const clean = String(url || "").split("#")[0].split("?")[0];
+    const segments = clean.split("/").filter(Boolean);
+    let last = segments.length ? segments[segments.length - 1] : "";
+    try {
+      last = decodeURIComponent(last);
+    } catch (error) {
+      // оставляем как есть
+    }
+    last = last
+      .replace(/\.[a-z0-9]{2,5}$/i, "")
+      .replace(/^\d+px-/i, "")
+      .replace(/[-_+]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (last.length > config.limits.backgroundNameLength) {
+      last = last.slice(0, config.limits.backgroundNameLength).trim();
+    }
+    return last || "Фон по ссылке";
+  }
+
+  function backgroundIdBase(name) {
+    const slug = utils.slugify(name);
+    return slug && slug !== "station" ? slug : "background";
+  }
+
+  /**
+   * Пресеты из `MR.backgroundPresets` (config/backgrounds.js) в форме состояния.
+   * Файл конфига может отсутствовать (старые тесты) — тогда список пуст.
+   */
+  function getPresetBackgrounds() {
+    const presets = Array.isArray(MR.backgroundPresets) ? MR.backgroundPresets : [];
+    const list = [];
+    const used = new Set();
+
+    presets.forEach(function (raw) {
+      if (!raw || typeof raw !== "object") return;
+      const id = typeof raw.id === "string" ? raw.id.trim() : "";
+      const url = typeof raw.url === "string" ? raw.url.trim() : "";
+      if (!id || used.has(id) || !utils.isHttpUrl(url)) return;
+      used.add(id);
+
+      list.push({
+        id: id,
+        name: cleanText(raw.name, config.limits.backgroundNameLength) || deriveBackgroundName(url),
+        url: url,
+        thumb: typeof raw.thumb === "string" && utils.isHttpUrl(raw.thumb.trim())
+          ? raw.thumb.trim()
+          : url,
+        accent: normalizeHexColor(raw.accent),
+        accent2: normalizeHexColor(raw.accent2),
+        accent3: normalizeHexColor(raw.accent3),
+        ink: normalizeHexColor(raw.ink),
+        credit: typeof raw.credit === "string" ? cleanText(raw.credit, 80) : "",
+        builtin: true,
+      });
+    });
+
+    return list;
+  }
+
+  /** Один свой фон из сохранённого снимка. Возвращает null, если он невалиден. */
+  function normalizeBackground(raw, usedIds, usedUrls) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+
+    const url = typeof raw.url === "string" ? raw.url.trim() : "";
+    if (!utils.isHttpUrl(url) || url.length > config.limits.backgroundUrlLength) return null;
+    if (usedUrls.has(url)) return null;
+    usedUrls.add(url);
+
+    const name = cleanText(raw.name, config.limits.backgroundNameLength) || deriveBackgroundName(url);
+    const id = uniqueId(backgroundIdBase(name), usedIds);
+
+    return {
+      id: id,
+      name: name,
+      url: url,
+      accent: normalizeHexColor(raw.accent),
+      accent2: normalizeHexColor(raw.accent2),
+      accent3: normalizeHexColor(raw.accent3),
+      ink: normalizeHexColor(raw.ink),
+    };
+  }
+
+  /** Все доступные фоны: сначала пресеты, затем свои. */
+  function listBackgrounds() {
+    return getPresetBackgrounds().concat(state.backgrounds.map(function (background) {
+      return Object.assign({}, background, { builtin: false });
+    }));
+  }
+
+  function findBackground(id) {
+    if (!id) return null;
+    return listBackgrounds().find(function (background) {
+      return background.id === id;
+    }) || null;
   }
 
   function normalizeStationBitrate(value) {
@@ -347,6 +461,19 @@
       preset = defaults.findPreset(gains) || "custom";
     }
 
+    /* --- Фоны (только URL) --- */
+    const usedBackgroundIds = new Set(getPresetBackgrounds().map(function (background) {
+      return background.id;
+    }));
+    const usedBackgroundUrls = new Set();
+    const backgrounds = [];
+
+    (Array.isArray(payload.backgrounds) ? payload.backgrounds : []).forEach(function (raw) {
+      if (backgrounds.length >= config.limits.backgrounds) return;
+      const background = normalizeBackground(raw, usedBackgroundIds, usedBackgroundUrls);
+      if (background) backgrounds.push(background);
+    });
+
     /* --- Вид --- */
     const ui = payload.ui && typeof payload.ui === "object" ? payload.ui : {};
     const view = config.views.indexOf(payload.view) !== -1 ? payload.view : "stations";
@@ -362,8 +489,15 @@
       ? bufferMinutesValue
       : config.timemachine.defaultMinutes;
 
+    const wallpaperId = typeof ui.wallpaper === "string" ? ui.wallpaper.trim() : "";
+    const wallpaperKnown = Boolean(wallpaperId) && (
+      backgrounds.some(function (background) { return background.id === wallpaperId; }) ||
+      getPresetBackgrounds().some(function (background) { return background.id === wallpaperId; })
+    );
+
     state.stations = stations;
     state.groups = groups;
+    state.backgrounds = backgrounds;
     state.favorites = favorites;
     state.volume = volume;
     state.muted = Boolean(payload.muted);
@@ -374,6 +508,7 @@
       bgEnabled: ui.bgEnabled !== false,
       mode: mode,
       miniMode: miniMode,
+      wallpaper: wallpaperKnown ? wallpaperId : "",
       stationView: stationView,
       theme: theme,
       panelOpacity: panelOpacity,
@@ -436,6 +571,17 @@
       groups: state.groups.map(function (group) {
         return { id: group.id, name: group.name, stationIds: group.stationIds.slice() };
       }),
+      backgrounds: state.backgrounds.map(function (background) {
+        return {
+          id: background.id,
+          name: background.name,
+          url: background.url,
+          accent: background.accent,
+          accent2: background.accent2,
+          accent3: background.accent3,
+          ink: background.ink,
+        };
+      }),
       volume: state.volume,
       muted: state.muted,
       eq: { gains: state.eqGains.slice(), preset: state.eqPreset },
@@ -444,6 +590,7 @@
         bgEnabled: state.ui.bgEnabled,
         mode: state.ui.mode,
         miniMode: state.ui.miniMode,
+        wallpaper: state.ui.wallpaper,
         stationView: state.ui.stationView,
         theme: state.ui.theme,
         panelOpacity: state.ui.panelOpacity,
@@ -1219,6 +1366,97 @@
     return state.view;
   }
 
+  /* ------------------------------------------------------------------------
+     Фоны (только URL)
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Добавляет свой фон по ссылке.
+   * @returns {{ok: true, background: object, duplicate?: boolean} |
+   *           {ok: false, errors: {url?: string, name?: string, general?: string}}}
+   */
+  function addBackground(input) {
+    const data = input && typeof input === "object" ? input : {};
+    const errors = {};
+
+    const url = typeof data.url === "string" ? data.url.trim() : "";
+    const name = cleanText(data.name, config.limits.backgroundNameLength);
+
+    if (!url) {
+      errors.url = "Вставьте ссылку на изображение.";
+    } else if (!utils.isHttpUrl(url)) {
+      errors.url = "Нужна прямая ссылка http(s) на изображение.";
+    } else if (url.length > config.limits.backgroundUrlLength) {
+      errors.url = "Ссылка слишком длинная.";
+    } else {
+      const existing = listBackgrounds().find(function (background) {
+        return background.url === url;
+      });
+      if (existing) return { ok: true, background: existing, duplicate: true };
+
+      if (state.backgrounds.length >= config.limits.backgrounds) {
+        errors.general = "В коллекции уже " + config.limits.backgrounds +
+          " фонов — удалите лишние, чтобы добавить новый.";
+      }
+    }
+
+    if (Object.keys(errors).length) return { ok: false, errors: errors };
+
+    const displayName = name || deriveBackgroundName(url);
+    const usedIds = new Set(listBackgrounds().map(function (background) { return background.id; }));
+    const id = uniqueId(backgroundIdBase(displayName), usedIds);
+
+    const background = {
+      id: id,
+      name: displayName,
+      url: url,
+      accent: normalizeHexColor(data.accent),
+      accent2: normalizeHexColor(data.accent2),
+      accent3: normalizeHexColor(data.accent3),
+      ink: normalizeHexColor(data.ink),
+    };
+
+    state.backgrounds = state.backgrounds.concat(background);
+    emit("backgrounds");
+    save();
+
+    return {
+      ok: true,
+      background: Object.assign({}, background, { builtin: false }),
+    };
+  }
+
+  /** Удаляет свой фон. Если он был выбран — возвращает выбор к визуализации. */
+  function removeBackground(id) {
+    const index = state.backgrounds.findIndex(function (background) {
+      return background.id === id;
+    });
+    if (index === -1) return { ok: false, removed: 0 };
+
+    state.backgrounds = state.backgrounds.slice(0, index).concat(state.backgrounds.slice(index + 1));
+
+    const selectionCleared = state.ui.wallpaper === id;
+    if (selectionCleared) state.ui = Object.assign({}, state.ui, { wallpaper: "" });
+
+    emit("backgrounds");
+    if (selectionCleared) emit("ui");
+    save();
+
+    return { ok: true, removed: 1, selectionCleared: selectionCleared };
+  }
+
+  /** Выбор фона по id; неизвестный id и "" означают «без фона». */
+  function setWallpaper(id) {
+    const requested = typeof id === "string" ? id.trim() : "";
+    const value = requested && findBackground(requested) ? requested : "";
+    if (state.ui.wallpaper === value) return value;
+
+    state.ui = Object.assign({}, state.ui, { wallpaper: value });
+    emit("ui");
+    save();
+    return value;
+  }
+
   function setBgEnabled(enabled) {
     state.ui = Object.assign({}, state.ui, { bgEnabled: Boolean(enabled) });
     emit("ui");
@@ -1406,6 +1644,22 @@
     });
     if (favoritesAdded) emit("favorites");
 
+    // Фоны: свои ссылки добавляются без дублей по URL; выбранный фон не меняется.
+    const rawBackgrounds = Array.isArray(data.backgrounds) ? data.backgrounds : [];
+    let backgroundsAdded = 0;
+    rawBackgrounds.forEach(function (raw) {
+      if (!raw || typeof raw !== "object") return;
+      const result = addBackground({
+        name: raw.name,
+        url: raw.url,
+        accent: raw.accent,
+        accent2: raw.accent2,
+        accent3: raw.accent3,
+        ink: raw.ink,
+      });
+      if (result.ok && !result.duplicate) backgroundsAdded += 1;
+    });
+
     saveNow();
     emitAll();
 
@@ -1418,6 +1672,7 @@
         groupsAdded: groupsAdded,
         groupsMerged: groupsMerged,
         favorites: favoritesAdded,
+        backgrounds: backgroundsAdded,
         skipped: stationsSkipped,
       },
     };
@@ -1507,6 +1762,8 @@
     getCurrentStation: getCurrentStation,
     getGroup: getGroup,
     getGroupOfStation: getGroupOfStation,
+    listBackgrounds: listBackgrounds,
+    findBackground: findBackground,
     getVisibleStations: getVisibleStations,
     isStationWorking: isStationWorking,
     getStationSources: getStationSources,
@@ -1552,6 +1809,9 @@
 
     setNetwork: setNetwork,
     setView: setView,
+    addBackground: addBackground,
+    removeBackground: removeBackground,
+    setWallpaper: setWallpaper,
     setBgEnabled: setBgEnabled,
     toggleBg: toggleBg,
     setVisualizerMode: setVisualizerMode,

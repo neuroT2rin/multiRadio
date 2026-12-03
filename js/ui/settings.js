@@ -1,5 +1,5 @@
 /**
- * ui/settings.js — настройки, импорт/экспорт и сброс данных.
+ * ui/settings.js — настройки вида, раздел «Фон», импорт/экспорт и сброс данных.
  */
 (function (global) {
   "use strict";
@@ -27,7 +27,15 @@
   let dropZone = null;
   let dragDepth = 0;
 
+  // Раздел «Фон»: галерея пресетов и своих фонов.
+  let bgGallery = null;
+  let bgUrl = null;
+  let bgName = null;
+  let bgHint = null;
+
   const JSON_WARNING = "Нужен JSON-файл с настройками.";
+  const BG_EMPTY_TEXT = "Свои фоны появятся здесь: вставьте ссылку ниже.";
+  const BG_DEFAULT_LABEL = "Визуализация";
 
   function hasFiles(event) {
     const types = event.dataTransfer && event.dataTransfer.types;
@@ -142,8 +150,268 @@
     renderStorage();
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Раздел «Фон»: готовые фоны, свои ссылки и выбор                     */
+  /* ------------------------------------------------------------------ */
+
+  /** Подсказка под полями ввода — единственное место для ошибок раздела. */
+  function setHint(text, isError) {
+    if (!bgHint) return;
+    bgHint.textContent = text == null ? "" : String(text);
+    bgHint.classList.toggle("is-error", Boolean(isError) && Boolean(text));
+  }
+
+  /** Фоны в порядке показа: сначала пресеты, затем свои. */
+  function listBackgrounds() {
+    return typeof store.listBackgrounds === "function" ? store.listBackgrounds() : [];
+  }
+
+  /** Фон по id; null, если раздела «Фон» в сторе ещё нет. */
+  function findBackground(id) {
+    if (!id || typeof store.findBackground !== "function") return null;
+    return store.findBackground(id) || null;
+  }
+
+  /** Подпись плитки: имя и, если известен, источник изображения. */
+  function tileTitle(id, fallbackName) {
+    const item = findBackground(id);
+    const name = (item && item.name ? String(item.name) : "") || fallbackName || "Фон";
+    const credit = item && item.credit ? String(item.credit) : "";
+    return credit ? name + " · " + credit : name;
+  }
+
+  /** Обновляет выделение плиток без пересборки DOM (событие ui). */
+  function syncSelection() {
+    if (!bgGallery) return;
+    const wallpaper = (store.state.ui && store.state.ui.wallpaper) || "";
+
+    Array.prototype.forEach.call(bgGallery.querySelectorAll(".bg-tile__select"), function (select) {
+      const id = select.dataset.backgroundId || "";
+      const tile = select.closest(".bg-tile");
+      const active = id === wallpaper;
+
+      if (tile) tile.classList.toggle("is-active", active);
+      select.setAttribute("aria-pressed", active ? "true" : "false");
+
+      const nameNode = select.querySelector(".bg-tile__name");
+      const fallback = nameNode ? nameNode.textContent : "";
+      const title = id ? tileTitle(id, fallback) : BG_DEFAULT_LABEL;
+
+      select.title = title;
+      select.setAttribute("aria-label", id ? title : "Без фона: визуализация");
+    });
+  }
+
+  /** Плитка «Без фона»: живая визуализация по умолчанию. */
+  function createDefaultTile() {
+    const select = dom.el("button", {
+      type: "button",
+      class: "bg-tile__select",
+      dataset: { command: "background:select", backgroundId: "" },
+      attrs: { "aria-pressed": "false" },
+    },
+      dom.el("span", { class: "bg-tile__preview" },
+        dom.el("span", { class: "bg-tile__icon", text: "🌌", attrs: { "aria-hidden": "true" } })
+      ),
+      dom.el("span", { class: "bg-tile__name", text: BG_DEFAULT_LABEL })
+    );
+
+    return dom.el("div", { class: "bg-tile bg-tile--default", role: "listitem" },
+      select,
+      dom.el("span", { class: "bg-tile__badge", text: "Выбран" })
+    );
+  }
+
+  /** Плитка фона: превью, имя, бейдж выбора и действия для своих фонов. */
+  function createGalleryTile(item) {
+    const preview = dom.el("span", { class: "bg-tile__preview" });
+    const src = item.thumb || item.url || "";
+
+    if (src) {
+      preview.appendChild(dom.el("img", {
+        src: src,
+        alt: "",
+        loading: "lazy",
+        decoding: "async",
+        attrs: { draggable: "false" },
+      }));
+    }
+
+    const select = dom.el("button", {
+      type: "button",
+      class: "bg-tile__select",
+      dataset: { command: "background:select", backgroundId: item.id },
+      attrs: { "aria-pressed": "false" },
+    },
+      preview,
+      dom.el("span", { class: "bg-tile__name", text: item.name || "Фон" })
+    );
+
+    const tile = dom.el("div", { class: "bg-tile", role: "listitem" },
+      select,
+      dom.el("span", { class: "bg-tile__badge", text: "Выбран" })
+    );
+
+    // Ссылкой можно поделиться любым фоном; удалить — только свой.
+    const actions = dom.el("div", { class: "bg-tile__actions" },
+      dom.el("button", {
+        type: "button",
+        class: "icon-btn icon-btn--sm bg-tile__share",
+        text: "🔗",
+        title: "Ссылка на фон",
+        attrs: { "aria-label": "Ссылка на фон" },
+        dataset: { command: "background:share", backgroundId: item.id },
+      })
+    );
+
+    if (item.builtin === false) {
+      actions.appendChild(dom.el("button", {
+        type: "button",
+        class: "icon-btn icon-btn--sm bg-tile__remove",
+        text: "✕",
+        title: "Удалить фон",
+        attrs: { "aria-label": "Удалить фон" },
+        dataset: { command: "background:remove", backgroundId: item.id },
+      }));
+    }
+
+    tile.appendChild(actions);
+
+    return tile;
+  }
+
+  /** Полная перерисовка галереи: пресеты, свои фоны, пустое состояние. */
+  function renderGallery() {
+    if (!bgGallery) return;
+
+    // Пользовательские данные собираются через dom.el — без innerHTML.
+    bgGallery.textContent = "";
+    bgGallery.appendChild(createDefaultTile());
+
+    let customCount = 0;
+    listBackgrounds().forEach(function (item) {
+      if (!item || !item.id) return;
+      if (item.builtin === false) customCount += 1;
+      bgGallery.appendChild(createGalleryTile(item));
+    });
+
+    if (customCount === 0) {
+      bgGallery.appendChild(dom.el("div", { class: "bg-gallery__empty", text: BG_EMPTY_TEXT }));
+    }
+
+    syncSelection();
+  }
+
+  function selectBackground(payload) {
+    const dataset = (payload && payload.dataset) || {};
+    const id = dataset.backgroundId == null ? "" : dataset.backgroundId;
+    if (typeof store.setWallpaper !== "function") return;
+    store.setWallpaper(id);
+  }
+
+  function clearBackground() {
+    if (typeof store.setWallpaper !== "function") return;
+    store.setWallpaper("");
+  }
+
+  function addBackgroundFromInput() {
+    if (!bgUrl || !bgName) return;
+
+    const url = bgUrl.value.trim();
+    const name = bgName.value.trim();
+
+    if (!url) {
+      setHint("Вставьте прямую ссылку на изображение.", true);
+      bgUrl.focus();
+      return;
+    }
+
+    if (typeof store.addBackground !== "function") {
+      setHint("Раздел «Фон» пока недоступен.", true);
+      return;
+    }
+
+    const result = store.addBackground({ url: url, name: name });
+
+    if (!result || !result.ok) {
+      const errors = (result && result.errors) || {};
+      const firstError = errors.url || errors.name || errors.general || "Не удалось добавить фон.";
+      setHint(firstError, true);
+      MR.toast.error(firstError);
+      return;
+    }
+
+    if (result.duplicate) {
+      if (typeof store.setWallpaper === "function") store.setWallpaper(result.background.id);
+      MR.toast.info("Этот фон уже есть в коллекции.");
+      return;
+    }
+
+    bgUrl.value = "";
+    bgName.value = "";
+    setHint("");
+    if (typeof store.setWallpaper === "function") store.setWallpaper(result.background.id);
+    MR.toast.success("Фон добавлен.");
+  }
+
+  async function removeBackground(payload) {
+    const dataset = (payload && payload.dataset) || {};
+    const id = dataset.backgroundId || "";
+    if (!id || typeof store.removeBackground !== "function") return;
+
+    const item = findBackground(id);
+    const name = item && item.name ? String(item.name) : "";
+    const subject = name ? "Фон «" + name + "»" : "Фон";
+
+    const confirmed = await MR.modal.confirm({
+      title: "Удалить фон?",
+      message: subject + " исчезнет из коллекции. Ссылка на изображение останется в интернете.",
+      confirmLabel: "Удалить",
+      cancelLabel: "Отмена",
+      danger: true,
+    });
+
+    if (!confirmed) return;
+
+    const result = store.removeBackground(id);
+    if (result && result.ok) {
+      MR.toast.success("Фон удалён.");
+    } else {
+      MR.toast.error("Не удалось удалить фон.");
+    }
+  }
+
+  /** Enter в полях ссылки/названия добавляет фон, не отправляя форму. */
+  function onBackgroundInputKeydown(event) {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    MR.commands.run("background:add-url");
+  }
+
+  /**
+   * Инициализация раздела «Фон».
+   * Если галереи в разметке нет — тихо выходим, остальные настройки работают.
+   */
+  function initBackgrounds() {
+    if (!bgGallery) return;
+
+    MR.commands.registerMany({
+      "background:select": selectBackground,
+      "background:clear": clearBackground,
+      "background:add-url": addBackgroundFromInput,
+      "background:remove": removeBackground,
+    });
+
+    if (bgUrl) bgUrl.addEventListener("keydown", onBackgroundInputKeydown);
+    if (bgName) bgName.addEventListener("keydown", onBackgroundInputKeydown);
+
+    store.on("backgrounds", renderGallery);
+    renderGallery();
+  }
+
   function open() {
     syncControls();
+    renderGallery();
     MR.modal.open(modal);
   }
 
@@ -304,6 +572,10 @@
     importModal = dom.$("#modal-import");
     importWarning = dom.$("#import-warning");
     dropZone = dom.$("#import-drop");
+    bgGallery = dom.$("#bg-gallery");
+    bgUrl = dom.$("#bg-url");
+    bgName = dom.$("#bg-name");
+    bgHint = dom.$("#bg-hint");
     if (!modal) return;
 
     // Единый глобальный путь: JSON можно бросить в любое место окна.
@@ -422,8 +694,10 @@
         bufferMinutesSelect.disabled = store.state.ui.bufferEnabled === false;
       }
       if (autoHealthCheckbox) autoHealthCheckbox.checked = store.state.ui.autoHealthCheck !== false;
+      syncSelection();
     });
 
+    initBackgrounds();
     syncControls();
   }
 

@@ -47,6 +47,7 @@
     MR.timemachine.dispose();
     MR.sleepTimer.dispose();
     MR.voiceSearch.dispose();
+    if (MR.wallpaper) MR.wallpaper.dispose();
     MR.visualizer.dispose();
     MR.infoUI.dispose();
   }
@@ -87,6 +88,7 @@
     MR.voiceSearch.init();
     MR.themeUI.init();
     MR.panelsUI.init();
+    MR.wallpaper.init();
     MR.visualizer.init();
     MR.performance.init();
 

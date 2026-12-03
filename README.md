@@ -74,9 +74,14 @@ python -m http.server 8080
   высокие зажигают искры.
   В «Туннеле» линии уходят за края экрана, а скорость полёта следует темпу.
   Фоновый спектр за панелями включается в меню «Вид» и в настройках.
-- **Проверка станций**: каждые 90 секунд (можно отключить автопроверку в
-  настройках) и по кнопке «Проверить сейчас»; полоса прогресса в шапке, точка
-  здоровья у каждой станции.
+- **Проверка станций**: при старте приложения и после изменений проверяются
+  только ещё не проверенные станции (таймера нет; автопроверку можно отключить
+  в настройках); полоса прогресса в шапке, точка здоровья у каждой станции.
+- **Фоны**: готовые фоны по URL (14 изображений Wikimedia Commons) и свои
+  ссылки — «Настройки → Фон». Акцентные цвета интерфейса подстраиваются под
+  выбранный фон; без фона остаётся живая визуализация. Свой фон можно передать
+  ссылкой (`#share=…`) или подключить прямой ссылкой `#bg=<url>&bgname=<имя>`.
+  Изображения не хранятся в проекте — только URL.
 - **Сохранение**: станции, группы, избранное, громкость, эквалайзер, вид,
   буфер и автопроверка сохраняются в `localStorage`; есть экспорт/импорт JSON
   (включая файлы старой версии). JSON-файл можно перетащить в любое место окна;
@@ -95,21 +100,25 @@ multifunctional-radio/
 │   ├── layout.css             — каркас, меню, прогресс, адаптив
 │   ├── components.css         — кнопки, формы, модальные окна, тосты, группы
 │   ├── player.css             — плеер, вкладки, станции, эквалайзер
-│   └── visualizer.css         — фоновая визуализация
+│   ├── visualizer.css         — фоновая визуализация
+│   └── wallpaper.css          — слой фона по URL и галерея фонов
 ├── js/
-│   ├── config/                — данные и константы (станции, EQ, каталоги поиска, лимиты)
+│   ├── config/                — данные и константы (станции, EQ, каталоги поиска, фоны, лимиты)
 │   ├── core/                  — utils, storage, state (стор), dom
 │   ├── services/              — audio, analyser, health, network, radio-search, stats, recordings, recorder, timemachine, share
-│   ├── ui/                    — команды, меню, плеер, станции, поиск, группы, EQ, записи, статистика, модальные окна
+│   ├── ui/                    — команды, меню, плеер, станции, поиск, группы, EQ, записи, статистика, фоны, модальные окна
 │   ├── visualizer/            — волна потока, фон, режим визуализации и общий цикл
 │   └── main.js                — инициализация и очистка ресурсов
 ├── tests/
-│   ├── store.test.js          — 29 проверок логики без браузера
-│   ├── autocheck.test.js      — 7 проверок автопроверки
+│   ├── store.test.js          — 47 проверок логики без браузера
+│   ├── autocheck.test.js      — 20 проверок автопроверки
 │   ├── search.test.js         — 23 проверки поиска/дедупликации
 │   ├── share.test.js          — 21 проверка ссылок
 │   ├── recordings.test.js     — 7 проверок архива записей
-│   └── browser-smoke.js       — дымовой тест через Chrome DevTools Protocol
+│   ├── background-catalog.test.js — 11 проверок каталога фонов
+│   ├── backgrounds.test.js    — 26 проверок фонов и ссылок на фон
+│   ├── browser-smoke.js       — дымовой тест через Chrome DevTools Protocol
+│   └── background-smoke.js    — проверка фонов в браузере (CDP)
 ├── AI_PROMPT.md               — контракт и маршруты для нейросетей (читать первым)
 ├── ARCHITECTURE.md            — карта модулей, события, команды, потоки данных
 └── README.md
@@ -145,12 +154,18 @@ multifunctional-radio/
   }],
   "favorites": ["fip"],
   "groups": [{ "id": "group-...", "name": "Вечер", "stationIds": ["fip"] }],
+  "backgrounds": [{
+    "id": "my-fon", "name": "Мой фон",
+    "url": "https://example.com/photo.jpg",
+    "accent": "#65d1ec", "accent2": "#6ca3e9", "accent3": "#57ead2", "ink": "#070c0e"
+  }],
   "volume": 0.8,
   "muted": false,
   "eq": { "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "preset": "flat" },
   "view": "stations",
   "ui": {
     "bgEnabled": true, "mode": "spectrum", "miniMode": "wave",
+    "wallpaper": "my-fon",
     "stationView": "list", "theme": "dark", "compatMode": false,
     "bufferEnabled": true, "bufferMinutes": 3, "autoHealthCheck": true
   }
@@ -158,8 +173,10 @@ multifunctional-radio/
 ```
 
 `mode` — режим фоновой визуализации, `miniMode` — режим полосы в плеере,
-`bufferMinutes` — 1/2/3/5/10 (недопустимое значение откатывается к 3),
-`autoHealthCheck` — автоматическая проверка станций каждые 90 секунд.
+`wallpaper` — id выбранного фона (пресеты живут в `js/config/backgrounds.js`,
+в `backgrounds` — только свои), `bufferMinutes` — 1/2/3/5/10 (недопустимое
+значение откатывается к 3), `autoHealthCheck` — фоновые автопроверки станций
+(без таймера).
 `sources[].bitrate` — целое число кбит/с, `0` означает «неизвестен»; при запуске
 источники пробуются по убыванию битрейта. Станции старого формата
 (`primary`/`fallbacks` + общий `bitrate`) читаются и мигрируют автоматически.
@@ -194,20 +211,25 @@ node tests/autocheck.test.js
 node tests/search.test.js
 node tests/share.test.js
 node tests/recordings.test.js
+node tests/background-catalog.test.js
+node tests/backgrounds.test.js
 ```
 
-- `store` — 29 проверок: валидация станций и источников, битрейты и порядок
+- `store` — 47 проверок: валидация станций и источников, битрейты и порядок
   воспроизведения, группы, фильтры, сохранение/миграция, буфер.
-- `autocheck` — 7 проверок настройки автопроверки и её гейта.
+- `autocheck` — 20 проверок настройки автопроверки и её гейта.
 - `search` — 23 проверки нормализации, дедупликации и выбора основного источника.
 - `share` — 21 проверка кодирования/разбора ссылок и лимитов.
 - `recordings` — 7 проверок архива и memory-fallback.
+- `background-catalog` — 11 проверок каталога фонов (id, ссылки, контрасты палитры).
+- `backgrounds` — 25 проверок своих фонов, выбора, сохранения и ссылок `#share=`/`#bg=`.
 
 Для дымового теста интерфейса нужен Chrome и его CDP-порт:
 
 ```bash
 chrome --headless=new --remote-debugging-port=9223 --user-data-dir=/tmp/mr about:blank
 node tests/browser-smoke.js <file-url-or-http> <ws-endpoint> tests/screenshots
+node tests/background-smoke.js <file-url-or-http> <ws-endpoint> tests/screenshots
 ```
 
 ## Частые проблемы
