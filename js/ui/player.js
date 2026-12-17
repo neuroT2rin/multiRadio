@@ -220,7 +220,7 @@
     });
 
     if (volumeInput) {
-      volumeInput.title = "Громкость: колесо мыши при наведении";
+      volumeInput.title = "Громкость: колесо мыши при наведении, клавиши = / + и −";
       volumeInput.addEventListener("input", function (event) {
         store.setVolume(Number(event.target.value) / 100);
       });

@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.13.0** · обновлено: 2026-12-18
+> Версия проекта: **2.14.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -92,6 +92,12 @@ MultiRadio — одностраничное интернет-радио **без
 - Системные медиаклавиши (Media Session API): экран блокировки и уведомление ОС
   показывают станцию, а кнопки play/pause/stop/next/prev управляют плеером;
   если API недоступен, сервис молча выключается.
+- Горячие клавиши по всему приложению (по физической клавише, раскладка не
+  важна): `Space` — play/pause, `N`/`P` — следующая/предыдущая станция,
+  `S` — стоп, `M` — mute, `R` — запись, `F` — избранное, `=`/`+` и `−` —
+  громкость ±5%, `?`/`F1` — окно подсказки «Горячие клавиши» (там же `V`, `Esc`,
+  стрелки и `Home`/`End`). В полях ввода, при открытом окне или меню
+  клавиши не срабатывают.
 - Язык интерфейса — русский. Код и API — английские имена.
 
 **Технологии:** HTML5, CSS3 (Grid/Flex, переменные), JavaScript ES2017+,
@@ -149,7 +155,7 @@ js/
               station-form.js · station-search.js · station-repair.js · settings.js
               info.js · stats.js · sleep-timer.js · voice-search.js · recorder.js
               recordings.js · timemachine.js · theme.js · panels.js · wallpaper.js
-              performance.js
+              performance.js · shortcuts.js
   visualizer/ mini.js · background.js · index.js
   main.js
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
@@ -167,7 +173,7 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → toast → modal → commands → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
 → info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
-→ theme → panels → wallpaper → performance
+→ theme → panels → wallpaper → performance → shortcuts
 → visualizer/mini → visualizer/background → visualizer/index → main
 ```
 
@@ -219,6 +225,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура, drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
 | `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
+| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`) и окно «Горячие клавиши»; `record:toggle` через шину команд, `favorite` — текущая станция | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `VOLUME_STEP` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, пресеты, индикаторы | `init`, `tick(analysis)`, `update` |
@@ -453,6 +460,7 @@ payload**. Обработчик обязан делать `payload = payload || 
 | `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` |
 | `ui:panel-opacity` | `ui/panels.js` |
 | `ui:perf-mode` | `ui/performance.js` |
+| `shortcuts:open` | `ui/shortcuts.js` (окно «Горячие клавиши»; также `?`/`F1`) |
 
 Новую команду регистрировать **до** первого клика (в `init()`), иначе
 `commands.run` напишет warning.
@@ -542,7 +550,8 @@ document.querySelector("#stations-list").appendChild(row);
           import-cancel, import-drop, info-connection, info-connection-state,
           info-source, info-bitrate, info-sources,
           info-playback, info-health, recheck-btn, recheck-label,
-          bg-visualizer, bg-canvas, bg-wallpaper, uptime, toast-region
+          bg-visualizer, bg-canvas, bg-wallpaper, uptime, toast-region,
+          modal-shortcuts, shortcuts-title, shortcuts-close
 ```
 
 Полный список: `grep 'id="' index.html`. ID — контракт: если переименовываешь,
@@ -590,6 +599,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]` |
 | Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied/--over-group`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__head/__name/__meta/__meta-text/__chip/__dot`, `.reorder-ghost__target[.is-current]`, `.reorder-gap[--grid]`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied`, `body.is-reordering--over-group`, `.group-card.is-reorder-target[--current]` |
 | Производительный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle`, `.perf-favorites-label` |
+| Горячие клавиши | `#modal-shortcuts`, `.shortcuts-grid`, `.shortcuts-group`, `.shortcuts-group__title`, `.shortcuts-list`, `.shortcut-row`, `.kbd` |
 
 **CSS-файлы:** базовые токены (`--bg-0`, `--surface`, `--accent`, `--danger`,
 `--radius-*`, `--header-height`) — только `base.css`. Не хардкодить цвета в
@@ -854,6 +864,7 @@ VPN точно определить нельзя — не обещать это�
 | Задача | Читать | Править | Проверка |
 |---|---|---|---|
 | Меню, пункты, mobile drawer | `ui/nav.js`, `index.html` (header), `css/layout.css` | те же | клик/клавиатура, mobile resize |
+| Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, поля ввода/модалки, `Esc` |
 | Новая кнопка/действие | `ui/commands.js` + модуль-владелец | `index.html`, `init()` модуля | `commands.has(name)`, клик |
 | Список станций, поиск, фильтры, избранное | `ui/stations.js`, `store.getVisibleStations` | `ui/stations.js` | список/empty state/фильтр |
 | Валидация или добавление станции | `core/state.js` (`validateStationInput`, `addStation`), `ui/station-form.js` | оба + `index.html` (modal) | `tests/store.test.js` |
@@ -1132,6 +1143,14 @@ VPN точно определить нельзя — не обещать это�
 - Колесо громкости: `preventDefault()` только когда курсор реально над
   `.volume-control`; `ctrlKey` (зум) и `deltaY === 0` игнорируются. Подсказка
   `.volume-wheel-hint` создаётся в JS, её не нужно держать в разметке.
+- **Горячие клавиши** (`ui/shortcuts.js`): буквы определяются по `event.code`,
+  поэтому раскладка не важна; `Ctrl`/`Meta`/`Alt` не перехватываются, поля
+  ввода, открытые модалки и меню (`.nav-group.is-open`, drawer) игнорируются,
+  `event.repeat` повторяет только громкость. Не дублируй в модуле `Space`,
+  `V`/`М`, `Esc` и стрелки вкладок/меню — они уже в `ui/player.js`,
+  `visualizer/index.js`, `ui/nav.js`, `ui/views.js` и `ui/modal.js`.
+  Кнопки-подсказки с названиями клавиш должны совпадать с окном
+  `#modal-shortcuts` и README.
 - «Корректировка станции» **не сохраняет** изменения сама: она добавляет
   строки источников в форму (`MR.stationForm.appendSources`), сохранение —
   штатной кнопкой, чтобы отработала валидация и правило «поток уже занят».
@@ -1219,6 +1238,7 @@ node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 3 passed
 node tests/media-session.test.js        # 6 passed
+node tests/shortcuts.test.js            # 5 passed
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -1274,6 +1294,8 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 
 Дополнительно стоит проверять отдельными CDP-скриптами (эти сценарии в smoke
 не входят, но обязательны при правках соответствующих модулей):
+- горячие клавиши и окно подсказки: `tests/shortcuts-smoke.js` (N/P/S/M/F/R,
+  `=`/`−`, `?`/`F1`, поля ввода, модалки, 390px, `ok: true`);
 - «Вид»: меню-поповер, плитка 3×2, сегменты панели/полосы, `html[data-panels]`,
   computed `backdrop-filter` для `solid/soft/glass`, светлая тема;
 - перетаскивание: `tests/drag-visual.js` (якорь, компактность, лаг/возврат,

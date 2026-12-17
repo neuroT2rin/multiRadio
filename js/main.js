@@ -37,6 +37,7 @@
     try { store.saveNow(); } catch (error) { console.warn(error); }
 
     MR.mediaSession.dispose();
+    if (MR.shortcuts) MR.shortcuts.dispose();
     MR.audio.dispose();
     MR.health.dispose();
     MR.network.dispose();
@@ -93,6 +94,7 @@
     MR.wallpaper.init();
     MR.visualizer.init();
     MR.performance.init();
+    MR.shortcuts.init();
 
     // 4. Обмен ссылками: модалки и команды готовы, можно читать #share=.
     MR.share.init();

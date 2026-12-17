@@ -201,6 +201,9 @@
             <button class="nav-item" type="button" data-command="stats:open">
               <span class="nav-item__ico" aria-hidden="true">📊</span> Статистика
             </button>
+            <button class="nav-item" type="button" data-command="shortcuts:open">
+              <span class="nav-item__ico" aria-hidden="true">⌨</span> Горячие клавиши
+            </button>
             <p class="nav-menu__label">Настройки</p>
             <button class="nav-item" type="button" data-command="settings:open">
               <span class="nav-item__ico" aria-hidden="true">⚙</span> Настройки приложения
@@ -273,25 +276,25 @@
         </div>
 
         <div class="player-controls" role="group" aria-label="Управление воспроизведением">
-          <button class="icon-btn icon-btn--lg" type="button" id="prev-btn" data-command="playback:prev" aria-label="Предыдущая станция" title="Предыдущая (←)">
+          <button class="icon-btn icon-btn--lg" type="button" id="prev-btn" data-command="playback:prev" aria-label="Предыдущая станция" title="Предыдущая (P)">
             <span aria-hidden="true">⏮</span>
           </button>
           <button class="btn-play" type="button" id="play-pause-btn" data-command="playback:toggle" aria-label="Воспроизвести" title="Воспроизвести / пауза (Space)">
             <span id="play-pause-icon" aria-hidden="true">▶</span>
           </button>
-          <button class="icon-btn icon-btn--lg" type="button" id="stop-btn" data-command="playback:stop" aria-label="Остановить" title="Остановить">
+          <button class="icon-btn icon-btn--lg" type="button" id="stop-btn" data-command="playback:stop" aria-label="Остановить" title="Остановить (S)">
             <span aria-hidden="true">⏹</span>
           </button>
-          <button class="icon-btn icon-btn--lg" type="button" id="next-btn" data-command="playback:next" aria-label="Следующая станция" title="Следующая (→)">
+          <button class="icon-btn icon-btn--lg" type="button" id="next-btn" data-command="playback:next" aria-label="Следующая станция" title="Следующая (N)">
             <span aria-hidden="true">⏭</span>
           </button>
-          <button class="icon-btn icon-btn--lg record-btn" type="button" id="record-btn" data-command="record:toggle" aria-pressed="false" aria-label="Записать эфир" title="Записать эфир (личная копия)">
+          <button class="icon-btn icon-btn--lg record-btn" type="button" id="record-btn" data-command="record:toggle" aria-pressed="false" aria-label="Записать эфир" title="Записать эфир (R) — личная копия">
             <span aria-hidden="true">⏺</span>
           </button>
         </div>
 
         <div class="volume-control">
-          <button class="icon-btn" type="button" id="mute-btn" data-command="playback:mute" aria-label="Выключить звук" aria-pressed="false" title="Звук">
+          <button class="icon-btn" type="button" id="mute-btn" data-command="playback:mute" aria-label="Выключить звук" aria-pressed="false" title="Звук (M)">
             <span id="mute-icon" aria-hidden="true">🔊</span>
           </button>
           <label class="sr-only" for="volume">Громкость</label>
@@ -789,7 +792,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">2.13.0</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">2.14.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -827,6 +830,59 @@
         </div>
         <p class="stats-empty" id="stats-empty" hidden>Пока нет данных — включите радио, и время начнёт копиться.</p>
       </div>
+    </div>
+  </div>
+
+  <!-- Горячие клавиши -->
+  <div class="modal" id="modal-shortcuts" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" hidden>
+    <div class="modal__backdrop" data-close-modal></div>
+    <div class="modal__panel" role="document">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="shortcuts-title">Горячие клавиши</h2>
+          <p class="modal__subtitle">Работают, когда фокус не в поле ввода и не открыто другое окно. Буквенные клавиши — по физическому расположению, раскладка не важна.</p>
+        </div>
+        <button class="icon-btn modal__close" type="button" id="shortcuts-close" data-close-modal aria-label="Закрыть">✕</button>
+      </header>
+      <div class="modal__body">
+        <div class="shortcuts-grid">
+          <section class="shortcuts-group" aria-labelledby="shortcuts-playback">
+            <h3 class="shortcuts-group__title" id="shortcuts-playback">Воспроизведение</h3>
+            <dl class="shortcuts-list">
+              <div class="shortcut-row"><dt><kbd class="kbd">Space</kbd></dt><dd>Воспроизвести / пауза</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">N</kbd></dt><dd>Следующая станция</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">P</kbd></dt><dd>Предыдущая станция</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">S</kbd></dt><dd>Остановить воспроизведение</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">M</kbd></dt><dd>Выключить / включить звук</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">R</kbd></dt><dd>Начать / остановить запись эфира</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">F</kbd></dt><dd>Добавить / убрать станцию из избранного</dd></div>
+            </dl>
+          </section>
+
+          <section class="shortcuts-group" aria-labelledby="shortcuts-sound">
+            <h3 class="shortcuts-group__title" id="shortcuts-sound">Звук</h3>
+            <dl class="shortcuts-list">
+              <div class="shortcut-row"><dt><kbd class="kbd">=</kbd><kbd class="kbd">+</kbd></dt><dd>Громче на 5%</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">−</kbd></dt><dd>Тише на 5%</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">колесо</kbd></dt><dd>Громкость — колесо мыши над блоком громкости</dd></div>
+            </dl>
+          </section>
+
+          <section class="shortcuts-group" aria-labelledby="shortcuts-view">
+            <h3 class="shortcuts-group__title" id="shortcuts-view">Вид и навигация</h3>
+            <dl class="shortcuts-list">
+              <div class="shortcut-row"><dt><kbd class="kbd">V</kbd></dt><dd>Включить / выключить режим визуализации</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">Esc</kbd></dt><dd>Закрыть окно, меню или выйти из визуализации</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">?</kbd><kbd class="kbd">F1</kbd></dt><dd>Открыть эту подсказку</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd><kbd class="kbd">Home</kbd><kbd class="kbd">End</kbd></dt><dd>Переключение вкладок, когда фокус на вкладке</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd><kbd class="kbd">Home</kbd><kbd class="kbd">End</kbd></dt><dd>Навигация по пунктам открытого меню</dd></div>
+            </dl>
+          </section>
+        </div>
+      </div>
+      <footer class="modal__footer">
+        <button class="btn btn-primary" type="button" data-close-modal>Понятно</button>
+      </footer>
     </div>
   </div>
 
@@ -997,6 +1053,7 @@
   <script src="js/ui/panels.js"></script>
   <script src="js/ui/wallpaper.js"></script>
   <script src="js/ui/performance.js"></script>
+  <script src="js/ui/shortcuts.js"></script>
   <!-- Визуализация -->
   <script src="js/visualizer/mini.js"></script>
   <script src="js/visualizer/background.js"></script>
