@@ -37,6 +37,7 @@
   let activeUrl = "";
   let currentToken = 0;
   let connectTimer = null;
+  let onlineRetryTimer = null;
   let syncingCompat = false;
   let noticeShown = false;
 
@@ -364,6 +365,42 @@
     }
   }
 
+  function clearOnlineRetry() {
+    if (onlineRetryTimer) {
+      clearTimeout(onlineRetryTimer);
+      onlineRetryTimer = null;
+    }
+  }
+
+  /**
+   * Возврат сети после ошибки потока: пробуем включить ту же станцию ещё раз.
+   * Не трогаем паузу, остановку и успешное воспроизведение — только статус
+   * `error`; короткая задержка даёт сети стабилизироваться после события online.
+   */
+  function onOnlineRetry() {
+    const playback = store.state.playback;
+    if (playback.status !== "error" || !playback.stationId) return;
+
+    const stationId = playback.stationId;
+    const station = store.findStation(stationId);
+    if (!station) return;
+    if (global.navigator && global.navigator.onLine === false) return;
+
+    clearOnlineRetry();
+    onlineRetryTimer = setTimeout(function () {
+      onlineRetryTimer = null;
+      const current = store.state.playback;
+      if (current.status !== "error" || current.stationId !== stationId) return;
+      if (global.navigator && global.navigator.onLine === false) return;
+
+      store.emit("notice", {
+        level: "info",
+        message: "Сеть вернулась — пробуем снова включить «" + station.name + "».",
+      });
+      playStation(stationId);
+    }, 400);
+  }
+
   function playStation(stationId, options) {
     const station = store.findStation(stationId);
     if (!station) return false;
@@ -387,6 +424,7 @@
     intendedPlaying = true;
     currentToken += 1;
     clearConnectTimer();
+    clearOnlineRetry();
 
     store.setPlayback({
       status: "connecting",
@@ -622,6 +660,7 @@
     intendedPlaying = false;
     currentToken += 1;
     clearConnectTimer();
+    clearOnlineRetry();
     if (audioEl) {
       try { audioEl.pause(); } catch (error) { /* noop */ }
     }
@@ -634,6 +673,7 @@
     intendedPlaying = false;
     currentToken += 1;
     clearConnectTimer();
+    clearOnlineRetry();
 
     if (audioEl) {
       try {
@@ -735,6 +775,7 @@
     store.on("volume", applyVolume);
     store.on("eq", applyEq);
     store.on("ui", onUiChange);
+    global.addEventListener("online", onOnlineRetry);
 
     // Если станцию удалили, стор сбрасывает воспроизведение в idle —
     // останавливаем и звук, чтобы он не продолжал играть «в никуда».
@@ -744,6 +785,7 @@
         intendedPlaying = false;
         currentToken += 1;
         clearConnectTimer();
+        clearOnlineRetry();
         if (audioEl) {
           try {
             audioEl.pause();
@@ -761,6 +803,10 @@
   function dispose() {
     intendedPlaying = false;
     clearConnectTimer();
+    clearOnlineRetry();
+    if (typeof global.removeEventListener === "function") {
+      global.removeEventListener("online", onOnlineRetry);
+    }
     if (audioEl) {
       try { audioEl.pause(); } catch (error) { /* noop */ }
     }
