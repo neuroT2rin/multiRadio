@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.14.0** · обновлено: 2026-12-18
+> Версия проекта: **2.15.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -92,6 +92,12 @@ MultiRadio — одностраничное интернет-радио **без
 - Системные медиаклавиши (Media Session API): экран блокировки и уведомление ОС
   показывают станцию, а кнопки play/pause/stop/next/prev управляют плеером;
   если API недоступен, сервис молча выключается.
+- **Недавние станции**: чип «🕘 Недавние» в панели списка показывает станции,
+  которые недавно играли (последние 20, новые первыми), с поиском, фильтром
+  группы и «Только рабочие»; кнопка «Очистить» видна только при открытом
+  фильтре. История обновляется только при переходе в `playing`, хранится в
+  снимке (`state.recent`) и переживает reload; в производительном режиме
+  фильтр не действует (только избранное).
 - Горячие клавиши по всему приложению (по физической клавише, раскладка не
   важна): `Space` — play/pause, `N`/`P` — следующая/предыдущая станция,
   `S` — стоп, `M` — mute, `R` — запись, `F` — избранное, `=`/`+` и `−` —
@@ -160,7 +166,9 @@ js/
   main.js
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
-        browser-smoke.js · background-smoke.js
+        stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
+        run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
+        drag-visual.js · recent-smoke.js
 ```
 
 **Порядок `<script>` в `index.html` (не менять произвольно):**
@@ -269,7 +277,8 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
   favorites: Set<id>,
   groups: [{ id, name, stationIds: [] }],        // станция максимум в одной группе
   backgrounds: [{ id, name, url, accent, accent2, accent3, ink }], // только свои фоны; пресеты — в конфиге
-  filters: { favoritesOnly, workingOnly, groupId, query },
+  recent: [{ id, at }],                          // недавние станции, новые первыми, максимум config.limits.recent (20)
+  filters: { favoritesOnly, workingOnly, recentOnly, groupId, query },
   view: 'stations' | 'favorites' | 'equalizer' | 'recordings',
 
   playback: {
@@ -305,18 +314,22 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 Порядок списков: в фильтре группы — `group.stationIds`; в «Все станции» —
 группы в порядке `state.groups`, внутри каждой её `stationIds`, затем станции
 без группы в порядке `state.stations`. Порядок избранного — порядок вставки в
-`Set` (поэтому `moveFavorite` пересобирает Set).
+`Set` (поэтому `moveFavorite` пересобирает Set). С фильтром `recentOnly`
+(вне производительного режима) порядок — `state.recent` (новые первыми);
+если одновременно выбран `groupId`, остаются только станции этой группы.
+В производительном режиме `recentOnly` игнорируется — только избранное.
 
 ### 5.2 Методы
 
 | Группа | Сигнатуры |
 |---|---|
 | Жизненный цикл | `init()`, `on(event, fn) → off`, `emit(event, detail)`, `save()`, `saveNow()`, `serialize()`, `hydrate(data)` |
-| Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getHealth(id)`, `getHealthSummary()`, `listBackgrounds()`, `findBackground(id)` |
+| Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getRecentStations()`, `getHealth(id)`, `getHealthSummary()`, `listBackgrounds()`, `findBackground(id)` |
 | Станции | `addStation(input) → {ok, station?, errors}`, `updateStation(id, input) → {ok, station, errors, streamChanged}`, `removeStation(id)`, `validateStationInput(input, excludeId?)` |
 | Избранное | `toggleFavorite(id)`, `clearFavorites()`, `moveFavorite(stationId, targetId\|null, place)` |
+| Недавние | `markStationPlayed(id)` (вызывается из `setPlayback` при `status === 'playing'`), `clearRecent()` |
 | Группы | `addGroup({name, stationIds})`, `updateGroup(id, input)`, `deleteGroup(id)`, `assignStationToGroup(stationId, groupId\|null)`, `removeStationFromGroup(stationId, groupId)`, `moveGroupStation(groupId, stationId, targetId\|null, place)`, `moveGroup(groupId, targetId\|null, place)`, `validateGroupInput(input, excludeId?)` |
-| Фильтры | `setFilters({favoritesOnly?, workingOnly?, groupId?, query?})`, `clearFilters()` |
+| Фильтры | `setFilters({favoritesOnly?, workingOnly?, recentOnly?, groupId?, query?})`, `clearFilters()` |
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `applyEqPreset(key)`, `resetEq()` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
@@ -361,6 +374,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 |---|---|---|
 | `stations` | — | добавление/удаление/правка станции, ★ |
 | `favorites` | — | изменение избранного |
+| `recent` | — | включение станции (`playing`) с изменением порядка/состава истории, `clearRecent`, удаление станции, импорт/сброс |
 | `groups` | — | CRUD групп, membership |
 | `backgrounds` | — | добавление/удаление своего фона |
 | `filters` | — | поиск/фильтр |
@@ -391,6 +405,7 @@ payload**. Обработчик обязан делать `payload = payload || 
   stations: [{ id, name, genre, emoji, sources: [{ url, bitrate }] }],
   favorites: [id], groups: [{ id, name, stationIds }],
   backgrounds: [{ id, name, url, accent, accent2, accent3, ink }],
+  recent: [{ id, at }],
   volume, muted, eq: { gains: [10], preset }, view,
   ui: { bgEnabled, mode, miniMode, wallpaper, stationView, theme, compatMode,
         bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode }
@@ -403,6 +418,13 @@ payload**. Обработчик обязан делать `payload = payload || 
 фонов: неизвестный id сбрасывается в `""` (без фона). `backgrounds` при
 `hydrate` фильтруется: только `http(s)`, без дублей по URL, не больше
 `config.limits.backgrounds`, id не конфликтует с пресетами.
+`recent` при `hydrate` фильтруется: только id существующих станций, без дублей,
+не больше `config.limits.recent` (20), нечисловой/отрицательный `at` становится
+`0`; строковые элементы принимаются как `{ id, at: 0 }`, мусор отбрасывается.
+`mergeImport` маппит id недавних через `idMap` (новые станции получают новый
+id), объединяет с текущей историей по `id`, сортирует по `at` (новые первыми)
+и обрезает до лимита; в `counts` добавлен `recent` — число новых записей.
+В v1-файлах поля `recent` нет — история пустая.
 
 Отдельный ключ автопроверки — `multiradio:autocheck:v1`:
 `{ v: 1, stations: { [id]: { sig, at } } }`, где `sig` — подпись источников
@@ -439,7 +461,7 @@ payload**. Обработчик обязан делать `payload = payload || 
 |---|---|
 | `view:stations`, `view:favorites`, `view:equalizer`, `view:recordings` | `ui/views.js` |
 | `station:add` | `ui/station-form.js` |
-| `station:edit`, `station:play`, `station:favorite`, `filter:working`, `stations:view` | `ui/stations.js` |
+| `station:edit`, `station:play`, `station:favorite`, `filter:working`, `filter:recent`, `recent:clear`, `stations:view` | `ui/stations.js` |
 | `station:repair` | `ui/station-repair.js` (кнопка `#st-repair` в форме станции) |
 | `station:share` | `ui/station-form.js` (через `MR.share`) |
 | `group:create`, `group:edit`, `group:delete`, `group:filter`, `group:clear-filter`, `group:remove-station`, `group:toggle` | `ui/groups.js` |
@@ -518,7 +540,7 @@ document.querySelector("#stations-list").appendChild(row);
 Вкладки:  tab-stations, tab-favorites, tab-equalizer, tab-recordings,
           panel-stations, panel-favorites, panel-equalizer, panel-recordings,
           stations-search, voice-search-btn, voice-live, filter-working,
-          group-filter-chip, group-filter-name,
+          filter-recent, filter-recent-clear, group-filter-chip, group-filter-name,
           stations-count, stations-list, stations-empty, favorites-list,
           favorites-empty, eq-presets, eq-controls, eq-hint,
           recordings-count, recordings-list, recordings-empty, recordings-loading,
@@ -848,7 +870,9 @@ VPN точно определить нельзя — не обещать это�
    Полоса вкладок скрыта целиком (в ней остались бы два дубля — «Все станции»
    и «Избранные»), вместо неё виден заголовок `.perf-favorites-label`
    («Избранные»); он есть в разметке всегда и показывается только через
-   `body.is-perf-mode`.
+   `body.is-perf-mode`. Фильтр `recentOnly` в этом режиме игнорируется
+   (`getVisibleStations()` возвращает только избранные), само поле фильтра
+   остаётся как было до выхода из режима.
 7. **Поиск по каталогам и контроль сети** — не выполняются.
 8. **Фон по URL** — слой `#bg-wallpaper` скрыт (`display: none`), изображение
    не загружается и палитра не считается; выбранный фон в state сохраняется.
@@ -867,6 +891,7 @@ VPN точно определить нельзя — не обещать это�
 | Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, поля ввода/модалки, `Esc` |
 | Новая кнопка/действие | `ui/commands.js` + модуль-владелец | `index.html`, `init()` модуля | `commands.has(name)`, клик |
 | Список станций, поиск, фильтры, избранное | `ui/stations.js`, `store.getVisibleStations` | `ui/stations.js` | список/empty state/фильтр |
+| Недавние станции | `state.js` (`recent`, `markStationPlayed`, `clearRecent`, `getRecentStations`, `getVisibleStations`), `ui/stations.js`, `config/app.js` (`limits.recent`), `index.html` (чипы) | те же | `tests/recent.test.js`, `tests/recent-smoke.js` (`ok: true`), reload, perfMode, 390px |
 | Валидация или добавление станции | `core/state.js` (`validateStationInput`, `addStation`), `ui/station-form.js` | оба + `index.html` (modal) | `tests/store.test.js` |
 | Источники и битрейт станции | `state.js` (`normalizeStationSources`, `getPlaybackSources`, `validateStationInput`), `ui/station-form.js`, `services/audio.js` | те же + `config/stations.js`, `config/app.js` | тесты порядка/валидации, smoke формы |
 | Поля станции в хранилище | `state.js::normalizeStation`, `serialize`, `hydrate` | те же + `config/stations.js`, форма | тесты, reload |
@@ -1098,6 +1123,15 @@ VPN точно определить нельзя — не обещать это�
 - **Порядок списков** (`getVisibleStations`) строится по группам, а не по
   порядку ввода. Не сортируй `state.stations` и не полагайся на него в UI:
   порядок задают `group.stationIds` и порядок `state.groups`.
+- **Недавние** живут только в `state.recent` (`[{ id, at }]`), а не в статистике
+  и не в `filters`. Запись — автоматически в `setPlayback` при
+  `status === "playing"` (пауза, перебор без запуска и `error` историю не
+  трогают); повторная первая станция лишь обновляет `at` без события.
+  Лимит — `config.limits.recent` (20); удаление станции, `restoreDefaultStations`,
+  `resetAll` и импорт чистят/валидируют историю. `recentOnly` задаёт порядок по
+  `recent`, в `perfMode` игнорируется, drag-перестановка в этом списке
+  отключена (`isRecentOnlyView`). Не храни историю отдельным ключом — она
+  входит в снимок и экспорт.
 - **Перерисовки от проверки станций сглажены**: `health` → 220 мс троттлинг
   (`scheduleHealthRender`). Не подписывай список напрямую на событие `health`,
   иначе 200 строк будут перестраиваться десятки раз за прогон.
@@ -1239,6 +1273,7 @@ node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 3 passed
 node tests/media-session.test.js        # 6 passed
 node tests/shortcuts.test.js            # 5 passed
+node tests/recent.test.js               # 8 passed
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -1296,6 +1331,8 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 не входят, но обязательны при правках соответствующих модулей):
 - горячие клавиши и окно подсказки: `tests/shortcuts-smoke.js` (N/P/S/M/F/R,
   `=`/`−`, `?`/`F1`, поля ввода, модалки, 390px, `ok: true`);
+- недавние станции: `tests/recent-smoke.js` (фильтр, порядок, счётчик,
+  группа, очистка, perfMode, reload, 390px, `ok: true`);
 - «Вид»: меню-поповер, плитка 3×2, сегменты панели/полосы, `html[data-panels]`,
   computed `backdrop-filter` для `solid/soft/glass`, светлая тема;
 - перетаскивание: `tests/drag-visual.js` (якорь, компактность, лаг/возврат,

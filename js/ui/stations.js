@@ -24,6 +24,8 @@
   let countLabel = null;
   let searchInput = null;
   let workingChip = null;
+  let recentChip = null;
+  let recentClear = null;
   let groupChip = null;
   let groupChipName = null;
   let viewButtons = [];
@@ -244,6 +246,10 @@
         title: "В группе пусто",
         text: group ? "Добавьте станции в группу «" + group.name + "»." : "Группа не найдена.",
       };
+    } else if (store.state.filters.recentOnly) {
+      emptyMessage = store.getRecentStations().length
+        ? { title: "Ничего не найдено", text: "Попробуйте изменить запрос или сбросить фильтры." }
+        : { title: "Недавних станций пока нет", text: "Включите любую станцию — она появится здесь." };
     }
 
     updateEmptyState(empty, visible, all.length, emptyMessage);
@@ -251,7 +257,8 @@
 
     if (countLabel) {
       const filtered = store.state.filters.favoritesOnly || store.state.filters.workingOnly ||
-        store.state.filters.groupId || store.state.filters.query || store.state.ui.perfMode;
+        store.state.filters.recentOnly || store.state.filters.groupId || store.state.filters.query ||
+        store.state.ui.perfMode;
       const text = filtered
         ? visible.length + " из " + all.length + " " + utils.pluralRu(all.length, "station")
         : all.length + " " + utils.pluralRu(all.length, "station");
@@ -265,6 +272,14 @@
 
     if (workingChip) {
       workingChip.setAttribute("aria-pressed", String(store.state.filters.workingOnly));
+    }
+
+    if (recentChip) {
+      recentChip.setAttribute("aria-pressed", String(store.state.filters.recentOnly));
+    }
+
+    if (recentClear) {
+      recentClear.hidden = !(store.state.filters.recentOnly && store.state.recent.length > 0);
     }
 
     if (groupChip && groupChipName) {
@@ -344,23 +359,37 @@
     return true;
   }
 
+  function isRecentOnlyView() {
+    return Boolean(store.state.filters.recentOnly) && !store.state.ui.perfMode;
+  }
+
   /** Перетаскивание: станции внутри выбранной группы или избранного. */
   function attachReorder() {
     if (!MR.reorder) return;
 
     MR.reorder.attach(list, {
       kind: "station",
-      allowDrop: function () { return Boolean(store.state.filters.groupId); },
+      allowDrop: function () {
+        return Boolean(store.state.filters.groupId) && !isRecentOnlyView();
+      },
       allowGroupDrop: allowGroupDrop,
       onGroupDrop: onGroupDrop,
       scrollContainer: list,
       onDragEnd: finishDrag,
       onDrop: function (sourceId, targetId, place) {
+        if (isRecentOnlyView()) return false;
         const groupId = store.state.filters.groupId;
         if (!groupId) return false;
         return store.moveGroupStation(groupId, sourceId, targetId, place);
       },
       onReject: function () {
+        if (isRecentOnlyView()) {
+          MR.toast.info(
+            "Порядок «Недавних» задаётся временем прослушивания.",
+            { timeout: 3600 }
+          );
+          return;
+        }
         MR.toast.info(
           "Порядок в «Все станции» задаётся группами — перетащите внутри группы или в «Избранных».",
           { timeout: 4200 }
@@ -390,6 +419,8 @@
     countLabel = dom.$("#stations-count");
     searchInput = dom.$("#stations-search");
     workingChip = dom.$("#filter-working");
+    recentChip = dom.$("#filter-recent");
+    recentClear = dom.$("#filter-recent-clear");
     groupChip = dom.$("#group-filter-chip");
     groupChipName = dom.$("#group-filter-name");
     viewButtons = dom.$$(".view-switch__btn");
@@ -417,6 +448,14 @@
       "filter:working": function () {
         store.setFilters({ workingOnly: !store.state.filters.workingOnly });
       },
+      "filter:recent": function () {
+        store.setFilters({ recentOnly: !store.state.filters.recentOnly });
+      },
+      "recent:clear": function () {
+        if (!store.state.recent.length) return;
+        store.clearRecent();
+        MR.toast.success("История недавних станций очищена.");
+      },
       "stations:view": function (payload) {
         const view = payload && payload.dataset ? payload.dataset.stationView : "";
         if (view) store.setStationView(view);
@@ -436,6 +475,7 @@
     store.on("favorites", scheduleRender);
     store.on("groups", scheduleRender);
     store.on("filters", scheduleRender);
+    store.on("recent", scheduleRender);
     store.on("playback", scheduleRender);
     store.on("health", scheduleHealthRender);
     store.on("ui", function () {

@@ -33,7 +33,10 @@
       /** Свои фоны (только URL). Пресеты живут в MR.backgroundPresets. */
       backgrounds: [],
 
-      filters: { favoritesOnly: false, workingOnly: false, groupId: null, query: "" },
+      /** Недавно включённые станции: [{ id, at }], новые первыми. */
+      recent: [],
+
+      filters: { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" },
       view: "stations",
 
       playback: {
@@ -118,7 +121,7 @@
 
   function emitAll() {
     [
-      "stations", "favorites", "groups", "backgrounds", "filters", "view",
+      "stations", "favorites", "groups", "backgrounds", "recent", "filters", "view",
       "playback", "volume", "eq", "health", "health:progress",
       "network", "ui",
     ].forEach(function (event) { emit(event); });
@@ -266,6 +269,27 @@
     return listBackgrounds().find(function (background) {
       return background.id === id;
     }) || null;
+  }
+
+  /** Недавние станции из снимка: только существующие id, без дублей, с лимитом. */
+  function normalizeRecent(raw, stationIds) {
+    const result = [];
+    const seen = new Set();
+
+    (Array.isArray(raw) ? raw : []).forEach(function (item) {
+      if (result.length >= config.limits.recent) return;
+      const entry = typeof item === "string" ? { id: item, at: 0 } : item;
+      if (!entry || typeof entry !== "object") return;
+
+      const id = typeof entry.id === "string" ? entry.id.trim() : "";
+      if (!id || !stationIds.has(id) || seen.has(id)) return;
+      seen.add(id);
+
+      const at = Number(entry.at);
+      result.push({ id: id, at: Number.isFinite(at) && at > 0 ? at : 0 });
+    });
+
+    return result;
   }
 
   function normalizeStationBitrate(value) {
@@ -435,6 +459,9 @@
         .filter(function (id) { return typeof id === "string" && stationIds.has(id); })
     );
 
+    /* --- Недавние станции --- */
+    const recent = normalizeRecent(payload.recent, stationIds);
+
     /* --- Громкость и эквалайзер --- */
     let volume = 0.8;
     if (typeof payload.volume === "number" && Number.isFinite(payload.volume)) {
@@ -505,6 +532,7 @@
     state.groups = groups;
     state.backgrounds = backgrounds;
     state.favorites = favorites;
+    state.recent = recent;
     state.volume = volume;
     state.muted = Boolean(payload.muted);
     state.eqGains = gains;
@@ -524,7 +552,7 @@
       autoHealthCheck: ui.autoHealthCheck !== false,
       perfMode: Boolean(ui.perfMode),
     };
-    state.filters = { favoritesOnly: false, workingOnly: false, groupId: null, query: "" };
+    state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
     state.health = {};
     state.healthProgress = {
       running: false, done: 0, total: 0,
@@ -539,6 +567,7 @@
       stations: stations.length,
       groups: groups.length,
       favorites: favorites.size,
+      recent: recent.length,
     };
   }
 
@@ -588,6 +617,9 @@
           ink: background.ink,
         };
       }),
+      recent: state.recent
+        .filter(function (entry) { return Boolean(findStation(entry.id)); })
+        .map(function (entry) { return { id: entry.id, at: entry.at }; }),
       volume: state.volume,
       muted: state.muted,
       eq: { gains: state.eqGains.slice(), preset: state.eqPreset },
@@ -667,6 +699,13 @@
       ordered.push(station);
     }
 
+    // «Недавние»: порядок по времени прослушивания, новые первыми.
+    // В производительном режиме фильтр не действует — там только избранное.
+    if (state.filters.recentOnly && !state.ui.perfMode) {
+      state.recent.forEach(function (entry) { push(entry.id); });
+      return ordered;
+    }
+
     const groupId = state.filters.groupId;
     if (groupId) {
       const group = getGroup(groupId);
@@ -693,10 +732,20 @@
 
   function getVisibleStations() {
     const query = state.filters.query.trim().toLowerCase();
+    const recentOnly = state.filters.recentOnly && !state.ui.perfMode;
+    const recentIds = recentOnly
+      ? new Set(state.recent.map(function (entry) { return entry.id; }))
+      : null;
+    const groupId = state.filters.groupId;
+    const group = groupId ? getGroup(groupId) : null;
+
     return getOrderedStations().filter(function (station) {
       // Производительный режим оставляет только избранные станции.
       if (state.ui.perfMode && !state.favorites.has(station.id)) return false;
       if (state.filters.favoritesOnly && !state.favorites.has(station.id)) return false;
+      if (recentOnly && !recentIds.has(station.id)) return false;
+      // «Недавние» вместе с выбранной группой показывают только её станции.
+      if (recentOnly && groupId && (!group || group.stationIds.indexOf(station.id) === -1)) return false;
       if (state.filters.workingOnly && !isStationWorking(station.id)) return false;
       if (query) {
         const haystack = (station.name + " " + station.genre).toLowerCase();
@@ -985,6 +1034,10 @@
     state.groups.forEach(function (group) {
       group.stationIds = group.stationIds.filter(function (sid) { return sid !== id; });
     });
+    const hadRecent = state.recent.some(function (entry) { return entry.id === id; });
+    if (hadRecent) {
+      state.recent = state.recent.filter(function (entry) { return entry.id !== id; });
+    }
 
     if (state.playback.stationId === id) {
       setPlayback({
@@ -1003,6 +1056,7 @@
     emit("favorites");
     emit("groups");
     emit("health");
+    if (hadRecent) emit("recent");
     save();
     return true;
   }
@@ -1245,6 +1299,7 @@
 
     state.filters.favoritesOnly = Boolean(next.favoritesOnly);
     state.filters.workingOnly = Boolean(next.workingOnly);
+    state.filters.recentOnly = Boolean(next.recentOnly);
     state.filters.query = cleanText(next.query, 60);
     state.filters.groupId = next.groupId && getGroup(next.groupId) ? next.groupId : null;
 
@@ -1253,9 +1308,54 @@
   }
 
   function clearFilters() {
-    state.filters = { favoritesOnly: false, workingOnly: false, groupId: null, query: "" };
+    state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
     emit("filters");
     return state.filters;
+  }
+
+  /* ------------------------------------------------------------------------
+     Недавние станции
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Отмечает станцию как недавно включённую: переносит её в начало истории
+   * без дублей и обрезает до `config.limits.recent`. Вызывается из setPlayback
+   * при переходе в статус playing; повторный playing той же станции лишь
+   * обновляет отметку времени, не меняя порядок.
+   */
+  function markStationPlayed(stationId) {
+    if (!findStation(stationId)) return state.recent;
+
+    const at = Date.now();
+    const index = state.recent.findIndex(function (entry) { return entry.id === stationId; });
+
+    if (index === 0) {
+      state.recent = [{ id: stationId, at: at }].concat(state.recent.slice(1));
+      save();
+      return state.recent;
+    }
+
+    const rest = state.recent.filter(function (entry) { return entry.id !== stationId; });
+    state.recent = [{ id: stationId, at: at }]
+      .concat(rest)
+      .slice(0, config.limits.recent);
+    emit("recent");
+    save();
+    return state.recent;
+  }
+
+  /** Станции недавних в порядке прослушивания (новые первыми). */
+  function getRecentStations() {
+    return state.recent
+      .map(function (entry) { return findStation(entry.id); })
+      .filter(Boolean);
+  }
+
+  function clearRecent() {
+    if (!state.recent.length) return;
+    state.recent = [];
+    emit("recent");
+    save();
   }
 
   /* ------------------------------------------------------------------------
@@ -1264,6 +1364,9 @@
 
   function setPlayback(patch) {
     state.playback = Object.assign({}, state.playback, patch || {});
+    if (state.playback.status === "playing" && state.playback.stationId) {
+      markStationPlayed(state.playback.stationId);
+    }
     emit("playback", state.playback);
     return state.playback;
   }
@@ -1650,6 +1753,44 @@
     });
     if (favoritesAdded) emit("favorites");
 
+    // Недавние: id из файла мапятся на текущие станции, история объединяется
+    // без дублей по id и сортируется по времени (новые первыми).
+    const recentIncoming = Array.isArray(data.recent) ? data.recent : [];
+    const recentMap = new Map(state.recent.map(function (entry) {
+      return [entry.id, { id: entry.id, at: entry.at }];
+    }));
+    let recentAdded = 0;
+    recentIncoming.forEach(function (raw) {
+      const entry = typeof raw === "string" ? { id: raw, at: 0 } : raw;
+      if (!entry || typeof entry !== "object") return;
+      const mapped = idMap.get(entry.id) || entry.id;
+      if (typeof mapped !== "string" || !findStation(mapped)) return;
+
+      const at = Number(entry.at);
+      const timestamp = Number.isFinite(at) && at > 0 ? at : 0;
+      const existing = recentMap.get(mapped);
+      if (existing) {
+        if (timestamp > existing.at) existing.at = timestamp;
+        return;
+      }
+      recentMap.set(mapped, { id: mapped, at: timestamp });
+      recentAdded += 1;
+    });
+    if (recentIncoming.length) {
+      const mergedRecent = Array.from(recentMap.values())
+        .sort(function (a, b) { return b.at - a.at; })
+        .slice(0, config.limits.recent);
+      const changed = mergedRecent.length !== state.recent.length ||
+        mergedRecent.some(function (entry, index) {
+          const current = state.recent[index];
+          return !current || current.id !== entry.id || current.at !== entry.at;
+        });
+      if (changed) {
+        state.recent = mergedRecent;
+        emit("recent");
+      }
+    }
+
     // Фоны: свои ссылки добавляются без дублей по URL; выбранный фон не меняется.
     const rawBackgrounds = Array.isArray(data.backgrounds) ? data.backgrounds : [];
     let backgroundsAdded = 0;
@@ -1678,6 +1819,7 @@
         groupsAdded: groupsAdded,
         groupsMerged: groupsMerged,
         favorites: favoritesAdded,
+        recent: recentAdded,
         backgrounds: backgroundsAdded,
         skipped: stationsSkipped,
       },
@@ -1708,7 +1850,7 @@
   function resetAll() {
     storage.remove(config.storageKey);
     hydrate({});
-    state.filters = { favoritesOnly: false, workingOnly: false, groupId: null, query: "" };
+    state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
     state.view = "stations";
     state.healthProgress = {
       running: false, done: 0, total: 0,
@@ -1726,6 +1868,7 @@
     state.favorites = new Set(
       Array.from(state.favorites).filter(function (id) { return ids.has(id); })
     );
+    state.recent = state.recent.filter(function (entry) { return ids.has(entry.id); });
     state.groups = state.groups.map(function (group) {
       return {
         id: group.id,
@@ -1777,6 +1920,7 @@
     getPlaybackOrder: getPlaybackOrder,
     getPlaybackSources: getPlaybackSources,
     getStationBitrate: getStationBitrate,
+    getRecentStations: getRecentStations,
     getHealth: getHealth,
     getHealthSummary: getHealthSummary,
 
@@ -1788,6 +1932,8 @@
     toggleFavorite: toggleFavorite,
     clearFavorites: clearFavorites,
     moveFavorite: moveFavorite,
+    markStationPlayed: markStationPlayed,
+    clearRecent: clearRecent,
 
     addGroup: addGroup,
     updateGroup: updateGroup,

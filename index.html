@@ -350,6 +350,12 @@
               <button class="chip chip--action" type="button" id="filter-working" data-command="filter:working" aria-pressed="false">
                 🟢 Только рабочие
               </button>
+              <button class="chip chip--action" type="button" id="filter-recent" data-command="filter:recent" aria-pressed="false" title="Станции, которые вы недавно включали">
+                🕘 Недавние
+              </button>
+              <button class="chip chip--action" type="button" id="filter-recent-clear" data-command="recent:clear" hidden title="Очистить историю недавних станций">
+                Очистить
+              </button>
               <button class="chip chip--active" type="button" id="group-filter-chip" data-command="group:clear-filter" hidden>
                 <span id="group-filter-name">Группа</span> <span aria-hidden="true">×</span>
               </button>
@@ -792,7 +798,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">2.14.0</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">2.15.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
