@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.12.1** · обновлено: 2026-12-03
+> Версия проекта: **2.13.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -89,6 +89,9 @@ MultiRadio — одностраничное интернет-радио **без
   скачивание, удаление).
 - Передача станции/группы ссылкой `#share=…` и генерация ссылки из формы.
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
+- Системные медиаклавиши (Media Session API): экран блокировки и уведомление ОС
+  показывают станцию, а кнопки play/pause/stop/next/prev управляют плеером;
+  если API недоступен, сервис молча выключается.
 - Язык интерфейса — русский. Код и API — английские имена.
 
 **Технологии:** HTML5, CSS3 (Grid/Flex, переменные), JavaScript ES2017+,
@@ -138,8 +141,9 @@ js/
   config/     app.js · stations.js · equalizer.js · search-providers.js
               backgrounds.js
   core/       utils.js · storage.js · state.js · dom.js
-  services/   analyser.js · audio.js · network.js · health.js · radio-search.js
-              stats.js · recordings.js · recorder.js · timemachine.js · share.js
+  services/   analyser.js · audio.js · media-session.js · network.js · health.js
+              radio-search.js · stats.js · recordings.js · recorder.js
+              timemachine.js · share.js
   ui/         toast.js · modal.js · commands.js · views.js · nav.js · header.js
               player.js · stations.js · groups.js · reorder.js · equalizer.js
               station-form.js · station-search.js · station-repair.js · settings.js
@@ -157,8 +161,9 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
 
 ```
 utils → config/app → config/stations → config/equalizer → config/search-providers
-→ config/backgrounds → storage → state → dom → analyser → audio → network
-→ health → radio-search → stats → recordings → recorder → timemachine → share
+→ config/backgrounds → storage → state → dom → analyser → audio → media-session
+→ network → health → radio-search → stats → recordings → recorder → timemachine
+→ share
 → toast → modal → commands → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
 → info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
@@ -194,6 +199,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
 | `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `next`, `prev`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent` |
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются) | `init`, `check`, `dispose` |
+| `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probe` |
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) | `init`, `getSummary`, `reset`, `dispose` |
@@ -679,6 +685,13 @@ document.querySelector("#stations-list").appendChild(row);
 **Ошибки media (код 4)** не позволяют отличить 404 от CORS. Не пытайся
 «починить» это точной проверкой — используй существующую эвристику.
 
+**Media Session** (`services/media-session.js`) — необязательный слой: своих
+кнопок и таймеров не создаёт, обработчики ставит один раз в `init()` и снимает
+в `dispose()`, синхронизацию ведёт по событиям `playback`/`stations`. В браузере
+без `navigator.mediaSession` сервис молча выключается; не вызывай API без
+проверки и не задавай `setPositionState` для живого потока. `sync()` не должен
+бросать исключения: ошибки метаданных/обложки — штатный отказ.
+
 ---
 
 ## 9. Визуализация
@@ -865,6 +878,7 @@ VPN точно определить нельзя — не обещать это�
 | Режимы визуализации потока (мини) | `visualizer/mini.js`, `config/app.js`, `state.js` (`miniMode`), `index.html` (меню «Вид») | те же | переключение, отрисовка в каждом режиме, reload |
 | Прогресс/статусы в шапке | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса |
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
+| Медиа-клавиши и метаданные ОС | `services/media-session.js`, `main.js`, `index.html` (порядок script) | те же | `tests/media-session.test.js`, кнопки play/pause/next/prev, `navigator.mediaSession.metadata` |
 | Настройки, export/import | `ui/settings.js`, `state.js::exportData/importData` | те же + `modal-settings`/`modal-import`/`components.css` | экспорт→импорт, v1-файл, замена, слияние, drop файла в любое место окна, буфер, автопроверка |
 | Автопроверка станций | `services/health.js` (метки, триггеры), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js` | `tests/autocheck.test.js`, добавить/изменить станцию → проверяется только она, reload |
 | Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы |
@@ -1204,6 +1218,7 @@ node tests/recordings.test.js   # 7 passed
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 3 passed
+node tests/media-session.test.js        # 6 passed
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**

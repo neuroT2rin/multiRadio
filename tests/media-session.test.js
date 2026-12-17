@@ -1,0 +1,209 @@
+/**
+ * tests/media-session.test.js — интеграция Media Session API без браузера.
+ * Запуск: node tests/media-session.test.js
+ *
+ * Проверяется: метаданные текущей станции, состояние воспроизведения,
+ * обработчики системных кнопок и корректное отключение без поддержки API.
+ */
+"use strict";
+
+const path = require("path");
+const assert = require("assert");
+
+/* --- Минимальное окружение браузера --- */
+function createStorage() {
+  const map = new Map();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => { map.set(key, String(value)); },
+    removeItem: (key) => { map.delete(key); },
+    clear: () => map.clear(),
+    get size() { return map.size; },
+  };
+}
+
+const session = {
+  metadata: null,
+  playbackState: "none",
+  handlers: {},
+  setActionHandler(name, fn) {
+    if (fn === null) delete this.handlers[name];
+    else this.handlers[name] = fn;
+  },
+};
+
+global.window = global;
+global.localStorage = createStorage();
+global.Audio = function () {};
+Object.defineProperty(global, "navigator", {
+  value: { mediaSession: session },
+  configurable: true,
+  writable: true,
+});
+global.MediaMetadata = function MediaMetadata(data) {
+  Object.assign(this, data);
+};
+global.document = {
+  createElement: function (tag) {
+    if (tag !== "canvas") return {};
+    const context = {
+      font: "",
+      fillStyle: "",
+      textAlign: "",
+      textBaseline: "",
+      createLinearGradient: function () {
+        return { addColorStop: function () {} };
+      },
+      fillRect: function () {},
+      fillText: function () {},
+    };
+    return {
+      width: 0,
+      height: 0,
+      getContext: function () { return context; },
+      toDataURL: function () { return "data:image/png;base64,TEST"; },
+    };
+  },
+};
+
+const root = path.join(__dirname, "..");
+[
+  "js/core/utils.js",
+  "js/config/app.js",
+  "js/config/stations.js",
+  "js/config/equalizer.js",
+  "js/core/storage.js",
+  "js/core/state.js",
+  "js/services/media-session.js",
+].forEach((file) => require(path.join(root, file)));
+
+const MR = global.MR;
+const store = MR.store;
+store.init();
+
+const calls = [];
+MR.audio = {
+  toggle: function () { calls.push("toggle"); },
+  pause: function () { calls.push("pause"); },
+  stop: function () { calls.push("stop"); },
+  prev: function () { calls.push("prev"); },
+  next: function () { calls.push("next"); },
+};
+
+let passed = 0;
+const failures = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log("  ✓ " + name);
+  } catch (error) {
+    failures.push({ name, error });
+    console.log("  ✗ " + name + " — " + error.message);
+  }
+}
+
+function resetCalls() {
+  calls.length = 0;
+}
+
+function idle() {
+  store.setPlayback({
+    status: "idle", stationId: null, urlIndex: 0, url: "",
+    bitrate: null, sourceLabel: "", isPlaying: false, error: null,
+  });
+}
+
+const service = MR.mediaSession;
+
+test("без Media Session API сервис молча выключается", () => {
+  const saved = global.navigator;
+  global.navigator = {};
+  assert.strictEqual(service.isSupported(), false);
+  service.init();
+  assert.doesNotThrow(() => service.sync());
+  service.dispose();
+  global.navigator = saved;
+  assert.strictEqual(service.isSupported(), true);
+});
+
+test("init регистрирует обработчики системных кнопок", () => {
+  idle();
+  service.init();
+  ["play", "pause", "stop", "previoustrack", "nexttrack"].forEach((name) => {
+    assert.strictEqual(typeof session.handlers[name], "function", name);
+  });
+});
+
+test("метаданные и состояние следуют за текущей станцией", () => {
+  const fip = store.findStation("fip");
+  store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+
+  assert.strictEqual(session.metadata.title, fip.name);
+  assert.strictEqual(session.metadata.artist, "MultiRadio");
+  assert.strictEqual(session.metadata.album, fip.genre);
+  assert.strictEqual(session.metadata.artwork[0].type, "image/png");
+  assert.ok(/^data:image\/png/.test(session.metadata.artwork[0].src));
+  assert.strictEqual(session.playbackState, "playing");
+
+  store.setPlayback({ status: "paused", isPlaying: false });
+  assert.strictEqual(session.playbackState, "paused");
+  assert.strictEqual(session.metadata.title, fip.name);
+
+  idle();
+  assert.strictEqual(session.metadata, null);
+  assert.strictEqual(session.playbackState, "none");
+});
+
+test("смена станции обновляет метаданные", () => {
+  store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+  const dfm = store.findStation("dfm");
+  store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });
+  assert.strictEqual(session.metadata.title, dfm.name);
+});
+
+test("системные кнопки вызывают движок в нужном состоянии", () => {
+  store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+  resetCalls();
+  session.handlers.play(); // уже играет — не переключаем на паузу
+  assert.deepStrictEqual(calls, []);
+
+  store.setPlayback({ status: "paused", isPlaying: false });
+  resetCalls();
+  session.handlers.play();
+  assert.deepStrictEqual(calls, ["toggle"]);
+
+  resetCalls();
+  session.handlers.pause();
+  session.handlers.stop();
+  session.handlers.nexttrack();
+  session.handlers.previoustrack();
+  assert.deepStrictEqual(calls, ["pause", "stop", "next", "prev"]);
+
+  idle();
+  resetCalls();
+  session.handlers.play(); // первая станция выбирается через toggle
+  assert.deepStrictEqual(calls, ["toggle"]);
+  resetCalls();
+  session.handlers.pause(); // на idle пауза не нужна
+  assert.deepStrictEqual(calls, []);
+});
+
+test("dispose снимает обработчики и отписывается от стора", () => {
+  store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+  service.dispose();
+
+  assert.deepStrictEqual(Object.keys(session.handlers), []);
+  assert.strictEqual(session.metadata, null);
+  assert.strictEqual(session.playbackState, "none");
+
+  store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });
+  assert.strictEqual(session.metadata, null);
+});
+
+console.log("\n" + passed + " passed, " + failures.length + " failed\n");
+if (failures.length) {
+  failures.forEach((item) => console.error(item.error));
+  process.exitCode = 1;
+}

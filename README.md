@@ -25,6 +25,10 @@ python -m http.server 8080
 ## Возможности
 
 - **Плеер**: play/pause, стоп, следующая/предыдущая станция, громкость и mute.
+- **Системные медиаклавиши**: экран блокировки и уведомление ОС показывают
+  текущую станцию, а кнопки play/pause/stop/next/prev на наушниках, клавиатуре
+  или в системе управляют плеером (Media Session API; где API нет — тихо
+  отключается).
 - **Источники с битрейтом**: у станции до 6 ссылок, и у каждой свой битрейт.
   При запуске играет лучший по битрейту доступный источник, при ошибке —
   следующий по убыванию. В карточке плеера видны битрейт и подпись источника,
@@ -106,7 +110,7 @@ multifunctional-radio/
 ├── js/
 │   ├── config/                — данные и константы (станции, EQ, каталоги поиска, фоны, лимиты)
 │   ├── core/                  — utils, storage, state (стор), dom
-│   ├── services/              — audio, analyser, health, network, radio-search, stats, recordings, recorder, timemachine, share
+│   ├── services/              — audio, analyser, media-session, health, network, radio-search, stats, recordings, recorder, timemachine, share
 │   ├── ui/                    — команды, меню, плеер, станции, поиск, группы, EQ, записи, статистика, фоны, модальные окна
 │   ├── visualizer/            — волна потока, фон, режим визуализации и общий цикл
 │   └── main.js                — инициализация и очистка ресурсов
@@ -119,6 +123,7 @@ multifunctional-radio/
 │   ├── background-catalog.test.js — 13 проверок каталога фонов
 │   ├── backgrounds.test.js    — 27 проверок фонов и ссылок на фон
 │   ├── stats.test.js          — проверки статистики и заморозки в производительном режиме
+│   ├── media-session.test.js  — проверки Media Session: метаданные, кнопки, отключение
 │   ├── run-all.js              — единый прогон: синтаксис всех js + все *.test.js
 │   ├── browser-smoke.js       — дымовой тест через Chrome DevTools Protocol
 │   └── background-smoke.js    — проверка фонов в браузере (CDP)

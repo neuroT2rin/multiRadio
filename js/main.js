@@ -36,6 +36,7 @@
 
     try { store.saveNow(); } catch (error) { console.warn(error); }
 
+    MR.mediaSession.dispose();
     MR.audio.dispose();
     MR.health.dispose();
     MR.network.dispose();
@@ -62,6 +63,7 @@
 
     // 2. Аудио и сеть.
     MR.audio.init();
+    MR.mediaSession.init();
     MR.network.init();
     MR.radioSearch.init();
     MR.stats.init();
