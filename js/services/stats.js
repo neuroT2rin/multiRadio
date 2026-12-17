@@ -99,10 +99,17 @@
     scheduleSave();
   }
 
+  function isPerfMode() {
+    return Boolean(store.state.ui && store.state.ui.perfMode);
+  }
+
   function sync() {
     const playback = store.state.playback;
+    // Производительный режим замораживает счётчики: уже накопленные секунды
+    // фиксируются, а новое время не идёт до выхода из режима.
+    const frozen = isPerfMode();
 
-    if (playback.isPlaying && playback.stationId) {
+    if (playback.isPlaying && playback.stationId && !frozen) {
       if (activeStationId && activeStationId !== playback.stationId) {
         commit(Date.now());
         startedAt = 0;
@@ -163,6 +170,9 @@
     load();
 
     store.on("playback", sync);
+    // Вход в производительный режим фиксирует накопленное время, выход — снова
+    // запускает отсчёт, если радио играет.
+    store.on("ui", sync);
 
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "hidden") {
@@ -180,7 +190,7 @@
 
     tickTimer = setInterval(function () {
       // Производительный режим не накапливает статистику.
-      if (store.state.ui.perfMode) return;
+      if (isPerfMode()) return;
       if (startedAt) {
         commit(Date.now());
         saveNow();

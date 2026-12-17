@@ -1,0 +1,145 @@
+/**
+ * tests/stats.test.js — статистика прослушивания без браузера.
+ * Запуск: node tests/stats.test.js
+ *
+ * Проверяется главное правило производительного режима: счётчики
+ * замораживаются и после выхода продолжают расти с текущего момента,
+ * а не догоняют время, проведённое в режиме.
+ */
+"use strict";
+
+const path = require("path");
+const assert = require("assert");
+
+/* --- Минимальное окружение браузера --- */
+function createStorage() {
+  const map = new Map();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => { map.set(key, String(value)); },
+    removeItem: (key) => { map.delete(key); },
+    clear: () => map.clear(),
+    get size() { return map.size; },
+  };
+}
+
+const windowListeners = {};
+const documentListeners = {};
+
+global.window = global;
+global.localStorage = createStorage();
+global.Audio = function () {};
+global.addEventListener = function (type, handler) {
+  (windowListeners[type] = windowListeners[type] || []).push(handler);
+};
+global.document = {
+  visibilityState: "visible",
+  addEventListener: function (type, handler) {
+    (documentListeners[type] = documentListeners[type] || []).push(handler);
+  },
+};
+
+const root = path.join(__dirname, "..");
+[
+  "js/core/utils.js",
+  "js/config/app.js",
+  "js/config/stations.js",
+  "js/config/equalizer.js",
+  "js/core/storage.js",
+  "js/core/state.js",
+  "js/services/stats.js",
+].forEach((file) => require(path.join(root, file)));
+
+const MR = global.MR;
+const store = MR.store;
+store.init();
+
+let passed = 0;
+const failures = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log("  ✓ " + name);
+  } catch (error) {
+    failures.push({ name, error });
+    console.log("  ✗ " + name + " — " + error.message);
+  }
+}
+
+function near(actual, expected, message) {
+  assert.ok(
+    Math.abs(actual - expected) < 0.01,
+    (message || "значение") + ": ожидалось " + expected + ", получено " + actual
+  );
+}
+
+/* Управляемое время: статистика считает секунды по Date.now(). */
+let fakeNow = 1000000;
+const realNow = Date.now;
+Date.now = function () { return fakeNow; };
+
+try {
+  MR.stats.init();
+
+  test("воспроизведение копит секунды и сбрасывается", () => {
+    MR.stats.reset();
+    fakeNow = 1000000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 10000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+
+    const summary = MR.stats.getSummary();
+    near(summary.totalSeconds, 10, "всего секунд");
+    assert.strictEqual(summary.stations[0].id, "fip");
+    near(summary.stations[0].seconds, 10, "секунды FIP");
+    assert.ok(summary.genres[0].name.length > 0, "жанр учтён");
+  });
+
+  test("производительный режим замораживает счётчики", () => {
+    MR.stats.reset();
+    fakeNow = 2000000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 5000;
+    store.setPerfMode(true);
+
+    const frozen = MR.stats.getSummary().totalSeconds;
+    near(frozen, 5, "зафиксировано при входе в режим");
+
+    fakeNow += 60000;
+    // Событие воспроизведения внутри режима не должно запускать отсчёт.
+    store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });
+    near(MR.stats.getSummary().totalSeconds, frozen, "счётчик во время режима");
+
+    store.setPerfMode(false);
+    fakeNow += 4000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+
+    near(MR.stats.getSummary().totalSeconds, frozen + 4, "после выхода из режима");
+  });
+
+  test("пауза и повторное продолжение не теряют и не дублируют время", () => {
+    MR.stats.reset();
+    fakeNow = 3000000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 3000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+    fakeNow += 30000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 2000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+
+    near(MR.stats.getSummary().totalSeconds, 5, "суммарное время");
+  });
+} finally {
+  Date.now = realNow;
+  MR.stats.dispose();
+  store.setPerfMode(false);
+}
+
+console.log("\n" + passed + " passed, " + failures.length + " failed\n");
+if (failures.length) {
+  failures.forEach((item) => console.error(item.error));
+  process.exitCode = 1;
+}

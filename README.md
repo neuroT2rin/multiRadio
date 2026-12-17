@@ -118,6 +118,7 @@ multifunctional-radio/
 │   ├── recordings.test.js     — 7 проверок архива записей
 │   ├── background-catalog.test.js — 13 проверок каталога фонов
 │   ├── backgrounds.test.js    — 27 проверок фонов и ссылок на фон
+│   ├── stats.test.js          — проверки статистики и заморозки в производительном режиме
 │   ├── run-all.js              — единый прогон: синтаксис всех js + все *.test.js
 │   ├── browser-smoke.js       — дымовой тест через Chrome DevTools Protocol
 │   └── background-smoke.js    — проверка фонов в браузере (CDP)

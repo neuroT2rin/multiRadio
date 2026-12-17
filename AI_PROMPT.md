@@ -815,7 +815,10 @@ VPN точно определить нельзя — не обещать это�
 3. **Буфер эфира** — `MR.timemachine.isEnabled()` false: захват PCM остановлен,
    ползунок и LIVE скрыты, сохранённый `ui.bufferEnabled` не меняется.
 4. **Запись** — `MR.recorder.start()` отказывает с тостом, кнопка REC скрыта.
-5. **Статистика** — тик не накапливает секунды; счётчики заморожены.
+5. **Статистика** — тик не накапливает секунды; счётчики заморожены
+   (`services/stats.js` слушает `ui`: при входе в режим фиксирует накопленное
+   время, при выходе продолжает отсчёт с текущего момента, а не догоняет
+   простой).
 6. **Список станций** — `getVisibleStations()` оставляет только избранное
    (счётчик показывает «N из M»), поиск, группы, чипы и сайдбар скрыты,
    вкладки «Эквалайзер»/«Записи» недоступны (`views.js` пропускает скрытые).
@@ -1200,6 +1203,7 @@ node tests/share.test.js        # 21 passed
 node tests/recordings.test.js   # 7 passed
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
+node tests/stats.test.js                # 3 passed
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
