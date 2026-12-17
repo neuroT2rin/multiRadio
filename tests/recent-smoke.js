@@ -229,6 +229,11 @@ async function main() {
   await sleep(2500);
   results.reloaded = await evaluate(`({
     recent: MR.store.getRecentStations().map((s) => s.id),
+    currentStationId: MR.store.getCurrentStation() ? MR.store.getCurrentStation().id : null,
+    stationName: document.querySelector("#station-name").textContent,
+    expectedName: (MR.store.findStation("dfm") || {}).name,
+    status: MR.store.state.playback.status,
+    isPlaying: MR.store.state.playback.isPlaying,
     pressed: document.querySelector("#filter-recent").getAttribute("aria-pressed"),
     rows: document.querySelectorAll("#stations-list .station-row").length,
   })`);
@@ -286,6 +291,10 @@ async function main() {
     JSON.stringify(results.perfMode.rows) === JSON.stringify(["groove-salad"]) &&
     results.perfMode.favoritesOnly === true &&
     JSON.stringify(results.reloaded.recent) === JSON.stringify(["dfm", "fip"]) &&
+    results.reloaded.currentStationId === "dfm" &&
+    results.reloaded.stationName === results.reloaded.expectedName &&
+    results.reloaded.status === "idle" &&
+    results.reloaded.isPlaying === false &&
     results.reloaded.pressed === "false" &&
     results.reloaded.rows === 8 &&
     results.mobile.open === true &&

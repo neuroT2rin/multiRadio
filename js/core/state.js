@@ -558,8 +558,11 @@
       running: false, done: 0, total: 0,
       stationsDone: 0, stationsTotal: 0, finishedAt: 0,
     };
+    // После загрузки плеер показывает последнюю станцию из недавних, но звук
+    // не запускает: браузер требует жест пользователя для воспроизведения.
+    const lastStationId = recent.length ? recent[0].id : null;
     state.playback = {
-      status: "idle", stationId: null, urlIndex: 0,
+      status: "idle", stationId: lastStationId, urlIndex: 0,
       url: "", bitrate: null, sourceLabel: "", isPlaying: false, error: null,
     };
 

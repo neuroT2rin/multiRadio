@@ -252,6 +252,33 @@ test("слияние импорта переносит историю на но�
   assert.deepStrictEqual(ids(), [added.id]);
 });
 
+test("после загрузки показывается последняя станция из недавних без автозапуска", () => {
+  reset();
+  assert.strictEqual(store.getCurrentStation(), null);
+
+  store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+  store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });
+  store.setPlayback({ status: "paused", stationId: "dfm", isPlaying: false });
+  const saved = store.serialize();
+
+  store.hydrate(saved);
+  assert.strictEqual(store.getCurrentStation().id, "dfm");
+  assert.strictEqual(store.state.playback.status, "idle");
+  assert.strictEqual(store.state.playback.isPlaying, false);
+  assert.strictEqual(store.state.playback.url, "");
+  assert.strictEqual(store.state.playback.error, null);
+
+  store.hydrate({ version: 2, recent: [{ id: "fip", at: 1 }] });
+  assert.strictEqual(store.getCurrentStation().id, "fip");
+  assert.strictEqual(store.state.playback.status, "idle");
+
+  store.hydrate({ version: 2 });
+  assert.strictEqual(store.getCurrentStation(), null);
+
+  store.resetAll();
+  assert.strictEqual(store.getCurrentStation(), null);
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));
