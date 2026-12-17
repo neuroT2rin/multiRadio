@@ -221,7 +221,10 @@
     if (brand) {
       brand.addEventListener("click", function (event) {
         event.preventDefault();
-        global.scrollTo({ top: 0, behavior: "smooth" });
+        global.scrollTo({
+          top: 0,
+          behavior: MR.utils.prefersReducedMotion() ? "auto" : "smooth",
+        });
         closeAll();
       });
     }
