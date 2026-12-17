@@ -1184,6 +1184,13 @@ node --check js/path/to/file.js
 `window`/`localStorage`/`Audio`. Стор не должен обращаться к DOM — иначе тест
 перестанет запускаться без браузера.
 
+**Единый прогон (синтаксис + вся логика без браузера):**
+```bash
+node tests/run-all.js
+```
+Проверяет `node --check` у всех `js/**/*.js` и запускает все
+`tests/*.test.js`; браузерные CDP-сценарии (ниже) запускаются отдельно.
+
 **Логика (обязательно при изменении store/config/сервисов):**
 ```bash
 node tests/store.test.js        # 47 passed
