@@ -135,7 +135,8 @@
     if (progress.running) {
       dom.setText(
         "#info-health",
-        "проверка: " + progress.stationsDone + " из " + progress.stationsTotal + " станций"
+        "проверка: " + progress.stationsDone + " из " + progress.stationsTotal + " " +
+        utils.pluralRu(progress.stationsTotal, "stationGen")
       );
       return;
     }

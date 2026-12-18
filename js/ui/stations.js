@@ -273,7 +273,7 @@
         store.state.filters.recentOnly || store.state.filters.groupId || store.state.filters.query ||
         store.state.ui.perfMode;
       const text = filtered
-        ? visible.length + " из " + all.length + " " + utils.pluralRu(all.length, "station")
+        ? visible.length + " из " + all.length + " " + utils.pluralRu(all.length, "stationGen")
         : all.length + " " + utils.pluralRu(all.length, "station");
       countLabel.textContent = text;
     }

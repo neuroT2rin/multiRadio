@@ -17,6 +17,8 @@
 
   const PLURALS = {
     station: ["станция", "станции", "станций"],
+    // Родительный падеж после «из»: «1 из 1 станции», «3 из 8 станций».
+    stationGen: ["станции", "станций", "станций"],
     group: ["группа", "группы", "групп"],
     source: ["источник", "источника", "источников"],
     check: ["проверка", "проверки", "проверок"],
@@ -153,6 +155,7 @@
     return value ? value + " kbps" : "— kbps";
   }
 
+  /** Форма числа: kind — ключ PLURALS (kind + "Gen" — родительный падеж после «из»). */
   function pluralRu(count, kind) {
     const forms = PLURALS[kind] || PLURALS.station;
     const n = Math.abs(Number(count) || 0);
