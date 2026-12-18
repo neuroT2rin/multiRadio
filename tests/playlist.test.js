@@ -1,10 +1,10 @@
 /**
- * tests/playlist.test.js — импорт станций из M3U/M3U8 и PLS без браузера.
+ * tests/playlist.test.js — импорт и экспорт плейлистов M3U/M3U8, PLS и XSPF без браузера.
  * Запуск: node tests/playlist.test.js
  *
- * Проверяется: разбор форматов (EXTINF, PLS File/Title, BOM, дубли, мусор),
- * лимит, ошибки, добавление через стор, пропуск известных URL и уникальные
- * имена при совпадении названий.
+ * Проверяется: разбор форматов (EXTINF, PLS File/Title, XSPF, BOM, дубли,
+ * мусор), лимит, ошибки, добавление через стор, пропуск известных URL,
+ * уникальные имена, round-trip XSPF с источниками/группами/избранным.
  */
 "use strict";
 
@@ -237,6 +237,217 @@ test("toM3u выбирает лучший источник и переживае
   assert.strictEqual(fipParsed.ok, true);
   assert.strictEqual(fipParsed.entries[0].name, fip.name);
   assert.strictEqual(fipParsed.entries[0].url, store.getPlaybackSources(fip)[0].url);
+});
+
+test("toXspf: XML-экранирование, все источники, группа и избранное", () => {
+  reset();
+  const added = store.addStation({
+    name: 'Rock & "Roll" <Live>',
+    emoji: "🎧",
+    genre: "Плейлист",
+    sources: [
+      { url: "https://example.com/low.mp3?a=1&b=2", bitrate: 64 },
+      { url: "https://example.com/high.mp3?a=1&b=2", bitrate: 256 },
+    ],
+  });
+  assert.strictEqual(added.ok, true);
+  const station = added.station;
+  const group = store.addGroup({ name: "Jazz & <Blues>", stationIds: [station.id] });
+  assert.strictEqual(group.ok, true);
+  store.toggleFavorite(station.id);
+
+  const xml = playlist.toXspf([station]);
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.ok(xml.includes('<playlist version="1" xmlns="http://xspf.org/ns/0/"'));
+  assert.ok(xml.includes("<title>Rock &amp; &quot;Roll&quot; &lt;Live&gt;</title>"));
+  assert.ok(xml.includes("<location>https://example.com/high.mp3?a=1&amp;b=2</location>"));
+  assert.ok(xml.includes('<mr:source bitrate="64">https://example.com/low.mp3?a=1&amp;b=2</mr:source>'));
+  assert.ok(xml.includes('<mr:source bitrate="256">https://example.com/high.mp3?a=1&amp;b=2</mr:source>'));
+  assert.ok(xml.includes("<mr:group>Jazz &amp; &lt;Blues&gt;</mr:group>"));
+  assert.ok(xml.includes("<mr:favorite>1</mr:favorite>"));
+  assert.ok(!xml.includes("<b>"), "внутренний HTML в названии не появляется");
+});
+
+test("XSPF: round-trip экспорт → очистка → импорт сохраняет источники, группу и избранное", () => {
+  reset();
+  const first = store.addStation({
+    name: "Round Trip One",
+    emoji: "🎧",
+    genre: "Плейлист",
+    sources: [
+      { url: "https://example.com/rt-one-low.mp3", bitrate: 64 },
+      { url: "https://example.com/rt-one-high.mp3", bitrate: 320 },
+      { url: "https://example.com/rt-one-mid.mp3", bitrate: 128 },
+    ],
+  });
+  const second = store.addStation({
+    name: "Round Trip Two",
+    emoji: "🎧",
+    genre: "Плейлист",
+    sources: [{ url: "https://example.com/rt-two.mp3", bitrate: 192 }],
+  });
+  assert.ok(first.ok && second.ok);
+
+  const group = store.addGroup({
+    name: "Round Trip & <Group>",
+    stationIds: [first.station.id, second.station.id],
+  });
+  assert.strictEqual(group.ok, true);
+  store.toggleFavorite(first.station.id);
+
+  const exported = store.state.stations.filter((station) =>
+    station.id === first.station.id || station.id === second.station.id);
+  const xml = playlist.toXspf(exported);
+  reset();
+
+  const result = playlist.importText(xml, "multiradio-playlist-2026-01-01.xspf");
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.format, "xspf");
+  assert.strictEqual(result.added, 2);
+  assert.strictEqual(result.failed, 0);
+
+  const importedFirst = stationByName("Round Trip One");
+  const importedSecond = stationByName("Round Trip Two");
+  assert.ok(importedFirst && importedSecond, "обе станции восстановлены");
+  assert.deepStrictEqual(importedFirst.sources, [
+    { url: "https://example.com/rt-one-low.mp3", bitrate: 64 },
+    { url: "https://example.com/rt-one-high.mp3", bitrate: 320 },
+    { url: "https://example.com/rt-one-mid.mp3", bitrate: 128 },
+  ]);
+  assert.deepStrictEqual(importedSecond.sources, [
+    { url: "https://example.com/rt-two.mp3", bitrate: 192 },
+  ]);
+
+  const importedGroup = store.state.groups.find((item) => item.name === "Round Trip & <Group>");
+  assert.ok(importedGroup, "группа восстановлена");
+  assert.deepStrictEqual(
+    importedGroup.stationIds.slice().sort(),
+    [importedFirst.id, importedSecond.id].sort()
+  );
+  assert.strictEqual(store.state.favorites.has(importedFirst.id), true);
+  assert.strictEqual(store.state.favorites.has(importedSecond.id), false);
+});
+
+test("XSPF от чужой программы: title/location, битые записи и fallback имени", () => {
+  reset();
+  const text = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<playlist version="1" xmlns="http://xspf.org/ns/0/">',
+    "  <trackList>",
+    "    <track>",
+    "      <title>Foreign &amp; One</title>",
+    "      <location>https://example.com/foreign-one.mp3</location>",
+    "    </track>",
+    "    <track>",
+    "      <title>Без ссылки</title>",
+    "    </track>",
+    "    <track>",
+    "      <title>FTP</title>",
+    "      <location>ftp://example.com/old.mp3</location>",
+    "    </track>",
+    "    <track>",
+    "      <location>https://example.com/foreign-two.mp3</location>",
+    "    </track>",
+    "  </trackList>",
+    "</playlist>",
+  ].join("\n");
+
+  assert.strictEqual(playlist.parse(text, "stream.txt").format, "xspf");
+  const parsed = playlist.parse(text, "foreign.xspf");
+  assert.strictEqual(parsed.ok, true);
+  assert.strictEqual(parsed.format, "xspf");
+  assert.strictEqual(parsed.skipped, 2);
+  assert.strictEqual(parsed.entries.length, 2);
+  assert.strictEqual(parsed.entries[0].name, "Foreign & One");
+  assert.strictEqual(parsed.entries[0].url, "https://example.com/foreign-one.mp3");
+  assert.deepStrictEqual(parsed.entries[0].sources, [
+    { url: "https://example.com/foreign-one.mp3", bitrate: 0 },
+  ]);
+  assert.strictEqual(parsed.entries[1].name, "");
+  assert.strictEqual(parsed.entries[1].url, "https://example.com/foreign-two.mp3");
+
+  const imported = playlist.importText(text, "foreign.xspf");
+  assert.strictEqual(imported.added, 2);
+  assert.strictEqual(imported.skippedInFile, 2);
+  assert.strictEqual(imported.failed, 0);
+  const foreign = stationByName("Foreign & One");
+  const fallback = stationByName("example.com");
+  assert.ok(foreign && fallback, "станция с именем и без имени добавлены");
+  assert.deepStrictEqual(foreign.sources, [
+    { url: "https://example.com/foreign-one.mp3", bitrate: 0 },
+  ]);
+});
+
+test("XSPF: пустой, невалидный и не-XSPF файл дают ошибку", () => {
+  assert.strictEqual(playlist.parse("", "empty.xspf").ok, false);
+  assert.ok(/пуст/i.test(playlist.parse("  \n", "empty.xspf").error));
+
+  const emptyList = '<playlist version="1" xmlns="http://xspf.org/ns/0/"><trackList></trackList></playlist>';
+  const empty = playlist.parse(emptyList, "empty.xspf");
+  assert.strictEqual(empty.ok, false);
+  assert.ok(/http/i.test(empty.error));
+
+  const broken = '<playlist xmlns="http://xspf.org/ns/0/"><trackList><track><location>https://example.com/a.mp3</location></trackList></playlist>';
+  const bad = playlist.parse(broken, "broken.xspf");
+  assert.strictEqual(bad.ok, false);
+  assert.ok(/xml/i.test(bad.error));
+
+  const notXspf = "<notplaylist><track></track></notplaylist>";
+  const other = playlist.parse(notXspf, "other.xspf");
+  assert.strictEqual(other.ok, false);
+  assert.ok(/xspf/i.test(other.error));
+
+  const onlyBad = '<playlist xmlns="http://xspf.org/ns/0/"><trackList><track><location>ftp://example.com/a.mp3</location></track></trackList></playlist>';
+  assert.strictEqual(playlist.parse(onlyBad, "bad-links.xspf").ok, false);
+});
+
+test("XSPF: лимит станций, дубли URL и уникальные имена", () => {
+  reset();
+  const limit = MR.config.limits.stations;
+  const tracks = [];
+  for (let i = 0; i < limit + 3; i += 1) {
+    tracks.push(
+      "<track><title>Limit " + i + "</title><location>https://example.com/xspf-limit-" +
+      i + ".mp3</location></track>"
+    );
+  }
+  const big = '<playlist version="1" xmlns="http://xspf.org/ns/0/"><trackList>' +
+    tracks.join("") + "</trackList></playlist>";
+  const result = playlist.parse(big, "big.xspf");
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.entries.length, limit);
+  assert.strictEqual(result.skipped, 3);
+
+  const duplicate = [
+    '<playlist version="1" xmlns="http://xspf.org/ns/0/">',
+    "<trackList>",
+    "<track><title>First</title><location>https://example.com/dup.mp3</location></track>",
+    "<track><title>Second</title><location>https://example.com/dup.mp3</location></track>",
+    "<track><title>Bad</title><location>file:///tmp/a.mp3</location></track>",
+    "<track><title>Third</title><location>https://example.com/unique.mp3</location></track>",
+    "</trackList>",
+    "</playlist>",
+  ].join("\n");
+  const dup = playlist.parse(duplicate, "dup.xspf");
+  assert.strictEqual(dup.ok, true);
+  assert.deepStrictEqual(dup.entries.map((entry) => entry.url), [
+    "https://example.com/dup.mp3",
+    "https://example.com/unique.mp3",
+  ]);
+  assert.strictEqual(dup.skipped, 2);
+
+  const imported = playlist.importText(duplicate, "dup.xspf");
+  assert.strictEqual(imported.added, 2);
+  assert.strictEqual(imported.failed, 0);
+  assert.ok(stationByName("First") && stationByName("Third"));
+
+  const sameNames = '<playlist version="1" xmlns="http://xspf.org/ns/0/"><trackList>' +
+    '<track><title>Same XSPF</title><location>https://example.com/same-1.mp3</location></track>' +
+    '<track><title>Same XSPF</title><location>https://example.com/same-2.mp3</location></track>' +
+    "</trackList></playlist>";
+  const named = playlist.importText(sameNames, "names.xspf");
+  assert.strictEqual(named.added, 2);
+  assert.ok(stationByName("Same XSPF") && stationByName("Same XSPF 2"));
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

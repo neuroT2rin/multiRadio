@@ -348,6 +348,39 @@ input[type="range"].range:focus-visible {
   display: none;
 }
 
+/* Кнопка скачивания последних секунд буфера эфира в WAV: поверх
+   визуализатора справа, чтобы не мешать LIVE, бейджу и ползунку. */
+.timemachine-export {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 3;
+  padding: 2px 8px;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: filter 0.18s, opacity 0.18s;
+}
+
+.timemachine-export:hover,
+.timemachine-export:focus-visible {
+  filter: brightness(1.12);
+}
+
+.timemachine-export[hidden] {
+  display: none;
+}
+
+.timemachine-export:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
 /* --------------------------------------------------------------------------
    Вкладки
    -------------------------------------------------------------------------- */
@@ -1232,7 +1265,8 @@ html[data-theme="light"] .mini-visualizer canvas {
   filter: brightness(0.72) saturate(1.15);
 }
 
-html[data-theme="light"] .timemachine-lag {
+html[data-theme="light"] .timemachine-lag,
+html[data-theme="light"] .timemachine-export {
   border-color: rgba(11, 120, 168, 0.32);
 }
 

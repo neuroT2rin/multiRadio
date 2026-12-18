@@ -25,6 +25,59 @@
     return hours + " ч" + (rest ? " " + rest + " мин" : "");
   }
 
+  function downloadFile(text, filename, type) {
+    const blob = new Blob([text], { type: type });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function statsFileName(extension) {
+    const date = new Date().toISOString().slice(0, 10);
+    return "multiradio-stats-" + date + "." + extension;
+  }
+
+  function isPerfMode() {
+    return Boolean(store.state.ui && store.state.ui.perfMode);
+  }
+
+  function exportStats(format) {
+    if (isPerfMode()) {
+      MR.toast.info("В производительном режиме статистика заморожена — экспорт доступен после выхода из режима.");
+      return;
+    }
+
+    const isJson = format === "json";
+    try {
+      const text = isJson ? MR.stats.toJson() : MR.stats.toCsv();
+      downloadFile(
+        text,
+        statsFileName(isJson ? "json" : "csv"),
+        isJson ? "application/json; charset=utf-8" : "text/csv; charset=utf-8"
+      );
+      MR.toast.success(isJson
+        ? "Статистика экспортирована в JSON-файл."
+        : "Статистика экспортирована в CSV-файл.");
+    } catch (error) {
+      MR.toast.error(isJson
+        ? "Не удалось экспортировать статистику в JSON-файл."
+        : "Не удалось экспортировать статистику в CSV-файл.");
+    }
+  }
+
+  function exportJson() {
+    exportStats("json");
+  }
+
+  function exportCsv() {
+    exportStats("csv");
+  }
+
   function render() {
     if (!totalLabel) return;
 
@@ -98,6 +151,8 @@
     MR.commands.registerMany({
       "stats:open": open,
       "stats:reset": reset,
+      "stats:export-json": exportJson,
+      "stats:export-csv": exportCsv,
     });
 
     store.on("stats", render);
@@ -110,5 +165,7 @@
     init: init,
     open: open,
     render: render,
+    exportJson: exportJson,
+    exportCsv: exportCsv,
   };
 })(window);

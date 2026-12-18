@@ -16,7 +16,18 @@
   let slider = null;
   let liveButton = null;
   let lagBadge = null;
+  let exportButton = null;
   let dragging = false;
+
+  /** Сколько последних секунд буфера скачивать по кнопке (если буфер короче — весь). */
+  const EXPORT_SECONDS = 30;
+
+  const EXPORT_ERRORS = {
+    "perf-mode": "В производительном режиме экспорт буфера недоступен.",
+    "disabled": "Буфер эфира выключен в настройках.",
+    "unavailable": "Буфер эфира сейчас недоступен.",
+    "empty": "Буфер эфира пуст — пока нечего экспортировать.",
+  };
 
   /** Целые секунды отставания: «−5 с», начиная с минуты — «−1:05». */
   function formatLag(seconds) {
@@ -59,6 +70,10 @@
       slider.disabled = true;
       if (liveButton) liveButton.hidden = true;
       if (lagBadge) lagBadge.hidden = true;
+      if (exportButton) {
+        exportButton.hidden = true;
+        exportButton.disabled = true;
+      }
       return;
     }
 
@@ -69,6 +84,17 @@
     const paused = store.state.playback.status === "paused";
     const max = Math.max(1, Math.floor(available));
     const ready = available >= 2;
+
+    // Экспорт доступен, как только в буфере есть хотя бы один записанный
+    // сэмпл: выключенный/пустой буфер, compat и perfMode кнопку скрывают.
+    const canExport = available > 0;
+    if (exportButton) {
+      exportButton.hidden = !canExport;
+      exportButton.disabled = !canExport;
+      if (canExport) {
+        exportButton.title = "Скачать последние секунды буфера эфира в WAV";
+      }
+    }
 
     // max = весь буфер; value = max − Δ. Пока Δ постоянна, а буфер растёт,
     // ползунок пропорционально сдвигается вправо, к живому эфиру.
@@ -115,11 +141,42 @@
     }
   }
 
+  /** Скачивает последние секунды буфера эфира как WAV (Blob + ссылка). */
+  function exportClip() {
+    const result = MR.timemachine.exportClip(0, EXPORT_SECONDS);
+    if (!result || !result.ok) {
+      const error = result && result.error;
+      MR.toast.error(EXPORT_ERRORS[error] || "Не удалось экспортировать фрагмент эфира.");
+      render();
+      return;
+    }
+
+    const blob = new Blob([result.buffer], { type: "audio/wav" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = result.filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+
+    const seconds = Math.max(1, Math.round(result.seconds));
+    MR.toast.success("Фрагмент эфира сохранён: " + seconds + " " +
+      utils.pluralRu(seconds, "second") + " (WAV).");
+  }
+
   function init() {
     slider = dom.$("#timemachine");
     liveButton = dom.$("#timemachine-live");
     lagBadge = dom.$("#timemachine-lag");
+    exportButton = dom.$("#timemachine-export");
     if (!slider) return;
+
+    if (MR.commands) {
+      MR.commands.register("timemachine:export", exportClip);
+    }
 
     // input нужен только чтобы не перебивать позицию во время перетаскивания.
     // Применяем перемотку ровно один раз — по change.
@@ -145,5 +202,6 @@
   MR.timemachineUI = {
     init: init,
     render: render,
+    exportClip: exportClip,
   };
 })(window);

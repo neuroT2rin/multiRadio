@@ -161,6 +161,103 @@
     };
   }
 
+  /**
+   * Полные станции для экспорта: источник истины — data.stations,
+   * имя/жанр/эмодзи по возможности берутся из справочника станций.
+   */
+  function exportStations() {
+    const stations = {};
+    Object.keys(data.stations)
+      .map(function (id) { return { id: id, entry: data.stations[id] }; })
+      .sort(function (a, b) {
+        return b.entry.seconds - a.entry.seconds || a.id.localeCompare(b.id);
+      })
+      .forEach(function (item) {
+        const station = store.findStation(item.id);
+        stations[item.id] = {
+          id: item.id,
+          name: station ? station.name : "",
+          genre: station ? station.genre : "",
+          emoji: station ? station.emoji : "",
+          seconds: item.entry.seconds,
+          lastAt: item.entry.lastAt,
+        };
+      });
+    return stations;
+  }
+
+  function exportGenres() {
+    const genres = {};
+    Object.keys(data.genres)
+      .sort(function (a, b) { return data.genres[b] - data.genres[a]; })
+      .forEach(function (name) { genres[name] = data.genres[name]; });
+    return genres;
+  }
+
+  function exportDate(value) {
+    if (value && typeof value === "object" && !(value instanceof Date) &&
+        Object.prototype.hasOwnProperty.call(value, "now")) {
+      value = value.now;
+    }
+    const date = value === undefined || value === null
+      ? new Date(Date.now())
+      : new Date(value);
+    return Number.isNaN(date.getTime())
+      ? new Date(Date.now()).toISOString()
+      : date.toISOString();
+  }
+
+  function buildExport(now) {
+    return {
+      version: 1,
+      exportedAt: exportDate(now),
+      totalSeconds: data.totalSeconds,
+      stations: exportStations(),
+      genres: exportGenres(),
+    };
+  }
+
+  /** JSON-строка экспорта со всеми станциями и жанрами. */
+  function toJson(now) {
+    return JSON.stringify(buildExport(now), null, 2);
+  }
+
+  function csvCell(value) {
+    let text = value === null || value === undefined ? "" : String(value);
+    if (/[",\r\n]/.test(text)) {
+      text = '"' + text.replace(/"/g, '""') + '"';
+    }
+    return text;
+  }
+
+  function csvRow(values) {
+    return values.map(csvCell).join(",");
+  }
+
+  /**
+   * CSV со станциями (id, name, genre, seconds, lastAt), итогом и жанрами.
+   * Пустая статистика даёт валидный CSV из одного заголовка.
+   */
+  function toCsv() {
+    const lines = [csvRow(["id", "name", "genre", "seconds", "lastAt"])];
+    const stations = exportStations();
+    const stationIds = Object.keys(stations);
+    stationIds.forEach(function (id) {
+      const item = stations[id];
+      lines.push(csvRow([item.id, item.name, item.genre, item.seconds, item.lastAt]));
+    });
+
+    const genres = exportGenres();
+    const genreNames = Object.keys(genres);
+    if (stationIds.length || genreNames.length || data.totalSeconds > 0) {
+      lines.push(csvRow(["__total__", "", "", data.totalSeconds, ""]));
+      genreNames.forEach(function (name) {
+        lines.push(csvRow(["genre:" + name, name, "", genres[name], ""]));
+      });
+    }
+    return lines.join("\n") + "\n";
+  }
+
   function reset() {
     data = fresh();
     startedAt = 0;
@@ -250,6 +347,10 @@
     init: init,
     dispose: dispose,
     getSummary: getSummary,
+    toJson: toJson,
+    exportJson: toJson,
+    toCsv: toCsv,
+    exportCsv: toCsv,
     reset: reset,
     saveNow: saveNow,
   };

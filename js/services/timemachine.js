@@ -91,9 +91,25 @@
     return safe * 60;
   }
 
+  /** Самый первый записанный сэмпл среди чанков (не зависит от их порядка). */
+  function firstSample() {
+    let first = totalSamples;
+    chunks.forEach(function (chunk) {
+      if (chunk.start < first) first = chunk.start;
+    });
+    return first;
+  }
+
+  /** Чанки в хронологическом порядке: кольцо/сегменты могут лежать не по порядку. */
+  function orderedChunks() {
+    return chunks.slice().sort(function (a, b) {
+      return a.start - b.start;
+    });
+  }
+
   function availableSeconds() {
     if (!isEnabled() || !chunks.length) return 0;
-    return (totalSamples - chunks[0].start) / TARGET_RATE;
+    return Math.max(0, (totalSamples - firstSample()) / TARGET_RATE);
   }
 
   /** Обрезает буфер по текущему максимуму (настройка могла уменьшиться). */
@@ -161,12 +177,13 @@
      PCM-таймлайн → AudioBuffer
      ------------------------------------------------------------------------ */
 
-  /** Копирует записанные сэмплы из абсолютного интервала [startAbs, endAbs). */
+  /** Копирует записанные сэмплы из абсолютного интервала [startAbs, endAbs)
+   *  в хронологическом порядке, даже если чанки лежат кольцом. */
   function collectRange(startAbs, endAbs) {
     const parts = [];
     let total = 0;
 
-    chunks.forEach(function (chunk) {
+    orderedChunks().forEach(function (chunk) {
       const chunkEnd = chunk.start + chunk.data.length;
       const from = Math.max(startAbs, chunk.start);
       const to = Math.min(endAbs, chunkEnd);
@@ -183,6 +200,125 @@
       offset += part.length;
     });
     return output;
+  }
+
+  /* ------------------------------------------------------------------------
+     WAV (RIFF PCM16, моно 16 кГц) — без AudioContext
+     ------------------------------------------------------------------------ */
+
+  const WAV_HEADER_BYTES = 44;
+
+  function writeAscii(view, offset, text) {
+    for (let i = 0; i < text.length; i += 1) {
+      view.setUint8(offset + i, text.charCodeAt(i));
+    }
+  }
+
+  /**
+   * Собирает RIFF/WAVE PCM16 (1 канал, 16000 Гц) из моно-сэмплов Float32.
+   * Чистая функция: не трогает буфер, граф и воспроизведение.
+   */
+  function buildWav(samples) {
+    const count = samples ? samples.length : 0;
+    const dataSize = count * 2;
+    const buffer = new ArrayBuffer(WAV_HEADER_BYTES + dataSize);
+    const view = new DataView(buffer);
+
+    writeAscii(view, 0, "RIFF");
+    view.setUint32(4, 36 + dataSize, true);
+    writeAscii(view, 8, "WAVE");
+    writeAscii(view, 12, "fmt ");
+    view.setUint32(16, 16, true);              // размер fmt-чанка
+    view.setUint16(20, 1, true);               // PCM
+    view.setUint16(22, 1, true);               // моно
+    view.setUint32(24, TARGET_RATE, true);     // частота
+    view.setUint32(28, TARGET_RATE * 2, true); // байт/с
+    view.setUint16(32, 2, true);               // выравнивание блока
+    view.setUint16(34, 16, true);              // бит на сэмпл
+    writeAscii(view, 36, "data");
+    view.setUint32(40, dataSize, true);
+
+    let offset = WAV_HEADER_BYTES;
+    for (let i = 0; i < count; i += 1) {
+      let value = Number(samples[i]);
+      if (!Number.isFinite(value)) value = 0;
+      if (value < -1) value = -1;
+      else if (value > 1) value = 1;
+      const pcm = value < 0 ? Math.round(value * 0x8000) : Math.round(value * 0x7fff);
+      view.setInt16(offset, pcm, true);
+      offset += 2;
+    }
+    return buffer;
+  }
+
+  function pad2(value) {
+    return String(value).padStart(2, "0");
+  }
+
+  /** Имя файла фрагмента: multiradio-clip-YYYYMMDD-HHMMSS.wav (локальное время). */
+  function clipFileName(date) {
+    const d = date || new Date();
+    return "multiradio-clip-" +
+      d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + "-" +
+      pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()) + ".wav";
+  }
+
+  /**
+   * Экспортирует уже записанный буфер эфира во фрагмент WAV (PCM16, моно 16 кГц).
+   *
+   * secondsBack — отступ от живого края в прошлое (по умолчанию 0, клампится
+   *   к доступному буферу); durationSeconds — длина фрагмента (если не задана —
+   *   до начала доступного буфера; тоже клампится). Второй AudioContext не
+   *   создаётся, воспроизведение, ползунок и состояние плеера не меняются.
+   *
+   * Успех: { ok: true, buffer: ArrayBuffer, filename, seconds,
+   *          sampleRate: 16000, channels: 1 }.
+   * Ошибка: { ok: false, error: "perf-mode" | "disabled" | "unavailable" | "empty" }.
+   */
+  function exportClip(secondsBack, durationSeconds) {
+    const ui = store.state.ui;
+
+    if (ui.perfMode) return { ok: false, error: "perf-mode" };
+    if (!isEnabled()) return { ok: false, error: "disabled" };
+    if (ui.compatMode) return { ok: false, error: "unavailable" };
+
+    const first = firstSample();
+    const total = totalSamples;
+    if (!chunks.length || total <= first) return { ok: false, error: "empty" };
+
+    const backRaw = Number(secondsBack);
+    const back = Number.isNaN(backRaw) ? 0 : Math.max(0, backRaw);
+    let endAbs = total - back * TARGET_RATE;
+    endAbs = utils.clamp(endAbs, first, total);
+
+    const rawDuration = durationSeconds === undefined || durationSeconds === null
+      ? NaN
+      : Number(durationSeconds);
+    let startAbs;
+    if (Number.isFinite(rawDuration)) {
+      if (rawDuration <= 0) return { ok: false, error: "empty" };
+      startAbs = endAbs - rawDuration * TARGET_RATE;
+    } else {
+      // Длина не задана (или бесконечна) — от начала доступного буфера.
+      startAbs = first;
+    }
+    startAbs = utils.clamp(startAbs, first, endAbs);
+
+    const from = Math.floor(startAbs);
+    const to = Math.floor(endAbs);
+    if (to - from < 1) return { ok: false, error: "empty" };
+
+    const samples = collectRange(from, to);
+    if (!samples.length) return { ok: false, error: "empty" };
+
+    return {
+      ok: true,
+      buffer: buildWav(samples),
+      filename: clipFileName(new Date()),
+      seconds: samples.length / TARGET_RATE,
+      sampleRate: TARGET_RATE,
+      channels: 1,
+    };
   }
 
   /** Текущая шина AudioContext (создаётся в audio.js, второй контекст не нужен). */
@@ -712,6 +848,10 @@
     isEnabled: isEnabled,
     isBufferPlaying: isBufferPlaying,
     maxSeconds: maxSeconds,
+    /** Экспорт записанного буфера в WAV (PCM16, моно 16 кГц) без AudioContext. */
+    exportClip: exportClip,
+    /** Чистый помощник для тестов: Float32-сэмплы → ArrayBuffer RIFF WAV. */
+    buildWav: buildWav,
     /** Пересчёт громкости шины (в том числе при затухании таймера сна). */
     applyVolume: applyBufferVolume,
   };

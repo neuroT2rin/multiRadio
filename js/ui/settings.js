@@ -34,7 +34,7 @@
   let bgName = null;
   let bgHint = null;
 
-  const JSON_WARNING = "Нужен JSON-файл настроек или плейлист M3U/PLS.";
+  const JSON_WARNING = "Нужен JSON-файл настроек или плейлист M3U/PLS/XSPF.";
   const BG_EMPTY_TEXT = "Свои фоны появятся здесь: вставьте ссылку ниже.";
   const BG_DEFAULT_LABEL = "Визуализация";
 
@@ -54,10 +54,11 @@
 
   function isPlaylistFile(file) {
     if (!file) return false;
-    const type = String(file.type || "").toLowerCase();
-    return /\.(m3u8?|pls)$/i.test(file.name || "") ||
+    const type = String(file.type || "").toLowerCase().split(";")[0].trim();
+    return /\.(m3u8?|pls|xspf)$/i.test(file.name || "") ||
       type === "audio/x-mpegurl" || type === "audio/mpegurl" ||
-      type === "application/vnd.apple.mpegurl" || type === "audio/x-scpls";
+      type === "application/vnd.apple.mpegurl" || type === "audio/x-scpls" ||
+      type === "application/xspf+xml";
   }
 
   function pickSupportedFile(files) {
@@ -478,6 +479,28 @@
     );
   }
 
+  function exportXspf() {
+    if (!MR.playlist || typeof MR.playlist.toXspf !== "function") return;
+
+    const stations = store.state.stations.filter(function (station) {
+      return store.getPlaybackSources(station).length > 0;
+    });
+    if (!stations.length) {
+      MR.toast.info("Нет станций с источниками для экспорта.");
+      return;
+    }
+
+    downloadFile(
+      MR.playlist.toXspf(stations),
+      "multiradio-playlist-{date}.xspf",
+      "application/xspf+xml"
+    );
+    MR.toast.success(
+      "Плейлист XSPF экспортирован: " + stations.length + " " +
+      utils.pluralRu(stations.length, "station") + "."
+    );
+  }
+
   function askImportMode(preview) {
     return new Promise(function (resolve) {
       importResolve = resolve;
@@ -772,6 +795,7 @@
       "settings:open": open,
       "settings:export": exportSettings,
       "playlist:export": exportPlaylist,
+      "playlist:export-xspf": exportXspf,
       "settings:import": function () {
         if (fileInput) fileInput.click();
       },

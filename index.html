@@ -226,6 +226,9 @@
             <button class="nav-item" type="button" data-command="playlist:export">
               <span class="nav-item__ico" aria-hidden="true">🎵</span> Экспорт плейлиста M3U
             </button>
+            <button class="nav-item" type="button" data-command="playlist:export-xspf">
+              <span class="nav-item__ico" aria-hidden="true">🎼</span> Экспорт плейлиста XSPF
+            </button>
             <div class="nav-divider"></div>
             <button class="nav-item nav-item--danger" type="button" data-command="settings:reset">
               <span class="nav-item__ico" aria-hidden="true">↺</span> Сброс к умолчаниям
@@ -326,6 +329,7 @@
           <button class="timemachine-live" type="button" id="timemachine-live" hidden>LIVE</button>
           <span class="timemachine-lag" id="timemachine-lag" hidden></span>
         </div>
+        <button class="timemachine-export" type="button" id="timemachine-export" data-command="timemachine:export" hidden aria-label="Скачать фрагмент буфера эфира в WAV" title="Скачать последние секунды буфера эфира в WAV">⤓ WAV</button>
         <input type="range" class="timemachine" id="timemachine" min="0" max="1" value="1" step="1" aria-label="Перемотка эфира" title="Буфер эфира наполняется…" disabled />
       </div>
     </section>
@@ -808,25 +812,26 @@
           <h3 class="settings-section__title" id="settings-data">Данные</h3>
           <label class="import-drop" id="import-drop" for="import-file">
             <span class="import-drop__icon" aria-hidden="true">📥</span>
-            <span class="import-drop__title">Перетащите JSON с настройками или плейлист M3U/PLS сюда</span>
+            <span class="import-drop__title">Перетащите JSON с настройками или плейлист M3U/PLS/XSPF сюда</span>
             <span class="import-drop__hint">или нажмите, чтобы выбрать файл</span>
           </label>
           <div class="settings-actions">
             <button class="btn btn-outline" type="button" data-command="settings:export">📤 Экспорт</button>
             <button class="btn btn-outline" type="button" data-command="settings:import">📥 Импорт</button>
             <button class="btn btn-outline" type="button" data-command="playlist:export">🎵 Экспорт M3U</button>
+            <button class="btn btn-outline" type="button" data-command="playlist:export-xspf">🎼 Экспорт XSPF</button>
             <button class="btn btn-outline" type="button" data-command="settings:restore-stations">↺ Вернуть стандартные станции</button>
             <button class="btn btn-outline" type="button" data-command="settings:restore-backup" id="restore-backup">↩ Восстановить резервную копию</button>
             <button class="btn btn-danger btn-ghost" type="button" data-command="settings:reset">Сбросить всё</button>
           </div>
-          <input type="file" id="import-file" accept="application/json,.json,.m3u,.m3u8,.pls,audio/x-mpegurl,audio/mpegurl,audio/x-scpls" hidden />
-          <p class="settings-hint">Экспортируются станции, группы, избранное, громкость, эквалайзер, настройки вида и буфера эфира. JSON-файл заменяет или объединяет настройки, а плейлист M3U/M3U8/PLS добавляет новые станции к текущим, не меняя остальное. Файл хранится локально и никуда не отправляется.</p>
+          <input type="file" id="import-file" accept="application/json,.json,.m3u,.m3u8,.pls,.xspf,audio/x-mpegurl,audio/mpegurl,audio/x-scpls,application/xspf+xml" hidden />
+          <p class="settings-hint">Экспортируются станции, группы, избранное, громкость, эквалайзер, настройки вида и буфера эфира. JSON-файл заменяет или объединяет настройки, а плейлист M3U/M3U8/PLS/XSPF добавляет новые станции к текущим, не меняя остальное. Файл хранится локально и никуда не отправляется.</p>
         </section>
 
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">2.27.1</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">2.36.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -850,7 +855,11 @@
       <div class="modal__body stats-panel">
         <div class="stats-panel__head">
           <p class="stats-total" id="stats-total">Пока нет данных</p>
-          <button class="btn btn-ghost btn-sm" type="button" data-command="stats:reset">Сбросить</button>
+          <div class="stats-panel__actions">
+            <button class="btn btn-outline btn-sm" type="button" id="stats-export-json" data-command="stats:export-json">Экспорт JSON</button>
+            <button class="btn btn-outline btn-sm" type="button" id="stats-export-csv" data-command="stats:export-csv">Экспорт CSV</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-command="stats:reset">Сбросить</button>
+          </div>
         </div>
         <div class="stats-panel__grid">
           <div class="stats-block">

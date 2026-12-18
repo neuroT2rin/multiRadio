@@ -144,6 +144,96 @@ try {
     near(MR.stats.getSummary().totalSeconds, 4, "время после сброса");
   });
 
+  test("экспорт JSON содержит полные stations, lastAt, genres и totalSeconds", () => {
+    MR.stats.reset();
+    fakeNow = 4500000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 12000;
+    const fipLastAt = fakeNow;
+    store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });
+    fakeNow += 8000;
+    const dfmLastAt = fakeNow;
+    store.setPlayback({ status: "paused", isPlaying: false });
+
+    assert.strictEqual(typeof MR.stats.exportJson, "function");
+    assert.strictEqual(typeof MR.stats.exportCsv, "function");
+
+    const exportedAt = "2026-01-02T03:04:05.000Z";
+    const parsed = JSON.parse(MR.stats.toJson(exportedAt));
+    assert.strictEqual(parsed.version, 1);
+    assert.strictEqual(parsed.exportedAt, exportedAt);
+    near(parsed.totalSeconds, 20, "всего секунд в экспорте");
+
+    assert.ok(parsed.stations.fip, "FIP есть в экспорте");
+    near(parsed.stations.fip.seconds, 12, "секунды FIP");
+    assert.strictEqual(parsed.stations.fip.lastAt, fipLastAt);
+    assert.strictEqual(parsed.stations.fip.name, "FIP");
+    assert.strictEqual(parsed.stations.fip.genre, "Jazz / World");
+    assert.ok(parsed.stations.fip.emoji.length > 0, "эмодзи из стора");
+
+    assert.ok(parsed.stations.dfm, "DFM есть в экспорте");
+    near(parsed.stations.dfm.seconds, 8, "секунды DFM");
+    assert.strictEqual(parsed.stations.dfm.lastAt, dfmLastAt);
+
+    near(parsed.genres["Jazz"], 12, "жанр Jazz");
+    near(parsed.genres["Dance"], 8, "жанр Dance");
+
+    // Статистика по-прежнему не входит в общий экспорт настроек.
+    assert.strictEqual(
+      Object.prototype.hasOwnProperty.call(MR.store.exportData(), "stats"),
+      false,
+      "stats вне store.exportData()"
+    );
+  });
+
+  test("экспорт пустой статистики даёт валидные JSON и CSV с заголовком", () => {
+    MR.stats.reset();
+
+    const parsed = JSON.parse(MR.stats.toJson());
+    assert.strictEqual(parsed.totalSeconds, 0);
+    assert.deepStrictEqual(parsed.stations, {});
+    assert.deepStrictEqual(parsed.genres, {});
+    assert.strictEqual(typeof parsed.exportedAt, "string");
+    assert.ok(!Number.isNaN(Date.parse(parsed.exportedAt)), "время экспорта ISO");
+
+    const csv = MR.stats.toCsv();
+    assert.strictEqual(csv, "id,name,genre,seconds,lastAt\n");
+  });
+
+  test("экспорт CSV экранирует кавычки, запятые и переводы строк", () => {
+    MR.stats.reset();
+    fakeNow = 7000000;
+    const escapedName = 'A "B", C\nD';
+    const escapedGenre = 'Rock, "Roll"\nLive';
+    const added = store.addStation({
+      name: escapedName,
+      genre: escapedGenre,
+      emoji: "🎸",
+      sources: [{ url: "https://example.com/escape-test.mp3", bitrate: 128 }],
+    });
+    assert.strictEqual(added.ok, true, "тестовая станция добавлена");
+    const id = added.station.id;
+
+    store.setPlayback({ status: "playing", stationId: id, isPlaying: true });
+    fakeNow += 6000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+
+    const csv = MR.stats.toCsv();
+    assert.ok(csv.startsWith("id,name,genre,seconds,lastAt\n"), "заголовок CSV");
+    const expectedRow = [
+      id,
+      '"A ""B"", C\nD"',
+      '"Rock, ""Roll""\nLive"',
+      "6",
+      String(fakeNow),
+    ].join(",");
+    assert.ok(csv.indexOf(expectedRow) !== -1, "строка станции с экранированием");
+    assert.ok(csv.indexOf("__total__") !== -1, "итог в CSV");
+    assert.ok(csv.indexOf("genre:") !== -1, "жанры в CSV");
+
+    store.removeStation(id);
+  });
+
   test("удалённая станция вычищается из статистики и не всплывает после возврата", () => {
     MR.stats.reset();
     fakeNow = 5000000;

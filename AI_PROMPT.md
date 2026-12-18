@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.35.0** · обновлено: 2026-12-18
+> Версия проекта: **2.36.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -121,11 +121,19 @@ MultiRadio — одностраничное интернет-радио **без
   кнопка ▶ в карточке результата слушает поток до добавления (один `Audio` на
   панель, повторный клик/перерисовка/закрытие останавливают).
 - У кнопки LIVE — бейдж отставания от эфира (`−5 с`), пока слушается буфер.
+- Фрагмент буфера эфира в WAV: кнопка «⤓ WAV» над визуализатором скачивает
+  последние 30 с (или весь буфер, если он короче) через
+  `MR.timemachine.exportClip(0, 30)` без второго `AudioContext` и без влияния
+  на воспроизведение; недоступна в `perfMode`, compat и при пустом/выключенном
+  буфере.
 - Архив записей эфира в IndexedDB и вкладка «Записи» (прослушивание с перемоткой,
   кнопка скорости `0.75×/1×/1.25×/1.5×/2×`, скачивание, переименование, удаление).
 - Передача станции/группы ссылкой `#share=…` и генерация ссылки из формы,
   а также кнопкой 🔗 в строке списка станций (`station:share`).
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
+- Экспорт статистики из панели «Статистика» в JSON и CSV (полные
+  `data.stations` по станциям, жанры и `totalSeconds`; статистика по-прежнему
+  вне `exportData`; в `perfMode` экспорт заблокирован).
 - Системные медиаклавиши (Media Session API): экран блокировки и уведомление ОС
   показывают станцию, а кнопки play/pause/stop/next/prev управляют плеером;
   если API недоступен, сервис молча выключается.
@@ -163,6 +171,12 @@ MultiRadio — одностраничное интернет-радио **без
   в файле по одной записи на станцию — лучший по битрейту источник
   (`store.getPlaybackSources(station)[0]`), при обратном импорте названия и
   URL сохраняются.
+- Экспорт и импорт XSPF: кнопка «🎼 Экспорт XSPF» в «Настройках → Данные» и
+  «Экспорт плейлиста XSPF» в меню «Данные» скачивает
+  `multiradio-playlist-YYYY-MM-DD.xspf` (`toXspf`); в собственном
+  `mr`-расширении сохраняются все источники с битрейтами, группа и ★. Импорт
+  XSPF (включая чужие файлы по title/location) восстанавливает их round-trip,
+  не меняя контракт M3U/PLS.
 - Отмена удаления: после удаления станции или группы тост предлагает «Вернуть»
   (9 с). Станция возвращается с тем же id, местом в списке, группой, ★,
   недавними и health; группа — на своё место, но не забирает станции, которые
@@ -231,6 +245,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
         audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
+        timemachine.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
@@ -282,11 +297,11 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников; `probeStation` перебирает все источники, общая проба URL не зависит от сигнала одного вызывающего, `dispose` разрешает очередь | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probeStation(record, {signal, refresh})`, `probe` |
-| `js/services/playlist.js` | Разбор плейлистов M3U/M3U8/PLS, добавление станций через `store.addStation`, экспорт M3U; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url}], skipped} \| {ok:false, error}`, `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `fallbackName(url)` |
-| `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам); `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations`, подписки снимаются в `dispose()` | `init`, `getSummary`, `reset`, `saveNow`, `dispose` |
+| `js/services/playlist.js` | Разбор и экспорт M3U/M3U8/PLS/XSPF; XSPF хранит источники, битрейты, группу и ★ в `mr`-расширении; добавление через `store.addStation`; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url,...}], skipped} \| {ok:false, error}` (XSPF-запись несёт `sources`, `group`, `favorite`), `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `toXspf(stations) → string`, `fallbackName(url)` |
+| `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам); `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations`, подписки снимаются в `dispose()`; экспорт вне `store.exportData` | `init`, `getSummary`, `toJson(now?)`/`exportJson(now?) → string`, `toCsv()`/`exportCsv() → string`, `reset`, `saveNow`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `fileName` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей; повторный `stop()` при уже неактивном рекордере безопасен и не сбрасывает чанки; `dispose()` снимает обработчики до остановки и не сохраняет запись | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
-| `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
+| `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
 | `js/services/share.js` | Ссылки `#share=` для станции/группы/фона, прямая ссылка `#bg=`: encode/decode, приём, добавление | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
@@ -306,15 +321,15 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/equalizer.js` | Ползунки, двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление), индикаторы | `init`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Найти потоки» и «Ссылка» | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
-| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS), экспорт M3U, reset | `init`, `open` |
+| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle` | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
-| `js/ui/stats.js` | Панель статистики (модалка «Статистика») | `init`, `render`, `open` |
+| `js/ui/stats.js` | Панель статистики (модалка «Статистика»), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*` | `init`, `render`, `open`, `exportJson`, `exportCsv` |
 | `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
 | `js/ui/recordings.js` | Вкладка «Записи»: список, плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление | `init`, `dispose`, `render` |
-| `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира | `init`, `render` |
+| `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера | `init`, `render`, `exportClip` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель) | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode` |
 | `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
@@ -541,6 +556,9 @@ id), объединяет с текущей историей по `id`, сорт
 вычищаются из `stations` по событию `stations`; `dispose()` снимает
 подписки стора и слушатели документа, поэтому повторный `init()` не удваивает учёт.
 В экспорт/импорт настроек она не входит; сбрасывается командой `stats:reset`.
+`MR.stats.toJson(now?)`/`toCsv()` отдают полные данные по станциям (id, name,
+genre, emoji, seconds, lastAt), genres и totalSeconds; CSV экранирует кавычки,
+запятые и переводы строк. В `ui.perfMode` экспорт заблокирован тостом.
 
 ---
 
@@ -567,11 +585,12 @@ id), объединяет с текущей историей по `id`, сорт
 | `health:check` | `ui/info.js` |
 | `timer:start`, `timer:cancel` | `ui/sleep-timer.js` |
 | `search:voice` | `ui/voice-search.js` |
-| `stats:open`, `stats:reset` | `ui/stats.js` |
+| `stats:open`, `stats:reset`, `stats:export-json`, `stats:export-csv` | `ui/stats.js` |
 | `ui:theme` | `ui/theme.js` |
 | `record:toggle` | `ui/recorder.js` |
 | `recordings:clear` | `ui/recordings.js` |
-| `settings:open`, `settings:export`, `settings:import`, `settings:reset`, `settings:restore-stations`, `settings:restore-backup`, `playlist:export` | `ui/settings.js` |
+| `settings:open`, `settings:export`, `settings:import`, `settings:reset`, `settings:restore-stations`, `settings:restore-backup`, `playlist:export`, `playlist:export-xspf` | `ui/settings.js` |
+| `timemachine:export` | `ui/timemachine.js` (кнопка `#timemachine-export` в плеере) |
 | `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` |
 | `ui:panel-opacity` | `ui/panels.js` |
 | `ui:perf-mode` | `ui/performance.js` |
@@ -630,7 +649,8 @@ document.querySelector("#stations-list").appendChild(row);
           player-favorite-btn, player-favorite-icon, player-favorite-label,
           record-chip, player-art-emoji, play-pause-btn, play-pause-icon, stop-btn,
           prev-btn, next-btn, record-btn, volume, volume-value, mute-btn, mute-icon,
-          mini-canvas, mini-hint, timemachine, timemachine-live, timemachine-lag
+          mini-canvas, mini-hint, timemachine, timemachine-live, timemachine-lag,
+          timemachine-export
 Вкладки:  tab-stations, tab-favorites, tab-equalizer, tab-recordings,
           panel-stations, panel-favorites, panel-equalizer, panel-recordings,
           stations-search, voice-search-btn, voice-live, filter-working,
@@ -653,8 +673,8 @@ document.querySelector("#stations-list").appendChild(row);
 Поиск:    modal-search, search-modal-title, search-query, search-country,
           search-genre, search-language, search-count, search-status, search-clear,
           search-error, search-results, search-empty
-Статистика: modal-stats, stats-modal-title, stats-total, stats-stations,
-          stats-genres, stats-empty
+Статистика: modal-stats, stats-modal-title, stats-total, stats-export-json,
+          stats-export-csv, stats-stations, stats-genres, stats-empty
 Настройки: modal-settings, setting-bg, setting-mode, setting-panel-opacity,
           setting-perf-mode, setting-compat,
           setting-buffer, setting-buffer-minutes, setting-auto-health, import-file,
@@ -1072,20 +1092,20 @@ VPN точно определить нельзя — не обещать это�
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layout.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
 | Таймер сна | `ui/sleep-timer.js`, меню в шапке, `services/audio.js` (`fadeOut`/`cancelFade`) | `sleep-timer.js`, `index.html`, `audio.js`, `main.js` | `tests/sleep-timer.test.js`, `tests/audio.test.js`, запуск/отмена, затухание 12 с, `Затухание…` |
 | Голосовой подбор станции | `ui/voice-search.js`, `index.html` (toolbar) | те же | `MR.voiceSearch.match()`, микрофон, fallback |
-| Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс |
+| Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс, экспорт JSON/CSV (`tests/stats.test.js`) |
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
 | Передача станции/группы | `services/share.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубликат, группа |
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
 | Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
-| Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap`, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память |
+| Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap`, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`) |
 | Режимы визуализации потока (мини) | `visualizer/mini.js`, `config/app.js`, `state.js` (`miniMode`), `index.html` (меню «Вид») | те же | переключение, отрисовка в каждом режиме, reload |
 | Прогресс/статусы в шапке | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса |
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
 | Медиа-клавиши и метаданные ОС | `services/media-session.js`, `main.js`, `index.html` (порядок script) | те же | `tests/media-session.test.js`, кнопки play/pause/next/prev, `navigator.mediaSession.metadata` |
 | Настройки, export/import | `ui/settings.js`, `state.js::exportData/importData` | те же + `modal-settings`/`modal-import`/`components.css` | экспорт→импорт, v1-файл, замена, слияние, drop файла в любое место окна, буфер, автопроверка |
-| Импорт/экспорт плейлиста M3U/PLS | `services/playlist.js`, `ui/settings.js` (`isPlaylistFile`, `handlePlaylistText`, `exportPlaylist`), `index.html` (`#import-file`, `#import-drop`, кнопки `playlist:export`) | те же | `tests/playlist.test.js`, `tests/playlist-smoke.js` (`ok: true`), drop M3U/PLS, дубль URL, пустой плейлист, JSON-импорт не сломан, экспорт M3U |
+| Импорт/экспорт плейлиста M3U/PLS/XSPF | `services/playlist.js`, `ui/settings.js` (`isPlaylistFile`, `handlePlaylistText`, `exportPlaylist`, `exportXspf`), `index.html` (`#import-file`, `#import-drop`, кнопки `playlist:export`, `playlist:export-xspf`) | те же | `tests/playlist.test.js`, `tests/playlist-smoke.js` (`ok: true`), drop M3U/PLS/XSPF, дубль URL, пустой плейлист, JSON-импорт не сломан, экспорт M3U/XSPF, round-trip XSPF |
 | Автопроверка станций | `services/health.js` (метки, триггеры), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js` | `tests/autocheck.test.js`, добавить/изменить станцию → проверяется только она, reload |
 | Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы |
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
@@ -1528,14 +1548,15 @@ node tests/recordings.test.js   # 9/9
 node tests/recorder.test.js     # 2 passed — двойной stop и dispose
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
-node tests/stats.test.js                # 6 passed
+node tests/stats.test.js                # 9 passed
+node tests/timemachine.test.js          # 12/12 — экспорт буфера в WAV, границы и режимы
 node tests/network.test.js              # 3 passed — гонка check/online и perf-гейт
 node tests/media-session.test.js        # 6 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
 node tests/audio.test.js                # 11 passed
 node tests/sleep-timer.test.js          # 6 passed
-node tests/playlist.test.js             # 9 passed
+node tests/playlist.test.js             # 14 passed — M3U/PLS/XSPF, импорт/экспорт и round-trip
 node tests/undo.test.js                 # 4 passed
 node tests/backup.test.js               # 4 passed — копия перед сбросом/заменой/стандартными
 node tests/import-preview.test.js       # 4 passed — предпросмотр импорта без изменений
@@ -1673,15 +1694,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### Высокий приоритет
 
-- [ ] **Экспорт фрагмента буфера эфира в WAV** — `MR.timemachine.exportClip(secondsBack?, durationSeconds?)`
-  собирает уже записанный PCM (моно 16 кГц) в RIFF PCM16 без второго
-  `AudioContext` и без влияния на воспроизведение; кнопка в `ui/timemachine.js`/
-  плеере; тест `tests/timemachine.test.js` (заголовок/длина/границы диапазона).
-  Проверить `bufferEnabled`, `perfMode` и пустой буфер.
-- [ ] **XSPF-экспорт/импорт** — `services/playlist.js`: `toXspf(stations)` со
-  всеми источниками, битрейтами и группами; импорт XSPF с round-trip без потери
-  резервов, не ломая контракт M3U/PLS; кнопка в «Настройки → Данные»;
-  `tests/playlist.test.js`.
 - [ ] **Командная палитра (`Ctrl/⌘+K`)** — новый `ui/command-palette.js` (IIFE):
   единый список команд и станций из стора, фильтрация, стрелки/Enter/Esc,
   focus trap через `MR.modal`; команда `ui:command-palette`; не перехватывать в
@@ -1691,9 +1703,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   (`ui/station-form.js`): `MR.radioSearch.probeStation`/`probeUrl` для одного
   URL, результат в `.source-row__error`/`aria-live`; store не менять до
   «Сохранить»; гейт `perfMode`; тест в `tests/probe.test.js`.
-- [ ] **Экспорт статистики** — `services/stats.js` + `ui/stats.js`: JSON/CSV
-  (полные `data.stations`, не только `getSummary()`), кнопка в панели
-  «Статистика»; статистика по-прежнему вне `exportData`; `tests/stats.test.js`.
 - [ ] **Лёгкий архив записей + квота** — `services/recordings.js`: не грузить
   все blob в `list()` (метаданные отдельно, blob — по `get(id)`), оценка
   `navigator.storage.estimate()`, автоудаление старейших при
