@@ -22,6 +22,11 @@
   let reducedMotion = false;
   let perfMode = false;
   let savedScroll = 0;
+  let offUi = null;
+  let offPlayback = null;
+  let visibilityHandler = null;
+  let reducedQuery = null;
+  let reducedHandler = null;
 
   const MINI_HINTS = {
     compat: "режим совместимости · без спектра",
@@ -70,6 +75,14 @@
     }
 
     rafId = requestAnimationFrame(frame);
+
+    // «Уменьшение движения» включили на лету: один статичный кадр и стоп.
+    if (reducedMotion) {
+      stopLoop();
+      if (showBackground()) MR.bg.draw(null, 0, ts);
+      MR.mini.drawIdle();
+      return;
+    }
 
     if (!lastTs) lastTs = ts;
     const dt = Math.min(80, ts - lastTs);
@@ -145,6 +158,7 @@
 
     if (reducedMotion) {
       // При включённом «уменьшении движения» рисуем один статичный кадр.
+      stopLoop();
       if (showBackground()) MR.bg.draw(null, 0, 4000);
       MR.mini.drawIdle();
     } else {
@@ -230,7 +244,8 @@
     if (
       (event.key === "v" || event.key === "V" || event.key === "м" || event.key === "М") &&
       !event.ctrlKey && !event.metaKey && !event.altKey &&
-      !isTypingTarget(event.target)
+      !event.repeat && !event.defaultPrevented &&
+      !isOverlayOpen() && !isTypingTarget(event.target)
     ) {
       setVizMode(!vizMode);
     }
@@ -259,8 +274,8 @@
       },
     });
 
-    store.on("ui", applyUi);
-    store.on("playback", onPlayback);
+    offUi = store.on("ui", applyUi);
+    offPlayback = store.on("playback", onPlayback);
 
     applyUi();
     MR.mini.drawIdle();
@@ -269,12 +284,27 @@
     // одним Esc вместе с закрытием меню.
     document.addEventListener("keydown", onKeydown, true);
 
-    document.addEventListener("visibilitychange", function () {
+    visibilityHandler = function () {
       if (document.visibilityState === "visible") {
         lastTs = 0;
         lastBgAt = 0;
       }
-    });
+    };
+    document.addEventListener("visibilitychange", visibilityHandler);
+
+    // Смена настройки «уменьшение движения» в ОС подхватывается на лету.
+    if (typeof global.matchMedia === "function") {
+      reducedQuery = global.matchMedia("(prefers-reduced-motion: reduce)");
+      reducedHandler = function (event) {
+        reducedMotion = Boolean(event.matches);
+        applyUi();
+      };
+      if (typeof reducedQuery.addEventListener === "function") {
+        reducedQuery.addEventListener("change", reducedHandler);
+      } else if (typeof reducedQuery.addListener === "function") {
+        reducedQuery.addListener(reducedHandler);
+      }
+    }
 
     if (!reducedMotion) {
       startLoop();
@@ -282,10 +312,36 @@
   }
 
   function dispose() {
-    if (rafId) cancelAnimationFrame(rafId);
-    rafId = null;
+    stopLoop();
     document.removeEventListener("keydown", onKeydown, true);
+    if (visibilityHandler) {
+      document.removeEventListener("visibilitychange", visibilityHandler);
+      visibilityHandler = null;
+    }
+    if (reducedQuery) {
+      if (reducedHandler) {
+        if (typeof reducedQuery.removeEventListener === "function") {
+          reducedQuery.removeEventListener("change", reducedHandler);
+        } else if (typeof reducedQuery.removeListener === "function") {
+          reducedQuery.removeListener(reducedHandler);
+        }
+      }
+      reducedQuery = null;
+      reducedHandler = null;
+    }
+    if (offUi) { offUi(); offUi = null; }
+    if (offPlayback) { offPlayback(); offPlayback = null; }
+    if (vizMode) {
+      vizMode = false;
+      document.body.classList.remove("is-viz-mode");
+      const toggle = dom.$("#viz-toggle");
+      if (toggle) {
+        toggle.setAttribute("aria-pressed", "false");
+        toggle.title = "Режим визуализации (V)";
+      }
+    }
     MR.mini.dispose();
+    if (MR.bg && MR.bg.dispose) MR.bg.dispose();
   }
 
   /** Принудительно применяет настройки (в т.ч. производительный режим). */

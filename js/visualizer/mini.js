@@ -48,6 +48,7 @@
 
   let canvas = null;
   let ctx = null;
+  let resizeHandler = null;
   let width = 0;
   let height = 0;
   let dpr = 1;
@@ -524,15 +525,20 @@
       });
       ro.observe(canvas.parentElement);
     } else {
-      global.addEventListener("resize", utils.debounce(function () {
+      resizeHandler = utils.debounce(function () {
         if (measure()) drawIdle();
-      }, 150));
+      }, 150);
+      global.addEventListener("resize", resizeHandler);
     }
   }
 
   function dispose() {
     if (ro) ro.disconnect();
     ro = null;
+    if (resizeHandler) {
+      global.removeEventListener("resize", resizeHandler);
+      resizeHandler = null;
+    }
   }
 
   MR.mini = {

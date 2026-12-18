@@ -133,6 +133,7 @@
   let voiceGradWidth = 0;
   let voiceGradHeight = 0;
 
+  let resizeHandler = null;
   let canvas = null;
   let ctx = null;
   let width = 0;
@@ -1285,6 +1286,9 @@
 
   function draw(analysis, dtMs, now) {
     if (!ctx) return;
+    // В производительном режиме кадры не рисуем (resize()/setMode() зовут draw
+    // напрямую, поэтому проверка нужна и здесь).
+    if (MR.store && MR.store.state.ui && MR.store.state.ui.perfMode) return;
     if (!width || !height) {
       if (!resize()) return;
     }
@@ -1332,6 +1336,7 @@
 
   function setMode(nextMode) {
     if (MODES.indexOf(nextMode) === -1) return;
+    if (nextMode === mode) return;
     mode = nextMode;
     orbiters.forEach(function (orbiter) { orbiter.trail.length = 0; });
     if (ctx) draw(lastAnalysis, 0, performance.now());
@@ -1351,11 +1356,22 @@
     buildSpiralSparks();
     resize();
 
-    global.addEventListener("resize", utils.debounce(resize, 160));
+    resizeHandler = utils.debounce(resize, 160);
+    global.addEventListener("resize", resizeHandler);
+  }
+
+  function dispose() {
+    if (resizeHandler) {
+      global.removeEventListener("resize", resizeHandler);
+      resizeHandler = null;
+    }
+    canvas = null;
+    ctx = null;
   }
 
   MR.bg = {
     init: init,
+    dispose: dispose,
     draw: draw,
     resize: resize,
     setMode: setMode,

@@ -553,6 +553,7 @@
   function handleImageLoad() {
     if (loadedStage !== "thumb" || loadedId !== appliedId) return;
     if (loadedId === fullFailedId) return; // крупный уже падал — не зацикливаемся
+    if (isPerfMode()) return; // в производительном режиме крупный не запрашиваем
     const bg = findBackground(loadedId);
     if (!bg) return;
     if (!allowsLargeImage()) return;
@@ -632,15 +633,26 @@
 
     const img = ensureImage(node);
     const root = document.documentElement;
+    // Смена фона отменяет незавершённое извлечение палитры прошлого фона,
+    // даже если новый применяется из каталога или в производительном режиме.
+    const changed = appliedId !== id;
+    if (changed) paletteToken += 1;
     // Выбрали другой фон — снимаем отметку о прошлой неудаче: вернувшись
     // к битому адресу, пользователь вправе попробовать ещё раз.
-    if (appliedId !== id) failedUrl = "";
+    if (changed) failedUrl = "";
     const blocked = failedUrl === bg.url;
     const perf = isPerfMode();
 
     // Загрузка идёт один раз на фон: в производительном режиме не начинается,
     // при выходе из него — стартует (loadedId ещё не совпадает с id).
-    if (!perf && !blocked && loadedId !== id) startThumbLoad(img, bg);
+    if (!perf && !blocked && loadedId !== id) {
+      startThumbLoad(img, bg);
+    } else if (!perf && !blocked && loadedId === id && loadedStage === "thumb" &&
+               loadedId !== fullFailedId && img.complete && img.naturalWidth > 0) {
+      // Превью уже загрузилось, пока действовал производительный режим, —
+      // после выхода просим крупный вариант.
+      upgradeToFull(img, bg);
+    }
 
     node.classList.toggle("is-active", !blocked);
     if (blocked) {
@@ -663,7 +675,7 @@
     if (perf || blocked) return;
 
     // 3. Палитра по картинке — асинхронно, с защитой от гонки.
-    const token = (paletteToken += 1);
+    const token = paletteToken;
     extractPalette(bg.url).then(function (result) {
       if (token !== paletteToken) return; // фон или тему успели сменить
       if (!result) {
