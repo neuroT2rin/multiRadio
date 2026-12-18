@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.23.0** · обновлено: 2026-12-18
+> Версия проекта: **2.24.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -56,6 +56,9 @@ MultiRadio — одностраничное интернет-радио **без
   Громкость меняется и колесом мыши при наведении на блок громкости.
   Кнопка ★ в карточке «сейчас играет» (`#player-favorite-btn`) добавляет или
   убирает текущую станцию из избранного (то же делает клавиша `F`).
+- Случайная станция: пункт «Радио → 🎲 Случайная станция» (`playback:random`)
+  включает случайную станцию из видимого списка (избранное в производительном
+  режиме, фильтр группы/поиска), не повторяя текущую, если есть выбор.
 - 10-полосный эквалайзер (Web Audio `BiquadFilterNode`), 7 пресетов.
 - Группы станций и избранное, поиск и фильтры. Фильтр «Только рабочие»
   показывает лишь станции, у которых есть живой источник, и обновляется
@@ -239,7 +242,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
-| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `next`, `prev`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading` |
+| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `next`, `prev`, `random`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading` |
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
@@ -501,7 +504,7 @@ id), объединяет с текущей историей по `id`, сорт
 | `background:select`, `background:clear`, `background:add-url`, `background:remove` | `ui/settings.js` |
 | `background:share` | `services/share.js` |
 | `search:open` | `ui/station-search.js` |
-| `playback:toggle`, `playback:stop`, `playback:next`, `playback:prev`, `playback:mute`, `player:favorite` | `ui/player.js` |
+| `playback:toggle`, `playback:stop`, `playback:next`, `playback:prev`, `playback:random`, `playback:mute`, `player:favorite` | `ui/player.js` |
 | `eq:reset` | `ui/equalizer.js` |
 | `health:check` | `ui/info.js` |
 | `timer:start`, `timer:cancel` | `ui/sleep-timer.js` |
@@ -968,6 +971,7 @@ VPN точно определить нельзя — не обещать это�
 | Поля станции в хранилище | `state.js::normalizeStation`, `serialize`, `hydrate` | те же + `config/stations.js`, форма | тесты, reload |
 | Группы и фильтр группы | `state.js` (group actions), `ui/groups.js`, `ui/stations.js` | те же + modal в HTML | тесты, создание/фильтр, прокрутка/поиск |
 | Плеер, play/pause, громкость | `ui/player.js`, `services/audio.js` | те же | клик, статус, звук, кнопка ★ и `player:favorite` |
+| Случайная станция | `services/audio.js` (`random`, `playbackOrder`), `ui/player.js` (`playback:random`), `index.html` (меню «Радио») | те же | `tests/audio.test.js`, выбор из видимого списка, текущая не повторяется, perfMode — только избранное |
 | Фолбэки, CORS, compat | `services/audio.js`, `state.js::getPlaybackSources` | `audio.js` (+ `ui/settings.js`, если настройка) | аудио-тест/локальный WAV |
 | Возврат сети после ошибки потока | `services/audio.js` (`onOnlineRetry`, `clearOnlineRetry`, `init`/`dispose`), `tests/audio.test.js` | `audio.js` | `tests/audio.test.js`, `online` при error, офлайн, стоп/пауза, dispose |
 | Зависший поток (watchdog) | `services/audio.js` (`startStallTimer`, `clearStallTimer`, `onWaiting`, `onPlaying`), `config/app.js` (`audio.stallTimeoutMs`) | те же | `tests/audio.test.js`, `waiting` → резерв, возврат `playing` отменяет |
@@ -1220,6 +1224,11 @@ VPN точно определить нельзя — не обещать это�
   `playback.stationId` из `recent[0]` (статус `idle`, без звука) — не
   запускай `playStation` из `hydrate`/`init`, иначе браузер заблокирует
   автозапуск и покажет `blocked`.
+- **Случайная станция** (`audio.random`) берёт список из `playbackOrder()` —
+  это `getVisibleStations()` с фолбэком на все станции, поэтому уважает
+  производительный режим, фильтр группы и поиск. Текущая станция исключается
+  из пула, если станций больше одной; не выбирай напрямую из `state.stations`
+  и не добавляй отдельную кнопку в элементы управления плеера без нужды.
 - **Перерисовки от проверки станций сглажены**: `health` → 220 мс троттлинг
   (`scheduleHealthRender`). Не подписывай список напрямую на событие `health`,
   иначе 200 строк будут перестраиваться десятки раз за прогон.
@@ -1365,7 +1374,7 @@ node tests/stats.test.js                # 3 passed
 node tests/media-session.test.js        # 6 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
-node tests/audio.test.js                # 5 passed
+node tests/audio.test.js                # 6 passed
 node tests/sleep-timer.test.js          # 4 passed
 node tests/playlist.test.js             # 9 passed
 ```

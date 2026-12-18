@@ -254,6 +254,7 @@
       "playback:stop": function () { MR.audio.stop(); },
       "playback:next": function () { MR.audio.next(); },
       "playback:prev": function () { MR.audio.prev(); },
+      "playback:random": function () { MR.audio.random(); },
       "playback:mute": function () { store.toggleMute(); },
       "player:favorite": function () { toggleCurrentFavorite(); },
     });

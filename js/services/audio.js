@@ -869,6 +869,24 @@
     playStation(stations[prevIndex].id);
   }
 
+  /**
+   * Случайная станция из видимого списка (уважает избранное/фильтр/perfMode).
+   * Текущая станция исключается, если есть из кого выбрать.
+   */
+  function random() {
+    const stations = playbackOrder();
+    if (!stations.length) return;
+
+    const currentId = store.state.playback.stationId;
+    const pool = stations.length > 1
+      ? stations.filter(function (station) { return station.id !== currentId; })
+      : stations;
+    if (!pool.length) return;
+
+    const index = Math.floor(Math.random() * pool.length);
+    playStation(pool[index].id);
+  }
+
   function notifyOnce(level, message) {
     if (noticeShown) return;
     noticeShown = true;
@@ -934,6 +952,7 @@
     stop: stop,
     next: next,
     prev: prev,
+    random: random,
     get isCompat() { return compat; },
     get isGraphReady() { return graphReady; },
     fadeOut: fadeOut,

@@ -304,6 +304,34 @@ async function test(name, fn) {
     assert.strictEqual(store.state.playback.stationId, "fip");
   });
 
+  await test("случайная станция выбирается из видимого списка и не повторяет текущую", () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const savedRandom = Math.random;
+    Math.random = () => 0;
+
+    try {
+      MR.audio.random();
+      const first = store.state.playback.stationId;
+      const visible = store.getVisibleStations();
+      assert.ok(visible.some((station) => station.id === first), "первая из видимого списка");
+
+      MR.audio.random();
+      const second = store.state.playback.stationId;
+      assert.ok(second && second !== first, "текущая станция не повторяется");
+
+      // Производительный режим сужает список до избранного.
+      store.setPerfMode(true);
+      store.toggleFavorite("groove-salad");
+      MR.audio.random();
+      assert.strictEqual(store.state.playback.stationId, "groove-salad");
+    } finally {
+      store.setPerfMode(false);
+      Math.random = savedRandom;
+      MR.audio.stop();
+    }
+  });
+
   await test("dispose снимает слушатель online и отменяет отложенный повтор", async () => {
     store.resetAll();
     global.navigator.onLine = true;
