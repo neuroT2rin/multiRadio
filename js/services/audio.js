@@ -40,6 +40,8 @@
   let stallTimer = null;
   let onlineRetryTimer = null;
   let retryTimer = null;
+  let reconnectTimer = null;
+  let reconnectAttempt = 0;
   let fadeTimer = null;
   let fadeDone = null;
   let fadeFactor = 1;
@@ -483,6 +485,19 @@
     }
   }
 
+  /** Отменяет отложенный автоповтор после ошибки всех источников. */
+  function clearReconnectTimer() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  }
+
+  function resetReconnect() {
+    clearReconnectTimer();
+    reconnectAttempt = 0;
+  }
+
   /**
    * Возврат сети после ошибки потока: пробуем включить ту же станцию ещё раз.
    * Не трогаем паузу, остановку и успешное воспроизведение — только статус
@@ -538,6 +553,9 @@
     clearStallTimer();
     clearOnlineRetry();
     clearRetryTimer();
+    clearReconnectTimer();
+    // Новый ручной запуск начинает серию автоповторов заново.
+    if (!(options && options.fromReconnect)) reconnectAttempt = 0;
     cancelFade();
 
     store.setPlayback({
@@ -651,6 +669,43 @@
       return;
     }
 
+    // Ошибка всех источников: если есть ещё попытки автоповтора с нарастающей
+    // задержкой и браузер в сети — планируем повтор, не снимая intendedPlaying.
+    const delays = Array.isArray(config.audio.reconnectDelaysMs)
+      ? config.audio.reconnectDelaysMs : [];
+    const offline = global.navigator && global.navigator.onLine === false;
+    if (reconnectAttempt < delays.length && !offline) {
+      const delay = Math.max(0, Number(delays[reconnectAttempt]) || 0);
+      reconnectAttempt += 1;
+      clearReconnectTimer();
+      const token = currentToken;
+      store.setPlayback({
+        status: "error",
+        isPlaying: false,
+        bitrate: null,
+        error: reason || "все источники недоступны",
+      });
+      store.emit("notice", {
+        level: "warning",
+        message: "«" + station.name + "»: все источники недоступны (" + (reason || "ошибка") +
+          "). Повтор через " + Math.max(1, Math.round(delay / 1000)) + " с (" +
+          reconnectAttempt + " из " + delays.length + ").",
+      });
+      reconnectTimer = setTimeout(function () {
+        reconnectTimer = null;
+        if (!intendedPlaying || token !== currentToken) return;
+        const current = store.state.playback;
+        if (current.status !== "error" || current.stationId !== station.id) return;
+        if (global.navigator && global.navigator.onLine === false) return;
+        store.emit("notice", {
+          level: "info",
+          message: "Пробуем снова включить «" + station.name + "».",
+        });
+        playStation(station.id, { urlIndex: 0, fromReconnect: true });
+      }, delay);
+      return;
+    }
+
     intendedPlaying = false;
     store.setPlayback({
       status: "error",
@@ -683,6 +738,9 @@
   function onPlaying() {
     clearConnectTimer();
     clearStallTimer();
+    // Поток зазвучал — серия автоповторов завершена.
+    clearReconnectTimer();
+    reconnectAttempt = 0;
     if (!intendedPlaying) return;
     store.setPlayback({
       status: "playing",
@@ -719,6 +777,8 @@
     clearConnectTimer();
     clearStallTimer();
     clearRetryTimer();
+    clearReconnectTimer();
+    reconnectAttempt = 0;
     cancelFade();
     intendedPlaying = false;
     store.setPlayback({ status: "idle", isPlaying: false, bitrate: null });
@@ -796,6 +856,7 @@
     clearStallTimer();
     clearOnlineRetry();
     clearRetryTimer();
+    resetReconnect();
     cancelFade();
     if (audioEl) {
       try { audioEl.pause(); } catch (error) { /* noop */ }
@@ -812,6 +873,7 @@
     clearStallTimer();
     clearOnlineRetry();
     clearRetryTimer();
+    resetReconnect();
     cancelFade();
 
     if (audioEl) {
@@ -957,6 +1019,7 @@
         clearStallTimer();
         clearOnlineRetry();
         clearRetryTimer();
+        resetReconnect();
         cancelFade();
         if (audioEl) {
           try {
@@ -978,6 +1041,7 @@
     clearStallTimer();
     clearOnlineRetry();
     clearRetryTimer();
+    resetReconnect();
     cancelFade();
     if (typeof global.removeEventListener === "function") {
       global.removeEventListener("online", onOnlineRetry);

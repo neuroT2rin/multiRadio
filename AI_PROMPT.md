@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.34.0** · обновлено: 2026-12-18
+> Версия проекта: **2.35.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -85,6 +85,13 @@ MultiRadio — одностраничное интернет-радио **без
   (`playback.status === "error"`), событие `online` через 0.4 с пробует включить
   ту же станцию заново и сообщает об этом; пауза, стоп и удаление станции
   отменяют отложенный повтор.
+- Автоповтор при ошибке потока (`audio.reconnectDelaysMs = [3000, 8000, 15000]`):
+  после ошибки всех источников (`status="error"`, `intendedPlaying` остаётся
+  true) планируется повтор с нарастающей задержкой, пока попытки не кончатся
+  или браузер не офлайн (тогда повтор по `online`, как выше). Успешный
+  `onPlaying`, ручной `playStation`, `pause`, `stop`, `dispose` сбрасывают
+  серию; `fromReconnect: true` в `playStation` не сбрасывает счётчик попыток.
+  Отложенный таймер сверяет `currentToken` и статус `error` той же станции.
 - Сторож зависшего потока: если звук пропал уже после старта (`waiting`/
   `stalled`), через 15 с плеер переходит к следующему источнику; вернувшийся
   звук отменяет переключение.
@@ -1526,7 +1533,7 @@ node tests/network.test.js              # 3 passed — гонка check/online �
 node tests/media-session.test.js        # 6 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
-node tests/audio.test.js                # 10 passed
+node tests/audio.test.js                # 11 passed
 node tests/sleep-timer.test.js          # 6 passed
 node tests/playlist.test.js             # 9 passed
 node tests/undo.test.js                 # 4 passed

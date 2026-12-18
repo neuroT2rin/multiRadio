@@ -451,6 +451,46 @@ async function test(name, fn) {
     MR.audio.stop();
   });
 
+  await test("автоповтор после ошибки: нарастающие задержки, лимит и отмена паузой", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const savedDelays = MR.config.audio.reconnectDelaysMs;
+    MR.config.audio.reconnectDelaysMs = [30, 60];
+    try {
+      const station = addTestStation();
+      MR.audio.playStation(station.id);
+      lastAudio().emit("error");
+      assert.strictEqual(store.state.playback.status, "error");
+      assert.strictEqual(lastAudio().playCount, 1);
+
+      await sleep(50);
+      assert.strictEqual(store.state.playback.status, "connecting", "первый автоповтор");
+      assert.strictEqual(lastAudio().playCount, 2);
+
+      lastAudio().emit("error");
+      await sleep(90);
+      assert.strictEqual(store.state.playback.status, "connecting", "второй автоповтор");
+      assert.strictEqual(lastAudio().playCount, 3);
+
+      lastAudio().emit("error");
+      assert.strictEqual(store.state.playback.status, "error");
+      await sleep(110);
+      assert.strictEqual(store.state.playback.status, "error", "лимит попыток исчерпан");
+      assert.strictEqual(lastAudio().playCount, 3, "лишних запусков нет");
+
+      // Ручной запуск снова даёт серию повторов, пауза её отменяет.
+      MR.audio.playStation(station.id);
+      lastAudio().emit("error");
+      MR.audio.pause();
+      await sleep(60);
+      assert.strictEqual(store.state.playback.status, "paused", "пауза отменила повтор");
+      assert.strictEqual(lastAudio().playCount, 4, "после паузы автоповтора нет");
+      MR.audio.stop();
+    } finally {
+      MR.config.audio.reconnectDelaysMs = savedDelays;
+    }
+  });
+
   await test("dispose снимает слушатель online и отменяет отложенный повтор", async () => {
     store.resetAll();
     global.navigator.onLine = true;
