@@ -37,6 +37,7 @@
     try { store.saveNow(); } catch (error) { console.warn(error); }
 
     MR.mediaSession.dispose();
+    if (MR.commandPalette) MR.commandPalette.dispose();
     if (MR.shortcuts) MR.shortcuts.dispose();
     MR.audio.dispose();
     MR.health.dispose();
@@ -94,6 +95,7 @@
     MR.wallpaper.init();
     MR.visualizer.init();
     MR.performance.init();
+    MR.commandPalette.init();
     MR.shortcuts.init();
 
     // 4. Обмен ссылками: модалки и команды готовы, можно читать #share=.

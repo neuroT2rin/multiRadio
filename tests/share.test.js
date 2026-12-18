@@ -45,6 +45,14 @@ const store = MR.store;
 const share = MR.share;
 store.init();
 
+const notices = [];
+MR.toast = {
+  error(message) { notices.push(message); },
+  success() {},
+  warning() {},
+  info() {},
+};
+
 let passed = 0;
 const failures = [];
 
@@ -61,6 +69,7 @@ function test(name, fn) {
 
 function reset() {
   store.resetAll();
+  notices.length = 0;
   return store.state;
 }
 
@@ -85,8 +94,26 @@ function setHash(payload) {
 }
 
 function clearStub() {
+  global.location.href = "file:///C:/radio/index.html";
   global.location.hash = "";
   global.location.search = "";
+}
+
+function clearWithHistory(href, search, hash) {
+  const calls = [];
+  global.history = {
+    replaceState: function (state, title, url) { calls.push(url); },
+  };
+  global.location.href = href;
+  global.location.search = search;
+  global.location.hash = hash;
+  try {
+    share.clearLocation();
+  } finally {
+    delete global.history;
+    clearStub();
+  }
+  return calls;
 }
 
 console.log("\nКодирование");
@@ -347,18 +374,83 @@ test("некорректный payload не меняет состояние", ()
 
 console.log("\nАдресная строка");
 test("clearLocation убирает #share через replaceState", () => {
-  const calls = [];
-  global.history = {
-    replaceState: function (state, title, url) { calls.push(url); },
-  };
-  global.location.hash = "#share=abc";
-  global.location.search = "";
-
-  share.clearLocation();
+  const calls = clearWithHistory(
+    "file:///C:/radio/index.html#share=abc",
+    "",
+    "#share=abc"
+  );
   assert.deepStrictEqual(calls, ["file:///C:/radio/index.html"]);
+});
 
-  delete global.history;
-  global.location.hash = "";
+test("clearLocation сохраняет остальной query и соседние hash-параметры", () => {
+  const calls = clearWithHistory(
+    "file:///C:/radio/index.html?foo=1&share=abc&bar=2#section",
+    "?foo=1&share=abc&bar=2",
+    "#section"
+  );
+  assert.deepStrictEqual(calls, [
+    "file:///C:/radio/index.html?foo=1&bar=2#section",
+  ]);
+});
+
+test("clearLocation убирает #bg и bgname, сохраняя query", () => {
+  const calls = clearWithHistory(
+    "file:///C:/radio/index.html?foo=1#bg=https://example.com/bg.jpg&bgname=Фон",
+    "?foo=1",
+    "#bg=https://example.com/bg.jpg&bgname=Фон"
+  );
+  assert.deepStrictEqual(calls, ["file:///C:/radio/index.html?foo=1"]);
+});
+
+test("clearLocation убирает #bg, сохраняя посторонний hash", () => {
+  const calls = clearWithHistory(
+    "file:///C:/radio/index.html#section&bg=https://example.com/bg.jpg&bgname=Фон",
+    "",
+    "#section&bg=https://example.com/bg.jpg&bgname=Фон"
+  );
+  assert.deepStrictEqual(calls, ["file:///C:/radio/index.html#section"]);
+});
+
+test("clearLocation не трогает адрес без share/bg", () => {
+  const calls = clearWithHistory(
+    "file:///C:/radio/index.html?foo=1#section",
+    "?foo=1",
+    "#section"
+  );
+  assert.deepStrictEqual(calls, []);
+});
+
+console.log("\nТосты о битых ссылках");
+test("processLocation сообщает о повреждённом #share=", () => {
+  reset();
+  global.location.hash = "#share=%%%";
+  global.location.search = "";
+  notices.length = 0;
+  assert.strictEqual(share.processLocation(), false);
+  assert.strictEqual(notices.length, 1);
+  assert.ok(/повреждена|Ссылка/i.test(notices[0]), notices[0]);
+  clearStub();
+});
+
+test("processLocation сообщает о неподдерживаемой версии", () => {
+  reset();
+  setHash({ v: 99, type: "station", station: { name: "Old", sources: [] } });
+  notices.length = 0;
+  assert.strictEqual(share.processLocation(), false);
+  assert.strictEqual(notices.length, 1);
+  assert.ok(/версия/i.test(notices[0]), notices[0]);
+  clearStub();
+});
+
+test("processLocation молчит, если параметра импорта нет", () => {
+  reset();
+  global.location.href = "file:///C:/radio/index.html?foo=1#section";
+  global.location.search = "?foo=1";
+  global.location.hash = "#section";
+  notices.length = 0;
+  assert.strictEqual(share.processLocation(), false);
+  assert.deepStrictEqual(notices, []);
+  clearStub();
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

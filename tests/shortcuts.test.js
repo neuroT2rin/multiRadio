@@ -127,7 +127,7 @@ function keyEvent(code, extra) {
 
 console.log("\nShortcuts");
 
-test("карта клавиш не зависит от раскладки и не трогает Ctrl/Alt/Meta", () => {
+test("карта клавиш не зависит от раскладки; Ctrl+K — палитра, остальные модификаторы не трогаем", () => {
   assert.strictEqual(shortcuts.match(keyEvent("KeyN")), "next");
   assert.strictEqual(shortcuts.match(keyEvent("KeyP")), "prev");
   assert.strictEqual(shortcuts.match(keyEvent("KeyM")), "mute");
@@ -142,6 +142,11 @@ test("карта клавиш не зависит от раскладки и н�
   assert.strictEqual(shortcuts.match(keyEvent("Slash", { shiftKey: true })), "help");
   assert.strictEqual(shortcuts.match(keyEvent("KeyQ", { key: "?" })), "help");
   assert.strictEqual(shortcuts.match(keyEvent("Slash")), "search");
+  assert.strictEqual(shortcuts.match(keyEvent("KeyK", { ctrlKey: true })), "palette");
+  assert.strictEqual(shortcuts.match(keyEvent("KeyK", { metaKey: true })), "palette");
+  assert.strictEqual(shortcuts.match(keyEvent("KeyK", { ctrlKey: true, shiftKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("KeyK", { ctrlKey: true, altKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("KeyK")), null);
   assert.strictEqual(shortcuts.match(keyEvent("KeyN", { ctrlKey: true })), null);
   assert.strictEqual(shortcuts.match(keyEvent("KeyN", { altKey: true })), null);
   assert.strictEqual(shortcuts.match(keyEvent("KeyN", { metaKey: true })), null);
@@ -264,9 +269,27 @@ test("клавиатурный обработчик учитывает поля 
   handler(help);
   assert.ok(calls.includes("modal:#modal-shortcuts"));
 
+  resetCalls();
+  const palette = keyEvent("KeyK", { ctrlKey: true });
+  handler(palette);
+  assert.strictEqual(palette.defaultPrevented, true);
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  handler(keyEvent("KeyK", { ctrlKey: true, repeat: true }));
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  handler(keyEvent("KeyK", { ctrlKey: true, target: { tagName: "INPUT" } }));
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  modalOpen = true;
+  handler(keyEvent("KeyK", { ctrlKey: true }));
+  modalOpen = false;
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  const nextCallsBeforeDispose = calls.filter((item) => item === "next").length;
   shortcuts.dispose();
   handler(keyEvent("KeyN"));
-  assert.strictEqual(calls.filter((item) => item === "next").length, 1);
+  assert.strictEqual(calls.filter((item) => item === "next").length, nextCallsBeforeDispose);
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

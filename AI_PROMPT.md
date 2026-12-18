@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.36.0** · обновлено: 2026-12-18
+> Версия проекта: **2.37.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -128,8 +128,10 @@ MultiRadio — одностраничное интернет-радио **без
   буфере.
 - Архив записей эфира в IndexedDB и вкладка «Записи» (прослушивание с перемоткой,
   кнопка скорости `0.75×/1×/1.25×/1.5×/2×`, скачивание, переименование, удаление).
-- Передача станции/группы ссылкой `#share=…` и генерация ссылки из формы,
-  а также кнопкой 🔗 в строке списка станций (`station:share`).
+- Передача станции/группы/фона ссылкой `#share=…`/`?share=…`/`#bg=…` и генерация
+  ссылки из формы, а также кнопкой 🔗 в строке списка станций (`station:share`).
+  Битая или неподдерживаемая ссылка показывает тост; `clearLocation()` убирает
+  только `share`/`bg`/`bgname` из query и hash, сохраняя остальные параметры.
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
 - Экспорт статистики из панели «Статистика» в JSON и CSV (полные
   `data.stations` по станциям, жанры и `totalSeconds`; статистика по-прежнему
@@ -155,6 +157,13 @@ MultiRadio — одностраничное интернет-радио **без
   В полях ввода, при открытом окне или меню клавиши не срабатывают.
   Перестановка клавиатурой зовёт `onDragStart`/`onDragEnd`, а новую позицию
   озвучивает живая область `#reorder-live` («имя: позиция N из M»).
+- **Командная палитра** (`Ctrl/⌘+K`, «Данные → Командная палитра»,
+  `ui:command-palette`): единый поиск по командам приложения и станциям из
+  стора; подсказка фильтрует по всем словам запроса, стрелки/`Home`/`End`
+  выбирают строку, `Enter`/клик выполняют, `Esc` закрывает. В производительном
+  режиме из станций остаются только видимые (избранные). Открытие идёт через
+  `MR.modal` (focus trap и возврат фокуса), поэтому в полях ввода и при уже
+  открытом окне `Ctrl/⌘+K` не срабатывает.
 - Таймер сна: 5/10/15/30/60/90/120 минут; в шапке виден отсчёт, а перед
   остановкой звук плавно затихает 12 секунд («Затухание…»). Отмена во время
   затухания возвращает громкость, не останавливая радио; сохранённая
@@ -223,9 +232,9 @@ Web Audio API, Canvas 2D, localStorage. Никаких npm-пакетов, фр�
 
 ```
 index.html
-css/  base.css · layout.css · components.css · player.css · visualizer.css
-      wallpaper.css · panels.css · nav-view.css · repair.css · reorder.css
-      performance.css
+css/  base.css · layout.css · components.css · palette.css · player.css
+      visualizer.css · wallpaper.css · panels.css · nav-view.css · repair.css
+      reorder.css · performance.css
 js/
   config/     app.js · stations.js · equalizer.js · search-providers.js
               backgrounds.js
@@ -238,18 +247,19 @@ js/
               station-form.js · station-search.js · station-repair.js · settings.js
               info.js · stats.js · sleep-timer.js · voice-search.js · recorder.js
               recordings.js · timemachine.js · theme.js · panels.js · wallpaper.js
-              performance.js · shortcuts.js
+              performance.js · command-palette.js · shortcuts.js
   visualizer/ mini.js · background.js · index.js
   main.js
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
-        stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
-        audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
-        timemachine.test.js
+        stats.test.js · media-session.test.js · shortcuts.test.js · palette.test.js
+        recent.test.js · audio.test.js · sleep-timer.test.js · playlist.test.js
+        undo.test.js · timemachine.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
+        palette-smoke.js
 ```
 
 **Порядок `<script>` в `index.html` (не менять произвольно):**
@@ -262,12 +272,13 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → toast → modal → commands → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
 → info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
-→ theme → panels → wallpaper → performance → shortcuts
+→ theme → panels → wallpaper → performance → command-palette → shortcuts
 → visualizer/mini → visualizer/background → visualizer/index → main
 ```
 
-**Порядок `<link>`:** `base → layout → components → player → visualizer →
-wallpaper → panels → nav-view → repair → reorder → performance`. `panels.css`
+**Порядок `<link>`:** `base → layout → components → palette → player → visualizer →
+wallpaper → panels → nav-view → repair → reorder → performance`. `palette.css`
+идёт после `components.css` (перекрывает модалку палитры), `panels.css`
 обязан идти после `components.css` (перекрывает `.card`), `nav-view.css` — после
 `layout.css` (меню «Вид»), `wallpaper.css` — после `visualizer.css` (слой фона и
 галерея), `performance.css` — последним (перекрывает всё).
@@ -302,7 +313,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `fileName` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей; повторный `stop()` при уже неактивном рекордере безопасен и не сбрасывает чанки; `dispose()` снимает обработчики до остановки и не сохраняет запись | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
-| `js/services/share.js` | Ссылки `#share=` для станции/группы/фона, прямая ссылка `#bg=`: encode/decode, приём, добавление | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
+| `js/services/share.js` | Ссылки `#share=`/`?share=` для станции/группы/фона, прямая ссылка `#bg=`; encode/decode, приём, тост о битой ссылке, добавление; `clearLocation()` чистит только `share`/`bg`/`bgname`, сохраняя остальной query/hash | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
@@ -315,7 +326,8 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
 | `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
-| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`) и окно «Горячие клавиши»; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `VOLUME_STEP` |
+| `js/ui/command-palette.js` | Командная палитра `Ctrl/⌘+K`: статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
+| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ctrl/⌘+K` для палитры; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `VOLUME_STEP` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление), индикаторы | `init`, `tick(analysis)`, `update` |
@@ -337,6 +349,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `css/base.css` | Сброс, токены, типографика, утилиты | `:root` переменные, `.sr-only`, `.skip-link` |
 | `css/layout.css` | Шапка, меню, прогресс, сетка, футер, адаптив | `.app-header`, `.main-nav`, `.health-progress`, `.app-container` |
 | `css/components.css` | Кнопки, бейджи, формы, модалки, тосты, группы, настройки | `.btn`, `.badge`, `.modal`, `.toast`, `.group-card` |
+| `css/palette.css` | Командная палитра: размер панели, поле поиска, список результатов, активная строка, пустой результат; светлая пара для иконок | `.modal__panel--palette`, `.palette__input`, `.palette__list`, `.palette__empty`, `.palette-item`, `.palette-item__*` |
 | `css/player.css` | Плеер, вкладки, станции, EQ, мини-визуализатор, подсказка громкости | `.player-card`, `.station-row`, `.eq-band`, `.volume-wheel-hint` |
 | `css/visualizer.css` | Фоновая визуализация и режим визуализации | `.bg-visualizer`, `body.is-viz-mode` |
 | `css/wallpaper.css` | Слой фонового изображения, скрим, совместимость с canvas, галерея фонов в настройках | `.bg-wallpaper`, `html.has-wallpaper`, `.bg-gallery`, `.bg-tile` |
@@ -594,6 +607,7 @@ genre, emoji, seconds, lastAt), genres и totalSeconds; CSV экранирует
 | `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` |
 | `ui:panel-opacity` | `ui/panels.js` |
 | `ui:perf-mode` | `ui/performance.js` |
+| `ui:command-palette` | `ui/command-palette.js` (палитра команд и станций; также `Ctrl/⌘+K` и «Данные → Командная палитра») |
 | `shortcuts:open` | `ui/shortcuts.js` (окно «Горячие клавиши»; также `?`/`F1`) |
 
 Новую команду регистрировать **до** первого клика (в `init()`), иначе
@@ -688,6 +702,8 @@ document.querySelector("#stations-list").appendChild(row);
           info-source, info-bitrate, info-sources,
           info-playback, info-health, recheck-btn, recheck-label,
           bg-visualizer, bg-canvas, bg-wallpaper, uptime, toast-region,
+          modal-palette, palette-title, palette-input, palette-list,
+          palette-empty, palette-close,
           modal-shortcuts, shortcuts-title, shortcuts-close
 ```
 
@@ -737,6 +753,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied/--over-group`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__head/__name/__meta/__meta-text/__chip/__dot`, `.reorder-ghost__target[.is-current]`, `.reorder-gap[--grid]`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied`, `body.is-reordering--over-group`, `.group-card.is-reorder-target[--current]` |
 | Производительный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle`, `.perf-favorites-label` |
 | Горячие клавиши | `#modal-shortcuts`, `.shortcuts-grid`, `.shortcuts-group`, `.shortcuts-group__title`, `.shortcuts-list`, `.shortcut-row`, `.kbd` |
+| Командная палитра | `#modal-palette`, `.modal__panel--palette`, `.palette__header/__body/__input/__list/__empty`, `.palette-item[.is-active]`, `.palette-item__button/__icon/__body/__title/__hint/__kind` |
 
 **CSS-файлы:** базовые токены (`--bg-0`, `--surface`, `--accent`, `--danger`,
 `--radius-*`, `--header-height`) — только `base.css`. Не хардкодить цвета в
@@ -1073,7 +1090,8 @@ VPN точно определить нельзя — не обещать это�
 | Задача | Читать | Править | Проверка |
 |---|---|---|---|
 | Меню, пункты, mobile drawer | `ui/nav.js`, `index.html` (header), `css/layout.css` | те же | клик/клавиатура, mobile resize |
-| Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, поля ввода/модалки, `Esc` |
+| Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, `Ctrl/⌘+K`, поля ввода/модалки, `Esc` |
+| Командная палитра | `ui/command-palette.js`, `ui/shortcuts.js`, `index.html` (`#modal-palette`, меню «Данные»), `css/palette.css` | те же + `main.js`, `ui/modal.js` | `tests/palette.test.js`, `tests/palette-smoke.js` (`ok: true`), `tests/shortcuts.test.js`, `Ctrl/⌘+K`, фильтр, стрелки/Enter/Esc, клик, perfMode, 390/1440 |
 | Новая кнопка/действие | `ui/commands.js` + модуль-владелец | `index.html`, `init()` модуля | `commands.has(name)`, клик |
 | Список станций, поиск, фильтры, избранное | `ui/stations.js`, `store.getVisibleStations` | `ui/stations.js` | список/empty state/фильтр |
 | Недавние станции | `state.js` (`recent`, `markStationPlayed`, `clearRecent`, `getRecentStations`, `getVisibleStations`), `ui/stations.js`, `config/app.js` (`limits.recent`), `index.html` (чипы) | те же | `tests/recent.test.js`, `tests/recent-smoke.js` (`ok: true`), reload, perfMode, 390px |
@@ -1094,7 +1112,7 @@ VPN точно определить нельзя — не обещать это�
 | Голосовой подбор станции | `ui/voice-search.js`, `index.html` (toolbar) | те же | `MR.voiceSearch.match()`, микрофон, fallback |
 | Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс, экспорт JSON/CSV (`tests/stats.test.js`) |
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
-| Передача станции/группы | `services/share.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубликат, группа |
+| Передача станции/группы | `services/share.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубликат, группа, битая ссылка → тост, `clearLocation()` сохраняет остальной query (`tests/share.test.js`) |
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
 | Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
@@ -1426,16 +1444,23 @@ VPN точно определить нельзя — не обещать это�
   `.volume-control`; `ctrlKey` (зум) и `deltaY === 0` игнорируются. Подсказка
   `.volume-wheel-hint` создаётся в JS, её не нужно держать в разметке.
 - **Горячие клавиши** (`ui/shortcuts.js`): буквы определяются по `event.code`,
-  поэтому раскладка не важна; `Ctrl`/`Meta`/`Alt` не перехватываются, поля
-  ввода, открытые модалки и меню (`.nav-group.is-open`, drawer) игнорируются,
-  `event.repeat` повторяет только громкость. `/` (без Shift) вызывает
-  `focusSearch()`: переключает на раздел «Станции», в `requestAnimationFrame`
-  ставит фокус и выделяет `#stations-search`; в производительном режиме
-  показывает тост, потому что поиск скрыт. Не дублируй в модуле `Space`,
-  `V`/`М`, `Esc` и стрелки вкладок/меню — они уже в `ui/player.js`,
-  `visualizer/index.js`, `ui/nav.js`, `ui/views.js` и `ui/modal.js`.
-  Кнопки-подсказки с названиями клавиш должны совпадать с окном
-  `#modal-shortcuts` и README.
+  поэтому раскладка не важна; `Ctrl`/`Meta`/`Alt` не перехватываются, кроме
+  `Ctrl/⌘+K` (палитра), поля ввода, открытые модалки и меню
+  (`.nav-group.is-open`, drawer) игнорируются, `event.repeat` повторяет только
+  громкость. `/` (без Shift) вызывает `focusSearch()`: переключает на раздел
+  «Станции», в `requestAnimationFrame` ставит фокус и выделяет
+  `#stations-search`; в производительном режиме показывает тост, потому что
+  поиск скрыт. Не дублируй в модуле `Space`, `V`/`М`, `Esc` и стрелки
+  вкладок/меню — они уже в `ui/player.js`, `visualizer/index.js`, `ui/nav.js`,
+  `ui/views.js` и `ui/modal.js`. Кнопки-подсказки с названиями клавиш должны
+  совпадать с окном `#modal-shortcuts` и README.
+- **Командная палитра** (`ui/command-palette.js`): открывается через
+  `MR.modal`, поэтому не делай свой focus trap, обработчик `Esc` или возврат
+  фокуса. `Ctrl/⌘+K` не должен перехватываться в полях ввода и при уже
+  открытом окне (это проверяет `ui/shortcuts.js`). Список пересобирается из
+  стора при вводе и событиях `stations`/`favorites`/`ui`; в `perfMode`
+  показывай только видимые станции. Пользовательские названия — только
+  `textContent`/`dom.el`, без `innerHTML`.
 - **Клик по строке станции** (`station:play`): если `playback.stationId`
   совпадает, вызывается `MR.audio.toggle()` — для текущей станции в любом
   статусе (играет → пауза, пауза → продолжение, ошибка → повтор с первого
@@ -1543,7 +1568,8 @@ node tests/store.test.js        # 47 passed
 node tests/autocheck.test.js    # 20 passed
 node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 3 passed — перебор всех источников, изоляция отмены, dispose
-node tests/share.test.js        # 21 passed
+node tests/share.test.js        # 28 passed
+node tests/palette.test.js       # 7 passed — палитра, фильтр, MR.modal, клавиши
 node tests/recordings.test.js   # 9/9
 node tests/recorder.test.js     # 2 passed — двойной stop и dispose
 node tests/background-catalog.test.js   # 13 passed
@@ -1621,6 +1647,9 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 - горячие клавиши и окно подсказки: `tests/shortcuts-smoke.js` (N/P/S/M/F/R,
   `=`/`−`, `?`/`F1`, `/`, кнопка ★ в плеере, поля ввода, модалки, 390px,
   `ok: true`);
+- командная палитра: `tests/palette-smoke.js` (`Ctrl/⌘+K`, фокус, фильтр,
+  `Enter`/`Esc`, пункт меню, поле ввода, `perfMode`, 390px, светлая тема,
+  `ok: true`);
 - недавние станции: `tests/recent-smoke.js` (фильтр, порядок, счётчик,
   группа, очистка, perfMode, reload, 390px, `ok: true`);
 - импорт и экспорт плейлистов: `tests/playlist-smoke.js` (drop M3U/PLS, дубли,
@@ -1649,7 +1678,11 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 - кнопка «Визуализация» скрывает панели, фон занимает экран, `Esc` возвращает всё;
 - мобильная ширина 390px без горизонтального скролла;
 - производительный режим включается/выключается без перезагрузки, бейдж виден;
-- перетаскивание мышью и пальцем не мешает обычному клику по станции.
+- перетаскивание мышью и пальцем не мешает обычному клику по станции;
+- командная палитра открывается по `Ctrl/⌘+K` и из «Данные → Командная палитра»,
+  фильтрует команды/станции, `Enter` запускает, `Esc` закрывает, в поле ввода и
+  при открытом окне сочетание не перехватывается; на 390px и в светлой теме
+  список читаем, без горизонтального скролла.
 
 ---
 
@@ -1694,11 +1727,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### Высокий приоритет
 
-- [ ] **Командная палитра (`Ctrl/⌘+K`)** — новый `ui/command-palette.js` (IIFE):
-  единый список команд и станций из стора, фильтрация, стрелки/Enter/Esc,
-  focus trap через `MR.modal`; команда `ui:command-palette`; не перехватывать в
-  полях ввода и при открытых модалках; `tests/palette.test.js` + строка в
-  `#modal-shortcuts`.
 - [ ] **Проверка источника в форме станции** — кнопка «Проверить» в `.source-row`
   (`ui/station-form.js`): `MR.radioSearch.probeStation`/`probeUrl` для одного
   URL, результат в `.source-row__error`/`aria-live`; store не менять до
@@ -1720,9 +1748,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   имени/URL предложить «Добавить источники» (объединить до `maxSources`,
   сохранить группу и ★), затем QR-код ссылки на canvas без зависимостей;
   `tests/share.test.js`.
-- [ ] **Битые `#share=` и query-параметры** — `share.js::processLocation`:
-  тост о повреждённой/неподдерживаемой ссылке; `clearLocation()` убирает
-  только `share`/`bg`-параметр, а не весь `?query`; `tests/share.test.js`.
 - [ ] **Ручная перепроверка health в поиске** — кнопка «↻»/«Проверить видимые»
   в `ui/station-search.js` с `refresh: true` мимо кеша проб, гейт `perfMode`;
   отметки health уже имеют TTL 60 с; тест в `tests/probe.test.js`.

@@ -406,6 +406,56 @@
     return extractBackgroundFrom(location.hash) || extractBackgroundFrom(location.search);
   }
 
+  /** Есть ли в адресе share/bg — даже если параметр пустой или битый. */
+  function hasLocationLink() {
+    const location = global.location;
+    if (!location) return false;
+    const text = String(location.hash || "") + " " + String(location.search || "");
+    return /(?:^|[#?&])(?:share|bg)=/.test(text);
+  }
+
+  /** Убирает только share/bg/bgname из query, сохраняя остальные параметры. */
+  function stripQueryParams(search) {
+    if (typeof search !== "string" || search.charAt(0) !== "?") return "";
+    const parts = search.slice(1).split("&").filter(Boolean);
+    const kept = parts.filter(function (part) {
+      const name = safeDecode(part.split("=")[0]);
+      return name !== "share" && name !== "bg" && name !== "bgname";
+    });
+    return kept.length ? "?" + kept.join("&") : "";
+  }
+
+  /** Убирает share/bg из hash, не трогая посторонние фрагменты. */
+  function stripHashParams(hash) {
+    if (typeof hash !== "string" || hash.charAt(0) !== "#") return "";
+    let body = hash.slice(1);
+    if (!body) return "";
+
+    // Прямая ссылка на фон занимает хвост hash: bg=<url>[&bgname=<имя>].
+    const bgAt = /(?:^|&)bg=/.exec(body);
+    if (bgAt) body = body.slice(0, bgAt.index).replace(/&$/, "");
+
+    const kept = body ? body.split("&").filter(function (part) {
+      if (!part) return false;
+      const name = safeDecode(part.split("=")[0]);
+      return name !== "share" && name !== "bg" && name !== "bgname";
+    }) : [];
+
+    return kept.length ? "#" + kept.join("&") : "";
+  }
+
+  /** Собирает адрес без параметров импорта, сохраняя остальной query/hash. */
+  function cleanLocationHref(href, search, hash) {
+    const source = String(href || "");
+    const queryAt = source.indexOf("?");
+    const hashAt = source.indexOf("#");
+    let end = source.length;
+    if (queryAt !== -1) end = Math.min(end, queryAt);
+    if (hashAt !== -1) end = Math.min(end, hashAt);
+
+    return source.slice(0, end) + stripQueryParams(search) + stripHashParams(hash);
+  }
+
   /**
    * Разбирает ссылку из адресной строки.
    * Поддерживаются `#share=<base64url>` и прямая `#bg=<url>[&bgname=<имя>]`.
@@ -425,31 +475,40 @@
     });
   }
 
-  /** Убирает #share из адресной строки, чтобы перезагрузка не импортировала снова. */
+  /**
+   * Убирает только параметры импорта (share/bg/bgname) из адресной строки,
+   * чтобы перезагрузка не импортировала снова и не терялся остальной query.
+   */
   function clearLocation() {
     const location = global.location;
     if (!location) return;
 
     const href = String(location.href || "");
-    const base = href.split("#")[0].split("?")[0];
+    const search = typeof location.search === "string" ? location.search : "";
+    const hash = typeof location.hash === "string" ? location.hash : "";
+    const nextSearch = stripQueryParams(search);
+    const nextHash = stripHashParams(hash);
+    if (!hasLocationLink() && nextSearch === search && nextHash === hash) return;
+
+    const target = cleanLocationHref(href, search, hash);
     const history = global.history;
 
     if (history && typeof history.replaceState === "function") {
       // Абсолютный URL работает на http(s); file:// в Chrome его запрещает.
       try {
-        history.replaceState(null, "", base);
+        history.replaceState(null, "", target);
         return;
       } catch (error) {
         // переходим к относительным вариантам
       }
       try {
-        history.replaceState(null, "", location.pathname || "./");
+        history.replaceState(null, "", (location.pathname || "./") + nextSearch + nextHash);
         return;
       } catch (error) {
         // ниже — только hash
       }
       try {
-        history.replaceState(null, "", "#");
+        history.replaceState(null, "", nextSearch + nextHash || "?");
         return;
       } catch (error) {
         // остаётся мягкий откат
@@ -457,7 +516,7 @@
     }
 
     try {
-      if (location.hash) location.hash = "";
+      if (hash && nextHash !== hash) location.hash = nextHash;
     } catch (error) {
       // адресную строку изменить нельзя — импорт просто повторится
     }
@@ -1016,7 +1075,15 @@
   /** Разбирает адресную строку и показывает предпросмотр. @returns {boolean} */
   function processLocation() {
     const parsed = parseLocation();
-    if (!parsed.ok) return false;
+    if (!parsed.ok) {
+      if (hasLocationLink() && MR.toast && typeof MR.toast.error === "function") {
+        const message = parsed.error && parsed.error !== "В ссылке нет данных для импорта"
+          ? parsed.error
+          : "Ссылка пуста или повреждена.";
+        MR.toast.error(message);
+      }
+      return false;
+    }
     openImportModal(parsed.payload);
     return true;
   }

@@ -4,7 +4,7 @@
  * Буквенные клавиши определяются по `event.code` (физическая клавиша),
  * поэтому раскладка (русская/английская) не важна. Space, V/М, Esc и
  * стрелки в меню/вкладках обрабатываются профильными модулями — здесь
- * только воспроизведение, звук, избранное, запись и вызов справки.
+ * только воспроизведение, звук, избранное, запись, справка и палитра.
  */
 (function (global) {
   "use strict";
@@ -32,10 +32,17 @@
 
   /**
    * Чистая функция: клавиша → действие или null.
-   * Ctrl/Meta/Alt не участвуют (оставляем браузерные сочетания).
+   * Ctrl/Meta+Alt не участвуют (оставляем браузерные сочетания);
+   * исключение — Ctrl/⌘+K для командной палитры.
    */
   function matchShortcut(event) {
     if (!event) return null;
+
+    if (event.code === "KeyK" && (event.ctrlKey || event.metaKey) &&
+        !event.altKey && !event.shiftKey) {
+      return "palette";
+    }
+
     if (event.ctrlKey || event.metaKey || event.altKey) return null;
 
     if (event.key === "?") return "help";
@@ -137,6 +144,8 @@
       case "help":
         openHelp();
         return true;
+      case "palette":
+        return MR.commands.run("ui:command-palette");
       default:
         return false;
     }
