@@ -11,6 +11,7 @@
   const MR = (global.MR = global.MR || {});
   const memory = new Map();
   let available = false;
+  let lastError = null;
 
   try {
     const probe = "__multiradio_probe__";
@@ -19,26 +20,34 @@
     available = true;
   } catch (error) {
     available = false;
+    lastError = error;
   }
 
   function readRaw(key) {
+    // Если запись не легла в localStorage (квота/запрет), актуальное значение
+    // живёт в памяти — читаем его первым, иначе вернём устаревшее из хранилища.
+    if (memory.has(key)) return memory.get(key);
     if (available) {
       try {
         return global.localStorage.getItem(key);
       } catch (error) {
+        lastError = error;
         return null;
       }
     }
-    return memory.has(key) ? memory.get(key) : null;
+    return null;
   }
 
   function writeRaw(key, raw) {
     if (available) {
       try {
         global.localStorage.setItem(key, raw);
+        memory.delete(key);
+        lastError = null;
         return true;
       } catch (error) {
         // Переполнение квоты или запрет записи — уходим в память.
+        lastError = error;
         memory.set(key, raw);
         console.warn("[MultiRadio] localStorage недоступен для записи:", error);
         return false;
@@ -75,7 +84,10 @@
     try {
       global.localStorage.removeItem(key);
     } catch (error) {
-      /* ничего не делаем */
+      lastError = error;
+      // Удалить из localStorage не вышло — помечаем ключ удалённым в памяти,
+      // иначе readRaw вернул бы старое значение.
+      memory.set(key, null);
     }
   }
 
@@ -92,11 +104,25 @@
     return raw.length * 2;
   }
 
+  /**
+   * Состояние хранилища для диагностики: доступен ли localStorage,
+   * сколько значений вынужденно живёт в памяти и последняя ошибка записи.
+   */
+  function status() {
+    return {
+      supported: available,
+      persistent: available && memory.size === 0,
+      memoryKeys: memory.size,
+      lastError: lastError ? String(lastError.name || lastError.message || lastError) : null,
+    };
+  }
+
   MR.storage = {
     get: get,
     set: set,
     remove: remove,
     size: size,
+    status: status,
     isAvailable: function () { return available; },
   };
 })(window);

@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.27.1** · обновлено: 2026-12-18
+> Версия проекта: **2.27.2** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -206,7 +206,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
         audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
-        eq-presets.test.js
+        eq-presets.test.js · storage.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
 ```
@@ -247,7 +247,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/config/search-providers.js` | Реестр 6 каталогов для поиска станций, страны/языки, резервный каталог | `MR.searchProviders` (`providers`, `countries`, `languages`, `fallbackStations`) |
 | `js/config/backgrounds.js` | Каталог 14 готовых фонов: путь к файлу на Wikimedia Commons, собранные адреса превью (`url` 3840, `thumb` 960, `tile` 500, `srcset` 960/1280/1920/3840), имя, палитра акцентов, credit | `MR.backgroundPresets` |
 | `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid` |
-| `js/core/storage.js` | Безопасный localStorage + memory fallback | `get`, `set`, `remove`, `size`, `isAvailable` |
+| `js/core/storage.js` | Безопасный localStorage + memory fallback (чтение сначала из памяти — при переполнении квоты новое значение сразу видно; удаление чистит оба слоя) | `get`, `set`, `remove`, `size`, `status() → {supported, persistent, memoryKeys, lastError}`, `isAvailable` |
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
@@ -1217,6 +1217,11 @@ VPN точно определить нельзя — не обещать это�
   `recordings` добавлен в `config.views` и `ui/views.js`.
 - Строки интерфейса — по-русски; не переводить тосты/ошибки на английский.
 - `localStorage` может быть недоступен — приложение работает в памяти.
+  При переполнении квоты значения, не легшие в `localStorage`, живут в памяти и
+  читаются оттуда первыми (иначе читалось бы устаревшее); после успешной записи
+  память синхронизируется. `MR.storage.status()` показывает диагностику
+  (`supported`, `persistent`, `memoryKeys`, `lastError`) — её использует панель
+  «Настройки → Хранилище».
 - Не обещай определение VPN: это эвристика.
 - Голосовой поиск не должен зависеть от внешних API: распознавание — Web Speech
   API, понимание — встроенная модель Chrome (если `LanguageModel.availability()`
@@ -1433,6 +1438,7 @@ node tests/sleep-timer.test.js          # 4 passed
 node tests/playlist.test.js             # 9 passed
 node tests/undo.test.js                 # 4 passed
 node tests/eq-presets.test.js           # 4 passed
+node tests/storage.test.js              # 4 passed — квота/память и status()
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**

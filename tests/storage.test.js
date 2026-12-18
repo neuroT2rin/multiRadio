@@ -1,0 +1,100 @@
+/**
+ * tests/storage.test.js — обёртка localStorage без браузера.
+ * Запуск: node tests/storage.test.js
+ *
+ * Проверяется: запись поверх квоты уходит в память и сразу читается оттуда;
+ * удаление чистит оба слоя; статус хранилища показывает вынужденную память.
+ */
+"use strict";
+
+const path = require("path");
+const assert = require("assert");
+
+const store = new Map();
+let failWrites = false;
+let failRemoves = false;
+
+global.window = global;
+global.localStorage = {
+  getItem: (key) => (store.has(key) ? store.get(key) : null),
+  setItem: (key, value) => {
+    if (failWrites) {
+      const error = new Error("QuotaExceededError");
+      error.name = "QuotaExceededError";
+      throw error;
+    }
+    store.set(key, String(value));
+  },
+  removeItem: (key) => {
+    if (failRemoves) throw new Error("remove failed");
+    store.delete(key);
+  },
+};
+
+require(path.join(__dirname, "..", "js/core/storage.js"));
+const storage = global.MR.storage;
+const realWarn = console.warn;
+console.warn = () => {};
+
+let passed = 0;
+const failures = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log("  ✓ " + name);
+  } catch (error) {
+    failures.push({ name, error });
+    console.log("  ✗ " + name + " — " + error.message);
+  }
+}
+
+console.log("\nStorage");
+
+test("обычная запись, чтение, размер и удаление", () => {
+  assert.strictEqual(storage.set("a", { x: 1 }), true);
+  assert.deepStrictEqual(storage.get("a"), { x: 1 });
+  assert.ok(storage.size("a") > 0);
+  storage.remove("a");
+  assert.strictEqual(storage.get("a", "fallback"), "fallback");
+  assert.strictEqual(storage.status().persistent, true);
+  assert.strictEqual(storage.status().memoryKeys, 0);
+});
+
+test("переполнение квоты: новое значение читается из памяти, а не старое", () => {
+  storage.set("k", "old");
+  failWrites = true;
+  assert.strictEqual(storage.set("k", "new"), false);
+  assert.strictEqual(storage.get("k"), "new");
+  const status = storage.status();
+  assert.strictEqual(status.supported, true);
+  assert.strictEqual(status.persistent, false);
+  assert.ok(status.memoryKeys >= 1);
+  assert.ok(/Quota/.test(status.lastError || ""), "ошибка квоты в статусе");
+});
+
+test("после успешной записи память синхронизируется с localStorage", () => {
+  failWrites = false;
+  assert.strictEqual(storage.set("k", "final"), true);
+  assert.strictEqual(storage.get("k"), "final");
+  assert.strictEqual(storage.status().memoryKeys, 0);
+  assert.strictEqual(storage.status().persistent, true);
+});
+
+test("сбой удаления не оставляет старое значение видимым", () => {
+  storage.set("drop", 1);
+  failRemoves = true;
+  storage.remove("drop");
+  assert.strictEqual(storage.get("drop", "нет"), "нет");
+  failRemoves = false;
+  storage.remove("drop");
+  assert.strictEqual(storage.get("drop", "нет"), "нет");
+});
+
+console.warn = realWarn;
+console.log("\n" + passed + " passed, " + failures.length + " failed\n");
+if (failures.length) {
+  failures.forEach((item) => console.error(item.error));
+  process.exitCode = 1;
+}
