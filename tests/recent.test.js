@@ -162,17 +162,24 @@ test("фильтр «Недавние» задаёт порядок и совм�
   assert.strictEqual(store.state.filters.recentOnly, false);
 });
 
-test("в производительном режиме фильтр «Недавние» не мешает избранному", () => {
+test("в производительном режиме фильтр «Недавние» и скрытые фильтры не мешают избранному", () => {
   reset();
   store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
   store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });
   store.toggleFavorite("groove-salad");
-  store.setFilters({ recentOnly: true });
+  const group = store.addGroup({ name: "Группа вне избранного", stationIds: ["fip"] });
+  assert.strictEqual(group.ok, true);
+  store.setFilters({
+    recentOnly: true,
+    workingOnly: true,
+    query: "fip",
+    groupId: group.group.id,
+  });
   store.setPerfMode(true);
 
   assert.deepStrictEqual(visibleIds(), ["groove-salad"]);
   store.setPerfMode(false);
-  store.setFilters({ recentOnly: false });
+  store.setFilters({ recentOnly: false, workingOnly: false, query: "", groupId: null });
 });
 
 test("recent сохраняется в снимок и восстанавливается с валидацией", () => {

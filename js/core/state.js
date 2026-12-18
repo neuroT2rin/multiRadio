@@ -765,7 +765,10 @@
       return ordered;
     }
 
-    const groupId = state.filters.groupId;
+    // В производительном режиме скрытые фильтры (группа, «Только рабочие»,
+    // поиск, «Недавние») не действуют — остаётся обычный порядок, а
+    // getVisibleStations оставляет только избранные станции.
+    const groupId = state.ui.perfMode ? null : state.filters.groupId;
     if (groupId) {
       const group = getGroup(groupId);
       if (!group) return ordered;
@@ -799,8 +802,9 @@
     const group = groupId ? getGroup(groupId) : null;
 
     return getOrderedStations().filter(function (station) {
-      // Производительный режим оставляет только избранные станции.
-      if (state.ui.perfMode && !state.favorites.has(station.id)) return false;
+      // Производительный режим оставляет только избранные станции и
+      // игнорирует фильтры, чьи элементы управления скрыты в этом режиме.
+      if (state.ui.perfMode) return state.favorites.has(station.id);
       if (state.filters.favoritesOnly && !state.favorites.has(station.id)) return false;
       if (recentOnly && !recentIds.has(station.id)) return false;
       // «Недавние» вместе с выбранной группой показывают только её станции.
