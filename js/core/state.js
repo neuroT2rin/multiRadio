@@ -55,6 +55,8 @@
 
       eqGains: defaults.eqBands.map(function () { return 0; }),
       eqPreset: "flat",
+      /** Свои пресеты эквалайзера: [{ id, name, gains }]. */
+      eqCustomPresets: [],
 
       /** id → { sources:[{ok, reason}], checkedAt } */
       health: {},
@@ -130,6 +132,11 @@
   /* ------------------------------------------------------------------------
      Нормализация данных (используется при загрузке и импорте)
      ------------------------------------------------------------------------ */
+
+  function cleanEqPresetName(value) {
+    if (typeof value !== "string") return "";
+    return value.replace(/\s+/g, " ").trim().slice(0, config.limits.eqPresetNameLength);
+  }
 
   function cleanText(value, maxLength) {
     if (typeof value !== "string") return "";
@@ -488,8 +495,50 @@
       });
     }
 
-    if (payload.eq && typeof payload.eq.preset === "string" && defaults.eqPresets[payload.eq.preset]) {
-      preset = payload.eq.preset;
+    /* --- Свои пресеты эквалайзера --- */
+    const builtinEqIds = Object.keys(defaults.eqPresets);
+    const usedEqIds = new Set(builtinEqIds);
+    const usedEqNames = new Set();
+    builtinEqIds.forEach(function (key) {
+      usedEqNames.add(key.toLowerCase());
+      usedEqNames.add(String(defaults.eqPresets[key].label || "").toLowerCase());
+    });
+    const eqCustomPresets = [];
+    const rawEqPresets = payload.eq && Array.isArray(payload.eq.customPresets)
+      ? payload.eq.customPresets
+      : [];
+
+    rawEqPresets.forEach(function (raw) {
+      if (eqCustomPresets.length >= config.limits.eqCustomPresets) return;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+
+      const name = cleanEqPresetName(raw.name);
+      if (!name) return;
+      const lowerName = name.toLowerCase();
+      if (usedEqNames.has(lowerName)) return;
+      if (!Array.isArray(raw.gains)) return;
+
+      const presetGains = new Array(bandCount).fill(0).map(function (_, index) {
+        const numeric = Number(raw.gains[index]);
+        return Number.isFinite(numeric) ? utils.clamp(numeric, -20, 20) : 0;
+      });
+
+      const rawId = typeof raw.id === "string" ? raw.id : "";
+      const id = rawId && isValidId(rawId) && !usedEqIds.has(rawId)
+        ? rawId
+        : uniqueId("my-" + (utils.slugify(name) || "preset"), usedEqIds);
+      usedEqIds.add(id);
+      usedEqNames.add(lowerName);
+      eqCustomPresets.push({ id: id, name: name, gains: presetGains });
+    });
+
+    const requestedPreset = payload.eq && typeof payload.eq.preset === "string"
+      ? payload.eq.preset
+      : "";
+    if (requestedPreset && defaults.eqPresets[requestedPreset]) {
+      preset = requestedPreset;
+    } else if (requestedPreset && eqCustomPresets.some(function (item) { return item.id === requestedPreset; })) {
+      preset = requestedPreset;
     } else {
       preset = defaults.findPreset(gains) || "custom";
     }
@@ -537,6 +586,7 @@
     state.muted = Boolean(payload.muted);
     state.eqGains = gains;
     state.eqPreset = preset;
+    state.eqCustomPresets = eqCustomPresets;
     state.view = view;
     state.ui = {
       bgEnabled: ui.bgEnabled !== false,
@@ -625,7 +675,13 @@
         .map(function (entry) { return { id: entry.id, at: entry.at }; }),
       volume: state.volume,
       muted: state.muted,
-      eq: { gains: state.eqGains.slice(), preset: state.eqPreset },
+      eq: {
+        gains: state.eqGains.slice(),
+        preset: state.eqPreset,
+        customPresets: state.eqCustomPresets.map(function (preset) {
+          return { id: preset.id, name: preset.name, gains: preset.gains.slice() };
+        }),
+      },
       view: state.view,
       ui: {
         bgEnabled: state.ui.bgEnabled,
@@ -1617,8 +1673,12 @@
     return state.eqGains;
   }
 
+  function findCustomEqPreset(id) {
+    return state.eqCustomPresets.find(function (preset) { return preset.id === id; }) || null;
+  }
+
   function applyEqPreset(key) {
-    const preset = defaults.eqPresets[key];
+    const preset = defaults.eqPresets[key] || findCustomEqPreset(key);
     if (!preset) return false;
 
     state.eqGains = preset.gains.slice();
@@ -1643,6 +1703,79 @@
 
   function resetEq() {
     return applyEqPreset("flat");
+  }
+
+  /**
+   * Сохраняет текущие полосы как свой пресет. Одноимённый свой пресет
+   * обновляется (updated:true), имя встроенного пресета занято.
+   * Возвращает {ok, preset?, updated?, errors}.
+   */
+  function saveEqPreset(name) {
+    const errors = {};
+    const cleaned = cleanEqPresetName(name);
+
+    if (!cleaned) {
+      errors.name = "Введите название пресета";
+      return { ok: false, errors: errors };
+    }
+
+    const lower = cleaned.toLowerCase();
+    const builtin = Object.keys(defaults.eqPresets).some(function (key) {
+      const preset = defaults.eqPresets[key];
+      return key.toLowerCase() === lower ||
+        String(preset.label || "").toLowerCase() === lower;
+    });
+    if (builtin) {
+      errors.name = "Такое имя уже есть у встроенного пресета";
+      return { ok: false, errors: errors };
+    }
+
+    const existing = state.eqCustomPresets.find(function (preset) {
+      return preset.name.toLowerCase() === lower;
+    });
+    if (existing) {
+      state.eqCustomPresets = state.eqCustomPresets.map(function (preset) {
+        return preset.id === existing.id
+          ? { id: preset.id, name: preset.name, gains: state.eqGains.slice() }
+          : preset;
+      });
+      state.eqPreset = existing.id;
+      emit("eq");
+      save();
+      return { ok: true, preset: existing, updated: true, errors: {} };
+    }
+
+    if (state.eqCustomPresets.length >= config.limits.eqCustomPresets) {
+      errors.general = "Достигнут лимит своих пресетов (" +
+        config.limits.eqCustomPresets + ")";
+      return { ok: false, errors: errors };
+    }
+
+    const used = new Set(Object.keys(defaults.eqPresets));
+    state.eqCustomPresets.forEach(function (preset) { used.add(preset.id); });
+    const id = uniqueId("my-" + (utils.slugify(cleaned) || "preset"), used);
+    const preset = { id: id, name: cleaned, gains: state.eqGains.slice() };
+
+    state.eqCustomPresets = state.eqCustomPresets.concat([preset]);
+    state.eqPreset = id;
+    emit("eq");
+    save();
+    return { ok: true, preset: preset, updated: false, errors: {} };
+  }
+
+  /** Удаляет свой пресет; активным становится совпавший встроенный или custom. */
+  function removeEqPreset(id) {
+    if (!findCustomEqPreset(id)) return false;
+
+    state.eqCustomPresets = state.eqCustomPresets.filter(function (preset) {
+      return preset.id !== id;
+    });
+    if (state.eqPreset === id) {
+      state.eqPreset = defaults.findPreset(state.eqGains) || "custom";
+    }
+    emit("eq");
+    save();
+    return true;
   }
 
   /* ------------------------------------------------------------------------
@@ -2169,6 +2302,8 @@
     setEqGains: setEqGains,
     applyEqPreset: applyEqPreset,
     resetEq: resetEq,
+    saveEqPreset: saveEqPreset,
+    removeEqPreset: removeEqPreset,
 
     setHealth: setHealth,
     setHealthBatch: setHealthBatch,

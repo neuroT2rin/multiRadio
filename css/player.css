@@ -883,6 +883,71 @@ input[type="range"].range:focus-visible {
   margin-bottom: 12px;
 }
 
+.eq-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.eq-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.eq-save-row[hidden] {
+  display: none;
+}
+
+.eq-save-row .input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.eq-save-row .field__error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.eq-save-row .field__error:empty {
+  display: none;
+}
+
+.eq-preset-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.eq-preset--custom {
+  border-style: dashed;
+}
+
+.eq-preset__remove {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 0.78rem;
+  line-height: 1;
+  color: var(--text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: color 0.16s, background 0.16s;
+}
+
+.eq-preset__remove:hover,
+.eq-preset__remove:focus-visible {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
 .eq-presets {
   display: flex;
   flex-wrap: wrap;

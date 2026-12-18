@@ -14,31 +14,74 @@
   let presetsBar = null;
   let controls = null;
   let hint = null;
+  let saveRow = null;
+  let nameInput = null;
+  let saveError = null;
+  let saveButton = null;
   let sliders = [];
   let meters = [];
   let valueLabels = [];
   let presetButtons = [];
+  let presetsSignature = "";
 
-  function build() {
-    presetsBar.innerHTML = "";
+  function appendPresetButton(key, label, custom) {
+    const button = dom.el("button", {
+      class: "eq-preset" + (custom ? " eq-preset--custom" : ""),
+      type: "button",
+      "data-preset": key,
+      "aria-pressed": "false",
+      text: label,
+      title: custom ? "Мой пресет" : label,
+      onClick: function () {
+        store.applyEqPreset(key);
+      },
+    });
+    presetButtons.push(button);
+
+    if (!custom) {
+      presetsBar.appendChild(button);
+      return;
+    }
+
+    const remove = dom.el("button", {
+      class: "eq-preset__remove",
+      type: "button",
+      text: "×",
+      attrs: {
+        "aria-label": "Удалить пресет «" + label + "»",
+        title: "Удалить свой пресет",
+      },
+      onClick: function () {
+        if (store.removeEqPreset(key)) {
+          MR.toast.info("Пресет «" + label + "» удалён.");
+        }
+      },
+    });
+    presetsBar.appendChild(dom.el("span", { class: "eq-preset-wrap" }, button, remove));
+  }
+
+  function buildPresets() {
+    if (!presetsBar) return;
+    presetsBar.textContent = "";
     presetButtons = [];
 
     Object.keys(defaults.eqPresets).forEach(function (key) {
       const preset = defaults.eqPresets[key];
-      const button = dom.el("button", {
-        class: "eq-preset",
-        type: "button",
-        "data-preset": key,
-        "aria-pressed": "false",
-        text: preset.label,
-        onClick: function () {
-          store.applyEqPreset(key);
-        },
-      });
-      presetsBar.appendChild(button);
-      presetButtons.push(button);
+      appendPresetButton(key, preset.label, false);
     });
 
+    store.state.eqCustomPresets.forEach(function (preset) {
+      appendPresetButton(preset.id, preset.name, true);
+    });
+  }
+
+  function presetsKey() {
+    return store.state.eqCustomPresets.map(function (preset) {
+      return preset.id + ":" + preset.name;
+    }).join("|");
+  }
+
+  function buildControls() {
     controls.innerHTML = "";
     sliders = [];
     meters = [];
@@ -77,8 +120,56 @@
       meters.push(meterFill);
       valueLabels.push(value);
     });
+  }
 
+  function build() {
+    buildPresets();
+    presetsSignature = presetsKey();
+    buildControls();
     update();
+  }
+
+  function showSaveRow() {
+    if (!saveRow || !nameInput) return;
+    saveRow.hidden = false;
+    if (saveError) saveError.textContent = "";
+    nameInput.removeAttribute("aria-invalid");
+    nameInput.value = "";
+    nameInput.focus();
+  }
+
+  function hideSaveRow() {
+    if (!saveRow) return;
+    saveRow.hidden = true;
+    if (saveError) saveError.textContent = "";
+    if (nameInput) {
+      nameInput.value = "";
+      nameInput.removeAttribute("aria-invalid");
+    }
+  }
+
+  function confirmSavePreset() {
+    if (!nameInput) return;
+
+    const result = store.saveEqPreset(nameInput.value);
+    if (!result.ok) {
+      const errors = result.errors || {};
+      if (saveError) {
+        saveError.textContent = errors.name || errors.general || "Не удалось сохранить пресет.";
+      }
+      nameInput.setAttribute("aria-invalid", "true");
+      nameInput.focus();
+      return;
+    }
+
+    const name = result.preset ? result.preset.name : nameInput.value;
+    hideSaveRow();
+    MR.toast.success(
+      result.updated
+        ? "Пресет «" + name + "» обновлён."
+        : "Пресет «" + name + "» сохранён."
+    );
+    if (saveButton) saveButton.focus();
   }
 
   function update() {
@@ -92,6 +183,12 @@
       slider.setAttribute("aria-valuetext", gain + " дБ");
       if (valueLabels[index]) valueLabels[index].textContent = String(gain);
     });
+
+    const signature = presetsKey();
+    if (signature !== presetsSignature) {
+      presetsSignature = signature;
+      buildPresets();
+    }
 
     presetButtons.forEach(function (button) {
       button.setAttribute("aria-pressed", String(button.dataset.preset === store.state.eqPreset));
@@ -121,9 +218,42 @@
     presetsBar = dom.$("#eq-presets");
     controls = dom.$("#eq-controls");
     hint = dom.$("#eq-hint");
+    saveRow = dom.$("#eq-save-row");
+    nameInput = dom.$("#eq-preset-name");
+    saveError = dom.$("#eq-preset-error");
+    saveButton = dom.$("#eq-save-preset");
     if (!presetsBar || !controls) return;
 
-    MR.commands.register("eq:reset", function () { store.resetEq(); });
+    MR.commands.registerMany({
+      "eq:reset": function () {
+        store.resetEq();
+        hideSaveRow();
+      },
+      "eq:save-preset": showSaveRow,
+      "eq:save-preset-confirm": confirmSavePreset,
+      "eq:save-preset-cancel": function () {
+        hideSaveRow();
+        if (saveButton) saveButton.focus();
+      },
+    });
+
+    if (nameInput) {
+      nameInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          confirmSavePreset();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          hideSaveRow();
+          if (saveButton) saveButton.focus();
+        }
+      });
+      nameInput.addEventListener("input", function () {
+        if (saveError) saveError.textContent = "";
+        nameInput.removeAttribute("aria-invalid");
+      });
+    }
 
     store.on("eq", update);
     store.on("ui", update);

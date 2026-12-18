@@ -335,6 +335,71 @@ async function main() {
     sliders: document.querySelectorAll('.eq-band__slider').length,
     presets: document.querySelectorAll('#eq-presets .eq-preset').length,
   }))()`);
+
+  // Свои пресеты эквалайзера: сохранить, применить, ошибка имени, удалить.
+  results.eqCustom = await evaluate(`(async () => {
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    MR.store.state.eqCustomPresets.slice().forEach((preset) => MR.store.removeEqPreset(preset.id));
+    MR.store.applyEqPreset("flat");
+    MR.store.setEqGain(0, 7);
+    MR.store.setEqGain(5, -2);
+
+    document.querySelector("#eq-save-preset").click();
+    const row = document.querySelector("#eq-save-row");
+    const input = document.querySelector("#eq-preset-name");
+    const opened = !row.hidden && document.activeElement === input;
+    input.value = "Мой тест";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await wait(250);
+
+    const customButton = document.querySelector("#eq-presets .eq-preset--custom");
+    const afterSave = {
+      opened: opened,
+      rowHidden: row.hidden,
+      count: document.querySelectorAll("#eq-presets .eq-preset").length,
+      customButton: Boolean(customButton),
+      label: customButton ? customButton.textContent : "",
+      pressed: customButton ? customButton.getAttribute("aria-pressed") : null,
+      preset: MR.store.state.eqPreset,
+      customCount: MR.store.state.eqCustomPresets.length,
+    };
+
+    MR.store.applyEqPreset("flat");
+    if (customButton) customButton.click();
+    const reapplied = {
+      g0: MR.store.state.eqGains[0],
+      g5: MR.store.state.eqGains[5],
+      preset: MR.store.state.eqPreset,
+    };
+
+    document.querySelector("#eq-save-preset").click();
+    const nameInput = document.querySelector("#eq-preset-name");
+    nameInput.value = "Бас";
+    document.querySelector("#eq-preset-save").click();
+    await wait(50);
+    const errorText = document.querySelector("#eq-preset-error").textContent;
+    const stillOpen = !row.hidden;
+    document.querySelector("#eq-preset-cancel").click();
+
+    const remove = document.querySelector("#eq-presets .eq-preset__remove");
+    if (remove) remove.click();
+    await wait(200);
+    const removed = {
+      count: document.querySelectorAll("#eq-presets .eq-preset").length,
+      customCount: MR.store.state.eqCustomPresets.length,
+      customButton: Boolean(document.querySelector("#eq-presets .eq-preset--custom")),
+    };
+
+    MR.store.applyEqPreset("flat");
+    return {
+      afterSave: afterSave,
+      reapplied: reapplied,
+      errorText: errorText,
+      stillOpen: stillOpen,
+      canceled: row.hidden,
+      removed: removed,
+    };
+  })()`);
   await screenshot("equalizer.png");
   await evaluate(`document.querySelector('#tab-stations').click()`);
 

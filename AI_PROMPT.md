@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.26.0** · обновлено: 2026-12-18
+> Версия проекта: **2.27.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -59,7 +59,11 @@ MultiRadio — одностраничное интернет-радио **без
 - Случайная станция: пункт «Радио → 🎲 Случайная станция» (`playback:random`)
   включает случайную станцию из видимого списка (избранное в производительном
   режиме, фильтр группы/поиска), не повторяя текущую, если есть выбор.
-- 10-полосный эквалайзер (Web Audio `BiquadFilterNode`), 7 пресетов.
+- 10-полосный эквалайзер (Web Audio `BiquadFilterNode`), 7 встроенных пресетов
+  и свои пресеты: «Сохранить пресет» запоминает текущие полосы под именем,
+  одноимённый свой пресет обновляется, занятые имена встроенных отклоняются,
+  свой пресет удаляется крестиком. Свои пресеты хранятся в снимке
+  (`state.eqCustomPresets`) и переживают reload/экспорт.
 - Группы станций и избранное, поиск и фильтры. Фильтр «Только рабочие»
   показывает лишь станции, у которых есть живой источник, и обновляется
   прямо во время проверки.
@@ -202,6 +206,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
         audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
+        eq-presets.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
 ```
@@ -236,9 +241,9 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 
 | Файл | Отвечает за | Ключевые функции / экспорт |
 |---|---|---|
-| `js/config/app.js` | Версия, ключи хранилища, интервалы, лимиты (источники/битрейт), 4 раздела, 6 режимов фона, окно тайм-машины, уровни прозрачности, подписи статусов | `MR.config` (`views`, `visualizerModes`, `audio.maxSources`, `panelOpacities`, `autocheckKey`, `health.autocheckDebounceMs`), `MR.config.playbackLabels`, `panelOpacityLabels` |
+| `js/config/app.js` | Версия, ключи хранилища, интервалы, лимиты (источники/битрейт, недавние, свои EQ-пресеты, станции/группы/фоны), 4 раздела, 6 режимов фона, окно тайм-машины, уровни прозрачности, подписи статусов | `MR.config` (`views`, `visualizerModes`, `audio.maxSources`, `panelOpacities`, `autocheckKey`, `health.autocheckDebounceMs`, `limits.recent`, `limits.eqCustomPresets`, `limits.eqPresetNameLength`), `MR.config.playbackLabels`, `panelOpacityLabels` |
 | `js/config/stations.js` | 8 стартовых станций с источниками и битрейтами | `MR.defaults.stations` |
-| `js/config/equalizer.js` | 10 полос EQ, 7 пресетов | `MR.defaults.eqBands`, `eqPresets`, `findPreset(gains)` |
+| `js/config/equalizer.js` | 10 полос EQ, 7 встроенных пресетов; свои пресеты живут в `state.eqCustomPresets` | `MR.defaults.eqBands`, `eqPresets`, `findPreset(gains)` |
 | `js/config/search-providers.js` | Реестр 6 каталогов для поиска станций, страны/языки, резервный каталог | `MR.searchProviders` (`providers`, `countries`, `languages`, `fallbackStations`) |
 | `js/config/backgrounds.js` | Каталог 14 готовых фонов: путь к файлу на Wikimedia Commons, собранные адреса превью (`url` 3840, `thumb` 960, `tile` 500, `srcset` 960/1280/1920/3840), имя, палитра акцентов, credit | `MR.backgroundPresets` |
 | `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid` |
@@ -272,7 +277,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`) и окно «Горячие клавиши»; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `VOLUME_STEP` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
-| `js/ui/equalizer.js` | Ползунки, пресеты, индикаторы | `init`, `tick(analysis)`, `update` |
+| `js/ui/equalizer.js` | Ползунки, встроенные и свои пресеты (сохранение/обновление/удаление), индикаторы | `init`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Найти потоки» и «Ссылка» | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
 | `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS), экспорт M3U, reset | `init`, `open` |
@@ -325,7 +330,8 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
   volume: 0..1,
   muted: bool,
   eqGains: number[10],       // −20..+20 дБ
-  eqPreset: 'flat'|'bass'|'vocal'|'rock'|'jazz'|'electronic'|'night'|'custom',
+  eqPreset: id,               // ключ встроенного ('flat'|'bass'|…), id своего пресета ('my-…') или 'custom'
+  eqCustomPresets: [{ id, name, gains }], // свои пресеты, максимум config.limits.eqCustomPresets (20), имя до 24 символов
 
   health: { [stationId]: { sources: Probe[], checkedAt } },
   healthProgress: { running, done, total, stationsDone, stationsTotal, startedAt, finishedAt },
@@ -366,7 +372,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | Недавние | `markStationPlayed(id)` (вызывается из `setPlayback` при `status === 'playing'`), `clearRecent()` |
 | Группы | `addGroup({name, stationIds})`, `updateGroup(id, input)`, `deleteGroup(id)`, `createGroupSnapshot(id) → snapshot\|null`, `restoreGroup(snapshot) → {ok, group?, errors}`, `assignStationToGroup(stationId, groupId\|null)`, `removeStationFromGroup(stationId, groupId)`, `moveGroupStation(groupId, stationId, targetId\|null, place)`, `moveGroup(groupId, targetId\|null, place)`, `validateGroupInput(input, excludeId?)` |
 | Фильтры | `setFilters({favoritesOnly?, workingOnly?, recentOnly?, groupId?, query?})`, `clearFilters()` |
-| Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `applyEqPreset(key)`, `resetEq()` |
+| Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `applyEqPreset(key)`, `resetEq()`, `saveEqPreset(name) → {ok, preset?, updated?, errors}`, `removeEqPreset(id)` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
 | Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)` |
@@ -442,7 +448,7 @@ payload**. Обработчик обязан делать `payload = payload || 
   favorites: [id], groups: [{ id, name, stationIds }],
   backgrounds: [{ id, name, url, accent, accent2, accent3, ink }],
   recent: [{ id, at }],
-  volume, muted, eq: { gains: [10], preset }, view,
+  volume, muted, eq: { gains: [10], preset, customPresets: [{ id, name, gains }] }, view,
   ui: { bgEnabled, mode, miniMode, wallpaper, stationView, theme, compatMode,
         bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode }
 }
@@ -464,6 +470,20 @@ id), объединяет с текущей историей по `id`, сорт
 `playback.stationId = recent[0]?.id` (или `null`), `status: "idle"`, `url: ""`,
 `isPlaying: false` — последняя станция видна наготове, но звук не запускается.
 Нажатие ▶/`Space` вызывает `playStation` с `urlIndex: 0`.
+
+`eq.customPresets` при `hydrate`: имена нормализуются до
+`config.limits.eqPresetNameLength` (24), дубли имён и имена встроенных пресетов
+(ключи и подписи, без учёта регистра) пропускаются, невалидный/занятый `id`
+заменяется на `my-<slug>` с суффиксом, полосы приводятся к 10 числам −20…+20
+(нечисловые — 0), записей не больше `config.limits.eqCustomPresets` (20).
+`eq.preset` при загрузке может быть ключом встроенного пресета, `id` своего
+пресета или `"custom"`; неизвестный откатывается к совпадению полос или
+`"custom"`. `saveEqPreset(name)`: одноимённый свой пресет обновляется
+(`updated:true`), имя встроенного (`Бас`/`bass`/…), пустое имя и лимит дают
+`{ok:false, errors}`; `removeEqPreset(id)` снимает только свои пресеты, если
+удалён активный — `eqPreset` становится совпавшим встроенным или `"custom"`.
+В `mergeImport` пресеты не смешиваются: режим `merge` оставляет текущие
+настройки звука, `replace` берёт их из файла.
 
 Отдельный ключ автопроверки — `multiradio:autocheck:v1`:
 `{ v: 1, stations: { [id]: { sig, at } } }`, где `sig` — подпись источников
@@ -509,7 +529,7 @@ id), объединяет с текущей историей по `id`, сорт
 | `background:share` | `services/share.js` |
 | `search:open` | `ui/station-search.js` |
 | `playback:toggle`, `playback:stop`, `playback:next`, `playback:prev`, `playback:random`, `playback:mute`, `player:favorite` | `ui/player.js` |
-| `eq:reset` | `ui/equalizer.js` |
+| `eq:reset`, `eq:save-preset`, `eq:save-preset-confirm`, `eq:save-preset-cancel` | `ui/equalizer.js` |
 | `health:check` | `ui/info.js` |
 | `timer:start`, `timer:cancel` | `ui/sleep-timer.js` |
 | `search:voice` | `ui/voice-search.js` |
@@ -582,7 +602,8 @@ document.querySelector("#stations-list").appendChild(row);
           stations-search, voice-search-btn, voice-live, filter-working,
           filter-recent, filter-recent-clear, group-filter-chip, group-filter-name,
           stations-count, stations-list, stations-empty, favorites-list,
-          favorites-empty, eq-presets, eq-controls, eq-hint,
+          favorites-empty, eq-presets, eq-controls, eq-hint, eq-save-preset,
+          eq-save-row, eq-preset-name, eq-preset-save, eq-preset-cancel, eq-preset-error,
           recordings-count, recordings-list, recordings-empty, recordings-loading,
           recordings-fallback, recordings-clear
 Группы:   groups-list, groups-empty, groups-search, modal-group, group-form,
@@ -641,7 +662,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Карточки | `.card`, `.content-grid`, `.content-main`, `.content-side`, `.section-head`, `.section-title` |
 | Кнопки | `.btn`, `.btn-primary`, `.btn-outline`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.icon-btn`, `.icon-btn--sm` |
 | Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
-| EQ | `.eq-controls`, `.eq-band`, `.eq-band__slider`, `.eq-meter__fill`, `.eq-preset[aria-pressed]` |
+| EQ | `.eq-controls`, `.eq-band`, `.eq-band__slider`, `.eq-meter__fill`, `.eq-preset[aria-pressed]`, `.eq-head__actions`, `.eq-save-row`, `.eq-preset-wrap`, `.eq-preset--custom`, `.eq-preset__remove` |
 | Группы | `.group-card`, `.is-filtered`, `.is-expanded`, `.group-card__head/__toggle/__chev/__stations/__actions`, `.group-station`, `.groups-search`, `.groups-list.is-scrollable` |
 | Модалки | `.modal`, `.modal__backdrop/__panel/__header/__body/__footer` |
 | Формы | `.form`, `.form-grid`, `.field`, `.field--span2`, `.field__error`, `.input`, `.checklist`, `.check-item` |
@@ -980,7 +1001,7 @@ VPN точно определить нельзя — не обещать это�
 | Фолбэки, CORS, compat | `services/audio.js`, `state.js::getPlaybackSources` | `audio.js` (+ `ui/settings.js`, если настройка) | аудио-тест/локальный WAV |
 | Возврат сети после ошибки потока | `services/audio.js` (`onOnlineRetry`, `clearOnlineRetry`, `init`/`dispose`), `tests/audio.test.js` | `audio.js` | `tests/audio.test.js`, `online` при error, офлайн, стоп/пауза, dispose |
 | Зависший поток (watchdog) | `services/audio.js` (`startStallTimer`, `clearStallTimer`, `onWaiting`, `onPlaying`), `config/app.js` (`audio.stallTimeoutMs`) | те же | `tests/audio.test.js`, `waiting` → резерв, возврат `playing` отменяет |
-| Эквалайзер, пресеты, полосы | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq` | те же | 10 полос, пресет, метры |
+| Эквалайзер, пресеты, полосы | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq`, `state.js` (`saveEqPreset`, `removeEqPreset`, `applyEqPreset`) | те же + `index.html` (`#eq-save-row`), `player.css` | 10 полос, пресет, свои пресеты (`eq-presets.test.js`, `browser-smoke` `eqCustom`), метры |
 | Визуализатор, режимы, canvas | `visualizer/*`, `analyser.js` | те же + `visualizer.css` | скриншот, `level>0`, нет ошибок, 6 режимов |
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layout.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
 | Таймер сна | `ui/sleep-timer.js`, меню в шапке, `services/audio.js` (`fadeOut`/`cancelFade`) | `sleep-timer.js`, `index.html`, `audio.js`, `main.js` | `tests/sleep-timer.test.js`, `tests/audio.test.js`, запуск/отмена, затухание 12 с, `Затухание…` |
@@ -1220,6 +1241,15 @@ VPN точно определить нельзя — не обещать это�
   (`500 + 10 * глубина`), `close()` снимает его. `body.modal-open` снимается
   только при закрытии последней модалки, а `Esc`/`Tab` обрабатывает только
   верхняя — иначе редактор группы закрывался бы вместе с окном поиска.
+- **Свои пресеты эквалайзера** (`state.eqCustomPresets`): массив `{id,name,gains}`
+  в снимке, встроенные пресеты остаются в `defaults.eqPresets`. Имена своих
+  пресетов нормализуются (`cleanEqPresetName`: пробелы сворачиваются, до 24),
+  не могут совпадать с ключами/подписями встроенных; одноимённый свой
+  обновляется. `id` — `my-<slug>` через `uniqueId`; `eqPreset` может быть
+  ключом встроенного, id своего или `"custom"`. UI перестраивает ряд пресетов
+  только при смене подписи (`presetsKey`), не на каждом движении ползунка;
+  ошибки сохранения — в `#eq-preset-error`, Enter/blur строки сохраняют,
+  Esc/«Отмена» закрывают.
 - **Порядок списков** (`getVisibleStations`) строится по группам, а не по
   порядку ввода. Не сортируй `state.stations` и не полагайся на него в UI:
   порядок задают `group.stationIds` и порядок `state.groups`.
@@ -1398,6 +1428,7 @@ node tests/audio.test.js                # 6 passed
 node tests/sleep-timer.test.js          # 4 passed
 node tests/playlist.test.js             # 9 passed
 node tests/undo.test.js                 # 4 passed
+node tests/eq-presets.test.js           # 4 passed
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -1409,7 +1440,8 @@ chrome --headless=new --no-sandbox --disable-gpu \
 node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/screenshots
 ```
 Проверяет: загрузку, меню, группу, фильтр, валидацию/добавление станции
-с источниками и битрейтами, EQ, фон (переключатель в меню «Вид»), три режима
+с источниками и битрейтами, EQ (включая свои пресеты: сохранить, применить,
+ошибка имени встроенного пресета, удалить), фон (переключатель в меню «Вид»), три режима
 визуализации потока (переключение + отрисовка), шесть фоновых режимов
 (отрисовка каждого, включая «Голос» и кохлеарную «Спираль»), режим
 визуализации туда/обратно, настройки (включая автопроверку и буфер),

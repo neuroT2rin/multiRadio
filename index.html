@@ -401,7 +401,17 @@
                 <h2 class="section-title">10-полосный эквалайзер</h2>
                 <p class="section-subtitle">Настройте звучание или выберите готовый пресет.</p>
               </div>
-              <button class="btn btn-outline btn-sm" type="button" data-command="eq:reset">Сбросить полосы</button>
+              <div class="eq-head__actions">
+                <button class="btn btn-outline btn-sm" type="button" id="eq-save-preset" data-command="eq:save-preset">💾 Сохранить пресет</button>
+                <button class="btn btn-outline btn-sm" type="button" data-command="eq:reset">Сбросить полосы</button>
+              </div>
+            </div>
+            <div class="eq-save-row" id="eq-save-row" hidden>
+              <label class="sr-only" for="eq-preset-name">Название пресета</label>
+              <input class="input input--compact" id="eq-preset-name" type="text" maxlength="24" placeholder="Название пресета" autocomplete="off" />
+              <button class="btn btn-primary btn-sm" type="button" id="eq-preset-save" data-command="eq:save-preset-confirm">Сохранить</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="eq-preset-cancel" data-command="eq:save-preset-cancel">Отмена</button>
+              <p class="field__error" id="eq-preset-error" role="alert"></p>
             </div>
             <div class="eq-presets" id="eq-presets" role="group" aria-label="Пресеты эквалайзера"></div>
             <div class="eq-controls" id="eq-controls"></div>
@@ -815,7 +825,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">2.26.0</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">2.27.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
