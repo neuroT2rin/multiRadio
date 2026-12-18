@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.28.0** · обновлено: 2026-12-18
+> Версия проекта: **2.29.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -103,7 +103,8 @@ MultiRadio — одностраничное интернет-радио **без
 - У кнопки LIVE — бейдж отставания от эфира (`−5 с`), пока слушается буфер.
 - Архив записей эфира в IndexedDB и вкладка «Записи» (прослушивание с перемоткой,
   кнопка скорости `0.75×/1×/1.25×/1.5×/2×`, скачивание, переименование, удаление).
-- Передача станции/группы ссылкой `#share=…` и генерация ссылки из формы.
+- Передача станции/группы ссылкой `#share=…` и генерация ссылки из формы,
+  а также кнопкой 🔗 в строке списка станций (`station:share`).
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
 - Системные медиаклавиши (Media Session API): экран блокировки и уведомление ОС
   показывают станцию, а кнопки play/pause/stop/next/prev управляют плеером;
@@ -272,7 +273,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки | `init`, `closeAll` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки, `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space` | `init`, `render` |
-| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы | `init`, `render` |
+| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`) | `init`, `render` |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура, drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
@@ -530,7 +531,7 @@ id), объединяет с текущей историей по `id`, сорт
 | `station:add` | `ui/station-form.js` |
 | `station:edit`, `station:play`, `station:favorite`, `filter:working`, `filter:recent`, `recent:clear`, `stations:view` | `ui/stations.js` |
 | `station:repair` | `ui/station-repair.js` (кнопка `#st-repair` в форме станции) |
-| `station:share` | `ui/station-form.js` (через `MR.share`) |
+| `station:share` | `services/share.js` (кнопка в форме станции и 🔗 в строке списка) |
 | `group:create`, `group:edit`, `group:delete`, `group:filter`, `group:clear-filter`, `group:remove-station`, `group:toggle` | `ui/groups.js` |
 | `group:share` | `ui/groups.js` (через `MR.share`) |
 | `background:select`, `background:clear`, `background:add-url`, `background:remove` | `ui/settings.js` |

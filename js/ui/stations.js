@@ -176,13 +176,23 @@
       title: "Редактировать",
     }, "✎");
 
+    const shareButton = dom.el("button", {
+      class: "icon-btn icon-btn--sm share-btn",
+      type: "button",
+      "data-command": "station:share",
+      "data-station-id": station.id,
+      "aria-label": "Поделиться станцией " + station.name,
+      title: "Ссылка на станцию",
+    }, "🔗");
+
     const row = dom.el("li", {
       class: "station-row" + (isActive ? " is-active" : ""),
       "data-station-id": station.id,
     }, main, dom.el("div", { class: "station-row__actions" },
       healthDot,
       favoriteButton,
-      editButton
+      editButton,
+      shareButton
     ));
 
     return row;
