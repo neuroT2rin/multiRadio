@@ -345,7 +345,7 @@
     if (!wasEditing) {
       // Новая станция должна быть видна, даже если включён фильтр.
       store.setView("stations");
-      store.setFilters({ favoritesOnly: false, workingOnly: false, groupId: null, query: "" });
+      store.setFilters({ favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" });
       highlightCreatedStation(station.id);
       return;
     }
@@ -367,10 +367,8 @@
 
     const stationId = editingId;
 
-    // Сначала закрываем форму, затем спрашиваем подтверждение.
-    MR.modal.close(modal);
-    editingId = null;
-
+    // Спрашиваем подтверждение, не закрывая форму: при «Оставить»
+    // несохранённые правки и контекст редактирования остаются на месте.
     const confirmed = await MR.modal.confirm({
       title: "Удалить станцию?",
       message: "Станция «" + station.name + "» будет удалена из списка, избранного и групп.",
@@ -380,6 +378,9 @@
     });
 
     if (!confirmed) return;
+
+    MR.modal.close(modal);
+    editingId = null;
 
     const snapshot = typeof store.createStationSnapshot === "function"
       ? store.createStationSnapshot(stationId)

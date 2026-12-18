@@ -185,6 +185,29 @@ test("на паузе таймер останавливает радио сра�
   assert.ok(hasNotice(/воспроизведение остановлено/));
 });
 
+test("ручная остановка плеера снимает таймер без ложного уведомления", () => {
+  reset({ status: "playing", stationId: "fip", isPlaying: true });
+  sleepTimer.start(5);
+  assert.ok(sleepTimer.remainingMs > 0);
+
+  store.setPlayback({ status: "idle", isPlaying: false });
+  assert.strictEqual(sleepTimer.remainingMs, 0, "отсчёт снят");
+  assert.strictEqual(tick, null, "интервал остановлен");
+  assert.strictEqual(hasNotice(/остановлено/), false, "без ложного тоста");
+  assert.strictEqual(calls.includes("stop"), false);
+});
+
+test("если радио уже не играет, истечение таймера не шлёт уведомление", () => {
+  reset({ status: "idle", stationId: "fip", isPlaying: false });
+  sleepTimer.start(1);
+  clock += 60000;
+  tick();
+
+  assert.strictEqual(calls.includes("stop"), false);
+  assert.strictEqual(hasNotice(/остановлено/), false);
+  assert.strictEqual(sleepTimer.remainingMs, 0);
+});
+
 /* Возвращаем среду и снимаем таймеры. */
 sleepTimer.dispose();
 store.saveNow();

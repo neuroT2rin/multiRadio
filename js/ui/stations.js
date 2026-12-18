@@ -431,7 +431,9 @@
         const stationId = payload && payload.dataset ? payload.dataset.stationId : "";
         if (!stationId) return;
         const playback = store.state.playback;
-        if (playback.stationId === stationId && playback.isPlaying) {
+        // Текущая станция (играет, на паузе, подключается или зависла) —
+        // это переключатель play/pause, как кнопка ▶ в плеере и подпись строки.
+        if (playback.stationId === stationId) {
           MR.audio.toggle();
         } else {
           MR.audio.playStation(stationId);

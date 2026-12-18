@@ -166,7 +166,7 @@
       danger: true,
     });
 
-    if (!confirmed) return;
+    if (!confirmed) return false;
 
     const snapshot = typeof store.createGroupSnapshot === "function"
       ? store.createGroupSnapshot(group.id)
@@ -193,7 +193,9 @@
       } else {
         MR.toast.success("Группа «" + group.name + "» удалена.");
       }
+      return true;
     }
+    return false;
   }
 
   /* ------------------------------------------------------------------------
@@ -477,10 +479,13 @@
     form.addEventListener("submit", handleSubmit);
 
     if (deleteButton) {
-      deleteButton.addEventListener("click", function () {
+      deleteButton.addEventListener("click", async function () {
         const group = editingId ? store.getGroup(editingId) : null;
-        closeEditor();
-        if (group) confirmDelete(group);
+        if (!group) return;
+        // Редактор закрываем только после подтверждения: при «Оставить»
+        // введённые изменения и контекст группы не теряются.
+        const deleted = await confirmDelete(group);
+        if (deleted && editingId === group.id) closeEditor();
       });
     }
 

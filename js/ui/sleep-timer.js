@@ -17,6 +17,7 @@
   let endAt = 0;
   let timerId = null;
   let fading = false;
+  let offPlayback = null;
 
   function formatLeft(ms) {
     const total = Math.max(0, Math.ceil(ms / 1000));
@@ -63,9 +64,12 @@
 
   function stopAndNotify() {
     const playback = store.state.playback;
-    if (playback.isPlaying || playback.stationId) {
-      MR.audio.stop();
+    const hadAudio = playback.isPlaying || playback.status === "paused";
+    if (!hadAudio) {
+      render();
+      return;
     }
+    MR.audio.stop();
     store.emit("notice", {
       level: "success",
       message: "Таймер сна: воспроизведение остановлено.",
@@ -94,13 +98,41 @@
       return;
     }
 
+    // На паузе — остановить и сообщить; если радио уже не играет (idle/error),
+    // просто снимаем таймер без ложного уведомления.
     stopAndNotify();
+  }
+
+  /**
+   * Плеер остановлен вручную или состояние сброшено (idle): таймеру больше
+   * нечего останавливать — снимаем отсчёт и возможное затухание.
+   */
+  function onPlaybackChange(payload) {
+    const current = payload || store.state.playback;
+    if (current.status !== "idle" || current.isPlaying) return;
+
+    if (fading) {
+      if (typeof MR.audio.cancelFade === "function") MR.audio.cancelFade();
+      fading = false;
+    }
+    if (endAt) {
+      clear();
+    } else {
+      render();
+    }
+  }
+
+  function ensureSubscribed() {
+    if (!offPlayback && store && typeof store.on === "function") {
+      offPlayback = store.on("playback", onPlaybackChange);
+    }
   }
 
   function start(minutes) {
     const value = Number(minutes);
     if (!Number.isFinite(value) || value <= 0) return;
 
+    ensureSubscribed();
     if (fading) {
       if (typeof MR.audio.cancelFade === "function") MR.audio.cancelFade();
       fading = false;
@@ -134,6 +166,7 @@
   function init() {
     button = dom.$("#sleep-timer");
     label = dom.$("#sleep-timer-label");
+    ensureSubscribed();
     if (!button) return;
 
     MR.commands.registerMany({
@@ -148,6 +181,10 @@
   }
 
   function dispose() {
+    if (offPlayback) {
+      offPlayback();
+      offPlayback = null;
+    }
     if (timerId) clearInterval(timerId);
     timerId = null;
     endAt = 0;
