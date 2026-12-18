@@ -3,6 +3,7 @@
  * Запуск: node tests/media-session.test.js
  *
  * Проверяется: метаданные текущей станции, состояние воспроизведения,
+ * повтор попытки после разового сбоя записи метаданных,
  * обработчики системных кнопок и корректное отключение без поддержки API.
  */
 "use strict";
@@ -161,6 +162,44 @@ test("смена станции обновляет метаданные", () => 
   const dfm = store.findStation("dfm");
   store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });
   assert.strictEqual(session.metadata.title, dfm.name);
+});
+
+test("разовый сбой метаданных повторяется до смены станции", () => {
+  // Сбрасываем lastKey через init на паузе fip:
+  // следующее playing станет для сервиса новым ключом.
+  store.setPlayback({ status: "paused", stationId: "fip", isPlaying: false });
+  service.init();
+
+  // Первая попытка задания metadata кидает исключение.
+  const savedDescriptor = Object.getOwnPropertyDescriptor(session, "metadata");
+  let metadataAttempts = 0;
+  Object.defineProperty(session, "metadata", {
+    configurable: true,
+    get: function () { return this._metadata || null; },
+    set: function (value) {
+      metadataAttempts += 1;
+      if (metadataAttempts === 1) throw new Error("metadata write failed");
+      this._metadata = value;
+    },
+  });
+
+  // Первая попытка: metadata кидает, станция остаётся «не показанной».
+  store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+  assert.strictEqual(metadataAttempts, 1);
+  assert.strictEqual(session.metadata, null);
+
+  // Тот же sync() без смены станции: ключ тот же, но metadata ещё не
+  // записана успешно — попытка повторяется и теперь проходит.
+  store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+  assert.strictEqual(metadataAttempts, 2);
+  assert.strictEqual(session.metadata.title, store.findStation("fip").name);
+
+  // Без смены станции и без событий sync() больше не пытается писать.
+  service.sync();
+  assert.strictEqual(metadataAttempts, 2);
+
+  // Восстанавливаем обычное поле metadata для последующих тестов.
+  Object.defineProperty(session, "metadata", savedDescriptor);
 });
 
 test("системные кнопки вызывают движок в нужном состоянии", () => {

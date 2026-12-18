@@ -133,7 +133,11 @@
     const state = playbackState();
     const key = buildKey(station, state);
     if (key === lastKey) return;
-    lastKey = key;
+
+    // Флаг успеха записи metadata: при сбое ключ не запоминается, поэтому
+    // та же станция повторит попытку при следующем sync(). Повтор инициируется
+    // только событиями playback/stations — собственного таймера у сервиса нет.
+    let metadataOk = true;
 
     try {
       if (station && typeof global.MediaMetadata === "function") {
@@ -147,8 +151,12 @@
         session.metadata = null;
       }
     } catch (error) {
-      /* метаданные не обязательны для работы радио */
+      metadataOk = false; /* метаданные не обязательны для работы радио */
     }
+
+    // lastKey обновляется только после успешной записи metadata —
+    // разовый сбой не считается «станция уже показана».
+    if (metadataOk) lastKey = key;
 
     try {
       session.playbackState = state;
