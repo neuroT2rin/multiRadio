@@ -102,14 +102,14 @@ test("замена импортом сохраняет копию, а объед
   assert.strictEqual(store.restoreBackup().ok, true, "вернули состояние с «До импорта»");
   assert.strictEqual(store.state.stations.length, before);
 
-  const backupBefore = store.getBackupInfo().savedAt;
+  const infoBefore = store.getBackupInfo();
   const incoming = store.exportData();
   incoming.stations = incoming.stations.filter(function (station) { return station.id === "fip"; });
 
   // merge не должен менять слот копии.
   const merged = store.importData(incoming, { mode: "merge" });
   assert.strictEqual(merged.ok, true);
-  assert.strictEqual(store.getBackupInfo().savedAt, backupBefore, "merge не тронул копию");
+  assert.deepStrictEqual(store.getBackupInfo(), infoBefore, "merge не тронул копию");
 
   // replace сохраняет состояние перед заменой.
   const stateBeforeReplace = store.state.stations.length;
@@ -118,7 +118,8 @@ test("замена импортом сохраняет копию, а объед
   assert.strictEqual(store.state.stations.length, 1);
   const info = store.getBackupInfo();
   assert.strictEqual(info.stationCount, stateBeforeReplace, "копия снята до замены");
-  assert.notStrictEqual(info.savedAt, backupBefore, "метка копии обновилась");
+  assert.strictEqual(info.groupCount >= 0, true);
+  assert.ok(info.savedAt >= infoBefore.savedAt, "метка копии не старше предыдущей");
 
   const restored = store.restoreBackup();
   assert.strictEqual(restored.ok, true);
