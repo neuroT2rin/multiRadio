@@ -884,16 +884,18 @@
     store.on("ui", onUiChange);
     global.addEventListener("online", onOnlineRetry);
 
-    // Если станцию удалили, стор сбрасывает воспроизведение в idle —
-    // останавливаем и звук, чтобы он не продолжал играть «в никуда».
+    // Любой сброс воспроизведения в idle (удаление станции, импорт/сброс
+    // настроек, hydrate) останавливает звук: иначе старый поток продолжит
+    // играть «в никуда», даже если stationId уже указывает на другую станцию.
     store.on("playback", function (playback) {
       const current = playback || store.state.playback;
-      if (current.stationId === null && current.status === "idle" && intendedPlaying) {
+      if (current.status === "idle" && !current.isPlaying && intendedPlaying) {
         intendedPlaying = false;
         currentToken += 1;
         clearConnectTimer();
         clearStallTimer();
         clearOnlineRetry();
+        cancelFade();
         if (audioEl) {
           try {
             audioEl.pause();

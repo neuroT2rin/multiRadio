@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.22.0** · обновлено: 2026-12-18
+> Версия проекта: **2.22.1** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -736,6 +736,12 @@ document.querySelector("#stations-list").appendChild(row);
   `ui.compatMode`: прямой звук без анализа, EQ/спектр отключаются.
   Повтор с первого URL; если и там ошибка — `playback.status='error'`.
 - В compat-режиме громкость применяется к `audioEl.volume`, в обычном — к GainNode.
+- **Сброс в `idle`** (удаление станции, `hydrate`, импорт/сброс настроек)
+  останавливает звук при `intendedPlaying` независимо от `stationId`:
+  слушатель `playback` проверяет `status === "idle" && !isPlaying`. После
+  появления `recent` плеер может законно иметь `stationId` последней станции
+  при `idle` (после hydrate), поэтому не сужай условие до `stationId === null` —
+  иначе старый поток продолжит играть поверх нового состояния.
 - `state.playback.sourceLabel` — «320 kbps · лучший источник» / «128 kbps · резерв N из M».
 - `toggle()`: играет → pause; пауза с загруженным src → resume;
   ошибка → повтор с `urlIndex=0`. Если после загрузки `stationId` уже выбран
@@ -1356,7 +1362,7 @@ node tests/stats.test.js                # 3 passed
 node tests/media-session.test.js        # 6 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
-node tests/audio.test.js                # 4 passed
+node tests/audio.test.js                # 5 passed
 node tests/sleep-timer.test.js          # 4 passed
 node tests/playlist.test.js             # 9 passed
 ```

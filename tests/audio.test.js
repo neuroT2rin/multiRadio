@@ -67,7 +67,9 @@ class FakeAudio {
     return Promise.resolve();
   }
 
-  pause() {}
+  pause() {
+    this.pauseCount = (this.pauseCount || 0) + 1;
+  }
   load() {}
 
   removeAttribute(name) {
@@ -278,6 +280,28 @@ async function test(name, fn) {
     assert.deepStrictEqual(cancelledByPause, [false]);
     assert.strictEqual(store.state.playback.status, "paused");
     assert.ok(Math.abs(lastAudio().volume - 0.8) < 0.01, "громкость вернулась после паузы");
+  });
+
+  await test("сброс playback в idle с другим stationId (hydrate/импорт) останавливает звук", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const station = addTestStation();
+
+    MR.audio.playStation(station.id);
+    const audio = lastAudio();
+    audio.emit("playing");
+    assert.strictEqual(store.state.playback.status, "playing");
+    const pausesBefore = audio.pauseCount || 0;
+
+    // Импорт/сброс с recent оставляет stationId последней станции, но статус idle.
+    store.setPlayback({
+      status: "idle", stationId: "fip", urlIndex: 0, url: "",
+      bitrate: null, sourceLabel: "", isPlaying: false, error: null,
+    });
+
+    assert.ok((audio.pauseCount || 0) > pausesBefore, "звук остановлен");
+    assert.strictEqual(audio.src, "", "src снят");
+    assert.strictEqual(store.state.playback.stationId, "fip");
   });
 
   await test("dispose снимает слушатель online и отменяет отложенный повтор", async () => {
