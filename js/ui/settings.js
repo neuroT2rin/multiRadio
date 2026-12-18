@@ -424,18 +424,26 @@
     MR.modal.open(modal);
   }
 
-  function downloadJson(data) {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  function downloadFile(text, filename, type) {
+    const blob = new Blob([text], { type: type });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     const date = new Date().toISOString().slice(0, 10);
 
     link.href = url;
-    link.download = "multiradio-settings-" + date + ".json";
+    link.download = filename.replace("{date}", date);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function downloadJson(data) {
+    downloadFile(
+      JSON.stringify(data, null, 2),
+      "multiradio-settings-{date}.json",
+      "application/json"
+    );
   }
 
   function exportSettings() {
@@ -444,6 +452,28 @@
     downloadJson(data);
     renderStorage();
     MR.toast.success("Настройки экспортированы в JSON-файл.");
+  }
+
+  function exportPlaylist() {
+    if (!MR.playlist) return;
+
+    const stations = store.state.stations.filter(function (station) {
+      return store.getPlaybackSources(station).length > 0;
+    });
+    if (!stations.length) {
+      MR.toast.info("Нет станций с источниками для экспорта.");
+      return;
+    }
+
+    downloadFile(
+      MR.playlist.toM3u(stations),
+      "multiradio-playlist-{date}.m3u",
+      "audio/x-mpegurl;charset=utf-8"
+    );
+    MR.toast.success(
+      "Плейлист M3U экспортирован: " + stations.length + " " +
+      utils.pluralRu(stations.length, "station") + "."
+    );
   }
 
   function askImportMode(preview) {
@@ -676,6 +706,7 @@
     MR.commands.registerMany({
       "settings:open": open,
       "settings:export": exportSettings,
+      "playlist:export": exportPlaylist,
       "settings:import": function () {
         if (fileInput) fileInput.click();
       },

@@ -203,6 +203,19 @@ async function main() {
     return { open: open, closed: modal.hidden };
   })()`);
 
+  // Экспорт M3U: кнопки в меню и настройках, команда и содержимое списка.
+  results.exportM3u = await evaluate(`(() => {
+    const text = MR.playlist.toM3u(MR.store.state.stations);
+    return {
+      buttons: document.querySelectorAll('[data-command="playlist:export"]').length,
+      menu: Boolean(document.querySelector('.nav-item[data-command="playlist:export"]')),
+      registered: MR.commands.has("playlist:export"),
+      header: text.startsWith("#EXTM3U\\n"),
+      entries: (text.match(/#EXTINF/g) || []).length,
+      stations: MR.store.state.stations.length,
+    };
+  })()`);
+
   await evaluate(`MR.store.resetAll(); MR.store.saveNow();`);
 
   results.consoleErrors = consoleErrors;
@@ -230,6 +243,12 @@ async function main() {
     /http\(s\)/.test(results.invalid.toast) &&
     results.jsonStillWorks.open === true &&
     results.jsonStillWorks.closed === true &&
+    results.exportM3u.buttons >= 2 &&
+    results.exportM3u.menu === true &&
+    results.exportM3u.registered === true &&
+    results.exportM3u.header === true &&
+    results.exportM3u.entries === results.exportM3u.stations &&
+    results.exportM3u.stations === 11 &&
     consoleErrors.length === 0 &&
     exceptions.length === 0;
 

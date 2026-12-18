@@ -254,10 +254,33 @@
     };
   }
 
+  /**
+   * Собирает M3U из станций: одна запись на станцию — лучший по битрейту
+   * источник (`store.getPlaybackSources(station)[0]`). Имена с переводами
+   * строк сворачиваются в пробелы; запятые в названии допустимы (заголовок
+   * EXTINF — всё после первой запятой).
+   */
+  function toM3u(stations) {
+    const lines = ["#EXTM3U"];
+
+    (Array.isArray(stations) ? stations : []).forEach(function (station) {
+      if (!station) return;
+      const sources = store.getPlaybackSources(station);
+      if (!sources.length) return;
+
+      const name = cleanName(station.name) || fallbackName(sources[0].url);
+      lines.push("#EXTINF:-1," + name);
+      lines.push(sources[0].url);
+    });
+
+    return lines.join("\n") + "\n";
+  }
+
   MR.playlist = {
     parse: parse,
     importEntries: importEntries,
     importText: importText,
+    toM3u: toM3u,
     fallbackName: fallbackName,
   };
 })(window);

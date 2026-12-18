@@ -220,6 +220,9 @@
             <button class="nav-item" type="button" data-command="settings:import">
               <span class="nav-item__ico" aria-hidden="true">📥</span> Импорт настроек
             </button>
+            <button class="nav-item" type="button" data-command="playlist:export">
+              <span class="nav-item__ico" aria-hidden="true">🎵</span> Экспорт плейлиста M3U
+            </button>
             <div class="nav-divider"></div>
             <button class="nav-item nav-item--danger" type="button" data-command="settings:reset">
               <span class="nav-item__ico" aria-hidden="true">↺</span> Сброс к умолчаниям
@@ -794,6 +797,7 @@
           <div class="settings-actions">
             <button class="btn btn-outline" type="button" data-command="settings:export">📤 Экспорт</button>
             <button class="btn btn-outline" type="button" data-command="settings:import">📥 Импорт</button>
+            <button class="btn btn-outline" type="button" data-command="playlist:export">🎵 Экспорт M3U</button>
             <button class="btn btn-outline" type="button" data-command="settings:restore-stations">↺ Вернуть стандартные станции</button>
             <button class="btn btn-danger btn-ghost" type="button" data-command="settings:reset">Сбросить всё</button>
           </div>
@@ -804,7 +808,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">2.20.0</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">2.21.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>

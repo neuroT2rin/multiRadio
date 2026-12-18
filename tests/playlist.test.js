@@ -207,6 +207,38 @@ test("fallbackName берёт домен и не падает на мусоре"
   assert.ok(playlist.fallbackName("not a url").length > 0);
 });
 
+test("toM3u выбирает лучший источник и переживает обратный разбор", () => {
+  const text = playlist.toM3u([
+    {
+      name: "My, Station\nLive",
+      sources: [
+        { url: "https://example.com/low.mp3", bitrate: 64 },
+        { url: "https://example.com/high.mp3", bitrate: 256 },
+      ],
+    },
+    { name: "Without sources", sources: [] },
+  ]);
+
+  const lines = text.trim().split("\n");
+  assert.deepStrictEqual(lines, [
+    "#EXTM3U",
+    "#EXTINF:-1,My, Station Live",
+    "https://example.com/high.mp3",
+  ]);
+
+  const parsed = playlist.parse(text, "export.m3u");
+  assert.strictEqual(parsed.ok, true);
+  assert.deepStrictEqual(parsed.entries, [
+    { name: "My, Station Live", url: "https://example.com/high.mp3" },
+  ]);
+
+  const fip = store.findStation("fip");
+  const fipParsed = playlist.parse(playlist.toM3u([fip]), "fip.m3u");
+  assert.strictEqual(fipParsed.ok, true);
+  assert.strictEqual(fipParsed.entries[0].name, fip.name);
+  assert.strictEqual(fipParsed.entries[0].url, store.getPlaybackSources(fip)[0].url);
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));
