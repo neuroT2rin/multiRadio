@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.33.0** · обновлено: 2026-12-18
+> Версия проекта: **2.34.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -104,6 +104,11 @@ MultiRadio — одностраничное интернет-радио **без
   (`createBackup`), а кнопка «↩ Восстановить резервную копию»
   (`settings:restore-backup` → `restoreBackup`) возвращает их одной заменой
   без перезаписи самой копии (`skipBackup`). `merge`-импорт копию не меняет.
+- Предпросмотр импорта: `previewImport(data)` ничего не меняет и считает новые
+  станции, совпадения по имени/потоку (включая совпадения внутри файла), битые
+  записи, превышение лимита, новые/сливаемые группы и избранное/недавние/свои
+  пресеты/фоны; модалка импорта показывает разбивку и предупреждает, что
+  «Заменить» сохраняет резервную копию.
 - Поиск станций по каталогам (Radio Browser, SomaFM, Radio Paradise, Radio France,
   Radio Record, HostingRadio) с добавлением найденного в свою коллекцию или в группу;
   кнопка ▶ в карточке результата слушает поток до добавления (один `Audio` на
@@ -220,7 +225,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
         audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
-        recorder.test.js · backup.test.js
+        recorder.test.js · backup.test.js · import-preview.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
 ```
@@ -392,7 +397,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
 | Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)` |
-| Данные | `exportData() → v2-объект`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts\|error}`, `resetAll()`, `restoreDefaultStations()`, `createBackup() → {ok, savedAt, stationCount}`, `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null`, `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
+| Данные | `exportData() → v2-объект`, `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts\|error}`, `resetAll()`, `restoreDefaultStations()`, `createBackup() → {ok, savedAt, stationCount}`, `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null`, `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
 ### 5.3 Входные данные
 
@@ -1526,6 +1531,7 @@ node tests/sleep-timer.test.js          # 6 passed
 node tests/playlist.test.js             # 9 passed
 node tests/undo.test.js                 # 4 passed
 node tests/backup.test.js               # 4 passed — копия перед сбросом/заменой/стандартными
+node tests/import-preview.test.js       # 4 passed — предпросмотр импорта без изменений
 node tests/eq-presets.test.js           # 4 passed
 node tests/storage.test.js              # 4 passed — квота/память и status()
 ```

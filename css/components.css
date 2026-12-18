@@ -938,6 +938,7 @@ body.modal-open {
   background: var(--danger-soft);
   border-left: 3px solid var(--danger);
   border-radius: 10px;
+  white-space: pre-line;
 }
 
 .toast-region {

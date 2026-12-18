@@ -2175,6 +2175,113 @@
   }
 
   /**
+   * Предпросмотр импорта без изменения состояния: что добавится, что совпадёт
+   * с текущими данными и сколько записей не пройдёт лимит. Числа для режима
+   * «Объединить»; «Заменить» применяет файл целиком.
+   */
+  function previewImport(data) {
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return { ok: false, error: "Файл не содержит объекта настроек" };
+    }
+    const version = Number(data.version);
+    if (version !== 1 && version !== 2) {
+      return { ok: false, error: "Неподдерживаемая версия файла: " + (data.version || "—") };
+    }
+
+    const rawStations = Array.isArray(data.stations) ? data.stations : [];
+    const limit = config.limits.stations;
+    const names = new Set(state.stations.map(function (station) {
+      return String(station.name || "").trim().toLowerCase();
+    }));
+    const urls = new Set();
+    state.stations.forEach(function (station) {
+      getStationSources(station).forEach(function (source) {
+        urls.add(source.url);
+      });
+    });
+
+    let added = 0;
+    let duplicates = 0;
+    let invalid = 0;
+    let limited = 0;
+
+    rawStations.forEach(function (raw) {
+      if (!raw || typeof raw !== "object") {
+        invalid += 1;
+        return;
+      }
+      const name = String(raw.name || "").trim().toLowerCase();
+      let list = Array.isArray(raw.sources) ? raw.sources : [];
+      if (!list.length && raw.primary) list = [{ url: raw.primary }];
+      if (!list.length && raw.url) list = [{ url: raw.url }];
+      if (!list.length && Array.isArray(raw.fallbacks)) {
+        list = raw.fallbacks.map(function (url) { return { url: url }; });
+      }
+      const streamUrls = list.map(function (source) {
+        return typeof source === "string" ? source : (source && source.url);
+      }).filter(function (url) {
+        return typeof url === "string" && utils.isHttpUrl(url);
+      });
+
+      if (!name || !streamUrls.length) {
+        invalid += 1;
+        return;
+      }
+      const conflict = names.has(name) || streamUrls.some(function (url) { return urls.has(url); });
+      if (conflict) {
+        duplicates += 1;
+        return;
+      }
+      if (state.stations.length + added >= limit) {
+        limited += 1;
+        return;
+      }
+      added += 1;
+      names.add(name);
+      streamUrls.forEach(function (url) { urls.add(url); });
+    });
+
+    const rawGroups = Array.isArray(data.groups) ? data.groups : [];
+    const existingGroupNames = new Set(state.groups.map(function (group) {
+      return group.name.toLowerCase();
+    }));
+    let groupsNew = 0;
+    let groupsMerged = 0;
+    rawGroups.forEach(function (raw) {
+      if (!raw || typeof raw !== "object") return;
+      const name = String(raw.name || "").trim().toLowerCase();
+      if (!name) return;
+      if (existingGroupNames.has(name)) groupsMerged += 1;
+      else groupsNew += 1;
+    });
+
+    return {
+      ok: true,
+      version: version,
+      stations: {
+        total: rawStations.length,
+        added: added,
+        duplicates: duplicates,
+        invalid: invalid,
+        limited: limited,
+      },
+      groups: {
+        total: rawGroups.length,
+        added: groupsNew,
+        merged: groupsMerged,
+      },
+      favorites: Array.isArray(data.favorites) ? data.favorites.length : 0,
+      recent: Array.isArray(data.recent) ? data.recent.length : 0,
+      customPresets: data.eq && Array.isArray(data.eq.customPresets) ? data.eq.customPresets.length : 0,
+      backgrounds: Array.isArray(data.backgrounds) ? data.backgrounds.length : 0,
+      current: {
+        stations: state.stations.length,
+        groups: state.groups.length,
+      },
+    };
+  }
+
+  /**
    * Резервная копия текущих данных в отдельном слоте. Создаётся перед
    * разрушительными операциями (замена импортом, полный сброс, возврат
    * стандартных станций), чтобы их можно было отменить кнопкой восстановления.
@@ -2401,6 +2508,7 @@
 
     exportData: exportData,
     importData: importData,
+    previewImport: previewImport,
     createBackup: createBackup,
     getBackupInfo: getBackupInfo,
     hasBackup: hasBackup,

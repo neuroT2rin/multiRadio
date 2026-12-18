@@ -483,15 +483,27 @@
       importResolve = resolve;
 
       if (importWarning) {
-        importWarning.textContent =
-          "В файле: " + preview.stations + " " +
-          utils.pluralRu(preview.stations, "station") + " и " +
-          preview.groups + " " + utils.pluralRu(preview.groups, "group") + ". " +
-          "Сейчас сохранено: " + store.state.stations.length + " " +
-          utils.pluralRu(store.state.stations.length, "station") + " и " +
-          store.state.groups.length + " " +
-          utils.pluralRu(store.state.groups.length, "group") + ". " +
-          "«Заменить» сотрёт текущие станции и группы.";
+        const stations = preview.stations;
+        const groups = preview.groups;
+        let text =
+          "В файле: " + stations.total + " " + utils.pluralRu(stations.total, "station") +
+          " и " + groups.total + " " + utils.pluralRu(groups.total, "group") + ". " +
+          "Сейчас сохранено: " + preview.current.stations + " " +
+          utils.pluralRu(preview.current.stations, "station") + " и " +
+          preview.current.groups + " " + utils.pluralRu(preview.current.groups, "group") + ".\n" +
+          "При объединении добавится станций: " + stations.added +
+          (stations.duplicates ? ", совпадут с текущими: " + stations.duplicates : "") +
+          (stations.invalid ? ", без имени/потока: " + stations.invalid : "") +
+          (stations.limited ? ", не влезут в лимит: " + stations.limited : "") +
+          "; групп новых: " + groups.added + ", сольются: " + groups.merged + ".";
+        const extras = [];
+        if (preview.favorites) extras.push("избранных: " + preview.favorites);
+        if (preview.recent) extras.push("недавних: " + preview.recent);
+        if (preview.customPresets) extras.push("своих пресетов: " + preview.customPresets);
+        if (preview.backgrounds) extras.push("фонов: " + preview.backgrounds);
+        if (extras.length) text += "\nВ файле также " + extras.join(", ") + ".";
+        text += "\n«Заменить» применит файл целиком вместо текущих данных; перед заменой сохраняется резервная копия — её можно вернуть в настройках.";
+        importWarning.textContent = text;
       }
 
       MR.modal.open(importModal);
@@ -513,10 +525,11 @@
       return Promise.resolve();
     }
 
-    const preview = {
-      stations: Array.isArray(data.stations) ? data.stations.length : 0,
-      groups: Array.isArray(data.groups) ? data.groups.length : 0,
-    };
+    const preview = store.previewImport(data);
+    if (!preview.ok) {
+      MR.toast.error(preview.error || "Файл не похож на настройки.");
+      return Promise.resolve();
+    }
 
     return askImportMode(preview).then(function (mode) {
       if (!mode) return;
