@@ -186,6 +186,56 @@ async function test(name, fn) {
     assert.strictEqual(store.state.playback.status, "idle");
   });
 
+  await test("зависший поток переключается на резерв, а быстрый возврат отменяет переключение", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const config = MR.config;
+    const savedStall = config.audio.stallTimeoutMs;
+    const savedRetry = config.audio.retryDelayMs;
+    config.audio.stallTimeoutMs = 60;
+    config.audio.retryDelayMs = 20;
+
+    try {
+      const result = store.addStation({
+        name: "Зависшая",
+        genre: "Test",
+        emoji: "📻",
+        sources: [
+          { url: "https://example.com/stall-high.mp3", bitrate: 256 },
+          { url: "https://example.com/stall-low.mp3", bitrate: 128 },
+        ],
+      });
+      assert.strictEqual(result.ok, true);
+      const station = result.station;
+
+      MR.audio.playStation(station.id);
+      let audio = lastAudio();
+      audio.emit("playing");
+      assert.strictEqual(store.state.playback.urlIndex, 0);
+
+      audio.emit("waiting");
+      assert.strictEqual(store.state.playback.status, "buffering");
+      await sleep(160);
+      assert.strictEqual(store.state.playback.urlIndex, 1, "перешли на резерв");
+      assert.strictEqual(store.state.playback.status, "connecting");
+
+      // Быстрый возврат потока до таймаута: резерв не включается.
+      MR.audio.playStation(station.id, { urlIndex: 0 });
+      audio = lastAudio();
+      audio.emit("playing");
+      audio.emit("waiting");
+      await sleep(20);
+      audio.emit("playing");
+      await sleep(120);
+      assert.strictEqual(store.state.playback.urlIndex, 0);
+      assert.strictEqual(store.state.playback.status, "playing");
+    } finally {
+      config.audio.stallTimeoutMs = savedStall;
+      config.audio.retryDelayMs = savedRetry;
+      MR.audio.stop();
+    }
+  });
+
   await test("плавное затухание: завершение, отмена и восстановление громкости", async () => {
     store.resetAll();
     global.navigator.onLine = true;

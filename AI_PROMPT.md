@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.21.0** · обновлено: 2026-12-18
+> Версия проекта: **2.22.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -75,6 +75,9 @@ MultiRadio — одностраничное интернет-радио **без
   (`playback.status === "error"`), событие `online` через 0.4 с пробует включить
   ту же станцию заново и сообщает об этом; пауза, стоп и удаление станции
   отменяют отложенный повтор.
+- Сторож зависшего потока: если звук пропал уже после старта (`waiting`/
+  `stalled`), через 15 с плеер переходит к следующему источнику; вернувшийся
+  звук отменяет переключение.
 - Три уровня прозрачности панелей (плотные / полупрозрачные / стекло),
   компактное меню «Вид» с плиткой режимов.
 - Фоны (только URL, файлов в проекте нет): галерея готовых фонов и свои ссылки,
@@ -722,6 +725,13 @@ document.querySelector("#stations-list").appendChild(row);
   битрейта (при равенстве — как введены); `playback.urlIndex` — позиция в этом
   порядке, `playback.bitrate` — битрейт текущего источника. Таймаут
   подключения — 12 с; пауза перед резервом — 0.7 с.
+- **Сторож зависания** (`stallTimer`, `config.audio.stallTimeoutMs = 15000`):
+  `onWaiting()` при статусе `playing` переводит в `buffering` и запускает
+  таймер; если через 15 с `onPlaying()` не пришёл, `tryNext()` пробует
+  следующий источник с причиной «поток перестал отвечать». `onPlaying()`,
+  `tryNext()`, `playStation()`, `pause()`, `stop()`, `onEnded()`, `dispose()`
+  и удаление станции снимают таймер; не запускай его для `connecting` — там
+  уже работает `connectTimer`.
 - Если все адреса не загрузились и Web Audio включён — включается
   `ui.compatMode`: прямой звук без анализа, EQ/спектр отключаются.
   Повтор с первого URL; если и там ошибка — `playback.status='error'`.
@@ -762,6 +772,9 @@ document.querySelector("#stations-list").appendChild(row);
 
 **Ошибки media (код 4)** не позволяют отличить 404 от CORS. Не пытайся
 «починить» это точной проверкой — используй существующую эвристику.
+Сторож зависания не должен переключать источник, пока статус `playing` или
+звук вернулся; его таймер снимается при паузе/стопе/смене станции/ошибке,
+иначе фоновый таймер дёрнет резерв после ручной остановки.
 Автоповтор по `online` (`onOnlineRetry`) работает только со статусом `error`
 и той же станцией; не запускай его из `init()` и не снимай проверку
 `navigator.onLine`/`status`, иначе радио само включится после ручного стопа.
@@ -948,6 +961,7 @@ VPN точно определить нельзя — не обещать это�
 | Плеер, play/pause, громкость | `ui/player.js`, `services/audio.js` | те же | клик, статус, звук |
 | Фолбэки, CORS, compat | `services/audio.js`, `state.js::getPlaybackSources` | `audio.js` (+ `ui/settings.js`, если настройка) | аудио-тест/локальный WAV |
 | Возврат сети после ошибки потока | `services/audio.js` (`onOnlineRetry`, `clearOnlineRetry`, `init`/`dispose`), `tests/audio.test.js` | `audio.js` | `tests/audio.test.js`, `online` при error, офлайн, стоп/пауза, dispose |
+| Зависший поток (watchdog) | `services/audio.js` (`startStallTimer`, `clearStallTimer`, `onWaiting`, `onPlaying`), `config/app.js` (`audio.stallTimeoutMs`) | те же | `tests/audio.test.js`, `waiting` → резерв, возврат `playing` отменяет |
 | Эквалайзер, пресеты, полосы | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq` | те же | 10 полос, пресет, метры |
 | Визуализатор, режимы, canvas | `visualizer/*`, `analyser.js` | те же + `visualizer.css` | скриншот, `level>0`, нет ошибок, 6 режимов |
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layout.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
@@ -1342,7 +1356,7 @@ node tests/stats.test.js                # 3 passed
 node tests/media-session.test.js        # 6 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
-node tests/audio.test.js                # 3 passed
+node tests/audio.test.js                # 4 passed
 node tests/sleep-timer.test.js          # 4 passed
 node tests/playlist.test.js             # 9 passed
 ```

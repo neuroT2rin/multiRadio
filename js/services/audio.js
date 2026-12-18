@@ -37,6 +37,7 @@
   let activeUrl = "";
   let currentToken = 0;
   let connectTimer = null;
+  let stallTimer = null;
   let onlineRetryTimer = null;
   let fadeTimer = null;
   let fadeDone = null;
@@ -428,6 +429,38 @@
     }
   }
 
+  function clearStallTimer() {
+    if (stallTimer) {
+      clearTimeout(stallTimer);
+      stallTimer = null;
+    }
+  }
+
+  /**
+   * Поток завис уже после старта: если за stallTimeoutMs так и не зазвучал,
+   * переходим к следующему источнику (tryNext), как при ошибке загрузки.
+   */
+  function startStallTimer() {
+    if (stallTimer) return;
+
+    const playback = store.state.playback;
+    const station = store.findStation(playback.stationId);
+    if (!station) return;
+
+    const stationId = station.id;
+    const urlIndex = playback.urlIndex;
+    const waitMs = Number(config.audio.stallTimeoutMs) || 15000;
+
+    stallTimer = setTimeout(function () {
+      stallTimer = null;
+      if (!intendedPlaying) return;
+      const current = store.state.playback;
+      if (current.status === "playing") return;
+      if (current.stationId !== stationId) return;
+      tryNext(station, urlIndex, "поток перестал отвечать");
+    }, waitMs);
+  }
+
   function clearOnlineRetry() {
     if (onlineRetryTimer) {
       clearTimeout(onlineRetryTimer);
@@ -487,6 +520,7 @@
     intendedPlaying = true;
     currentToken += 1;
     clearConnectTimer();
+    clearStallTimer();
     clearOnlineRetry();
     cancelFade();
 
@@ -553,6 +587,7 @@
     if (!intendedPlaying) return;
 
     clearConnectTimer();
+    clearStallTimer();
 
     const sources = store.getPlaybackSources(station);
     const nextIndex = fromIndex + 1;
@@ -625,6 +660,7 @@
 
   function onPlaying() {
     clearConnectTimer();
+    clearStallTimer();
     if (!intendedPlaying) return;
     store.setPlayback({
       status: "playing",
@@ -645,6 +681,7 @@
     if (!intendedPlaying) return;
     if (store.state.playback.status === "playing") {
       store.setPlayback({ status: "buffering", isPlaying: true });
+      startStallTimer();
     }
   }
 
@@ -657,6 +694,7 @@
 
   function onEnded() {
     clearConnectTimer();
+    clearStallTimer();
     cancelFade();
     intendedPlaying = false;
     store.setPlayback({ status: "idle", isPlaying: false, bitrate: null });
@@ -725,6 +763,7 @@
     intendedPlaying = false;
     currentToken += 1;
     clearConnectTimer();
+    clearStallTimer();
     clearOnlineRetry();
     cancelFade();
     if (audioEl) {
@@ -739,6 +778,7 @@
     intendedPlaying = false;
     currentToken += 1;
     clearConnectTimer();
+    clearStallTimer();
     clearOnlineRetry();
     cancelFade();
 
@@ -852,6 +892,7 @@
         intendedPlaying = false;
         currentToken += 1;
         clearConnectTimer();
+        clearStallTimer();
         clearOnlineRetry();
         if (audioEl) {
           try {
@@ -870,6 +911,7 @@
   function dispose() {
     intendedPlaying = false;
     clearConnectTimer();
+    clearStallTimer();
     clearOnlineRetry();
     cancelFade();
     if (typeof global.removeEventListener === "function") {
