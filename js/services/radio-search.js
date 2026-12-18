@@ -683,45 +683,83 @@
     while (activeProbes < PROBE_CONCURRENCY && probeQueue.length) {
       const entry = probeQueue.shift();
 
-      if (entry.signal && entry.signal.aborted) {
+      if (disposed) {
         entry.resolve({ state: "unknown", title: "Проверка отменена", aborted: true });
         continue;
       }
 
       activeProbes += 1;
-      const promise = probeUrl(entry.url, entry.signal).then(function (result) {
+      // Общая проба URL идёт без сигнала одного вызывающего: отмена его
+      // поиска не должна обрывать проверку для остальных карточек.
+      probeUrl(entry.url, entry.signal).then(function (result) {
         if (!result.aborted) probeCache.set(entry.url, { result: result, at: Date.now() });
         return result;
-      }).finally(function () {
+      }, function () {
+        return { state: "unknown", title: "Не удалось проверить поток" };
+      }).then(function (result) {
         activeProbes = Math.max(0, activeProbes - 1);
         probePending.delete(entry.url);
+        entry.resolve(result);
         pumpProbes();
       });
-
-      probePending.set(entry.url, promise);
-      promise.then(entry.resolve);
     }
   }
 
-  function runProbe(url, signal) {
+  function runProbe(url, signal, options) {
     return new Promise(function (resolve) {
+      if (signal && signal.aborted) {
+        resolve({ state: "unknown", title: "Проверка отменена", aborted: true });
+        return;
+      }
+
+      const fresh = Boolean(options && options.fresh);
       const cached = probeCache.get(url);
-      if (cached && Date.now() - cached.at < PROBE_TTL) {
+      if (!fresh && cached && Date.now() - cached.at < PROBE_TTL) {
         resolve(cached.result);
         return;
       }
-      if (probePending.has(url)) {
-        probePending.get(url).then(resolve);
+
+      let pending = probePending.get(url);
+      if (!pending) {
+        pending = new Promise(function (resolvePending) {
+          probeQueue.push({ url: url, signal: null, resolve: resolvePending });
+        });
+        probePending.set(url, pending);
+        pumpProbes();
+      }
+
+      let settled = false;
+      function done(result) {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      }
+
+      if (!signal) {
+        pending.then(done);
         return;
       }
-      probeQueue.push({ url: url, signal: signal, resolve: resolve });
-      pumpProbes();
+
+      // Отмена конкретного вызывающего (новый поиск/закрытие панели) отдаёт
+      // ему «отменено», но не мешает общей пробе завершиться и закешироваться.
+      const onAbort = function () {
+        done({ state: "unknown", title: "Проверка отменена", aborted: true });
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      pending.then(function (result) {
+        if (signal.aborted) {
+          done({ state: "unknown", title: "Проверка отменена", aborted: true });
+        } else {
+          done(result);
+        }
+      });
     });
   }
 
   /**
-   * Проверяет станцию: сначала основной (самый битрейтный) поток, при
-   * неудаче — следующий. Играющий сейчас URL не перепроверяется.
+   * Проверяет станцию: перебирает источники по порядку (основной, затем все
+   * резервы) до первого живого. Играющий сейчас URL не перепроверяется.
+   * options.refresh — не брать результат из кеша (повторная проверка).
    */
   async function probeStation(record, options) {
     const opts = options || {};
@@ -738,16 +776,21 @@
 
     const primary = pickPrimarySource(sources);
     const primaryUrl = primary ? primary.url : urls[0];
-    const first = await runProbe(primaryUrl, signal);
-    if (first.aborted || first.state === "online") return first;
+    const ordered = [primaryUrl].concat(urls.filter(function (url) { return url !== primaryUrl; }));
+    let lastResult = null;
 
-    const fallbackUrl = urls.find(function (url) { return url !== primaryUrl; });
-    if (!fallbackUrl) return first;
+    for (let index = 0; index < ordered.length; index += 1) {
+      const result = await runProbe(ordered[index], signal, { fresh: opts.refresh });
+      if (result.aborted) return result;
+      if (result.state === "online") {
+        if (index === 0) return result;
+        return { state: "fallback", title: "Основной поток не отвечает, доступен резервный" };
+      }
+      lastResult = result;
+    }
 
-    const second = await runProbe(fallbackUrl, signal);
-    if (second.aborted) return second;
-    if (second.state === "online") {
-      return { state: "fallback", title: "Основной поток не отвечает, доступен резервный" };
+    if (lastResult && lastResult.state === "unknown") {
+      return { state: "unknown", title: "Не удалось проверить поток" };
     }
     return { state: "offline", title: "Потоки не отвечают" };
   }
@@ -793,10 +836,14 @@
 
   function dispose() {
     disposed = true;
-    probeQueue.length = 0;
-    probePending.clear();
+    // Висящие в очереди пробы получают «отменено», иначе их промисы никогда
+    // не разрешатся; текущие пробы досчитают сами и не обнулят activeProbes.
+    const queued = probeQueue.splice(0, probeQueue.length);
+    queued.forEach(function (entry) {
+      probePending.delete(entry.url);
+      entry.resolve({ state: "unknown", title: "Проверка отменена", aborted: true });
+    });
     probeCache.clear();
-    activeProbes = 0;
   }
 
   MR.radioSearch = {

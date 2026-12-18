@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.27.7** · обновлено: 2026-12-18
+> Версия проекта: **2.27.8** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -208,7 +208,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
         audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
-        eq-presets.test.js · storage.test.js · network.test.js
+        eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
 ```
@@ -257,7 +257,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
-| `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probe` |
+| `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников; `probeStation` перебирает все источники, общая проба URL не зависит от сигнала одного вызывающего, `dispose` разрешает очередь | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probeStation(record, {signal, refresh})`, `probe` |
 | `js/services/playlist.js` | Разбор плейлистов M3U/M3U8/PLS, добавление станций через `store.addStation`, экспорт M3U; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url}], skipped} \| {ok:false, error}`, `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `fallbackName(url)` |
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам); `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations`, подписки снимаются в `dispose()` | `init`, `getSummary`, `reset`, `saveNow`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `fileName` |
@@ -1221,7 +1221,15 @@ VPN точно определить нельзя — не обещать это�
   асинхронный: новый запрос отменяет предыдущий (`AbortController`), провайдеры
   — `Promise.allSettled`; один упавший каталог не блокирует остальные. Health-
   точки проверяются только для видимых карточек (`IntersectionObserver`,
-  `<audio preload=metadata>`, пул ≤4, кеш по URL). Дедупликация URL — всегда;
+  `<audio preload=metadata>`, пул ≤4, кеш по URL). `probeStation` перебирает
+  **все** источники станции (основной, затем резервы по порядку) до первого
+  живого; общая проба URL идёт без сигнала одного вызывающего, поэтому отмена
+  старого поиска отдаёт `aborted` только ему и не ломает карточку нового
+  поиска; `dispose` разрешает ожидающие пробы как `aborted`, идущие
+  досчитывают сами. Отметка health в карточке живёт 60 с (`HEALTH_TTL`) и
+  перепроверяется с `refresh: true` (мимо кеша проб); новый поиск и закрытие
+  панели чистят `state.health`; результат устаревшего поиска сверяется по
+  `state.seq` и не затирает новый. Дедупликация URL — всегда;
   разные URL сливаются только при сильном совпадении метаданных (не по аудио).
   Разделённая кнопка: `[data-search-add]` добавляет без группы,
   `[data-search-add-toggle]` открывает `.search-add-menu`; для уже добавленной
@@ -1480,6 +1488,7 @@ node tests/run-all.js
 node tests/store.test.js        # 47 passed
 node tests/autocheck.test.js    # 20 passed
 node tests/search.test.js       # 23 passed
+node tests/probe.test.js        # 3 passed — перебор всех источников, изоляция отмены, dispose
 node tests/share.test.js        # 21 passed
 node tests/recordings.test.js   # 9/9
 node tests/background-catalog.test.js   # 13 passed

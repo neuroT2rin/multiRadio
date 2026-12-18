@@ -312,7 +312,11 @@
      Проверка видимых карточек
      ------------------------------------------------------------------------ */
 
+  /** Сколько живёт отметка health в карточке поиска, прежде чем её перепроверить. */
+  const HEALTH_TTL = 60000;
+
   function setHealth(key, info) {
+    info.at = Date.now();
     state.health.set(key, info);
     const item = state.cardNodes.get(key);
     if (!item || !item.dot) return;
@@ -323,20 +327,27 @@
 
   function maybeProbe(record, key) {
     const known = state.health.get(key);
-    if (known && (known.state === "online" || known.state === "fallback" || known.state === "offline")) {
-      return;
-    }
+    const expired = known && Date.now() - (known.at || 0) >= HEALTH_TTL;
+    if (known && !expired && known.state !== "checking") return;
     if (state.probing.has(key)) return;
 
     state.probing.add(key);
     setHealth(key, { state: "checking", title: "Проверяется…" });
 
     const signal = state.healthController ? state.healthController.signal : undefined;
-    MR.radioSearch.probeStation(record, { signal: signal }).then(function (result) {
+    const seq = state.seq;
+    MR.radioSearch.probeStation(record, { signal: signal, refresh: Boolean(expired) }).then(function (result) {
+      if (!state.open || seq !== state.seq) return;
       state.probing.delete(key);
-      if (!result || result.aborted) return;
+      if (!result || result.aborted) {
+        // Не оставляем «Проверяется…» навсегда: при возврате/новом поиске
+        // карточка проверится снова.
+        setHealth(key, { state: "unknown", title: "Проверка отменена" });
+        return;
+      }
       setHealth(key, result);
     }).catch(function () {
+      if (!state.open || seq !== state.seq) return;
       state.probing.delete(key);
       setHealth(key, { state: "unknown", title: "Не удалось проверить поток" });
     });
@@ -676,6 +687,8 @@
     state.errors = [];
     state.results = [];
     state.probing.clear();
+    // Новый поиск проверяет карточки заново: старые отметки health не липнут.
+    state.health.clear();
     render();
 
     const filters = collectFilters();
@@ -833,6 +846,7 @@
     }
 
     state.probing.clear();
+    state.health.clear();
     state.cardNodes.clear();
   }
 
