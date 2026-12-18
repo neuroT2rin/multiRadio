@@ -495,7 +495,7 @@ input[type="search"]::-webkit-search-cancel-button {
 
 .source-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 116px 34px;
+  grid-template-columns: minmax(0, 1fr) 116px auto 34px;
   gap: 8px;
   align-items: center;
 }
@@ -534,6 +534,14 @@ input[type="search"]::-webkit-search-cancel-button {
 .source-row__error {
   grid-column: 1 / -1;
   margin-top: -2px;
+}
+
+.source-row__probe[data-state="online"] {
+  color: var(--success);
+}
+
+.source-row__probe[data-state="checking"] {
+  color: var(--text-dim);
 }
 
 #st-add-source {

@@ -21,12 +21,14 @@
   let listEl = null;
   let emptyEl = null;
   let countEl = null;
+  let usageEl = null;
   let clearBtn = null;
   let fallbackEl = null;
   let loadingEl = null;
   let offs = [];
   let loaded = false;
   let loadToken = 0;
+  let usageToken = 0;
 
   /* ------------------------------------------------------------------------
      Форматирование
@@ -92,12 +94,42 @@
     if (emptyEl) emptyEl.hidden = count > 0;
   }
 
+  /**
+   * Занятый объём хранилища (navigator.storage.estimate через сервис).
+   * Если оценка недоступна — элемент скрыт. Устаревший ответ не применяем.
+   */
+  function updateUsage() {
+    if (!usageEl) return Promise.resolve();
+
+    const token = (usageToken += 1);
+    return MR.recordings.getUsage().then(function (info) {
+      if (token !== usageToken || !usageEl) return;
+
+      if (!info || !info.supported) {
+        usageEl.hidden = true;
+        usageEl.textContent = "";
+        return;
+      }
+
+      let text = "Занято: " + utils.formatBytes(info.usedBytes || 0);
+      if (Number(info.quotaBytes) > 0) {
+        text += " из " + utils.formatBytes(info.quotaBytes);
+      }
+      usageEl.textContent = text;
+      usageEl.hidden = false;
+    }).catch(function () {
+      if (token !== usageToken || !usageEl) return;
+      usageEl.hidden = true;
+      usageEl.textContent = "";
+    });
+  }
+
   function createCard(entry) {
-    const url = URL.createObjectURL(entry.blob);
     const durationSec = Math.max(0, (Number(entry.durationMs) || 0) / 1000);
 
+    // blob подгружается лениво (по клику ▶/⤓ или при переименовании):
+    // список записей не тянет аудио целиком, только метаданные.
     const audio = dom.el("audio", { preload: "metadata" });
-    audio.src = url;
 
     const toggle = dom.el("button", {
       class: "icon-btn icon-btn--sm record-card__toggle",
@@ -124,7 +156,7 @@
 
     const download = dom.el("a", {
       class: "icon-btn icon-btn--sm record-card__download",
-      href: url,
+      href: "#",
       download: MR.recordings.fileName(entry),
       text: "⤓",
       attrs: { "aria-label": "Скачать запись", title: "Скачать файл" },
@@ -150,13 +182,69 @@
 
     const player = {
       audio: audio,
-      url: url,
+      url: "",
       durationSec: durationSec,
       button: toggle,
       seek: seek,
       time: time,
+      blobReady: null,
     };
     players.set(entry.id, player);
+
+    function attachUrl() {
+      if (player.url) return player.url;
+      if (!entry.blob) return "";
+
+      const url = URL.createObjectURL(entry.blob);
+      player.url = url;
+      audio.src = url;
+      download.href = url;
+      return url;
+    }
+
+    /** Ленивая загрузка blob по id; true — blob есть и URL готов. */
+    function ensureBlob() {
+      if (entry.blob) {
+        attachUrl();
+        return Promise.resolve(true);
+      }
+      if (player.blobReady) return player.blobReady;
+
+      player.blobReady = MR.recordings.get(entry.id).then(function (full) {
+        if (!full || !full.blob) return false;
+        entry.blob = full.blob;
+        if (Number.isFinite(Number(full.size))) entry.size = full.size;
+        attachUrl();
+        return true;
+      }).catch(function () {
+        return false;
+      }).then(function (ok) {
+        player.blobReady = null;
+        return ok;
+      });
+
+      return player.blobReady;
+    }
+
+    function startPlayback() {
+      // Одновременно звучит только одна запись.
+      players.forEach(function (other, otherId) {
+        if (otherId !== entry.id) {
+          try { other.audio.pause(); } catch (error) { /* noop */ }
+        }
+      });
+
+      const started = audio.play();
+      if (started && typeof started.catch === "function") {
+        started.catch(function () {
+          setPlaying(false);
+          store.emit("notice", {
+            level: "warning",
+            message: "Не удалось включить запись. Попробуйте ещё раз.",
+          });
+        });
+      }
+    }
 
     function totalLabel() {
       return formatClock(player.durationSec * 1000);
@@ -187,23 +275,16 @@
         return;
       }
 
-      // Одновременно звучит только одна запись.
-      players.forEach(function (other, otherId) {
-        if (otherId !== entry.id) {
-          try { other.audio.pause(); } catch (error) { /* noop */ }
-        }
-      });
-
-      const started = audio.play();
-      if (started && typeof started.catch === "function") {
-        started.catch(function () {
-          setPlaying(false);
+      ensureBlob().then(function (ok) {
+        if (!ok) {
           store.emit("notice", {
             level: "warning",
-            message: "Не удалось включить запись. Попробуйте ещё раз.",
+            message: "Не удалось открыть запись — файл не найден в архиве.",
           });
-        });
-      }
+          return;
+        }
+        startPlayback();
+      });
     });
 
     audio.addEventListener("play", function () { setPlaying(true); });
@@ -330,6 +411,19 @@
       input.addEventListener("blur", function () { finish(true); });
     });
 
+    download.addEventListener("click", function (event) {
+      if (player.url) return;
+      event.preventDefault();
+
+      ensureBlob().then(function (ok) {
+        if (!ok || !player.url) return;
+        // Повторный клик уже с готовым href запускает обычное скачивание.
+        download.click();
+      });
+    });
+
+    if (entry.blob) attachUrl();
+
     const head = dom.el(
       "div",
       { class: "record-card__head" },
@@ -365,7 +459,7 @@
     listEl.textContent = "";
 
     items.forEach(function (entry) {
-      if (!entry || !entry.blob) return;
+      if (!entry) return;
       listEl.appendChild(createCard(entry));
     });
 
@@ -404,6 +498,7 @@
         if (token !== loadToken) return;
         loaded = true;
         if (loadingEl) loadingEl.hidden = true;
+        updateUsage();
       });
   }
 
@@ -411,15 +506,39 @@
     if (!isVisible() || !listEl) return;
 
     // Вкладку ещё не открывали — просто подгрузим список целиком.
-    if (!loaded || !entry || !entry.blob) {
+    if (!loaded || !entry || !entry.id) {
       load();
       return;
     }
 
-    if (!entry.id || listEl.querySelector('[data-record-id="' + entry.id + '"]')) return;
+    if (listEl.querySelector('[data-record-id="' + entry.id + '"]')) {
+      updateUsage();
+      return;
+    }
 
     listEl.insertBefore(createCard(entry), listEl.firstChild);
     updateChrome(listEl.querySelectorAll(".record-card").length);
+    updateUsage();
+
+    // Если при сохранении из-за квоты автоудалились старые записи,
+    // убираем их карточки (список читает только метаданные, без blob).
+    MR.recordings.list().then(function (items) {
+      if (!Array.isArray(items) || !listEl) return;
+      if (!items.some(function (item) { return item && item.id === entry.id; })) return;
+
+      const present = Object.create(null);
+      items.forEach(function (item) {
+        if (item && item.id) present[item.id] = true;
+      });
+
+      Array.from(listEl.querySelectorAll(".record-card")).forEach(function (card) {
+        const id = card.getAttribute("data-record-id");
+        if (!id || present[id]) return;
+        release(id);
+        if (card.parentNode) card.parentNode.removeChild(card);
+      });
+      updateChrome(listEl.querySelectorAll(".record-card").length);
+    }).catch(function () { /* список обновится при следующем открытии вкладки */ });
   }
 
   function removeCard(id) {
@@ -443,6 +562,7 @@
       const node = listEl ? listEl.querySelector('[data-record-id="' + id + '"]') : null;
       if (node && node.parentNode) node.parentNode.removeChild(node);
       updateChrome(listEl ? listEl.querySelectorAll(".record-card").length : 0);
+      updateUsage();
       store.emit("notice", { level: "success", message: "Запись удалена." });
     }).catch(function () {
       store.emit("notice", { level: "error", message: "Не удалось удалить запись." });
@@ -467,6 +587,7 @@
       }
 
       render([]);
+      updateUsage();
       store.emit("notice", { level: "success", message: "Архив записей очищен." });
     }).catch(function () {
       store.emit("notice", { level: "error", message: "Не удалось очистить архив." });
@@ -487,6 +608,7 @@
 
     emptyEl = dom.$("#recordings-empty");
     countEl = dom.$("#recordings-count");
+    usageEl = dom.$("#recordings-usage");
     clearBtn = dom.$("#recordings-clear");
     fallbackEl = dom.$("#recordings-fallback");
     loadingEl = dom.$("#recordings-loading");
@@ -510,6 +632,7 @@
     });
     offs = [];
     loadToken += 1;
+    usageToken += 1;
     loaded = false;
     releaseAll();
   }

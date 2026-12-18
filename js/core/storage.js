@@ -12,6 +12,7 @@
   const memory = new Map();
   let available = false;
   let lastError = null;
+  let memoryNoticeTaken = false;
 
   try {
     const probe = "__multiradio_probe__";
@@ -117,12 +118,24 @@
     };
   }
 
+  /**
+   * Одноразовое уведомление о данных, живущих только в памяти.
+   * Возвращает текст первый раз, пока memoryKeys > 0, затем null.
+   */
+  function takeMemoryNotice() {
+    if (memoryNoticeTaken || memory.size === 0) return null;
+    memoryNoticeTaken = true;
+    return "Часть данных хранится только в памяти (записей: " + memory.size +
+      "). localStorage недоступен или переполнен — после перезагрузки они пропадут.";
+  }
+
   MR.storage = {
     get: get,
     set: set,
     remove: remove,
     size: size,
     status: status,
+    takeMemoryNotice: takeMemoryNotice,
     isAvailable: function () { return available; },
   };
 })(window);

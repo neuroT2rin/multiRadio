@@ -757,6 +757,24 @@
   }
 
   /**
+   * Проверяет один URL (кнопка «Проверить» в форме станции) без перебора
+   * источников станции. options: { signal, refresh }.
+   * @returns {Promise<{state: string, title: string, ok?: boolean, aborted?: boolean}>}
+   */
+  function probeSource(url, options) {
+    const opts = options || {};
+    const value = String(url === undefined || url === null ? "" : url).trim();
+
+    if (!utils.isHttpUrl(value)) {
+      return Promise.resolve({ state: "unknown", title: "Некорректный адрес потока", ok: false });
+    }
+    if (disposed) {
+      return Promise.resolve({ state: "unknown", title: "Проверка отменена", ok: false, aborted: true });
+    }
+    return runProbe(value, opts.signal, { fresh: Boolean(opts.refresh) });
+  }
+
+  /**
    * Проверяет станцию: перебирает источники по порядку (основной, затем все
    * резервы) до первого живого. Играющий сейчас URL не перепроверяется.
    * options.refresh — не брать результат из кеша (повторная проверка).
@@ -861,6 +879,7 @@
     pickPrimarySource: pickPrimarySource,
 
     probeStation: probeStation,
+    probeSource: probeSource,
     findStationByRecord: findStationByRecord,
     addRecord: addRecord,
 

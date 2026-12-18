@@ -31,8 +31,73 @@
   let repairButton = null;
   let editingId = null;
 
+  // Активные проверки источников: строка → { controller, url }.
+  // Статус проверки живёт только в DOM строки и не попадает в store/черновик.
+  const rowChecks = new Map();
+
+  function isPerfMode() {
+    return Boolean(store.state.ui && store.state.ui.perfMode);
+  }
+
   function sourceRows() {
     return sourcesList ? dom.$$(".source-row", sourcesList) : [];
+  }
+
+  function lowerFirst(text) {
+    return text ? text.charAt(0).toLowerCase() + text.slice(1) : "";
+  }
+
+  /** Текст статуса проверки одного URL для `.source-row__probe`. */
+  function probeMessage(result) {
+    if (!result) return "Не удалось проверить поток.";
+    if (result.state === "online" || result.state === "fallback") return "Поток доступен.";
+    const title = result.title ? String(result.title).replace(/[.\s]+$/, "") : "";
+    if (result.state === "offline") {
+      return title
+        ? "Поток не отвечает: " + lowerFirst(title) + "."
+        : "Поток не отвечает.";
+    }
+    return title
+      ? "Не удалось проверить поток: " + lowerFirst(title) + "."
+      : "Не удалось проверить поток.";
+  }
+
+  function setProbeStatus(row, text, state) {
+    const node = row ? row.querySelector(".source-row__probe") : null;
+    if (!node) return;
+    node.textContent = text == null ? "" : String(text);
+    if (state) node.dataset.state = state;
+    else delete node.dataset.state;
+  }
+
+  /** Отменяет проверку строки; её устаревший ответ больше не попадёт в DOM. */
+  function cancelCheck(row, clearStatus) {
+    const entry = row ? rowChecks.get(row) : null;
+    if (entry) {
+      rowChecks.delete(row);
+      if (entry.controller) entry.controller.abort();
+    }
+    if (clearStatus) setProbeStatus(row, "", null);
+  }
+
+  function cancelAllChecks(clearStatus) {
+    Array.from(rowChecks.keys()).forEach(function (row) { cancelCheck(row, clearStatus); });
+    if (clearStatus && sourcesList) {
+      sourceRows().forEach(function (row) {
+        if (!rowChecks.has(row)) setProbeStatus(row, "", null);
+      });
+    }
+  }
+
+  /** В производительном режиме проверка не запускается, кнопка скрыта. */
+  function applyPerfMode() {
+    if (!sourcesList) return;
+    const perf = isPerfMode();
+    if (perf) cancelAllChecks(true);
+    sourceRows().forEach(function (row) {
+      const button = row.querySelector(".source-row__check");
+      if (button) button.hidden = perf;
+    });
   }
 
   function fieldFor(key) {
@@ -136,8 +201,21 @@
       title: "Удалить источник",
     });
 
+    const check = dom.el("button", {
+      class: "btn btn-outline btn-sm source-row__check",
+      type: "button",
+      text: "Проверить",
+      title: "Проверить поток",
+      attrs: { "aria-label": "Проверить источник" },
+    });
+    check.hidden = isPerfMode();
+
     const urlError = dom.el("p", { class: "field__error source-row__error" });
     const bitrateError = dom.el("p", { class: "field__error source-row__error" });
+    const probeStatus = dom.el("p", {
+      class: "field__error source-row__error source-row__probe",
+      attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
+    });
 
     return dom.el("div", { class: "source-row" },
       url,
@@ -145,9 +223,11 @@
         bitrate,
         dom.el("span", { class: "source-row__unit", text: "kbps" })
       ),
+      check,
       remove,
       urlError,
-      bitrateError
+      bitrateError,
+      probeStatus
     );
   }
 
@@ -161,6 +241,7 @@
       const url = row.querySelector('[data-field="url"]');
       const bitrate = row.querySelector('[data-field="bitrate"]');
       const remove = row.querySelector(".source-row__remove");
+      const check = row.querySelector(".source-row__check");
       const errors = row.querySelectorAll(".source-row__error");
 
       if (url) url.setAttribute("aria-label", "URL источника " + (index + 1));
@@ -171,6 +252,10 @@
         remove.setAttribute("aria-label", "Удалить источник " + (index + 1));
         remove.disabled = rows.length === 1;
       }
+      if (check) {
+        check.setAttribute("aria-label", "Проверить источник " + (index + 1));
+        check.hidden = isPerfMode();
+      }
       if (errors[0]) errors[0].setAttribute("data-error-for", "sources." + index + ".url");
       if (errors[1]) errors[1].setAttribute("data-error-for", "sources." + index + ".bitrate");
     });
@@ -180,6 +265,7 @@
 
   function renderSources(sources) {
     if (!sourcesList) return;
+    cancelAllChecks(true);
     sourcesList.innerHTML = "";
 
     const list = Array.isArray(sources) && sources.length ? sources : [{ url: "", bitrate: 0 }];
@@ -205,9 +291,81 @@
     if (sourceRows().length <= 1) return;
     const row = button.closest(".source-row");
     if (!row) return;
+    cancelCheck(row, true);
     row.remove();
     clearErrors();
     reindexRows();
+  }
+
+  /**
+   * Ручная проверка одного источника: только URL этой строки, без перебора
+   * резервов и без записи в store. Повторный клик/смена URL/закрытие формы
+   * отменяют прошлую пробу, а её запоздавший ответ игнорируется.
+   */
+  function checkSourceRow(button) {
+    if (isPerfMode()) return;
+    const row = button.closest(".source-row");
+    if (!row) return;
+
+    const urlInput = row.querySelector('[data-field="url"]');
+    const url = urlInput ? urlInput.value.trim() : "";
+
+    cancelCheck(row, false);
+
+    if (!url) {
+      setProbeStatus(row, "Не указан адрес потока.", "unknown");
+      return;
+    }
+    if (!MR.radioSearch || typeof MR.radioSearch.probeSource !== "function") {
+      setProbeStatus(row, "Проверка недоступна.", "unknown");
+      return;
+    }
+
+    const controller = typeof global.AbortController === "function"
+      ? new global.AbortController()
+      : null;
+    const entry = {
+      controller: controller,
+      url: url,
+    };
+    rowChecks.set(row, entry);
+
+    setProbeStatus(row, "Проверяется…", "checking");
+
+    let probe;
+    try {
+      probe = MR.radioSearch.probeSource(url, {
+        signal: controller ? controller.signal : undefined,
+        refresh: true,
+      });
+    } catch (error) {
+      probe = Promise.reject(error);
+    }
+
+    Promise.resolve(probe).then(function (result) {
+      if (rowChecks.get(row) !== entry) return;
+      rowChecks.delete(row);
+      if (isPerfMode()) return;
+
+      const currentUrl = urlInput ? urlInput.value.trim() : "";
+      if (currentUrl !== url) return;
+
+      if (result && result.aborted) {
+        setProbeStatus(row, "Проверка отменена.", "unknown");
+        return;
+      }
+
+      const state = result && result.state === "fallback" ? "online" : (result && result.state) || "unknown";
+      setProbeStatus(row, probeMessage(result), state);
+    }, function () {
+      if (rowChecks.get(row) !== entry) return;
+      rowChecks.delete(row);
+      if (isPerfMode()) return;
+
+      const currentUrl = urlInput ? urlInput.value.trim() : "";
+      if (currentUrl !== url) return;
+      setProbeStatus(row, "Не удалось проверить поток.", "unknown");
+    });
   }
 
   function collectSources() {
@@ -267,6 +425,7 @@
       return;
     }
 
+    cancelAllChecks(true);
     editingId = station ? station.id : null;
     clearErrors();
 
@@ -295,9 +454,13 @@
     dom.$("#st-emoji", modal).value = station ? station.emoji : "📻";
     dom.$("#st-genre", modal).value = station ? station.genre : "";
     renderSources(station ? station.sources : []);
+    applyPerfMode();
 
     fillGroupOptions(preselectedGroup);
-    MR.modal.open(modal, { initialFocus: dom.$("#st-name", modal) });
+    MR.modal.open(modal, {
+      initialFocus: dom.$("#st-name", modal),
+      onClose: function () { cancelAllChecks(true); },
+    });
   }
 
   function collect() {
@@ -430,6 +593,9 @@
 
     MR.commands.register("station:add", function () { open({ mode: "add" }); });
 
+    // Кнопки проверки скрываются и перестают работать в производительном режиме.
+    store.on("ui", applyPerfMode);
+
     form.addEventListener("submit", handleSubmit);
     deleteButton.addEventListener("click", handleDelete);
 
@@ -437,6 +603,11 @@
 
     if (sourcesList) {
       sourcesList.addEventListener("click", function (event) {
+        const checkButton = event.target.closest(".source-row__check");
+        if (checkButton) {
+          checkSourceRow(checkButton);
+          return;
+        }
         const button = event.target.closest(".source-row__remove");
         if (button) removeSource(button);
       });
@@ -448,6 +619,8 @@
         field.removeAttribute("aria-invalid");
         const row = field.closest(".source-row");
         if (row) {
+          // Изменение URL делает прежний статус проверки неактуальным.
+          if (field.dataset.field === "url") cancelCheck(row, true);
           const key = "sources." + row.dataset.sourceIndex + "." + field.dataset.field;
           const errorNode = dom.$('[data-error-for="' + key + '"]', modal);
           if (errorNode) errorNode.textContent = "";

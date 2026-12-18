@@ -92,6 +92,19 @@ test("сбой удаления не оставляет старое значе�
   assert.strictEqual(storage.get("drop", "нет"), "нет");
 });
 
+test("takeMemoryNotice: один раз сообщает о данных, оставшихся в памяти", () => {
+  assert.strictEqual(storage.takeMemoryNotice(), null);
+  storage.set("notice", "x");
+  failWrites = true;
+  assert.strictEqual(storage.set("notice", "y"), false);
+  const notice = storage.takeMemoryNotice();
+  assert.ok(notice && /памят/.test(notice), "текст уведомления о памяти");
+  assert.strictEqual(storage.takeMemoryNotice(), null, "повторно не показывается");
+  failWrites = false;
+  assert.strictEqual(storage.set("notice", "z"), true);
+  assert.strictEqual(storage.takeMemoryNotice(), null);
+});
+
 console.warn = realWarn;
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {

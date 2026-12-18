@@ -149,6 +149,70 @@ function recordWith(sources) {
     assert.strictEqual(FakeAudio.instances.length, 1, "общая проба не дублируется");
   });
 
+  await test("probeSource проверяет один URL; невалидный адрес не создаёт Audio", async () => {
+    FakeAudio.instances = [];
+    const url = "https://example.com/single-online.mp3";
+    const promise = MR.radioSearch.probeSource(url);
+    await sleep(5);
+    assert.strictEqual(FakeAudio.instances.length, 1, "проба одного URL");
+    assert.strictEqual(FakeAudio.instances[0].src, url);
+    FakeAudio.instances[0].emit("loadedmetadata");
+    const online = await promise;
+    assert.strictEqual(online.state, "online", JSON.stringify(online));
+    assert.strictEqual(online.ok, true);
+
+    FakeAudio.instances = [];
+    const offlineUrl = "https://example.com/single-offline.mp3";
+    const offlinePromise = MR.radioSearch.probeSource(offlineUrl);
+    await sleep(5);
+    assert.strictEqual(FakeAudio.instances.length, 1);
+    FakeAudio.instances[0].emit("error");
+    const offline = await offlinePromise;
+    assert.strictEqual(offline.state, "offline", JSON.stringify(offline));
+    assert.strictEqual(offline.ok, false);
+
+    FakeAudio.instances = [];
+    const invalid = await MR.radioSearch.probeSource("ftp://example.com/bad.mp3");
+    assert.strictEqual(invalid.state, "unknown");
+    assert.strictEqual(invalid.ok, false);
+    assert.strictEqual(invalid.title, "Некорректный адрес потока");
+    assert.strictEqual(FakeAudio.instances.length, 0, "невалидный URL не проверяется");
+
+    const empty = await MR.radioSearch.probeSource("   ");
+    assert.strictEqual(empty.state, "unknown");
+    assert.strictEqual(FakeAudio.instances.length, 0);
+  });
+
+  await test("probeSource: отмена вызывающего не портит общую пробу; кеш и refresh", async () => {
+    FakeAudio.instances = [];
+    const url = "https://example.com/single-cache.mp3";
+    const controller = new AbortController();
+    const first = MR.radioSearch.probeSource(url, { signal: controller.signal });
+    await sleep(5);
+    assert.strictEqual(FakeAudio.instances.length, 1);
+    const audio = FakeAudio.instances[0];
+
+    controller.abort();
+    const cancelled = await first;
+    assert.strictEqual(cancelled.aborted, true, "отменённый вызывающий получил «отменено»");
+
+    // Общая проба продолжает работу и кешируется — отмена одного вызывающего
+    // не должна валить проверку для формы/поиска.
+    audio.emit("loadedmetadata");
+    await sleep(5);
+
+    const cached = await MR.radioSearch.probeSource(url);
+    assert.strictEqual(cached.state, "online", JSON.stringify(cached));
+    assert.strictEqual(FakeAudio.instances.length, 1, "повторный вызов берёт кеш");
+
+    const freshPromise = MR.radioSearch.probeSource(url, { refresh: true });
+    await sleep(5);
+    assert.strictEqual(FakeAudio.instances.length, 2, "refresh не берёт кеш");
+    FakeAudio.instances[1].emit("error");
+    const fresh = await freshPromise;
+    assert.strictEqual(fresh.state, "offline", JSON.stringify(fresh));
+  });
+
   await test("dispose разрешает ожидающие пробы и не ломает идущие", async () => {
     FakeAudio.instances = [];
     const records = [];

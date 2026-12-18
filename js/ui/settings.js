@@ -136,11 +136,20 @@
   function renderStorage() {
     if (!storageLabel) return;
     const bytes = MR.storage.size(config.storageKey);
+    const status = MR.storage.status();
+    let text;
     if (MR.storage.isAvailable()) {
-      storageLabel.textContent = bytes > 0 ? utils.formatBytes(bytes) + " · localStorage" : "пусто · localStorage";
+      text = bytes > 0 ? utils.formatBytes(bytes) + " · localStorage" : "пусто · localStorage";
     } else {
-      storageLabel.textContent = "в памяти · localStorage недоступен";
+      text = "в памяти · localStorage недоступен";
     }
+    if (status.memoryKeys > 0) text += " · в памяти: " + status.memoryKeys;
+    storageLabel.textContent = text;
+  }
+
+  function notifyMemoryFallback() {
+    const notice = MR.storage.takeMemoryNotice();
+    if (notice) MR.toast.info(notice);
   }
 
   function syncControls() {
@@ -424,6 +433,7 @@
     syncControls();
     syncBackupButton();
     renderGallery();
+    notifyMemoryFallback();
     MR.modal.open(modal);
   }
 
@@ -894,6 +904,7 @@
 
     initBackgrounds();
     syncControls();
+    notifyMemoryFallback();
   }
 
   MR.settingsUI = {

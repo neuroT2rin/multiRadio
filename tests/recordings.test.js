@@ -134,9 +134,12 @@ async function main() {
     assert.strictEqual(items[0].stationName, "Новая", "свежие записи первыми");
     assert.strictEqual(items[1].stationName, "Старая");
     assert.strictEqual(items[0].size, 4, "размер берётся из blob");
+    assert.strictEqual("blob" in items[0], false, "list() не тащит blob");
+    assert.strictEqual("blob" in items[1], false, "list() не тащит blob");
 
     const found = await recordings.get(newer.entry.id);
     assert.strictEqual(found.stationId, "");
+    assert.strictEqual(found.blob, blob, "get(id) возвращает запись с blob");
 
     const removed = await recordings.remove(newer.entry.id);
     assert.strictEqual(removed.ok, true);
@@ -200,6 +203,14 @@ async function main() {
     const result = await recordings.save({ stationName: "Пустая" });
     assert.strictEqual(result.ok, false);
     assert.strictEqual(result.error, "empty");
+  });
+
+  await test("getUsage без navigator.storage → supported: false", async function () {
+    const storage = typeof navigator === "object" && navigator && navigator.storage;
+    if (storage && typeof storage.estimate === "function") return;
+
+    const info = await recordings.getUsage();
+    assert.deepStrictEqual(info, { supported: false, usedBytes: 0, quotaBytes: 0 });
   });
 
   console.log("");

@@ -28,8 +28,14 @@ body.is-perf-mode #record-btn,
 body.is-perf-mode #record-chip,
 body.is-perf-mode #tab-equalizer,
 body.is-perf-mode #tab-recordings,
-body.is-perf-mode .eq-meters {
+body.is-perf-mode .eq-meters,
+body.is-perf-mode .source-row__check {
   display: none !important;
+}
+
+/* Без кнопки «Проверить» строка источника снова занимает три колонки. */
+body.is-perf-mode .source-row {
+  grid-template-columns: minmax(0, 1fr) 116px 34px;
 }
 
 /* Поиск в списке станций не нужен: осталось только избранное. */

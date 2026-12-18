@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.37.2** · обновлено: 2026-12-18
+> Версия проекта: **2.38.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -109,7 +109,10 @@ MultiRadio — одностраничное интернет-радио **без
   (6 режимов), включаемый кнопкой «Визуализация» в шапке.
 - Производительный режим: остаётся плеер и избранные станции, без
   визуализации, проверок, буфера, записи и статистики.
-- Всё состояние — `localStorage`, экспорт/импорт JSON, миграция v1.
+- Всё состояние — `localStorage`, экспорт/импорт JSON, миграция v1. Если
+  localStorage недоступен или переполнен, часть данных живёт в памяти; их число
+  видно в «Настройки → О приложении → Локальное хранилище», а при первом сбое
+  выводится одноразовый info-тост (`MR.storage.takeMemoryNotice`).
 - Резервная копия: перед заменой импортом, `resetAll` и возвратом стандартных
   станций текущие данные пишутся в слот `multiradio:backup:v1`
   (`createBackup`), а кнопка «↩ Восстановить резервную копию»
@@ -132,6 +135,12 @@ MultiRadio — одностраничное интернет-радио **без
   буфере.
 - Архив записей эфира в IndexedDB и вкладка «Записи» (прослушивание с перемоткой,
   кнопка скорости `0.75×/1×/1.25×/1.5×/2×`, скачивание, переименование, удаление).
+  Метаданные и blob хранятся раздельно (база v2, `list()` не тянет аудио),
+  в шапке вкладки видно «Занято: …» по `navigator.storage.estimate()`, при
+  нехватке квоты старые записи удаляются автоматически.
+- Проверка источника в форме станции: кнопка «Проверить» в `.source-row`
+  проверяет только URL этой строки и показывает результат в `.source-row__probe`
+  (`aria-live`), не меняя черновик; в `perfMode` скрыта.
 - Передача станции/группы/фона ссылкой `#share=…`/`?share=…`/`#bg=…` и генерация
   ссылки из формы, а также кнопкой 🔗 в строке списка станций (`station:share`).
   Битая или неподдерживаемая ссылка показывает тост; `clearLocation()` убирает
@@ -267,6 +276,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         undo.test.js · timemachine.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
+        recordings-idb.test.js · station-form.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js
@@ -309,7 +319,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/config/search-providers.js` | Реестр 6 каталогов для поиска станций, страны/языки, резервный каталог | `MR.searchProviders` (`providers`, `countries`, `languages`, `fallbackStations`) |
 | `js/config/backgrounds.js` | Каталог 14 готовых фонов: путь к файлу на Wikimedia Commons, собранные адреса превью (`url` 3840, `thumb` 960, `tile` 500, `srcset` 960/1280/1920/3840), имя, палитра акцентов, credit | `MR.backgroundPresets` |
 | `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid` |
-| `js/core/storage.js` | Безопасный localStorage + memory fallback (чтение сначала из памяти — при переполнении квоты новое значение сразу видно; удаление чистит оба слоя) | `get`, `set`, `remove`, `size`, `status() → {supported, persistent, memoryKeys, lastError}`, `isAvailable` |
+| `js/core/storage.js` | Безопасный localStorage + memory fallback (чтение сначала из памяти — при переполнении квоты новое значение сразу видно; удаление чистит оба слоя) | `get`, `set`, `remove`, `size`, `status() → {supported, persistent, memoryKeys, lastError}`, `takeMemoryNotice() → string|null`, `isAvailable` |
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
@@ -317,10 +327,10 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
-| `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников; `probeStation` перебирает все источники, общая проба URL не зависит от сигнала одного вызывающего, `dispose` разрешает очередь | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probeStation(record, {signal, refresh})`, `probe` |
+| `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников; `probeStation` перебирает все источники, `probeSource` проверяет один URL, общая проба URL не зависит от сигнала одного вызывающего, `dispose` разрешает очередь | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probeStation(record, {signal, refresh})`, `probeSource(url, {signal, refresh})`, `probe` |
 | `js/services/playlist.js` | Разбор и экспорт M3U/M3U8/PLS/XSPF; XSPF хранит источники, битрейты, группу и ★ в `mr`-расширении; добавление через `store.addStation`; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url,...}], skipped} \| {ok:false, error}` (XSPF-запись несёт `sources`, `group`, `favorite`), `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `toXspf(stations) → string`, `fallbackName(url)` |
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам); `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations`, подписки снимаются в `dispose()`; экспорт вне `store.exportData` | `init`, `getSummary`, `toJson(now?)`/`exportJson(now?) → string`, `toCsv()`/`exportCsv() → string`, `reset`, `saveNow`, `dispose` |
-| `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `fileName` |
+| `js/services/recordings.js` | Архив записей в IndexedDB (база v2: `recordings` — метаданные, `blobs` — фрагменты; миграция v1→v2, `list()` без blob) с fallback в память; при `QuotaExceededError` удаляет старейшие (кроме сохраняемой), повторяет и возвращает `removed`; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `getUsage() → {supported, usedBytes, quotaBytes}`, `fileName` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей; повторный `stop()` при уже неактивном рекордере безопасен и не сбрасывает чанки; `dispose()` снимает обработчики до остановки и не сохраняет запись | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
 | `js/services/share.js` | Ссылки `#share=`/`?share=` для станции/группы/фона, прямая ссылка `#bg=`; encode/decode, приём, тост о битой ссылке, добавление; `clearLocation()` чистит только `share`/`bg`/`bgname`, сохраняя остальной query/hash | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
@@ -341,16 +351,16 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление), индикаторы | `init`, `tick(analysis)`, `update` |
-| `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Найти потоки» и «Ссылка» | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)` |
+| `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки» и «Ссылка» | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
-| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset | `init`, `open` |
+| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`) | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle` | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
 | `js/ui/stats.js` | Панель статистики (модалка «Статистика»), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*` | `init`, `render`, `open`, `exportJson`, `exportCsv` |
 | `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
-| `js/ui/recordings.js` | Вкладка «Записи»: список, плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление | `init`, `dispose`, `render` |
+| `js/ui/recordings.js` | Вкладка «Записи»: список, плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage` | `init`, `dispose`, `render` |
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера | `init`, `render`, `exportClip` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель) | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode` |
@@ -682,8 +692,8 @@ document.querySelector("#stations-list").appendChild(row);
           stations-count, stations-list, stations-empty, favorites-list,
           favorites-empty, eq-presets, eq-controls, eq-hint, eq-save-preset,
           eq-save-row, eq-preset-name, eq-preset-save, eq-preset-cancel, eq-preset-error,
-          recordings-count, recordings-list, recordings-empty, recordings-loading,
-          recordings-fallback, recordings-clear
+          recordings-usage, recordings-count, recordings-list, recordings-empty,
+          recordings-loading, recordings-fallback, recordings-clear
 Группы:   groups-list, groups-empty, groups-search, modal-group, group-form,
           group-modal-title,
           group-modal-subtitle, gr-name, group-station-options, group-submit,
@@ -746,10 +756,10 @@ document.querySelector("#stations-list").appendChild(row);
 | Группы | `.group-card`, `.is-filtered`, `.is-expanded`, `.group-card__head/__toggle/__chev/__stations/__actions`, `.group-station`, `.groups-search`, `.groups-list.is-scrollable` |
 | Модалки | `.modal`, `.modal__backdrop/__panel/__header/__body/__footer` |
 | Формы | `.form`, `.form-grid`, `.field`, `.field--span2`, `.field__error`, `.input`, `.checklist`, `.check-item` |
-| Источники | `.sources-list`, `.source-row`, `.source-row__url/__rate/__bitrate/__unit/__remove/__error`, `#st-add-source`, `.info-sources`, `.info-sources__title/__list`, `.info-source`, `.is-best`, `.is-current` |
+| Источники | `.sources-list`, `.source-row`, `.source-row__url/__rate/__bitrate/__check/__remove/__error/__probe`, `#st-add-source`, `.info-sources`, `.info-sources__title/__list`, `.info-source`, `.is-best`, `.is-current` |
 | Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-error`, `.search-results`, `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__preview/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
 | Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty` |
-| Записи | `.recordings-*` (карточка, плеер, range, действия), `.record-card__speed`, `.is-playing` |
+| Записи | `.recordings-*` (карточка, плеер, range, действия), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …») |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`) |
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
@@ -1325,9 +1335,20 @@ VPN точно определить нельзя — не обещать это�
 - Ссылки `#share=` кодируются base64url; лимит ~12k, только `http(s)` источники.
   После приёма/отмены `history.replaceState` убирает hash, иначе повторное
   добавление при перезагрузке. Кнопки share — `type="button"`.
-- Записи: архив в IndexedDB `multiradio:recordings`; на `file://` IDB может быть
+- Записи: архив в IndexedDB `multiradio:recordings` (версия 2: `recordings` —
+  метаданные, `blobs` — фрагменты; v1→v2 мигрирует в `onupgradeneeded`, старый
+  вложенный blob читается в `get()` как запасной путь). `list()` не загружает
+  blob — UI берёт его через `get(id)` лениво (▶/⤓/переименование). При
+  `QuotaExceededError` `save` удаляет старейшие (кроме сохраняемой) и повторяет,
+  возвращая `removed: [id]`; UI убирает их карточки. На `file://` IDB может быть
   недоступен — обязателен memory-fallback с `isPersistent()=false`. Auto-download
   при остановке записи больше нет; blob URL освобождай при удалении/перерисовке.
+- Проверка URL в форме станции (`station-form.js`): только `probeSource` для
+  своей строки; `AbortController` отменяет при повторном клике/смене URL/удалении
+  строки/закрытии формы, запоздавший ответ игнорируется по записи в `Map`.
+  Статус живёт в DOM строки (`.source-row__probe`, `data-state`), не в store и
+  черновике; в `perfMode` кнопка `.source-row__check` скрыта, проверка не
+  запускается.
   Пользовательское имя — `entry.title` (нормализуется до 80 символов, пусто =
   имя станции); `rename(id, title)` сохраняет запись через `save` (в памяти
   запись заменяется по id, а не дублируется), `fileName` берёт `title` раньше
@@ -1591,10 +1612,12 @@ node tests/run-all.js
 node tests/store.test.js        # 48 passed
 node tests/autocheck.test.js    # 20 passed
 node tests/search.test.js       # 23 passed
-node tests/probe.test.js        # 3 passed — перебор всех источников, изоляция отмены, dispose
+node tests/probe.test.js        # 5 passed — перебор всех источников, probeSource (один URL), изоляция отмены, dispose
 node tests/share.test.js        # 28 passed
 node tests/palette.test.js       # 7 passed — палитра, фильтр, MR.modal, клавиши
-node tests/recordings.test.js   # 9/9
+node tests/recordings.test.js   # 10/10
+node tests/recordings-idb.test.js # 6/6 — схема v2, миграция, квота, getUsage
+node tests/station-form.test.js  # 6 passed — кнопка «Проверить», статус, perfMode, отмена
 node tests/recorder.test.js     # 2 passed — двойной stop и dispose
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
@@ -1611,7 +1634,7 @@ node tests/undo.test.js                 # 4 passed
 node tests/backup.test.js               # 4 passed — копия перед сбросом/заменой/стандартными
 node tests/import-preview.test.js       # 4 passed — предпросмотр импорта без изменений
 node tests/eq-presets.test.js           # 4 passed
-node tests/storage.test.js              # 4 passed — квота/память и status()
+node tests/storage.test.js              # 5 passed — квота/память, status() и takeMemoryNotice()
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -1753,18 +1776,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 > примерно отражает ценность/усилия; не начинай пункт, если не собираешься
 > доводить его до коммита с тестом и обновлением документации.
 
-### Высокий приоритет
-
-- [ ] **Проверка источника в форме станции** — кнопка «Проверить» в `.source-row`
-  (`ui/station-form.js`): `MR.radioSearch.probeStation`/`probeUrl` для одного
-  URL, результат в `.source-row__error`/`aria-live`; store не менять до
-  «Сохранить»; гейт `perfMode`; тест в `tests/probe.test.js`.
-- [ ] **Лёгкий архив записей + квота** — `services/recordings.js`: не грузить
-  все blob в `list()` (метаданные отдельно, blob — по `get(id)`), оценка
-  `navigator.storage.estimate()`, автоудаление старейших при
-  `QuotaExceededError`, показывать занятый объём; memory-fallback сохранить;
-  `tests/recordings.test.js`.
-
 ### Средний приоритет
 
 - [ ] **Палитра фона из `thumb` (960) вместо `url` (3840)** —
@@ -1805,9 +1816,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   `browser-smoke.js`/`shortcuts-smoke.js`: скорость записей, ▶-предпрослушивание
   в поиске, кнопка 🔗 в строке, двойной клик EQ, резервная копия/предпросмотр
   импорта, автоповтор, `Ctrl+↑/↓` и `#reorder-live`.
-- [ ] **Уведомление о памяти хранилища** — `MR.storage.status()` уже есть:
-  одноразовый info-тост/строка в «Настройки → Хранилище» при `memoryKeys > 0`;
-  `tests/storage.test.js`.
 - [ ] **Медиа-сессия: повтор при сбое метаданных** — `services/media-session.js`:
   обновлять `lastKey` только после успешной записи `metadata`, чтобы разовый
   сбой повторялся до смены станции; `tests/media-session.test.js`.
