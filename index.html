@@ -788,7 +788,7 @@
           <h3 class="settings-section__title" id="settings-data">Данные</h3>
           <label class="import-drop" id="import-drop" for="import-file">
             <span class="import-drop__icon" aria-hidden="true">📥</span>
-            <span class="import-drop__title">Перетащите JSON с настройками сюда</span>
+            <span class="import-drop__title">Перетащите JSON с настройками или плейлист M3U/PLS сюда</span>
             <span class="import-drop__hint">или нажмите, чтобы выбрать файл</span>
           </label>
           <div class="settings-actions">
@@ -797,14 +797,14 @@
             <button class="btn btn-outline" type="button" data-command="settings:restore-stations">↺ Вернуть стандартные станции</button>
             <button class="btn btn-danger btn-ghost" type="button" data-command="settings:reset">Сбросить всё</button>
           </div>
-          <input type="file" id="import-file" accept="application/json,.json" hidden />
-          <p class="settings-hint">Экспортируются станции, группы, избранное, громкость, эквалайзер, настройки вида и буфера эфира. Файл хранится локально и никуда не отправляется.</p>
+          <input type="file" id="import-file" accept="application/json,.json,.m3u,.m3u8,.pls,audio/x-mpegurl,audio/mpegurl,audio/x-scpls" hidden />
+          <p class="settings-hint">Экспортируются станции, группы, избранное, громкость, эквалайзер, настройки вида и буфера эфира. JSON-файл заменяет или объединяет настройки, а плейлист M3U/M3U8/PLS добавляет новые станции к текущим, не меняя остальное. Файл хранится локально и никуда не отправляется.</p>
         </section>
 
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">2.18.0</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">2.19.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -1033,6 +1033,7 @@
   <script src="js/services/network.js"></script>
   <script src="js/services/health.js"></script>
   <script src="js/services/radio-search.js"></script>
+  <script src="js/services/playlist.js"></script>
   <script src="js/services/stats.js"></script>
   <script src="js/services/recordings.js"></script>
   <script src="js/services/recorder.js"></script>

@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.18.0** · обновлено: 2026-12-18
+> Версия проекта: **2.19.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -115,6 +115,11 @@ MultiRadio — одностраничное интернет-радио **без
   остановкой звук плавно затихает 12 секунд («Затухание…»). Отмена во время
   затухания возвращает громкость, не останавливая радио; сохранённая
   громкость в state не меняется.
+- Импорт станций из плейлистов M3U/M3U8/PLS: файл можно перетащить в окно
+  или выбрать в «Настройках → Данные → Импорт». Плейлист добавляет новые
+  `http(s)`-потоки к текущей коллекции (эмодзи 🎧, жанр «Плейлист», битрейт
+  неизвестен), не заменяя настройки и не открывая окно режима импорта;
+  известные URL пропускаются, одинаковые имена получают суффикс ` 2`, ` 3`.
 - Язык интерфейса — русский. Код и API — английские имена.
 
 **Технологии:** HTML5, CSS3 (Grid/Flex, переменные), JavaScript ES2017+,
@@ -165,8 +170,8 @@ js/
               backgrounds.js
   core/       utils.js · storage.js · state.js · dom.js
   services/   analyser.js · audio.js · media-session.js · network.js · health.js
-              radio-search.js · stats.js · recordings.js · recorder.js
-              timemachine.js · share.js
+              radio-search.js · playlist.js · stats.js · recordings.js
+              recorder.js · timemachine.js · share.js
   ui/         toast.js · modal.js · commands.js · views.js · nav.js · header.js
               player.js · stations.js · groups.js · reorder.js · equalizer.js
               station-form.js · station-search.js · station-repair.js · settings.js
@@ -178,9 +183,9 @@ js/
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
-        audio.test.js · sleep-timer.test.js
+        audio.test.js · sleep-timer.test.js · playlist.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
-        drag-visual.js · recent-smoke.js
+        drag-visual.js · recent-smoke.js · playlist-smoke.js
 ```
 
 **Порядок `<script>` в `index.html` (не менять произвольно):**
@@ -188,8 +193,8 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
 ```
 utils → config/app → config/stations → config/equalizer → config/search-providers
 → config/backgrounds → storage → state → dom → analyser → audio → media-session
-→ network → health → radio-search → stats → recordings → recorder → timemachine
-→ share
+→ network → health → radio-search → playlist → stats → recordings → recorder
+→ timemachine → share
 → toast → modal → commands → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
 → info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
@@ -228,6 +233,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probe` |
+| `js/services/playlist.js` | Разбор плейлистов M3U/M3U8/PLS и добавление станций через `store.addStation`; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url}], skipped} \| {ok:false, error}`, `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `fallbackName(url)` |
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) | `init`, `getSummary`, `reset`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память | `supported`, `isPersistent`, `save`, `list`, `get`, `remove`, `clear` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
@@ -954,6 +960,7 @@ VPN точно определить нельзя — не обещать это�
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
 | Медиа-клавиши и метаданные ОС | `services/media-session.js`, `main.js`, `index.html` (порядок script) | те же | `tests/media-session.test.js`, кнопки play/pause/next/prev, `navigator.mediaSession.metadata` |
 | Настройки, export/import | `ui/settings.js`, `state.js::exportData/importData` | те же + `modal-settings`/`modal-import`/`components.css` | экспорт→импорт, v1-файл, замена, слияние, drop файла в любое место окна, буфер, автопроверка |
+| Импорт плейлиста M3U/PLS | `services/playlist.js`, `ui/settings.js` (`isPlaylistFile`, `handlePlaylistText`), `index.html` (`#import-file`, `#import-drop`) | те же | `tests/playlist.test.js`, `tests/playlist-smoke.js` (`ok: true`), drop M3U/PLS, дубль URL, пустой плейлист, JSON-импорт не сломан |
 | Автопроверка станций | `services/health.js` (метки, триггеры), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js` | `tests/autocheck.test.js`, добавить/изменить станцию → проверяется только она, reload |
 | Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы |
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
@@ -1098,9 +1105,17 @@ VPN точно определить нельзя — не обещать это�
   `backdrop-filter`, `fixed` может обрезаться). Не меняй без проверки.
 - `type="button"` обязателен для команд внутри форм.
 - Не используй `alert/confirm/prompt`.
-- Глобальный drag&drop (`ui/settings.js`) принимает только JSON (`.json` или
-  `type="application/json"`): не-JSON даёт предупреждение и не открывает импорт.
-  Обработчик один — не добавляй локальные `drop` на модалки, иначе двойное срабатывание.
+- Глобальный drag&drop (`ui/settings.js`) принимает JSON (`.json` или
+  `application/json`) и плейлисты M3U/M3U8/PLS (`.m3u`, `.m3u8`, `.pls` или
+  соответствующий MIME). JSON открывает окно «Заменить/Объединить»; плейлист
+  добавляет новые станции сразу, без модалки и без замены настроек. Прочие
+  файлы дают предупреждение с упоминанием JSON (`JSON_WARNING`) и не меняют
+  данные. Обработчик один — не добавляй локальные `drop` на модалки, иначе
+  двойное срабатывание. Парсер плейлиста (`services/playlist.js`) не трогает
+  DOM, принимает только `http(s)`, пропускает дубли URL (в файле и в
+  коллекции), делает имена уникальными и ограничен
+  `config.limits.stations` и размером текста 2 МБ; не используй `eval` и не
+  открывай плейлист как настройки.
 - Поиск станций (`ui/station-search.js` + `services/radio-search.js`) полностью
   асинхронный: новый запрос отменяет предыдущий (`AbortController`), провайдеры
   — `Promise.allSettled`; один упавший каталог не блокирует остальные. Health-
@@ -1317,6 +1332,7 @@ node tests/shortcuts.test.js            # 5 passed
 node tests/recent.test.js               # 9 passed
 node tests/audio.test.js                # 3 passed
 node tests/sleep-timer.test.js          # 4 passed
+node tests/playlist.test.js             # 8 passed
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -1376,6 +1392,8 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
   `=`/`−`, `?`/`F1`, поля ввода, модалки, 390px, `ok: true`);
 - недавние станции: `tests/recent-smoke.js` (фильтр, порядок, счётчик,
   группа, очистка, perfMode, reload, 390px, `ok: true`);
+- импорт плейлистов: `tests/playlist-smoke.js` (drop M3U/PLS, дубли, пустой
+  плейлист, JSON-импорт, `ok: true`);
 - «Вид»: меню-поповер, плитка 3×2, сегменты панели/полосы, `html[data-panels]`,
   computed `backdrop-filter` для `solid/soft/glass`, светлая тема;
 - перетаскивание: `tests/drag-visual.js` (якорь, компактность, лаг/возврат,

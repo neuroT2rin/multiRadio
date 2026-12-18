@@ -33,7 +33,7 @@
   let bgName = null;
   let bgHint = null;
 
-  const JSON_WARNING = "Нужен JSON-файл с настройками.";
+  const JSON_WARNING = "Нужен JSON-файл настроек или плейлист M3U/PLS.";
   const BG_EMPTY_TEXT = "Свои фоны появятся здесь: вставьте ссылку ниже.";
   const BG_DEFAULT_LABEL = "Визуализация";
 
@@ -51,10 +51,18 @@
     return /\.json$/i.test(file.name || "") || file.type === "application/json";
   }
 
-  function pickJsonFile(files) {
+  function isPlaylistFile(file) {
+    if (!file) return false;
+    const type = String(file.type || "").toLowerCase();
+    return /\.(m3u8?|pls)$/i.test(file.name || "") ||
+      type === "audio/x-mpegurl" || type === "audio/mpegurl" ||
+      type === "application/vnd.apple.mpegurl" || type === "audio/x-scpls";
+  }
+
+  function pickSupportedFile(files) {
     if (!files || !files.length) return null;
     for (let i = 0; i < files.length; i += 1) {
-      if (isJsonFile(files[i])) return files[i];
+      if (isJsonFile(files[i]) || isPlaylistFile(files[i])) return files[i];
     }
     return null;
   }
@@ -114,7 +122,7 @@
     // Пока открыт выбор режима импорта, новые файлы игнорируем.
     if (importModal && MR.modal.isOpen(importModal)) return;
 
-    const file = pickJsonFile(event.dataTransfer && event.dataTransfer.files);
+    const file = pickSupportedFile(event.dataTransfer && event.dataTransfer.files);
     if (!file) {
       MR.toast.warning(JSON_WARNING);
       return;
@@ -466,32 +474,19 @@
     if (resolve) resolve(mode);
   }
 
-  function handleFile(file) {
-    if (!file) return;
+  function importJsonData(data) {
+    const version = Number(data && data.version);
+    if (version !== 1 && version !== 2) {
+      MR.toast.error("Неподдерживаемая версия файла: " + ((data && data.version) || "—"));
+      return Promise.resolve();
+    }
 
-    const reader = new FileReader();
+    const preview = {
+      stations: Array.isArray(data.stations) ? data.stations.length : 0,
+      groups: Array.isArray(data.groups) ? data.groups.length : 0,
+    };
 
-    reader.onload = async function (event) {
-      let data = null;
-      try {
-        data = JSON.parse(String(event.target.result));
-      } catch (error) {
-        MR.toast.error("Файл не похож на JSON: " + error.message);
-        return;
-      }
-
-      const version = Number(data && data.version);
-      if (version !== 1 && version !== 2) {
-        MR.toast.error("Неподдерживаемая версия файла: " + ((data && data.version) || "—"));
-        return;
-      }
-
-      const preview = {
-        stations: Array.isArray(data.stations) ? data.stations.length : 0,
-        groups: Array.isArray(data.groups) ? data.groups.length : 0,
-      };
-
-      const mode = await askImportMode(preview);
+    return askImportMode(preview).then(function (mode) {
       if (!mode) return;
 
       const result = store.importData(data, { mode });
@@ -515,6 +510,84 @@
           result.counts.groups + " " + utils.pluralRu(result.counts.groups, "group") + "."
         );
       }
+    });
+  }
+
+  function finishPlaylistImport(result) {
+    renderStorage();
+    const skippedTotal = result.skipped + result.failed;
+
+    if (result.added > 0) {
+      let message = "Из плейлиста добавлено " + result.added + " " +
+        utils.pluralRu(result.added, "station") + ".";
+      if (skippedTotal > 0) message += " Пропущено: " + skippedTotal + ".";
+      MR.toast.success(message);
+      return;
+    }
+
+    if (result.failed > 0) {
+      MR.toast.warning("Станции из плейлиста не добавлены: проверьте названия и лимит коллекции.");
+      return;
+    }
+
+    MR.toast.info("Все станции из плейлиста уже есть в коллекции.");
+  }
+
+  function addParsedPlaylist(parsed) {
+    const counts = MR.playlist.importEntries(parsed.entries);
+    finishPlaylistImport({
+      added: counts.added,
+      skipped: counts.skipped + (parsed.skipped || 0),
+      failed: counts.failed,
+    });
+  }
+
+  function handlePlaylistText(text, filename) {
+    if (!MR.playlist) {
+      MR.toast.error("Импорт плейлистов недоступен.");
+      return;
+    }
+
+    const parsed = MR.playlist.parse(text, filename);
+    if (!parsed.ok) {
+      MR.toast.error(parsed.error || "Не удалось разобрать плейлист.");
+      return;
+    }
+    addParsedPlaylist(parsed);
+  }
+
+  function handleJsonText(text) {
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch (error) {
+      // Файл без расширения .json, но с содержимым плейлиста, тоже принимаем.
+      if (MR.playlist) {
+        const parsed = MR.playlist.parse(text, "");
+        if (parsed.ok) {
+          addParsedPlaylist(parsed);
+          return;
+        }
+      }
+      MR.toast.error("Файл не похож на JSON или плейлист: " + error.message);
+      return;
+    }
+
+    return importJsonData(data);
+  }
+
+  function handleFile(file) {
+    if (!file) return;
+
+    const reader = new FileReader();
+
+    reader.onload = function (event) {
+      const text = String(event.target.result);
+      if (isPlaylistFile(file)) {
+        handlePlaylistText(text, file.name || "");
+        return;
+      }
+      handleJsonText(text);
     };
 
     reader.onerror = function () {
