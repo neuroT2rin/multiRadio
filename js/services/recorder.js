@@ -39,9 +39,21 @@
     return "";
   }
 
+  function onDataAvailable(event) {
+    if (event.data && event.data.size > 0) chunks.push(event.data);
+  }
+
   function cleanup() {
     if (limitTimer) clearInterval(limitTimer);
     limitTimer = null;
+    if (recorder) {
+      try {
+        recorder.removeEventListener("dataavailable", onDataAvailable);
+        recorder.removeEventListener("stop", finish);
+      } catch (error) {
+        /* обработчики уже могли быть сняты */
+      }
+    }
     recorder = null;
     startedAt = 0;
     chunks = [];
@@ -159,9 +171,7 @@
       name: current ? String(current.name) : "Радио",
     };
 
-    recorder.addEventListener("dataavailable", function (event) {
-      if (event.data && event.data.size > 0) chunks.push(event.data);
-    });
+    recorder.addEventListener("dataavailable", onDataAvailable);
     recorder.addEventListener("stop", finish);
 
     try {
@@ -188,19 +198,27 @@
 
   function stop() {
     if (!recorder) return false;
+    // Повторный stop() до события stop (двойное нажатие R) не должен
+    // бросать исключение и сбрасывать накопленные чанки: ждём событие stop.
+    if (recorder.state === "inactive") return true;
     try {
       recorder.stop();
     } catch (error) {
-      cleanup();
+      // Если recorder уже неактивен, finish ещё получит stop/dataavailable
+      // и сохранит запись — состояние не чистим вручную.
+      if (recorder && recorder.state !== "inactive") cleanup();
     }
     return true;
   }
 
   function dispose() {
     if (recorder) {
+      // Снимаем обработчики до stop: после dispose запись не должна
+      // сохраняться и слать тосты.
       try {
-        recorder.onstop = null;
-        recorder.stop();
+        recorder.removeEventListener("dataavailable", onDataAvailable);
+        recorder.removeEventListener("stop", finish);
+        if (recorder.state !== "inactive") recorder.stop();
       } catch (error) {
         /* уже остановлена */
       }

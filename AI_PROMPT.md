@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.27.8** · обновлено: 2026-12-18
+> Версия проекта: **2.27.9** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -209,6 +209,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
         audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
+        recorder.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
 ```
@@ -261,7 +262,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/services/playlist.js` | Разбор плейлистов M3U/M3U8/PLS, добавление станций через `store.addStation`, экспорт M3U; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url}], skipped} \| {ok:false, error}`, `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `fallbackName(url)` |
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам); `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations`, подписки снимаются в `dispose()` | `init`, `getSummary`, `reset`, `saveNow`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `fileName` |
-| `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
+| `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей; повторный `stop()` при уже неактивном рекордере безопасен и не сбрасывает чанки; `dispose()` снимает обработчики до остановки и не сохраняет запись | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
 | `js/services/share.js` | Ссылки `#share=` для станции/группы/фона, прямая ссылка `#bg=`: encode/decode, приём, добавление | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
@@ -1273,7 +1274,10 @@ VPN точно определить нельзя — не обещать это�
 - Запись эфира — только локальный файл, без загрузки на сервер. Источник —
   `MR.audio.getCaptureStream()` (звук после анализатора); без CORS или в
   compat-режиме запись может быть недоступна — это штатный отказ, не «чини»
-  его записью с микрофона.
+  его записью с микрофона. Повторный `stop()` до события `stop` (двойное `R`)
+  не бросает исключение и не чистит `chunks`/`startedAt`: дождитесь события
+  `stop`; `dispose()` снимает `dataavailable`/`stop`-обработчики до остановки,
+  поэтому после него запись не сохраняется и тосты не приходят.
 - Тайм-машина держит PCM в памяти (моно 16 кГц): 3 минуты ≈ 11 МБ, максимум
   настроек — 10 минут ≈ 38 МБ. Окно берётся из `state.ui.bufferMinutes`
   (`MR.timemachine.maxSeconds()`), выключение (`ui.bufferEnabled=false`) стирает
@@ -1491,6 +1495,7 @@ node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 3 passed — перебор всех источников, изоляция отмены, dispose
 node tests/share.test.js        # 21 passed
 node tests/recordings.test.js   # 9/9
+node tests/recorder.test.js     # 2 passed — двойной stop и dispose
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 6 passed
