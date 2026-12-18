@@ -1236,6 +1236,27 @@
      Клавиатура: Ctrl+↑/↓ двигает элемент на одну позицию
      ------------------------------------------------------------------------ */
 
+  /** Озвучивает новую позицию для скринридеров (живая область `#reorder-live`). */
+  function announce(message, container) {
+    const region = document.getElementById("reorder-live") ||
+      (container && container.querySelector ? container.querySelector("#reorder-live") : null);
+    if (!region) return;
+    region.textContent = "";
+    setTimeout(function () { region.textContent = message; }, 20);
+  }
+
+  /** Название строки для озвучивания: имя станции/группы без метаданных. */
+  function itemLabel(opts, node) {
+    const nameNode = node.querySelector(".station-row__name, .group-card__name");
+    if (nameNode) {
+      const first = nameNode.firstChild;
+      const text = (first ? first.textContent : nameNode.textContent) || "";
+      const clean = text.replace(/\s+/g, " ").trim();
+      if (clean) return clean;
+    }
+    return opts.kind === "group" ? "Группа" : "Станция";
+  }
+
   function keyboardMove(container, opts, event) {
     if (!(event.ctrlKey || event.metaKey)) return;
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -1266,8 +1287,12 @@
 
     event.preventDefault();
     const targetId = resolveId(opts, children[nextIndex], config);
+    if (opts.onDragStart) opts.onDragStart(id);
     const ok = opts.onDrop ? opts.onDrop(id, targetId, delta < 0 ? "before" : "after") !== false : false;
+    if (opts.onDragEnd) opts.onDragEnd(Boolean(ok));
     if (ok) {
+      const label = itemLabel(opts, node);
+      announce(label + ": позиция " + (nextIndex + 1) + " из " + children.length + ".", container);
       MR.toast.info(delta < 0 ? "Перемещено выше." : "Перемещено ниже.", { timeout: 1600 });
     }
   }
