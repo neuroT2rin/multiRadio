@@ -98,6 +98,7 @@
         "aria-label": "Полоса " + band.label,
         "aria-valuetext": "0 дБ",
         "data-band": String(index),
+        title: "Двойной клик — сбросить полосу в 0 дБ",
       });
 
       const meterFill = dom.el("span", { class: "eq-meter__fill" });
@@ -113,6 +114,15 @@
 
       slider.addEventListener("input", function (event) {
         store.setEqGain(index, Number(event.target.value));
+      });
+
+      // Двойной клик по полосе сбрасывает только её в 0 дБ.
+      slider.addEventListener("dblclick", function () {
+        if (slider.disabled) return;
+        if ((store.state.eqGains[index] || 0) === 0) return;
+        if (store.setEqGain(index, 0)) {
+          MR.toast.info("Полоса «" + band.label + "» сброшена в 0 дБ.", { timeout: 2000 });
+        }
       });
 
       controls.appendChild(wrapper);
