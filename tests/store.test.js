@@ -744,6 +744,42 @@ test("setPerfMode возвращает фактическое значение �
   off();
 });
 
+test("getPanelStations: избранные в разделе «Избранные», иначе видимые с фильтрами", () => {
+  reset();
+  const group = store.addGroup({ name: "Группа", stationIds: ["dfm", "fip"] }).group;
+  store.toggleFavorite("fip");
+  store.toggleFavorite("groove-salad");
+  store.toggleFavorite("dfm");
+
+  store.setFilters({ groupId: group.id, query: "fip" });
+  assert.deepStrictEqual(store.getPanelStations().map((s) => s.id), ["fip"]);
+
+  // В «Избранных» панель показывает все ★ в порядке вставки, без фильтров.
+  store.setView("favorites");
+  assert.deepStrictEqual(
+    store.getPanelStations().map((s) => s.id),
+    ["fip", "groove-salad", "dfm"]
+  );
+
+  // Производительный режим оставляет только избранные в обоих разделах.
+  store.setPerfMode(true);
+  assert.deepStrictEqual(
+    store.getPanelStations().map((s) => s.id),
+    ["fip", "groove-salad", "dfm"]
+  );
+  store.setView("stations");
+  const perf = store.getPanelStations();
+  assert.strictEqual(perf.length, 3);
+  assert.ok(perf.every((station) => store.state.favorites.has(station.id)));
+
+  // Вне списка станций и избранных селектор отдаёт видимые станции панели.
+  store.setPerfMode(false);
+  store.setView("equalizer");
+  store.setFilters({ groupId: group.id, workingOnly: true, query: "" });
+  store.setHealth("dfm", { sources: [{ ok: true }], checkedAt: Date.now() });
+  assert.deepStrictEqual(store.getPanelStations().map((s) => s.id), ["dfm"]);
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 
 if (failures.length > 0) {

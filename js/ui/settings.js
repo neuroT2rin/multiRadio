@@ -460,7 +460,7 @@
   function exportPlaylist() {
     if (!MR.playlist) return;
 
-    const stations = store.state.stations.filter(function (station) {
+    const stations = store.getPanelStations().filter(function (station) {
       return store.getPlaybackSources(station).length > 0;
     });
     if (!stations.length) {
@@ -482,7 +482,7 @@
   function exportXspf() {
     if (!MR.playlist || typeof MR.playlist.toXspf !== "function") return;
 
-    const stations = store.state.stations.filter(function (station) {
+    const stations = store.getPanelStations().filter(function (station) {
       return store.getPlaybackSources(station).length > 0;
     });
     if (!stations.length) {

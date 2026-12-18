@@ -818,6 +818,22 @@
     });
   }
 
+  /**
+   * Станции, показанные на активной панели списка. В разделе «Избранные»
+   * `#favorites-list` выводит все избранные в порядке вставки в Set, без
+   * фильтров и поиска; в остальных случаях — `getVisibleStations()`
+   * (фильтры, поиск, группа; в производительном режиме — избранные).
+   * Экспорт плейлиста берёт только эти станции.
+   */
+  function getPanelStations() {
+    if (state.view === "favorites") {
+      return Array.from(state.favorites)
+        .map(function (stationId) { return findStation(stationId); })
+        .filter(Boolean);
+    }
+    return getVisibleStations();
+  }
+
   /** Копия списка источников станции: [{url, bitrate}] в порядке ввода. */
   const getStationSources = function (station) {
     if (!station || !Array.isArray(station.sources)) return [];
@@ -2437,6 +2453,7 @@
     listBackgrounds: listBackgrounds,
     findBackground: findBackground,
     getVisibleStations: getVisibleStations,
+    getPanelStations: getPanelStations,
     isStationWorking: isStationWorking,
     getStationSources: getStationSources,
     getStationUrls: getStationUrls,

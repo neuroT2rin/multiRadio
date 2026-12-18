@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.37.0** · обновлено: 2026-12-18
+> Версия проекта: **2.37.1** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -179,11 +179,17 @@ MultiRadio — одностраничное интернет-радио **без
   «🎵 Экспорт M3U» в настройках скачивает `multiradio-playlist-YYYY-MM-DD.m3u`;
   в файле по одной записи на станцию — лучший по битрейту источник
   (`store.getPlaybackSources(station)[0]`), при обратном импорте названия и
-  URL сохраняются.
+  URL сохраняются. Экспортируются только станции, видимые на активной панели
+  (`store.getPanelStations()`): в «Избранных» — все избранные в порядке
+  вставки (как `#favorites-list`), в «Все станции» — результат
+  `store.getVisibleStations()` (поиск, группа, «Только рабочие», «Недавние»);
+  в «Эквалайзере»/«Записях» — те же `getVisibleStations()`; в
+  производительном режиме — избранные.
 - Экспорт и импорт XSPF: кнопка «🎼 Экспорт XSPF» в «Настройках → Данные» и
   «Экспорт плейлиста XSPF» в меню «Данные» скачивает
   `multiradio-playlist-YYYY-MM-DD.xspf` (`toXspf`); в собственном
-  `mr`-расширении сохраняются все источники с битрейтами, группа и ★. Импорт
+  `mr`-расширении сохраняются все источники с битрейтами, группа и ★. Состав
+  станций тот же, что у M3U (`store.getPanelStations()`). Импорт
   XSPF (включая чужие файлы по title/location) восстанавливает их round-trip,
   не меняя контракт M3U/PLS.
 - Отмена удаления: после удаления станции или группы тост предлагает «Вернуть»
@@ -422,7 +428,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | Группа | Сигнатуры |
 |---|---|
 | Жизненный цикл | `init()`, `on(event, fn) → off`, `emit(event, detail)`, `save()`, `saveNow()`, `serialize()`, `hydrate(data)` |
-| Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getRecentStations()`, `getHealth(id)`, `getHealthSummary()`, `listBackgrounds()`, `findBackground(id)` |
+| Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `getPanelStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getRecentStations()`, `getHealth(id)`, `getHealthSummary()`, `listBackgrounds()`, `findBackground(id)` |
 | Станции | `addStation(input) → {ok, station?, errors}`, `updateStation(id, input) → {ok, station, errors, streamChanged}`, `removeStation(id)`, `createStationSnapshot(id) → snapshot\|null`, `restoreStation(snapshot) → {ok, station?, errors}`, `validateStationInput(input, excludeId?)` |
 | Избранное | `toggleFavorite(id)`, `clearFavorites()`, `moveFavorite(stationId, targetId\|null, place)` |
 | Недавние | `markStationPlayed(id)` (вызывается из `setPlayback` при `status === 'playing'`), `clearRecent()` |
@@ -1123,7 +1129,7 @@ VPN точно определить нельзя — не обещать это�
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
 | Медиа-клавиши и метаданные ОС | `services/media-session.js`, `main.js`, `index.html` (порядок script) | те же | `tests/media-session.test.js`, кнопки play/pause/next/prev, `navigator.mediaSession.metadata` |
 | Настройки, export/import | `ui/settings.js`, `state.js::exportData/importData` | те же + `modal-settings`/`modal-import`/`components.css` | экспорт→импорт, v1-файл, замена, слияние, drop файла в любое место окна, буфер, автопроверка |
-| Импорт/экспорт плейлиста M3U/PLS/XSPF | `services/playlist.js`, `ui/settings.js` (`isPlaylistFile`, `handlePlaylistText`, `exportPlaylist`, `exportXspf`), `index.html` (`#import-file`, `#import-drop`, кнопки `playlist:export`, `playlist:export-xspf`) | те же | `tests/playlist.test.js`, `tests/playlist-smoke.js` (`ok: true`), drop M3U/PLS/XSPF, дубль URL, пустой плейлист, JSON-импорт не сломан, экспорт M3U/XSPF, round-trip XSPF |
+| Импорт/экспорт плейлиста M3U/PLS/XSPF | `services/playlist.js`, `ui/settings.js` (`isPlaylistFile`, `handlePlaylistText`, `exportPlaylist`, `exportXspf`), `index.html` (`#import-file`, `#import-drop`, кнопки `playlist:export`, `playlist:export-xspf`) | те же | `tests/playlist.test.js`, `tests/playlist-smoke.js` (`ok: true`), drop M3U/PLS/XSPF, дубль URL, пустой плейлист, JSON-импорт не сломан, экспорт M3U/XSPF только `store.getPanelStations()`, round-trip XSPF |
 | Автопроверка станций | `services/health.js` (метки, триггеры), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js` | `tests/autocheck.test.js`, добавить/изменить станцию → проверяется только она, reload |
 | Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы |
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
@@ -1280,8 +1286,11 @@ VPN точно определить нельзя — не обещать это�
   `config.limits.stations` и размером текста 2 МБ; не используй `eval` и не
   открывай плейлист как настройки. Экспорт M3U (`toM3u`) пишет одну запись на
   станцию — только лучший источник; не дублируй резервы, иначе обратный импорт
-  превратит их в отдельные станции. Имя в EXTINF не может содержать перевод
-  строки (сворачивается в пробел), запятые допустимы.
+  превратит их в отдельные станции. Экспорт M3U и XSPF берёт станции из
+  `store.getPanelStations()` (то, что показано на активной панели: в «Избранных» —
+  избранные в порядке `Set`, иначе `getVisibleStations()` с фильтрами), а не все
+  `state.stations`; в производительном режиме — только избранные. Имя в EXTINF
+  не может содержать перевод строки (сворачивается в пробел), запятые допустимы.
 - Поиск станций (`ui/station-search.js` + `services/radio-search.js`) полностью
   асинхронный: новый запрос отменяет предыдущий (`AbortController`), провайдеры
   — `Promise.allSettled`; один упавший каталог не блокирует остальные. Health-
@@ -1564,7 +1573,7 @@ node tests/run-all.js
 
 **Логика (обязательно при изменении store/config/сервисов):**
 ```bash
-node tests/store.test.js        # 47 passed
+node tests/store.test.js        # 48 passed
 node tests/autocheck.test.js    # 20 passed
 node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 3 passed — перебор всех источников, изоляция отмены, dispose
@@ -1653,7 +1662,9 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 - недавние станции: `tests/recent-smoke.js` (фильтр, порядок, счётчик,
   группа, очистка, perfMode, reload, 390px, `ok: true`);
 - импорт и экспорт плейлистов: `tests/playlist-smoke.js` (drop M3U/PLS, дубли,
-  пустой плейлист, JSON-импорт, кнопки и M3U-экспорт, `ok: true`);
+  пустой плейлист, JSON-импорт, кнопки и M3U-экспорт, `ok: true`); экспорт
+  берёт только станции активной панели (`store.getPanelStations()`) — проверить
+  фильтр и вкладку «Избранные» перед нажатием;
 - отмена удаления: `tests/undo-smoke.js` (удаление станции/группы через
   подтверждение → тост «Вернуть» → восстановление id, группы, ★, `ok: true`);
 - «Вид»: меню-поповер, плитка 3×2, сегменты панели/полосы, `html[data-panels]`,
@@ -1692,7 +1703,7 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 - [ ] Нет новых `innerHTML` с пользовательскими данными.
 - [ ] Нет `alert/confirm/prompt` и второго rAF/AudioContext
       (исключение — временный цикл перетаскивания, он живёт только во время жеста).
-- [ ] `node --check` пройден; `store` 47/47, `autocheck` 20/20 и остальные
+- [ ] `node --check` пройден; `store` 48/48, `autocheck` 20/20 и остальные
       специализированные тесты зелёные; для правок перетаскивания —
       `tests/drag-visual.js` (`ok: true`), для фонов —
       `tests/backgrounds.test.js` и `tests/background-smoke.js`.
