@@ -183,10 +183,29 @@ async function main() {
     window.__scCalls.length = 0;
   })()`);
   await press("KeyF");
-  const favAdded = await evaluate(`({ fav: MR.store.state.favorites.has("fip"), toast: document.querySelector("#toast-region").textContent })`);
+  const favAdded = await evaluate(`({
+    fav: MR.store.state.favorites.has("fip"),
+    toast: document.querySelector("#toast-region").textContent,
+    buttonPressed: document.querySelector("#player-favorite-btn").getAttribute("aria-pressed"),
+    buttonLabel: document.querySelector("#player-favorite-btn").textContent.trim(),
+    buttonHidden: document.querySelector("#player-favorite-btn").hidden,
+  })`);
   await press("KeyF");
-  const favRemoved = await evaluate(`({ fav: MR.store.state.favorites.has("fip"), toast: document.querySelector("#toast-region").textContent })`);
-  results.favorite = { added: favAdded, removed: favRemoved };
+  const favRemoved = await evaluate(`({
+    fav: MR.store.state.favorites.has("fip"),
+    toast: document.querySelector("#toast-region").textContent,
+    buttonPressed: document.querySelector("#player-favorite-btn").getAttribute("aria-pressed"),
+    buttonLabel: document.querySelector("#player-favorite-btn").textContent.trim(),
+  })`);
+  // Кнопка ★ в плеере делает то же самое, что и F.
+  const buttonToggle = await evaluate(`(() => {
+    const button = document.querySelector("#player-favorite-btn");
+    button.click();
+    const added = MR.store.state.favorites.has("fip");
+    button.click();
+    return { added: added, removed: !MR.store.state.favorites.has("fip") };
+  })()`);
+  results.favorite = { added: favAdded, removed: favRemoved, buttonToggle: buttonToggle };
 
   // Поля ввода: буквы не должны срабатывать при наборе.
   const typing = await evaluate(`(() => {
@@ -323,8 +342,15 @@ async function main() {
     results.volume.prevented === true &&
     results.favorite.added.fav === true &&
     /добавлена в избранное/.test(results.favorite.added.toast) &&
+    results.favorite.added.buttonPressed === "true" &&
+    /В избранном/.test(results.favorite.added.buttonLabel) &&
+    results.favorite.added.buttonHidden === false &&
     results.favorite.removed.fav === false &&
     /убрана из избранного/.test(results.favorite.removed.toast) &&
+    results.favorite.removed.buttonPressed === "false" &&
+    /В избранное/.test(results.favorite.removed.buttonLabel) &&
+    results.favorite.buttonToggle.added === true &&
+    results.favorite.buttonToggle.removed === true &&
     results.typingIgnored.calls.length === 0 &&
     results.typingIgnored.prevented === false &&
     results.searchShortcut.view === "stations" &&

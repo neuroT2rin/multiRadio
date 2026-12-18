@@ -23,6 +23,9 @@
   let volumeInput = null;
   let volumeValue = null;
   let muteButton = null;
+  let favoriteButton = null;
+  let favoriteIcon = null;
+  let favoriteLabel = null;
   let miniHint = null;
   let volumeControl = null;
   let wheelHint = null;
@@ -76,6 +79,38 @@
     }
 
     card.classList.toggle("is-playing", Boolean(playback.isPlaying));
+    renderFavorite();
+  }
+
+  /** Кнопка ★ в карточке плеера: избранное для текущей станции. */
+  function renderFavorite() {
+    if (!favoriteButton) return;
+
+    const station = store.getCurrentStation();
+    const isFavorite = Boolean(station && store.state.favorites.has(station.id));
+
+    favoriteButton.hidden = !station;
+    favoriteButton.setAttribute("aria-pressed", String(isFavorite));
+    favoriteButton.title = isFavorite
+      ? "Убрать станцию из избранного (F)"
+      : "Добавить станцию в избранное (F)";
+    favoriteButton.setAttribute("aria-label", isFavorite
+      ? "Убрать станцию из избранного"
+      : "Добавить станцию в избранное");
+    if (favoriteIcon) favoriteIcon.textContent = isFavorite ? "★" : "☆";
+    if (favoriteLabel) favoriteLabel.textContent = isFavorite ? "В избранном" : "В избранное";
+  }
+
+  function toggleCurrentFavorite() {
+    const station = store.getCurrentStation();
+    if (!station) {
+      MR.toast.info("Сначала включите станцию — тогда её можно добавить в избранное.");
+      return;
+    }
+    const added = store.toggleFavorite(station.id);
+    MR.toast.success(added
+      ? "Станция «" + station.name + "» добавлена в избранное."
+      : "Станция «" + station.name + "» убрана из избранного.");
   }
 
   function renderControls() {
@@ -207,6 +242,9 @@
     volumeInput = dom.$("#volume");
     volumeValue = dom.$("#volume-value");
     muteButton = dom.$("#mute-btn");
+    favoriteButton = dom.$("#player-favorite-btn");
+    favoriteIcon = dom.$("#player-favorite-icon");
+    favoriteLabel = dom.$("#player-favorite-label");
     miniHint = dom.$("#mini-hint");
     if (!card) return;
     volumeControl = dom.$(".volume-control", card);
@@ -217,6 +255,7 @@
       "playback:next": function () { MR.audio.next(); },
       "playback:prev": function () { MR.audio.prev(); },
       "playback:mute": function () { store.toggleMute(); },
+      "player:favorite": function () { toggleCurrentFavorite(); },
     });
 
     if (volumeInput) {
@@ -251,6 +290,8 @@
       renderStation();
       renderControls();
     });
+    store.on("favorites", renderFavorite);
+    store.on("playback", renderFavorite);
     store.on("volume", renderVolume);
     store.on("ui", renderCompatHint);
 

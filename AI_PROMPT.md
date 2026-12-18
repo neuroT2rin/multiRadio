@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.22.1** · обновлено: 2026-12-18
+> Версия проекта: **2.23.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -54,6 +54,8 @@ MultiRadio — одностраничное интернет-радио **без
   остальные по убыванию.
 - Плеер: play/pause, стоп, next/prev, громкость, mute.
   Громкость меняется и колесом мыши при наведении на блок громкости.
+  Кнопка ★ в карточке «сейчас играет» (`#player-favorite-btn`) добавляет или
+  убирает текущую станцию из избранного (то же делает клавиша `F`).
 - 10-полосный эквалайзер (Web Audio `BiquadFilterNode`), 7 пресетов.
 - Группы станций и избранное, поиск и фильтры. Фильтр «Только рабочие»
   показывает лишь станции, у которых есть живой источник, и обновляется
@@ -254,7 +256,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи» | `init`, `apply`, `set(view)` |
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки | `init`, `closeAll` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки, `document.title` | `init` |
-| `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, `Space` | `init`, `render` |
+| `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space` | `init`, `render` |
 | `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы | `init`, `render` |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура, drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
@@ -499,7 +501,7 @@ id), объединяет с текущей историей по `id`, сорт
 | `background:select`, `background:clear`, `background:add-url`, `background:remove` | `ui/settings.js` |
 | `background:share` | `services/share.js` |
 | `search:open` | `ui/station-search.js` |
-| `playback:toggle`, `playback:stop`, `playback:next`, `playback:prev`, `playback:mute` | `ui/player.js` |
+| `playback:toggle`, `playback:stop`, `playback:next`, `playback:prev`, `playback:mute`, `player:favorite` | `ui/player.js` |
 | `eq:reset` | `ui/equalizer.js` |
 | `health:check` | `ui/info.js` |
 | `timer:start`, `timer:cancel` | `ui/sleep-timer.js` |
@@ -564,6 +566,7 @@ document.querySelector("#stations-list").appendChild(row);
           network-badge-text, stream-status, health-progress,
           health-progress-fill, health-progress-label
 Плеер:    station-name, station-genre, station-bitrate-chip, station-source-chip,
+          player-favorite-btn, player-favorite-icon, player-favorite-label,
           record-chip, player-art-emoji, play-pause-btn, play-pause-icon, stop-btn,
           prev-btn, next-btn, record-btn, volume, volume-value, mute-btn, mute-icon,
           mini-canvas, mini-hint, timemachine, timemachine-live, timemachine-lag
@@ -964,7 +967,7 @@ VPN точно определить нельзя — не обещать это�
 | Источники и битрейт станции | `state.js` (`normalizeStationSources`, `getPlaybackSources`, `validateStationInput`), `ui/station-form.js`, `services/audio.js` | те же + `config/stations.js`, `config/app.js` | тесты порядка/валидации, smoke формы |
 | Поля станции в хранилище | `state.js::normalizeStation`, `serialize`, `hydrate` | те же + `config/stations.js`, форма | тесты, reload |
 | Группы и фильтр группы | `state.js` (group actions), `ui/groups.js`, `ui/stations.js` | те же + modal в HTML | тесты, создание/фильтр, прокрутка/поиск |
-| Плеер, play/pause, громкость | `ui/player.js`, `services/audio.js` | те же | клик, статус, звук |
+| Плеер, play/pause, громкость | `ui/player.js`, `services/audio.js` | те же | клик, статус, звук, кнопка ★ и `player:favorite` |
 | Фолбэки, CORS, compat | `services/audio.js`, `state.js::getPlaybackSources` | `audio.js` (+ `ui/settings.js`, если настройка) | аудио-тест/локальный WAV |
 | Возврат сети после ошибки потока | `services/audio.js` (`onOnlineRetry`, `clearOnlineRetry`, `init`/`dispose`), `tests/audio.test.js` | `audio.js` | `tests/audio.test.js`, `online` при error, офлайн, стоп/пауза, dispose |
 | Зависший поток (watchdog) | `services/audio.js` (`startStallTimer`, `clearStallTimer`, `onWaiting`, `onPlaying`), `config/app.js` (`audio.stallTimeoutMs`) | те же | `tests/audio.test.js`, `waiting` → резерв, возврат `playing` отменяет |
@@ -1421,7 +1424,8 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 Дополнительно стоит проверять отдельными CDP-скриптами (эти сценарии в smoke
 не входят, но обязательны при правках соответствующих модулей):
 - горячие клавиши и окно подсказки: `tests/shortcuts-smoke.js` (N/P/S/M/F/R,
-  `=`/`−`, `?`/`F1`, поля ввода, модалки, 390px, `ok: true`);
+  `=`/`−`, `?`/`F1`, `/`, кнопка ★ в плеере, поля ввода, модалки, 390px,
+  `ok: true`);
 - недавние станции: `tests/recent-smoke.js` (фильтр, порядок, счётчик,
   группа, очистка, perfMode, reload, 390px, `ok: true`);
 - импорт и экспорт плейлистов: `tests/playlist-smoke.js` (drop M3U/PLS, дубли,
