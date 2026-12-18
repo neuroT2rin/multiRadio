@@ -1017,6 +1017,13 @@
     event.preventDefault();
   }
 
+  /** Долгое нажатие на Android не должно открывать контекстное меню поверх жеста. */
+  function handleContextMenu(event) {
+    const s = session;
+    if (!s || !s.active) return;
+    if (event.cancelable) event.preventDefault();
+  }
+
   function handlePointerMove(event) {
     const s = session;
     if (!s || event.pointerId !== s.pointerId) return;
@@ -1119,12 +1126,14 @@
     let changed = false;
 
     teardown(s);
-    suppressNextClick();
 
     if (!commit) {
+      // Отмена (Esc, blur, pointercancel) не должна глотать следующий клик.
       if (opts.onDragEnd) opts.onDragEnd(false);
       return;
     }
+
+    suppressNextClick();
 
     if (groupId && groupAllowed) {
       // Release над разрешённой группой: порядок (щель) не применяется.
@@ -1325,6 +1334,7 @@
   /* Постоянный (непассивный) слушатель: должен существовать ещё до первого
      touchmove, иначе браузер может начать прокрутку раньше нашего решения. */
   document.addEventListener("touchmove", handleTouchMove, { passive: false });
+  document.addEventListener("contextmenu", handleContextMenu);
 
   MR.reorder = {
     attach: attach,
