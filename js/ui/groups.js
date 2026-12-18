@@ -168,8 +168,31 @@
 
     if (!confirmed) return;
 
+    const snapshot = typeof store.createGroupSnapshot === "function"
+      ? store.createGroupSnapshot(group.id)
+      : null;
+
     if (store.deleteGroup(group.id)) {
-      MR.toast.success("Группа «" + group.name + "» удалена.");
+      if (snapshot && typeof store.restoreGroup === "function") {
+        MR.toast.show("Группа «" + group.name + "» удалена.", {
+          type: "success",
+          timeout: 9000,
+          action: {
+            label: "Вернуть",
+            onClick: function () {
+              const restored = store.restoreGroup(snapshot);
+              if (restored && restored.ok) {
+                MR.toast.success("Группа «" + restored.group.name + "» возвращена.");
+              } else {
+                const errors = (restored && restored.errors) || {};
+                MR.toast.error(errors.name || errors.general || "Не удалось вернуть группу.");
+              }
+            },
+          },
+        });
+      } else {
+        MR.toast.success("Группа «" + group.name + "» удалена.");
+      }
     }
   }
 

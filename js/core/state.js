@@ -1065,6 +1065,154 @@
   }
 
   /* ------------------------------------------------------------------------
+     Отмена удаления станции и группы (снимок → восстановление)
+     ------------------------------------------------------------------------ */
+
+  function cloneHealth(health) {
+    if (!health || typeof health !== "object") return null;
+    return {
+      sources: (Array.isArray(health.sources) ? health.sources : []).map(function (probe) {
+        if (!probe || typeof probe !== "object") return { ok: false, reason: null };
+        return { ok: Boolean(probe.ok), reason: probe.reason == null ? null : probe.reason };
+      }),
+      checkedAt: Number(health.checkedAt) || 0,
+    };
+  }
+
+  /** Снимок станции до удаления: место в списках, группа, ★, недавние, health. */
+  function createStationSnapshot(stationId) {
+    const station = findStation(stationId);
+    if (!station) return null;
+
+    const group = getGroupOfStation(stationId);
+    const favoriteList = Array.from(state.favorites);
+    const recentIndex = state.recent.findIndex(function (entry) { return entry.id === stationId; });
+
+    return {
+      station: {
+        id: station.id,
+        name: station.name,
+        genre: station.genre,
+        emoji: station.emoji,
+        sources: station.sources.map(function (source) {
+          return { url: source.url, bitrate: source.bitrate };
+        }),
+      },
+      index: getStationIndex(stationId),
+      groupId: group ? group.id : null,
+      groupIndex: group ? group.stationIds.indexOf(stationId) : -1,
+      favoriteIndex: favoriteList.indexOf(stationId),
+      recentIndex: recentIndex,
+      recent: recentIndex === -1 ? null : { id: stationId, at: state.recent[recentIndex].at },
+      health: cloneHealth(state.health[stationId]),
+      wasCurrent: state.playback.stationId === stationId,
+    };
+  }
+
+  /**
+   * Возвращает удалённую станцию из снимка. Не перезаписывает конфликты:
+   * если id/имя/URL уже заняты (например, успели добавить другую станцию),
+   * возвращает {ok:false, errors}. Место в группе/избранном/недавних
+   * восстанавливается, если контейнер ещё существует.
+   */
+  function restoreStation(snapshot) {
+    if (!snapshot || !snapshot.station) {
+      return { ok: false, errors: { general: "Нет данных станции для возврата" } };
+    }
+    if (state.stations.length >= config.limits.stations) {
+      return { ok: false, errors: { general: "Достигнут лимит станций" } };
+    }
+
+    const raw = snapshot.station;
+    const id = typeof raw.id === "string" ? raw.id : "";
+    if (!id || !isValidId(id)) {
+      return { ok: false, errors: { general: "Некорректный id станции" } };
+    }
+    if (findStation(id)) {
+      return { ok: false, errors: { general: "Станция с таким id уже есть" } };
+    }
+
+    const check = validateStationInput({
+      name: raw.name,
+      genre: raw.genre,
+      emoji: raw.emoji,
+      sources: raw.sources,
+      groupId: "",
+    });
+    if (!check.ok) return check;
+
+    const station = {
+      id: id,
+      name: check.value.name,
+      genre: check.value.genre,
+      emoji: check.value.emoji,
+      sources: check.value.sources,
+    };
+
+    const stationIndex = Math.max(0, Math.min(Number(snapshot.index) || 0, state.stations.length));
+    state.stations.splice(stationIndex, 0, station);
+
+    let groupRestored = false;
+    if (snapshot.groupId && Number(snapshot.groupIndex) >= 0) {
+      const group = getGroup(snapshot.groupId);
+      const inAnyGroup = state.groups.some(function (item) {
+        return item.stationIds.indexOf(id) !== -1;
+      });
+      if (group && !inAnyGroup) {
+        const groupIndex = Math.max(0, Math.min(Number(snapshot.groupIndex) || 0, group.stationIds.length));
+        group.stationIds.splice(groupIndex, 0, id);
+        groupRestored = true;
+      }
+    }
+
+    let favoriteRestored = false;
+    if (Number(snapshot.favoriteIndex) >= 0) {
+      const list = Array.from(state.favorites);
+      if (list.indexOf(id) === -1) {
+        const favoriteIndex = Math.max(0, Math.min(Number(snapshot.favoriteIndex) || 0, list.length));
+        list.splice(favoriteIndex, 0, id);
+        state.favorites = new Set(list);
+        favoriteRestored = true;
+      }
+    }
+
+    let recentRestored = false;
+    if (snapshot.recent && !state.recent.some(function (entry) { return entry.id === id; })) {
+      const recentIndex = Math.max(0, Math.min(Number(snapshot.recentIndex) || 0, state.recent.length));
+      state.recent.splice(recentIndex, 0, {
+        id: id,
+        at: Number(snapshot.recent.at) || 0,
+      });
+      if (state.recent.length > config.limits.recent) {
+        state.recent = state.recent.slice(0, config.limits.recent);
+      }
+      recentRestored = true;
+    }
+
+    const healthRestored = Boolean(snapshot.health);
+    if (healthRestored) state.health[id] = cloneHealth(snapshot.health);
+
+    emit("stations");
+    if (groupRestored) emit("groups");
+    if (favoriteRestored) emit("favorites");
+    if (recentRestored) emit("recent");
+    if (healthRestored) emit("health");
+
+    if (snapshot.wasCurrent && state.playback.stationId === null && state.playback.status === "idle") {
+      setPlayback({
+        stationId: id,
+        urlIndex: 0,
+        bitrate: null,
+        sourceLabel: "",
+        error: null,
+      });
+    }
+
+    save();
+    return { ok: true, station: station, errors: {} };
+  }
+
+  /* ------------------------------------------------------------------------
      Избранное
      ------------------------------------------------------------------------ */
 
@@ -1295,6 +1443,66 @@
     emit("stations");
     save();
     return true;
+  }
+
+  /** Снимок группы до удаления: имя, состав и место в списке групп. */
+  function createGroupSnapshot(groupId) {
+    const group = getGroup(groupId);
+    if (!group) return null;
+    return {
+      group: {
+        id: group.id,
+        name: group.name,
+        stationIds: group.stationIds.slice(),
+      },
+      index: state.groups.indexOf(group),
+    };
+  }
+
+  /**
+   * Возвращает удалённую группу из снимка. Станции, которых уже нет или
+   * которые успели попасть в другую группу, не забираются (инвариант
+   * «станция максимум в одной группе»). Конфликт id/имени — {ok:false}.
+   */
+  function restoreGroup(snapshot) {
+    if (!snapshot || !snapshot.group) {
+      return { ok: false, errors: { general: "Нет данных группы для возврата" } };
+    }
+    if (state.groups.length >= config.limits.groups) {
+      return { ok: false, errors: { general: "Достигнут лимит групп" } };
+    }
+
+    const raw = snapshot.group;
+    const id = typeof raw.id === "string" ? raw.id : "";
+    if (!id || !isValidId(id)) {
+      return { ok: false, errors: { general: "Некорректный id группы" } };
+    }
+    if (getGroup(id)) {
+      return { ok: false, errors: { general: "Группа с таким id уже есть" } };
+    }
+
+    const check = validateGroupInput({ name: raw.name, stationIds: [] });
+    if (!check.ok) return check;
+
+    const stationIds = (Array.isArray(raw.stationIds) ? raw.stationIds : []).filter(function (sid) {
+      if (typeof sid !== "string" || !findStation(sid)) return false;
+      return !state.groups.some(function (group) {
+        return group.stationIds.indexOf(sid) !== -1;
+      });
+    });
+
+    const group = {
+      id: id,
+      name: check.value.name,
+      stationIds: stationIds,
+    };
+    const index = Math.max(0, Math.min(Number(snapshot.index) || 0, state.groups.length));
+    state.groups.splice(index, 0, group);
+
+    emit("groups");
+    emit("stations");
+    save();
+    return { ok: true, group: group, errors: {} };
   }
 
   function setFilters(patch) {
@@ -1930,6 +2138,8 @@
     addStation: addStation,
     updateStation: updateStation,
     removeStation: removeStation,
+    createStationSnapshot: createStationSnapshot,
+    restoreStation: restoreStation,
     validateStationInput: validateStationInput,
 
     toggleFavorite: toggleFavorite,
@@ -1941,6 +2151,8 @@
     addGroup: addGroup,
     updateGroup: updateGroup,
     deleteGroup: deleteGroup,
+    createGroupSnapshot: createGroupSnapshot,
+    restoreGroup: restoreGroup,
     assignStationToGroup: assignStationToGroup,
     removeStationFromGroup: removeStationFromGroup,
     moveGroupStation: moveGroupStation,

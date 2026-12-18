@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.25.0** · обновлено: 2026-12-18
+> Версия проекта: **2.26.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -134,6 +134,10 @@ MultiRadio — одностраничное интернет-радио **без
   в файле по одной записи на станцию — лучший по битрейту источник
   (`store.getPlaybackSources(station)[0]`), при обратном импорте названия и
   URL сохраняются.
+- Отмена удаления: после удаления станции или группы тост предлагает «Вернуть»
+  (9 с). Станция возвращается с тем же id, местом в списке, группой, ★,
+  недавними и health; группа — на своё место, но не забирает станции, которые
+  уже успели попасть в другие группы. Конфликты id/имени/URL не перезаписываются.
 - Язык интерфейса — русский. Код и API — английские имена.
 
 **Технологии:** HTML5, CSS3 (Grid/Flex, переменные), JavaScript ES2017+,
@@ -197,9 +201,9 @@ js/
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
-        audio.test.js · sleep-timer.test.js · playlist.test.js
+        audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
-        drag-visual.js · recent-smoke.js · playlist-smoke.js
+        drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
 ```
 
 **Порядок `<script>` в `index.html` (не менять произвольно):**
@@ -254,7 +258,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `dispose` |
 | `js/services/share.js` | Ссылки `#share=` для станции/группы/фона, прямая ссылка `#bg=`: encode/decode, приём, добавление | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
-| `js/ui/toast.js` | Тосты; слушает `notice` | `init`, `show`, `success`, `error`, `warning`, `info` |
+| `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи» | `init`, `apply`, `set(view)` |
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки | `init`, `closeAll` |
@@ -357,10 +361,10 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 |---|---|
 | Жизненный цикл | `init()`, `on(event, fn) → off`, `emit(event, detail)`, `save()`, `saveNow()`, `serialize()`, `hydrate(data)` |
 | Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getRecentStations()`, `getHealth(id)`, `getHealthSummary()`, `listBackgrounds()`, `findBackground(id)` |
-| Станции | `addStation(input) → {ok, station?, errors}`, `updateStation(id, input) → {ok, station, errors, streamChanged}`, `removeStation(id)`, `validateStationInput(input, excludeId?)` |
+| Станции | `addStation(input) → {ok, station?, errors}`, `updateStation(id, input) → {ok, station, errors, streamChanged}`, `removeStation(id)`, `createStationSnapshot(id) → snapshot\|null`, `restoreStation(snapshot) → {ok, station?, errors}`, `validateStationInput(input, excludeId?)` |
 | Избранное | `toggleFavorite(id)`, `clearFavorites()`, `moveFavorite(stationId, targetId\|null, place)` |
 | Недавние | `markStationPlayed(id)` (вызывается из `setPlayback` при `status === 'playing'`), `clearRecent()` |
-| Группы | `addGroup({name, stationIds})`, `updateGroup(id, input)`, `deleteGroup(id)`, `assignStationToGroup(stationId, groupId\|null)`, `removeStationFromGroup(stationId, groupId)`, `moveGroupStation(groupId, stationId, targetId\|null, place)`, `moveGroup(groupId, targetId\|null, place)`, `validateGroupInput(input, excludeId?)` |
+| Группы | `addGroup({name, stationIds})`, `updateGroup(id, input)`, `deleteGroup(id)`, `createGroupSnapshot(id) → snapshot\|null`, `restoreGroup(snapshot) → {ok, group?, errors}`, `assignStationToGroup(stationId, groupId\|null)`, `removeStationFromGroup(stationId, groupId)`, `moveGroupStation(groupId, stationId, targetId\|null, place)`, `moveGroup(groupId, targetId\|null, place)`, `validateGroupInput(input, excludeId?)` |
 | Фильтры | `setFilters({favoritesOnly?, workingOnly?, recentOnly?, groupId?, query?})`, `clearFilters()` |
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `applyEqPreset(key)`, `resetEq()` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
@@ -647,7 +651,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Записи | `.recordings-*` (карточка, плеер, range, действия), `.is-playing` |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`) |
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
-| Тосты | `.toast-region`, `.toast--success|error|warning|info` |
+| Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
 | Импорт | `.import-drop`, `.is-dragover` |
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]` |
 | Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default`, `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
@@ -970,6 +974,7 @@ VPN точно определить нельзя — не обещать это�
 | Источники и битрейт станции | `state.js` (`normalizeStationSources`, `getPlaybackSources`, `validateStationInput`), `ui/station-form.js`, `services/audio.js` | те же + `config/stations.js`, `config/app.js` | тесты порядка/валидации, smoke формы |
 | Поля станции в хранилище | `state.js::normalizeStation`, `serialize`, `hydrate` | те же + `config/stations.js`, форма | тесты, reload |
 | Группы и фильтр группы | `state.js` (group actions), `ui/groups.js`, `ui/stations.js` | те же + modal в HTML | тесты, создание/фильтр, прокрутка/поиск |
+| Отмена удаления станции/группы | `state.js` (`createStationSnapshot`, `restoreStation`, `createGroupSnapshot`, `restoreGroup`), `ui/station-form.js`, `ui/groups.js`, `ui/toast.js` (action), `index.html` | те же + `components.css` (`.toast__action`) | `tests/undo.test.js`, `tests/undo-smoke.js` (`ok: true`), удалить → «Вернуть», конфликты id/имени/URL |
 | Плеер, play/pause, громкость | `ui/player.js`, `services/audio.js` | те же | клик, статус, звук, кнопка ★ и `player:favorite` |
 | Случайная станция | `services/audio.js` (`random`, `playbackOrder`), `ui/player.js` (`playback:random`), `index.html` (меню «Радио») | те же | `tests/audio.test.js`, выбор из видимого списка, текущая не повторяется, perfMode — только избранное |
 | Фолбэки, CORS, compat | `services/audio.js`, `state.js::getPlaybackSources` | `audio.js` (+ `ui/settings.js`, если настройка) | аудио-тест/локальный WAV |
@@ -1291,6 +1296,15 @@ VPN точно определить нельзя — не обещать это�
   `visualizer/index.js`, `ui/nav.js`, `ui/views.js` и `ui/modal.js`.
   Кнопки-подсказки с названиями клавиш должны совпадать с окном
   `#modal-shortcuts` и README.
+- **Отмена удаления** (`createStationSnapshot`/`restoreStation`,
+  `createGroupSnapshot`/`restoreGroup`): снимок — обычный объект в замыкании
+  тоста, не в state. Восстановление станции проверяет лимит, `id`, имя и URL
+  через `validateStationInput`; при конфликте возвращает `{ok:false, errors}`
+  и ничего не перезаписывает. Места в группе/избранном/недавних возвращаются,
+  если контейнер ещё существует; `wasCurrent` возвращает `stationId` только
+  при `idle` и пустом `stationId`. Группа возвращается на своё место, но не
+  забирает станции, которые уже в других группах. Не убирай подтверждение
+  удаления: «Вернуть» в тосте — дополнение к нему, а не замена.
 - «Корректировка станции» **не сохраняет** изменения сама: она добавляет
   строки источников в форму (`MR.stationForm.appendSources`), сохранение —
   штатной кнопкой, чтобы отработала валидация и правило «поток уже занят».
@@ -1383,6 +1397,7 @@ node tests/recent.test.js               # 9 passed
 node tests/audio.test.js                # 6 passed
 node tests/sleep-timer.test.js          # 4 passed
 node tests/playlist.test.js             # 9 passed
+node tests/undo.test.js                 # 4 passed
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -1445,6 +1460,8 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
   группа, очистка, perfMode, reload, 390px, `ok: true`);
 - импорт и экспорт плейлистов: `tests/playlist-smoke.js` (drop M3U/PLS, дубли,
   пустой плейлист, JSON-импорт, кнопки и M3U-экспорт, `ok: true`);
+- отмена удаления: `tests/undo-smoke.js` (удаление станции/группы через
+  подтверждение → тост «Вернуть» → восстановление id, группы, ★, `ok: true`);
 - «Вид»: меню-поповер, плитка 3×2, сегменты панели/полосы, `html[data-panels]`,
   computed `backdrop-filter` для `solid/soft/glass`, светлая тема;
 - перетаскивание: `tests/drag-visual.js` (якорь, компактность, лаг/возврат,

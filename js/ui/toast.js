@@ -40,16 +40,33 @@
     const type = ICONS[opts.type] ? opts.type : "info";
     const timeout = typeof opts.timeout === "number" ? opts.timeout : (type === "error" ? 6000 : 4200);
 
-    const toast = dom.el("div", { class: "toast toast--" + type },
-      dom.el("span", { class: "toast__icon", "aria-hidden": "true" }, ICONS[type]),
-      dom.el("p", { class: "toast__text", text: message }),
-      dom.el("button", {
-        class: "toast__close",
+    const toast = dom.el("div", { class: "toast toast--" + type });
+    toast.appendChild(dom.el("span", { class: "toast__icon", "aria-hidden": "true" }, ICONS[type]));
+    toast.appendChild(dom.el("p", { class: "toast__text", text: message }));
+
+    if (opts.action && opts.action.label && typeof opts.action.onClick === "function") {
+      const action = opts.action;
+      toast.appendChild(dom.el("button", {
+        class: "toast__action",
         type: "button",
-        "aria-label": "Закрыть уведомление",
-        onClick: function () { dismiss(toast); },
-      }, "✕")
-    );
+        text: String(action.label),
+        onClick: function () {
+          dismiss(toast);
+          try {
+            action.onClick();
+          } catch (error) {
+            console.error("[MultiRadio] Ошибка действия уведомления:", error);
+          }
+        },
+      }));
+    }
+
+    toast.appendChild(dom.el("button", {
+      class: "toast__close",
+      type: "button",
+      "aria-label": "Закрыть уведомление",
+      onClick: function () { dismiss(toast); },
+    }, "✕"));
 
     region.appendChild(toast);
 

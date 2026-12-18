@@ -998,6 +998,26 @@ body.modal-open {
   color: var(--text);
 }
 
+.toast__action {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 5px 10px;
+  font-size: 0.76rem;
+  font-weight: 650;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: color 0.16s, background 0.16s, border-color 0.16s;
+}
+
+.toast__action:hover,
+.toast__action:focus-visible {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
 .toast.is-leaving {
   opacity: 0;
   transform: translateY(8px);

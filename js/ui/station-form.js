@@ -381,12 +381,34 @@
 
     if (!confirmed) return;
 
+    const snapshot = typeof store.createStationSnapshot === "function"
+      ? store.createStationSnapshot(stationId)
+      : null;
+
     if (store.state.playback.stationId === stationId) {
       MR.audio.stop();
     }
 
     if (store.removeStation(stationId)) {
-      MR.toast.success("Станция «" + station.name + "» удалена.");
+      if (snapshot && typeof store.restoreStation === "function") {
+        MR.toast.show("Станция «" + station.name + "» удалена.", {
+          type: "success",
+          timeout: 9000,
+          action: {
+            label: "Вернуть",
+            onClick: function () {
+              const restored = store.restoreStation(snapshot);
+              if (restored && restored.ok) {
+                MR.toast.success("Станция «" + restored.station.name + "» возвращена.");
+              } else {
+                MR.toast.error("Не удалось вернуть станцию: имя или адрес уже заняты.");
+              }
+            },
+          },
+        });
+      } else {
+        MR.toast.success("Станция «" + station.name + "» удалена.");
+      }
     }
   }
 
