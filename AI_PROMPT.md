@@ -1660,3 +1660,98 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 Если правка меняет архитектуру (новый модуль, команда, событие, поле состояния,
 DOM-id, режим визуализации), **сразу обнови §3–§11**, чтобы следующая нейросеть
 не читала код заново.
+
+---
+
+## 17. Идеи для реализации (очередь, не контракты)
+
+> Это бэклог, а не обязательства: код и §1–§16 важнее. Реализованную идею
+> удаляй из этого раздела в том же коммите, перенося изменения в §1–§14.
+> Перед стартом сверяйся с кодом — часть идей могла устареть. Порядок в списке
+> примерно отражает ценность/усилия; не начинай пункт, если не собираешься
+> доводить его до коммита с тестом и обновлением документации.
+
+### Высокий приоритет
+
+- [ ] **Экспорт фрагмента буфера эфира в WAV** — `MR.timemachine.exportClip(secondsBack?, durationSeconds?)`
+  собирает уже записанный PCM (моно 16 кГц) в RIFF PCM16 без второго
+  `AudioContext` и без влияния на воспроизведение; кнопка в `ui/timemachine.js`/
+  плеере; тест `tests/timemachine.test.js` (заголовок/длина/границы диапазона).
+  Проверить `bufferEnabled`, `perfMode` и пустой буфер.
+- [ ] **XSPF-экспорт/импорт** — `services/playlist.js`: `toXspf(stations)` со
+  всеми источниками, битрейтами и группами; импорт XSPF с round-trip без потери
+  резервов, не ломая контракт M3U/PLS; кнопка в «Настройки → Данные»;
+  `tests/playlist.test.js`.
+- [ ] **Командная палитра (`Ctrl/⌘+K`)** — новый `ui/command-palette.js` (IIFE):
+  единый список команд и станций из стора, фильтрация, стрелки/Enter/Esc,
+  focus trap через `MR.modal`; команда `ui:command-palette`; не перехватывать в
+  полях ввода и при открытых модалках; `tests/palette.test.js` + строка в
+  `#modal-shortcuts`.
+- [ ] **Проверка источника в форме станции** — кнопка «Проверить» в `.source-row`
+  (`ui/station-form.js`): `MR.radioSearch.probeStation`/`probeUrl` для одного
+  URL, результат в `.source-row__error`/`aria-live`; store не менять до
+  «Сохранить»; гейт `perfMode`; тест в `tests/probe.test.js`.
+- [ ] **Экспорт статистики** — `services/stats.js` + `ui/stats.js`: JSON/CSV
+  (полные `data.stations`, не только `getSummary()`), кнопка в панели
+  «Статистика»; статистика по-прежнему вне `exportData`; `tests/stats.test.js`.
+- [ ] **Лёгкий архив записей + квота** — `services/recordings.js`: не грузить
+  все blob в `list()` (метаданные отдельно, blob — по `get(id)`), оценка
+  `navigator.storage.estimate()`, автоудаление старейших при
+  `QuotaExceededError`, показывать занятый объём; memory-fallback сохранить;
+  `tests/recordings.test.js`.
+
+### Средний приоритет
+
+- [ ] **Палитра фона из `thumb` (960) вместо `url` (3840)** —
+  `ui/wallpaper.js::extractPalette`: сэмплировать `bg.thumb`/`currentSrc`,
+  fallback на `url`, кеш по thumb-URL; CDP-проверка, что 3840 не запрашивается
+  ради палитры (`tests/background-smoke.js`).
+- [ ] **Импорт `#share=` с обновлением существующей станции** —
+  `services/share.js` + `ui/share.js` + `state.updateStation`: при совпадении
+  имени/URL предложить «Добавить источники» (объединить до `maxSources`,
+  сохранить группу и ★), затем QR-код ссылки на canvas без зависимостей;
+  `tests/share.test.js`.
+- [ ] **Битые `#share=` и query-параметры** — `share.js::processLocation`:
+  тост о повреждённой/неподдерживаемой ссылке; `clearLocation()` убирает
+  только `share`/`bg`-параметр, а не весь `?query`; `tests/share.test.js`.
+- [ ] **Ручная перепроверка health в поиске** — кнопка «↻»/«Проверить видимые»
+  в `ui/station-search.js` с `refresh: true` мимо кеша проб, гейт `perfMode`;
+  отметки health уже имеют TTL 60 с; тест в `tests/probe.test.js`.
+- [ ] **Авто-тема по `prefers-color-scheme`** — режим `auto` в `ui.theme` (или
+  отдельный переключатель) + слушатель `matchMedia`, аккуратно с `data-theme`,
+  `state.ui.theme` и hydrate; проверить светлую тему и сохранение;
+  `tests/store.test.js`, CDP.
+- [ ] **Мобильный drawer и безопасные зоны** — `css/layout.css`: `100dvh` с
+  fallback, `env(safe-area-inset-*)` для шапки/меню/футера, `inert`/focus-trap
+  для `#main` при открытом drawer (`ui/nav.js`); проверить 390×844 и клавиатуру.
+- [ ] **Доводка светлой темы** — `css/player.css`: мини-canvas
+  (`invert(1) hue-rotate(180deg)` как у фона); `css/base.css`: `::selection` и
+  scrollbar-hover в светлой теме; пары для статусных цветов
+  `#fda4af`/`#f87171`/`#fcd34d`; скриншоты dark/light.
+- [ ] **Адаптивное качество canvas** — `visualizer/background.js`/`mini.js`:
+  DPR ≤1.5 на узких экранах/`saveData`, меньше частиц/колец, кеш градиентов
+  (не создавать в кадре), кольцевой буфер `orbiter.trail`, не рисовать при
+  `document.hidden`; CDP 390×844 + CPU throttle.
+- [ ] **Предусилитель EQ / защита от клиппинга** — `config/equalizer.js`,
+  `services/audio.js`, `ui/equalizer.js`: ползунок preamp (−12…0 дБ) в графе
+  перед фильтрами или общий gain, в снимке и своих пресетах; тесты
+  `tests/store.test.js`, `tests/eq-presets.test.js`.
+
+### Мелкое / техдолг
+
+- [ ] **Браузерные CDP-проверки новых фич** — дополнить
+  `browser-smoke.js`/`shortcuts-smoke.js`: скорость записей, ▶-предпрослушивание
+  в поиске, кнопка 🔗 в строке, двойной клик EQ, резервная копия/предпросмотр
+  импорта, автоповтор, `Ctrl+↑/↓` и `#reorder-live`.
+- [ ] **Уведомление о памяти хранилища** — `MR.storage.status()` уже есть:
+  одноразовый info-тост/строка в «Настройки → Хранилище» при `memoryKeys > 0`;
+  `tests/storage.test.js`.
+- [ ] **Медиа-сессия: повтор при сбое метаданных** — `services/media-session.js`:
+  обновлять `lastKey` только после успешной записи `metadata`, чтобы разовый
+  сбой повторялся до смены станции; `tests/media-session.test.js`.
+- [ ] **Структура документации** — по команде пользователя сверить
+  `ARCHITECTURE.md`/`README.md`/§3–§11 этого файла с фактической структурой
+  файлов и обновить в конце работы.
+- [ ] **Порядок списков и статистика** — обновить подписи счётчика
+  «N из M станций/станции» с корректным падежом после «из» (`ui/stations.js`),
+  если не отвлекает от более важных задач.
