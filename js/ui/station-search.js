@@ -131,12 +131,123 @@
     }
   }
 
+  /* ------------------------------------------------------------------------
+     Прослушивание потока до добавления (одно на панель)
+     ------------------------------------------------------------------------ */
+
+  let previewAudio = null;
+  let previewKey = "";
+  let previewButton = null;
+
+  function setPreviewButton(button, playing) {
+    if (!button) return;
+    const name = button.dataset.previewName || "";
+    button.textContent = playing ? "⏸" : "▶";
+    button.setAttribute("aria-pressed", String(playing));
+    button.setAttribute("aria-label", (playing ? "Остановить прослушивание: " : "Прослушать поток: ") + name);
+    button.title = playing ? "Остановить прослушивание" : "Прослушать поток";
+  }
+
+  function stopPreview() {
+    if (previewButton) setPreviewButton(previewButton, false);
+    previewButton = null;
+    previewKey = "";
+    if (previewAudio) {
+      try {
+        previewAudio.pause();
+        previewAudio.removeAttribute("src");
+        previewAudio.load();
+      } catch (error) {
+        /* элемент уже мог быть удалён */
+      }
+    }
+  }
+
+  function recordStreamUrl(record) {
+    if (!record) return "";
+    if (record.primaryUrl) return record.primaryUrl;
+    const sources = Array.isArray(record.sources) ? record.sources : [];
+    const sorted = sources.slice().sort(function (a, b) {
+      return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+    });
+    return sorted.length && sorted[0].url ? sorted[0].url : "";
+  }
+
+  function togglePreview(record, key, button) {
+    if (previewAudio && previewKey === key && !previewAudio.paused) {
+      stopPreview();
+      return;
+    }
+    stopPreview();
+
+    const url = recordStreamUrl(record);
+    if (!url) {
+      store.emit("notice", { level: "warning", message: "У этой станции нет адреса для прослушивания." });
+      return;
+    }
+
+    if (!previewAudio) {
+      previewAudio = new global.Audio();
+      previewAudio.preload = "none";
+      previewAudio.addEventListener("playing", function () {
+        if (previewButton) setPreviewButton(previewButton, true);
+      });
+      previewAudio.addEventListener("pause", function () {
+        if (previewButton) setPreviewButton(previewButton, false);
+      });
+      previewAudio.addEventListener("ended", function () {
+        stopPreview();
+      });
+      previewAudio.addEventListener("error", function () {
+        if (!previewKey) return;
+        stopPreview();
+        store.emit("notice", {
+          level: "warning",
+          message: "Не удалось включить поток. Попробуйте другую станцию.",
+        });
+      });
+    }
+
+    previewKey = key;
+    previewButton = button;
+    previewAudio.src = url;
+    previewAudio.preload = "auto";
+    try {
+      previewAudio.load();
+    } catch (error) { /* noop */ }
+    setPreviewButton(button, true);
+    const started = previewAudio.play();
+    if (started && typeof started.catch === "function") {
+      started.catch(function () {
+        if (previewKey !== key) return;
+        stopPreview();
+        store.emit("notice", {
+          level: "warning",
+          message: "Не удалось включить поток. Попробуйте другую станцию.",
+        });
+      });
+    }
+  }
+
   function createCard(record, index) {
     const key = cardKey(record);
     const health = state.health.get(key) || {
       state: "unknown",
       title: "Ещё не проверялась",
     };
+
+    const previewButton = dom.el("button", {
+      class: "icon-btn icon-btn--sm search-card__preview",
+      type: "button",
+      text: "▶",
+      dataset: { previewName: record.name },
+      "aria-label": "Прослушать поток: " + record.name,
+      "aria-pressed": "false",
+      title: "Прослушать поток",
+    });
+    previewButton.addEventListener("click", function () {
+      togglePreview(record, key, previewButton);
+    });
 
     const badges = dom.el("span", { class: "search-card__badges" },
       record.providers.map(function (provider) {
@@ -214,7 +325,7 @@
           ? dom.el("p", { class: "search-card__extra", text: extraParts.join(" · ") })
           : null
       ),
-      dom.el("div", { class: "search-card__side" }, dot, addGroup)
+      dom.el("div", { class: "search-card__side" }, dot, previewButton, addGroup)
     );
 
     state.cardNodes.set(key, {
@@ -249,6 +360,8 @@
   function render() {
     if (!resultsList) return;
 
+    // Перерисовка уничтожает кнопки карточек — останавливаем предпрослушивание.
+    stopPreview();
     closeGroupMenu({ refocus: false });
 
     viewButtons.forEach(function (button) {
@@ -834,6 +947,7 @@
     state.seq += 1;
 
     closeGroupMenu({ refocus: false });
+    stopPreview();
 
     if (state.controller) state.controller.abort();
     if (state.healthController) state.healthController.abort();

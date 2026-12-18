@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.31.0** · обновлено: 2026-12-18
+> Версия проекта: **2.32.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -100,7 +100,9 @@ MultiRadio — одностраничное интернет-радио **без
   визуализации, проверок, буфера, записи и статистики.
 - Всё состояние — `localStorage`, экспорт/импорт JSON, миграция v1.
 - Поиск станций по каталогам (Radio Browser, SomaFM, Radio Paradise, Radio France,
-  Radio Record, HostingRadio) с добавлением найденного в свою коллекцию или в группу.
+  Radio Record, HostingRadio) с добавлением найденного в свою коллекцию или в группу;
+  кнопка ▶ в карточке результата слушает поток до добавления (один `Audio` на
+  панель, повторный клик/перерисовка/закрытие останавливают).
 - У кнопки LIVE — бейдж отставания от эфира (`−5 с`), пока слушается буфер.
 - Архив записей эфира в IndexedDB и вкладка «Записи» (прослушивание с перемоткой,
   кнопка скорости `0.75×/1×/1.25×/1.5×/2×`, скачивание, переименование, удаление).
@@ -286,7 +288,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление), индикаторы | `init`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Найти потоки» и «Ссылка» | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)` |
-| `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
+| `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
 | `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS), экспорт M3U, reset | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle` | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
@@ -679,7 +681,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Модалки | `.modal`, `.modal__backdrop/__panel/__header/__body/__footer` |
 | Формы | `.form`, `.form-grid`, `.field`, `.field--span2`, `.field__error`, `.input`, `.checklist`, `.check-item` |
 | Источники | `.sources-list`, `.source-row`, `.source-row__url/__rate/__bitrate/__unit/__remove/__error`, `#st-add-source`, `.info-sources`, `.info-sources__title/__list`, `.info-source`, `.is-best`, `.is-current` |
-| Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-error`, `.search-results`, `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
+| Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-error`, `.search-results`, `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__preview/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
 | Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty` |
 | Записи | `.recordings-*` (карточка, плеер, range, действия), `.record-card__speed`, `.is-playing` |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`) |
@@ -1234,7 +1236,11 @@ VPN точно определить нельзя — не обещать это�
   досчитывают сами. Отметка health в карточке живёт 60 с (`HEALTH_TTL`) и
   перепроверяется с `refresh: true` (мимо кеша проб); новый поиск и закрытие
   панели чистят `state.health`; результат устаревшего поиска сверяется по
-  `state.seq` и не затирает новый. Дедупликация URL — всегда;
+  `state.seq` и не затирает новый. Предпрослушивание (`.search-card__preview`)
+  использует один `new Audio()` на панель: клик ▶ запускает лучший источник
+  (`record.primaryUrl`/максимальный битрейт), повторный клик останавливает;
+  `render()` и `cleanupSearch()` вызывают `stopPreview()`, поэтому DOM не
+  теряет звук; ошибка/`NotAllowedError` показывают warning-тост. Дедупликация URL — всегда;
   разные URL сливаются только при сильном совпадении метаданных (не по аудио).
   Разделённая кнопка: `[data-search-add]` добавляет без группы,
   `[data-search-add-toggle]` открывает `.search-add-menu`; для уже добавленной
