@@ -150,6 +150,52 @@ async function main() {
     assert.strictEqual(await recordings.isPersistent(), false);
   });
 
+  await test("fileName: пользовательское название важнее имени станции", function () {
+    const name = recordings.fileName({
+      stationName: "FIP",
+      title: "Вечерний джаз",
+      mimeType: "audio/webm",
+      createdAt: localDate(2026, 1, 2, 3, 4),
+    });
+    assert.strictEqual(name, "multiradio-vecherniy-dzhaz-20260102-0304.webm");
+  });
+
+  await test("rename обновляет запись и не плодит дубль в памяти", async function () {
+    await recordings.clear();
+    const blob = new Blob([new Uint8Array([5, 6, 7])], { type: "audio/webm" });
+    const saved = await recordings.save({
+      stationName: "FIP",
+      createdAt: 1000,
+      durationMs: 6000,
+      mimeType: "audio/webm",
+      blob: blob,
+    });
+    assert.strictEqual(saved.ok, true);
+    assert.strictEqual(saved.entry.title, "");
+
+    const renamed = await recordings.rename(saved.entry.id, "  Мой   эфир  ");
+    assert.strictEqual(renamed.ok, true);
+    assert.strictEqual(renamed.entry.title, "Мой эфир");
+    assert.strictEqual((await recordings.list()).length, 1);
+
+    const loaded = await recordings.get(saved.entry.id);
+    assert.strictEqual(loaded.title, "Мой эфир");
+    assert.strictEqual(loaded.stationName, "FIP");
+    assert.strictEqual(loaded.blob, blob);
+    assert.ok(/^multiradio-moy-efir-/.test(recordings.fileName(loaded)));
+
+    // Пустое имя сбрасывает пользовательский заголовок.
+    const reset = await recordings.rename(saved.entry.id, "   ");
+    assert.strictEqual(reset.ok, true);
+    assert.strictEqual(reset.entry.title, "");
+    assert.strictEqual((await recordings.list())[0].title, "");
+
+    const missing = await recordings.rename("nope", "Имя");
+    assert.strictEqual(missing.ok, false);
+    assert.strictEqual(missing.error, "not-found");
+    await recordings.clear();
+  });
+
   await test("save пустого blob → { ok: false, error: 'empty' }", async function () {
     const result = await recordings.save({ stationName: "Пустая" });
     assert.strictEqual(result.ok, false);

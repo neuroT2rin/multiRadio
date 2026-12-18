@@ -1267,6 +1267,34 @@ async function main() {
     };
   })()`);
 
+  // Переименование записи прямо в карточке: ✎ → поле → Enter.
+  results.recordingsRename = await evaluate(`(async () => {
+    const card = document.querySelector('[data-record-id="smoke-record-1"]');
+    if (!card) return { found: false };
+    const renameButton = card.querySelector('.record-card__rename-btn');
+    if (!renameButton) return { found: true, button: false };
+    renameButton.click();
+    const input = card.querySelector('.record-card__rename');
+    if (!input) return { found: true, button: true, input: false };
+    input.value = "Мой эфир";
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const updated = await MR.recordings.get("smoke-record-1");
+    const download = card.querySelector('.record-card__download');
+    const titleNode = card.querySelector('.record-card__station');
+    return {
+      found: true,
+      button: true,
+      input: true,
+      inputGone: !card.querySelector('.record-card__rename'),
+      title: titleNode ? titleNode.textContent : "",
+      storedTitle: updated ? updated.title : null,
+      stationName: updated ? updated.stationName : null,
+      fileName: download ? download.getAttribute("download") : "",
+      toast: (document.querySelector('#toast-region .toast:last-child') || {}).textContent || "",
+    };
+  })()`);
+
   // Реальная запись: stop не должен сам начинать скачивание, только архив.
   results.recordingsRecorder = await evaluate(`(async () => {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

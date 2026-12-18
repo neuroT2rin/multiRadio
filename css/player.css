@@ -741,6 +741,22 @@ input[type="range"].range:focus-visible {
   white-space: nowrap;
 }
 
+.record-card__rename-btn {
+  margin-left: auto;
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.record-card__rename-btn:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.record-card__rename {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
 .record-card__meta {
   font-size: 0.71rem;
   color: var(--text-dim);

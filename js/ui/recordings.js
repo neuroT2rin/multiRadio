@@ -229,15 +229,87 @@
 
     removeBtn.addEventListener("click", function () { removeCard(entry.id); });
 
+    const titleText = entry.title || entry.stationName;
+    const titleEl = dom.el("span", { class: "record-card__station", text: titleText, title: titleText });
+    const renameBtn = dom.el("button", {
+      class: "icon-btn icon-btn--sm record-card__rename-btn",
+      type: "button",
+      text: "✎",
+      attrs: { "aria-label": "Переименовать запись", title: "Переименовать запись" },
+    });
+    const metaEl = dom.el("span", {
+      class: "record-card__meta",
+      text: formatDate(entry.createdAt) + " · " + formatClock(entry.durationMs) +
+        " · " + utils.formatBytes(entry.size),
+    });
+
+    renameBtn.addEventListener("click", function () {
+      if (head.querySelector(".record-card__rename")) return;
+
+      const input = dom.el("input", {
+        class: "input input--compact record-card__rename",
+        type: "text",
+        value: entry.title || entry.stationName,
+        maxlength: "80",
+        autocomplete: "off",
+        attrs: { "aria-label": "Название записи", placeholder: "Название записи" },
+      });
+      titleEl.hidden = true;
+      renameBtn.hidden = true;
+      head.insertBefore(input, metaEl);
+      input.focus();
+      if (typeof input.select === "function") input.select();
+
+      let done = false;
+      function finish(commit) {
+        if (done) return;
+        done = true;
+
+        const value = input.value.trim();
+        input.remove();
+        titleEl.hidden = false;
+        renameBtn.hidden = false;
+
+        if (!commit) {
+          renameBtn.focus();
+          return;
+        }
+        if (value === (entry.title || entry.stationName)) return;
+
+        MR.recordings.rename(entry.id, value).then(function (result) {
+          if (!result || !result.ok) {
+            MR.toast.error("Не удалось переименовать запись.");
+            return;
+          }
+          entry.title = result.entry ? result.entry.title : value;
+          titleEl.textContent = entry.title || entry.stationName;
+          titleEl.title = titleEl.textContent;
+          download.download = MR.recordings.fileName(entry);
+          MR.toast.success(entry.title
+            ? "Запись переименована."
+            : "Записи возвращено имя станции.");
+        });
+      }
+
+      input.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          finish(true);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          finish(false);
+        }
+      });
+      input.addEventListener("blur", function () { finish(true); });
+    });
+
     const head = dom.el(
       "div",
       { class: "record-card__head" },
-      dom.el("span", { class: "record-card__station", text: entry.stationName }),
-      dom.el("span", {
-        class: "record-card__meta",
-        text: formatDate(entry.createdAt) + " · " + formatClock(entry.durationMs) +
-          " · " + utils.formatBytes(entry.size),
-      })
+      titleEl,
+      renameBtn,
+      metaEl
     );
 
     const row = dom.el(

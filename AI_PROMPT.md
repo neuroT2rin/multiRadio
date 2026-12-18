@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.24.0** · обновлено: 2026-12-18
+> Версия проекта: **2.25.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -98,7 +98,7 @@ MultiRadio — одностраничное интернет-радио **без
   Radio Record, HostingRadio) с добавлением найденного в свою коллекцию или в группу.
 - У кнопки LIVE — бейдж отставания от эфира (`−5 с`), пока слушается буфер.
 - Архив записей эфира в IndexedDB и вкладка «Записи» (прослушивание с перемоткой,
-  скачивание, удаление).
+  скачивание, переименование, удаление).
 - Передача станции/группы ссылкой `#share=…` и генерация ссылки из формы.
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
 - Системные медиаклавиши (Media Session API): экран блокировки и уведомление ОС
@@ -249,7 +249,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probe` |
 | `js/services/playlist.js` | Разбор плейлистов M3U/M3U8/PLS, добавление станций через `store.addStation`, экспорт M3U; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url}], skipped} \| {ok:false, error}`, `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `fallbackName(url)` |
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) | `init`, `getSummary`, `reset`, `dispose` |
-| `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память | `supported`, `isPersistent`, `save`, `list`, `get`, `remove`, `clear` |
+| `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `fileName` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `dispose` |
 | `js/services/share.js` | Ссылки `#share=` для станции/группы/фона, прямая ссылка `#bg=`: encode/decode, приём, добавление | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
@@ -278,7 +278,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/stats.js` | Панель статистики (модалка «Статистика») | `init`, `render`, `open` |
 | `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
-| `js/ui/recordings.js` | Вкладка «Записи»: список, плеер с перемоткой, скачивание, удаление | `init`, `dispose`, `render` |
+| `js/ui/recordings.js` | Вкладка «Записи»: список, плеер с перемоткой, скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление | `init`, `dispose`, `render` |
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира | `init`, `render` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель) | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode` |
@@ -984,7 +984,7 @@ VPN точно определить нельзя — не обещать это�
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
 | Передача станции/группы | `services/share.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубликат, группа |
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
-| Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, удаление, fallback IDB |
+| Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
 | Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap`, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память |
@@ -1173,6 +1173,12 @@ VPN точно определить нельзя — не обещать это�
 - Записи: архив в IndexedDB `multiradio:recordings`; на `file://` IDB может быть
   недоступен — обязателен memory-fallback с `isPersistent()=false`. Auto-download
   при остановке записи больше нет; blob URL освобождай при удалении/перерисовке.
+  Пользовательское имя — `entry.title` (нормализуется до 80 символов, пусто =
+  имя станции); `rename(id, title)` сохраняет запись через `save` (в памяти
+  запись заменяется по id, а не дублируется), `fileName` берёт `title` раньше
+  `stationName`. В UI переименование inline: кнопка ✎ в шапке карточки,
+  Enter/blur сохраняет, Esc отменяет; после успеха обновляются заголовок,
+  `download`-имя и тост — без полной перерисовки архива.
   Тосты: лимит считается по `.toast:not(.is-leaving)`, иначе бесконечный цикл.
 - `voice` и `tunnel` живут в `background.js`; не добавляй им свой rAF. Туннель
   не гасит кольца по глубине — только bbox-culling с запасом; скорость — от BPM
@@ -1367,7 +1373,7 @@ node tests/store.test.js        # 47 passed
 node tests/autocheck.test.js    # 20 passed
 node tests/search.test.js       # 23 passed
 node tests/share.test.js        # 21 passed
-node tests/recordings.test.js   # 7 passed
+node tests/recordings.test.js   # 9/9
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 3 passed
@@ -1398,7 +1404,7 @@ node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/scree
 непрерывную тайм-машину (сегменты без скачка в live, скрытие transient
 `buffering`), бейдж отставания у LIVE, панель статистики, поиск станций
 (каталоги, фильтры, добавление, меню групп), ссылки `#share=`, вкладку
-«Записи» (сохранение, seek, скачивание, удаление), подвал с GitHub,
+«Записи» (сохранение, переименование, seek, скачивание, удаление), подвал с GitHub,
 `console.error`/исключения.
 Ожидается `consoleErrors: []`, `exceptions: []`, `localPlayback.state: "playing"`.
 

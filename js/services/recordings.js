@@ -137,7 +137,10 @@
     });
   }
 
-  /** Приводит запись к единой схеме; id создаётся, если его не передали. */
+  /**
+   * Приводит запись к единой схеме; id создаётся, если его не передали.
+   * `title` — необязательное пользовательское имя записи (пусто = имя станции).
+   */
   function normalize(entry) {
     const source = entry || {};
     const createdAt = Number(source.createdAt) || Date.now();
@@ -147,6 +150,7 @@
       id: String(source.id || utils.uid("rec")),
       stationId: String(source.stationId || ""),
       stationName: String(source.stationName || "Радио").slice(0, 80),
+      title: String(source.title || "").replace(/\s+/g, " ").trim().slice(0, 80),
       createdAt: createdAt,
       durationMs: Math.max(0, Math.round(Number(source.durationMs) || 0)),
       mimeType: String(source.mimeType || "audio/webm"),
@@ -165,6 +169,9 @@
 
     return withStore("readwrite", function (store, transaction) {
       if (!store) {
+        // В памяти сохраняем по id: повторное сохранение (например, rename)
+        // обновляет запись, а не создаёт дубль.
+        memory = memory.filter(function (item) { return item.id !== record.id; });
         memory.push(record);
         return { ok: true, entry: record, persistent: false };
       }
@@ -260,6 +267,17 @@
         request.onerror = function () { resolve(null); };
       });
     }).catch(function () { return null; });
+  }
+
+  /** Переименование записи. Пустое имя сбрасывает пользовательский заголовок. */
+  function rename(id, title) {
+    const key = String(id);
+    const clean = String(title == null ? "" : title).replace(/\s+/g, " ").trim().slice(0, 80);
+
+    return get(key).then(function (entry) {
+      if (!entry) return { ok: false, error: "not-found" };
+      return save(Object.assign({}, entry, { title: clean }));
+    });
   }
 
   /** Удаление записи. Результат: { ok, error? }. */
@@ -361,12 +379,12 @@
   }
 
   /**
-   * Имя файла для скачивания: multiradio-<станция>-<дата>.<ext>.
+   * Имя файла для скачивания: multiradio-<название или станция>-<дата>.<ext>.
    * Чистая функция — используется UI и тестами.
    */
   function fileName(entry) {
     const source = entry || {};
-    const station = source.stationName || source.stationId || "radio";
+    const station = source.title || source.stationName || source.stationId || "radio";
     return "multiradio-" + utils.slugify(station) + "-" +
       stamp(source.createdAt) + "." + extensionFor(source.mimeType);
   }
@@ -376,6 +394,7 @@
     save: save,
     list: list,
     get: get,
+    rename: rename,
     remove: remove,
     clear: clear,
     isPersistent: isPersistent,
