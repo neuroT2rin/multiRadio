@@ -18,6 +18,7 @@
   };
 
   let timer = null;
+  let offUi = null;
   let sourcesBox = null;
 
   function renderNetwork() {
@@ -191,13 +192,30 @@
 
     renderAll();
 
-    // Обновляем «5 мин назад», пока вкладка открыта.
+    // Обновляем «5 мин назад», пока вкладка открыта; в производительном
+    // режиме панель скрыта — таймер останавливаем.
+    syncTimer();
+    offUi = store.on("ui", syncTimer);
+  }
+
+  function syncTimer() {
+    const perf = Boolean(store.state.ui && store.state.ui.perfMode);
+    if (perf) {
+      if (timer) clearInterval(timer);
+      timer = null;
+      return;
+    }
+    if (timer) return;
     timer = setInterval(function () {
       if (document.visibilityState === "visible") renderHealth();
     }, 60000);
   }
 
   function dispose() {
+    if (offUi) {
+      offUi();
+      offUi = null;
+    }
     if (timer) clearInterval(timer);
     timer = null;
   }

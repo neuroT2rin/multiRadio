@@ -132,8 +132,55 @@ try {
 
     near(MR.stats.getSummary().totalSeconds, 5, "суммарное время");
   });
+
+  test("сброс во время воспроизведения продолжает отсчёт с нуля", () => {
+    MR.stats.reset();
+    fakeNow = 4000000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 7000;
+    MR.stats.reset();
+    fakeNow += 4000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+    near(MR.stats.getSummary().totalSeconds, 4, "время после сброса");
+  });
+
+  test("удалённая станция вычищается из статистики и не всплывает после возврата", () => {
+    MR.stats.reset();
+    fakeNow = 5000000;
+    store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });
+    fakeNow += 5000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+    near(MR.stats.getSummary().totalSeconds, 5);
+    assert.ok(MR.stats.getSummary().stations.some((item) => item.id === "dfm"));
+
+    store.removeStation("dfm");
+    assert.strictEqual(MR.stats.getSummary().stationsTracked, 0, "запись удалена");
+
+    const readded = store.addStation({
+      name: "DFM",
+      genre: "Pop",
+      emoji: "📻",
+      sources: [{ url: "https://example.com/dfm-new.mp3", bitrate: 128 }],
+    });
+    assert.strictEqual(readded.ok, true);
+    assert.strictEqual(readded.station.id, "dfm");
+    assert.strictEqual(MR.stats.getSummary().stationsTracked, 0, "старые секунды не вернулись");
+  });
+
+  test("dispose снимает подписки: после него время не копится", () => {
+    MR.stats.reset();
+    MR.stats.init();
+    MR.stats.dispose();
+    const before = MR.stats.getSummary().totalSeconds;
+    fakeNow = 6000000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 5000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+    near(MR.stats.getSummary().totalSeconds, before, "без подписок");
+  });
 } finally {
   Date.now = realNow;
+  MR.stats.init();
   MR.stats.dispose();
   store.setPerfMode(false);
 }

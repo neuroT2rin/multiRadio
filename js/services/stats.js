@@ -18,6 +18,9 @@
   let activeStationId = null;
   let saveTimer = null;
   let tickTimer = null;
+  let offHandlers = [];
+  let onVisibility = null;
+  let onBeforeUnload = null;
 
   function fresh() {
     return { totalSeconds: 0, stations: {}, genres: {} };
@@ -163,30 +166,38 @@
     startedAt = 0;
     activeStationId = null;
     MR.storage.remove(KEY);
+    // Если радио играет, отсчёт продолжается с текущего момента.
+    sync();
     store.emit("stats");
   }
 
   function init() {
+    if (tickTimer || offHandlers.length) dispose();
     load();
 
-    store.on("playback", sync);
-    // Вход в производительный режим фиксирует накопленное время, выход — снова
-    // запускает отсчёт, если радио играет.
-    store.on("ui", sync);
+    offHandlers = [
+      store.on("playback", sync),
+      // Вход в производительный режим фиксирует накопленное время, выход — снова
+      // запускает отсчёт, если радио играет.
+      store.on("ui", sync),
+      store.on("stations", pruneDeleted),
+    ];
 
-    document.addEventListener("visibilitychange", function () {
+    onVisibility = function () {
       if (document.visibilityState === "hidden") {
         if (startedAt) commit(Date.now());
         saveNow();
       } else {
         sync();
       }
-    });
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
-    global.addEventListener("beforeunload", function () {
+    onBeforeUnload = function () {
       if (startedAt) commit(Date.now());
       saveNow();
-    });
+    };
+    global.addEventListener("beforeunload", onBeforeUnload);
 
     tickTimer = setInterval(function () {
       // Производительный режим не накапливает статистику.
@@ -200,7 +211,35 @@
     sync();
   }
 
+  /** Удалённые станции не должны висеть в статистике вечно. */
+  function pruneDeleted() {
+    let changed = false;
+    Object.keys(data.stations).forEach(function (id) {
+      if (!store.findStation(id)) {
+        delete data.stations[id];
+        changed = true;
+      }
+    });
+    if (changed) scheduleSave();
+  }
+
   function dispose() {
+    while (offHandlers.length) {
+      const off = offHandlers.pop();
+      if (typeof off === "function") off();
+    }
+    if (onVisibility) {
+      if (typeof document.removeEventListener === "function") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+      onVisibility = null;
+    }
+    if (onBeforeUnload) {
+      if (typeof global.removeEventListener === "function") {
+        global.removeEventListener("beforeunload", onBeforeUnload);
+      }
+      onBeforeUnload = null;
+    }
     if (tickTimer) clearInterval(tickTimer);
     tickTimer = null;
     if (startedAt) commit(Date.now());

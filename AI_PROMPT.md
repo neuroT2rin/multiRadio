@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.27.6** · обновлено: 2026-12-18
+> Версия проекта: **2.27.7** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -208,7 +208,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
         audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
-        eq-presets.test.js · storage.test.js
+        eq-presets.test.js · storage.test.js · network.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
 ```
@@ -254,12 +254,12 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
 | `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `next`, `prev`, `random`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor` |
-| `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются) | `init`, `check`, `dispose` |
+| `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
-| `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
+| `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probe` |
 | `js/services/playlist.js` | Разбор плейлистов M3U/M3U8/PLS, добавление станций через `store.addStation`, экспорт M3U; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url}], skipped} \| {ok:false, error}`, `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `fallbackName(url)` |
-| `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) | `init`, `getSummary`, `reset`, `dispose` |
+| `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам); `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations`, подписки снимаются в `dispose()` | `init`, `getSummary`, `reset`, `saveNow`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `fileName` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
@@ -283,7 +283,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Найти потоки» и «Ссылка» | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
 | `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS), экспорт M3U, reset | `init`, `open` |
-| `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка | `init`, `render`, `dispose` |
+| `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle` | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
 | `js/ui/stats.js` | Панель статистики (модалка «Статистика») | `init`, `render`, `open` |
@@ -510,6 +510,9 @@ id), объединяет с текущей историей по `id`, сорт
 
 Статистика прослушивания хранится отдельным ключом `multiradio:stats:v1`:
 `{ totalSeconds, stations: { id: { seconds, lastAt } }, genres: { name: seconds } }`.
+`reset()` при играющем радио продолжает отсчёт с нуля; удалённые станции
+вычищаются из `stations` по событию `stations`; `dispose()` снимает
+подписки стора и слушатели документа, поэтому повторный `init()` не удваивает учёт.
 В экспорт/импорт настроек она не входит; сбрасывается командой `stats:reset`.
 
 ---
@@ -959,12 +962,21 @@ document.querySelector("#stations-list").appendChild(row);
   (для manual — тост). Исключение внутри прогона не оставляет `running=true`
   (обёртка try/catch);
 - в производительном режиме `run()` сразу возвращает `{ok:false, reason:"perf-mode"}`.
+- `runGeneration` растёт в `dispose()`: текущий прогон перестаёт писать
+  `health`/`health:progress` и не сбрасывает `running`/очередь нового прогона.
+  `store.setHealth` игнорирует удалённую станцию (как и `setHealthBatch`).
 
 **Network** (`services/network.js`): `navigator.onLine`, `navigator.connection`,
 проверка двух control-хостов через `fetch(..., {mode:'no-cors'})` (в
 производительном режиме запросы не выполняются).
 Статусы: `online` / `restricted` (возможен VPN/фильтр) / `offline`.
 VPN точно определить нельзя — не обещать этого.
+Событие `online`/возврат вкладки во время идущего `check()` ставит `rerun`
+и повторяет прогон после завершения (устаревший результат не затирает новый).
+В `perfMode` проверка не запускается и статус не остаётся `checking`; выход
+из режима возобновляет контроль (`skippedInPerf`). `dispose()` увеличивает
+`generation`, снимает все слушатели и не оставляет `checking`. В
+производительном режиме запросы не выполняются.
 
 **Прогресс в шапке:** `health:progress` → `ui/header.js::renderProgress`:
 `hidden=false` + `.is-active`, ширина `done/total`, подпись
@@ -1472,7 +1484,8 @@ node tests/share.test.js        # 21 passed
 node tests/recordings.test.js   # 9/9
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
-node tests/stats.test.js                # 3 passed
+node tests/stats.test.js                # 6 passed
+node tests/network.test.js              # 3 passed — гонка check/online и perf-гейт
 node tests/media-session.test.js        # 6 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed

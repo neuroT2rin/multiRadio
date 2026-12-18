@@ -20,6 +20,8 @@
   const utils = MR.utils;
 
   let running = false;
+  /** Поколение прогона: dispose() увеличивает его, и старый прогон замолкает. */
+  let runGeneration = 0;
   let startTimer = null;
   let debounceTimer = null;
   /** Прогон, отложенный до конца текущей проверки: не больше одного. */
@@ -203,7 +205,9 @@
   }
 
   /** Прогон завершён: отпускаем очередь и, если надо, повторяем один раз. */
-  function finishRun(dropPending) {
+  function finishRun(dropPending, gen) {
+    // Устаревший прогон не должен сбрасывать состояние нового.
+    if (gen !== undefined && gen !== runGeneration) return;
     running = false;
     if (dropPending) {
       pendingRun = false;
@@ -224,20 +228,23 @@
    * флаг running включённым навсегда (иначе автопроверки больше не запустятся).
    */
   async function run(options) {
+    const gen = runGeneration;
     try {
-      return await executeRun(options);
+      return await executeRun(options, gen);
     } catch (error) {
-      running = false;
-      pendingRun = false;
-      try {
-        store.setHealthProgress({ running: false, finishedAt: Date.now() });
-      } catch (progressError) { /* noop */ }
+      if (gen === runGeneration) {
+        running = false;
+        pendingRun = false;
+        try {
+          store.setHealthProgress({ running: false, finishedAt: Date.now() });
+        } catch (progressError) { /* noop */ }
+      }
       console.warn("[MultiRadio] Проверка станций прервана:", error);
       return { ok: false, reason: "exception" };
     }
   }
 
-  async function executeRun(options) {
+  async function executeRun(options, gen) {
     const manual = Boolean(options && options.manual);
     const requestedIds = options && Array.isArray(options.stationIds) ? options.stationIds : null;
 
@@ -306,7 +313,7 @@
         finishedAt: Date.now(),
       });
       // Сеть недоступна — отметок не ставим, отложенный прогон бессмысленен.
-      finishRun(true);
+      finishRun(true, gen);
       if (manual) {
         store.emit("notice", { level: "warning", message: "Сеть недоступна — проверка отложена." });
       }
@@ -379,6 +386,8 @@
     uniqueUrls.forEach(function (url) {
       tasks.push(async function () {
         const result = await probeUrl(url);
+        // Прогон отменён (dispose) — не трогаем состояние и прогресс.
+        if (gen !== runGeneration) return;
         done += 1;
 
         perStation.forEach(function (entry, stationId) {
@@ -411,6 +420,8 @@
     });
 
     await runPool(tasks, config.health.concurrency);
+
+    if (gen !== runGeneration) return { ok: false, reason: "disposed" };
 
     const results = {};
     perStation.forEach(function (entry, stationId) {
@@ -448,7 +459,7 @@
       });
     }
 
-    finishRun(false);
+    finishRun(false, gen);
 
     return { ok: true, summary: summary };
   }
@@ -569,12 +580,20 @@
   }
 
   function dispose() {
+    runGeneration += 1;
     if (startTimer) clearTimeout(startTimer);
     if (debounceTimer) clearTimeout(debounceTimer);
     startTimer = null;
     debounceTimer = null;
+    const wasRunning = running;
+    running = false;
     pendingRun = false;
     queuedIds = null;
+    if (wasRunning) {
+      try {
+        store.setHealthProgress({ running: false, finishedAt: Date.now() });
+      } catch (error) { /* noop */ }
+    }
 
     while (offHandlers.length) {
       const off = offHandlers.pop();

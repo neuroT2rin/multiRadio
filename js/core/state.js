@@ -1787,7 +1787,7 @@
      ------------------------------------------------------------------------ */
 
   function setHealth(stationId, result) {
-    if (!stationId || !result) return;
+    if (!stationId || !result || !findStation(stationId)) return;
     state.health[stationId] = Object.assign({ checkedAt: Date.now() }, result);
     emit("health");
   }

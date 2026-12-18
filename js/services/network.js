@@ -18,6 +18,18 @@
   let checking = false;
   let lastCheckAt = 0;
   let intervalId = null;
+  let rerun = false;
+  let skippedInPerf = false;
+  let generation = 0;
+  let offUi = null;
+  let connectionHandler = null;
+  let visibilityHandler = null;
+  let onlineHandler = null;
+  let offlineHandler = null;
+
+  function isPerfMode() {
+    return Boolean(store.state.ui && store.state.ui.perfMode);
+  }
 
   function readConnection() {
     const connection = global.navigator
@@ -50,58 +62,86 @@
   }
 
   async function check() {
-    if (checking) return;
     // Производительный режим не тратит трафик на контрольные запросы.
-    if (store.state.ui && store.state.ui.perfMode) return;
+    if (isPerfMode()) {
+      skippedInPerf = true;
+      return;
+    }
+    // Прогон уже идёт — попросим повторить его после завершения, чтобы
+    // событие online/возврат вкладки не потерялось (и не залипло checking).
+    if (checking) {
+      rerun = true;
+      return;
+    }
     checking = true;
+    const gen = generation;
 
     const online = global.navigator ? global.navigator.onLine !== false : true;
     const connection = readConnection();
 
     if (!online) {
-      store.setNetwork(Object.assign({ online: false, status: "offline" }, connection));
+      if (gen !== generation) return;
       checking = false;
       lastCheckAt = Date.now();
+      store.setNetwork(Object.assign({ online: false, status: "offline" }, connection));
       return;
     }
 
-    store.setNetwork(Object.assign({ online: true, status: "checking" }, connection));
+    try {
+      store.setNetwork(Object.assign({ online: true, status: "checking" }, connection));
 
-    const results = await Promise.all(
-      PROBES.map(function (url) { return probe(url, 4000); })
-    );
-    const reachable = results.some(Boolean);
+      const results = await Promise.all(
+        PROBES.map(function (url) { return probe(url, 4000); })
+      );
+      if (gen !== generation) return;
+      const reachable = results.some(Boolean);
 
-    store.setNetwork(Object.assign({
-      online: true,
-      status: reachable ? "online" : "restricted",
-    }, connection));
-
-    checking = false;
-    lastCheckAt = Date.now();
+      store.setNetwork(Object.assign({
+        online: true,
+        status: reachable ? "online" : "restricted",
+      }, connection));
+    } catch (error) {
+      if (gen === generation) {
+        store.setNetwork(Object.assign({ online: online, status: "restricted" }, connection));
+      }
+    } finally {
+      if (gen === generation) {
+        checking = false;
+        lastCheckAt = Date.now();
+        if (rerun) {
+          rerun = false;
+          check();
+        }
+      }
+    }
   }
 
   function init() {
+    if (intervalId || offUi || onlineHandler) dispose();
+
     const online = global.navigator ? global.navigator.onLine !== false : true;
     store.setNetwork(Object.assign({
       online: online,
-      status: online ? "checking" : "offline",
+      // В производительном режиме проверка не идёт — не оставляем «Проверка…».
+      status: online ? (isPerfMode() ? "online" : "checking") : "offline",
     }, readConnection()));
 
-    global.addEventListener("online", function () {
+    onlineHandler = function () {
       store.setNetwork({ online: true, status: "checking" });
       check();
-    });
-
-    global.addEventListener("offline", function () {
+    };
+    offlineHandler = function () {
       store.setNetwork({ online: false, status: "offline" });
-    });
+    };
+    global.addEventListener("online", onlineHandler);
+    global.addEventListener("offline", offlineHandler);
 
     if (global.navigator && global.navigator.connection &&
         typeof global.navigator.connection.addEventListener === "function") {
-      global.navigator.connection.addEventListener("change", function () {
+      connectionHandler = function () {
         store.setNetwork(readConnection());
-      });
+      };
+      global.navigator.connection.addEventListener("change", connectionHandler);
     }
 
     check();
@@ -111,16 +151,65 @@
       check();
     }, 120000);
 
-    document.addEventListener("visibilitychange", function () {
+    visibilityHandler = function () {
       if (document.visibilityState === "visible" && Date.now() - lastCheckAt > 60000) {
+        check();
+      }
+    };
+    document.addEventListener("visibilitychange", visibilityHandler);
+
+    // Выход из производительного режима возобновляет контроль сети.
+    offUi = store.on("ui", function () {
+      if (isPerfMode()) return;
+      if (skippedInPerf || store.state.network.status === "checking" ||
+          Date.now() - lastCheckAt > 60000) {
+        skippedInPerf = false;
         check();
       }
     });
   }
 
   function dispose() {
+    generation += 1;
+    checking = false;
+    rerun = false;
+    skippedInPerf = false;
+    // Прерванная проверка не должна оставлять статус «Проверка…» навсегда.
+    if (store.state.network && store.state.network.status === "checking") {
+      const online = global.navigator ? global.navigator.onLine !== false : true;
+      store.setNetwork({ online: online, status: online ? "online" : "offline" });
+    }
     if (intervalId) clearInterval(intervalId);
     intervalId = null;
+    if (offUi) {
+      offUi();
+      offUi = null;
+    }
+    if (onlineHandler) {
+      if (typeof global.removeEventListener === "function") {
+        global.removeEventListener("online", onlineHandler);
+      }
+      onlineHandler = null;
+    }
+    if (offlineHandler) {
+      if (typeof global.removeEventListener === "function") {
+        global.removeEventListener("offline", offlineHandler);
+      }
+      offlineHandler = null;
+    }
+    if (connectionHandler) {
+      if (global.navigator && global.navigator.connection &&
+          typeof global.navigator.connection.removeEventListener === "function") {
+        global.navigator.connection.removeEventListener("change", connectionHandler);
+      }
+      connectionHandler = null;
+    }
+    if (visibilityHandler) {
+      if (typeof document.removeEventListener === "function") {
+        document.removeEventListener("visibilitychange", visibilityHandler);
+      }
+      visibilityHandler = null;
+    }
   }
 
   MR.network = {
