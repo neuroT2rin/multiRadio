@@ -19,6 +19,7 @@
   let bufferMinutesSelect = null;
   let autoHealthCheckbox = null;
   let fileInput = null;
+  let restoreBackupBtn = null;
   let versionLabel = null;
   let storageLabel = null;
   let importModal = null;
@@ -420,6 +421,7 @@
 
   function open() {
     syncControls();
+    syncBackupButton();
     renderGallery();
     MR.modal.open(modal);
   }
@@ -526,6 +528,7 @@
       }
 
       renderStorage();
+      syncBackupButton();
 
       if (mode === "merge") {
         MR.toast.success(
@@ -627,10 +630,56 @@
     reader.readAsText(file);
   }
 
+  function syncBackupButton() {
+    if (!restoreBackupBtn) return;
+    const info = typeof store.getBackupInfo === "function" ? store.getBackupInfo() : null;
+    restoreBackupBtn.disabled = !info;
+    if (info) {
+      let when = "";
+      try {
+        when = new Date(info.savedAt).toLocaleString("ru-RU");
+      } catch (error) {
+        when = String(info.savedAt);
+      }
+      restoreBackupBtn.title = "Копия от " + when + " · станций: " + info.stationCount +
+        " · групп: " + info.groupCount;
+      restoreBackupBtn.setAttribute("aria-label", "Восстановить резервную копию от " + when);
+    } else {
+      restoreBackupBtn.title = "Копия появится после сброса, замены импортом или возврата стандартных станций";
+      restoreBackupBtn.setAttribute("aria-label", "Восстановить резервную копию (пока нет)");
+    }
+  }
+
+  async function restoreBackup() {
+    if (!store.hasBackup || !store.hasBackup()) {
+      MR.toast.info("Резервной копии пока нет.");
+      return;
+    }
+    const confirmed = await MR.modal.confirm({
+      title: "Восстановить резервную копию?",
+      message: "Текущие станции, группы, избранное и настройки будут заменены сохранённой копией.",
+      confirmLabel: "Восстановить",
+      cancelLabel: "Отмена",
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    if (store.state.playback.stationId) MR.audio.stop();
+    const result = store.restoreBackup();
+    if (!result || !result.ok) {
+      MR.toast.error((result && result.error) || "Не удалось восстановить резервную копию.");
+      return;
+    }
+    syncControls();
+    renderStorage();
+    syncBackupButton();
+    MR.toast.success("Резервная копия восстановлена.");
+  }
+
   async function resetAll() {
     const confirmed = await MR.modal.confirm({
       title: "Сбросить всё?",
-      message: "Будут удалены добавленные станции, группы, избранное и настройки звука. Вернутся восемь стандартных станций.",
+      message: "Будут удалены добавленные станции, группы, избранное и настройки звука. Вернутся восемь стандартных станций. Перед сбросом сохраняется резервная копия — её можно вернуть.",
       confirmLabel: "Сбросить",
       cancelLabel: "Отмена",
       danger: true,
@@ -641,13 +690,14 @@
     if (store.state.playback.stationId) MR.audio.stop();
     store.resetAll();
     syncControls();
+    syncBackupButton();
     MR.toast.success("Настройки сброшены к стандартным.");
   }
 
   async function restoreStations() {
     const confirmed = await MR.modal.confirm({
       title: "Вернуть стандартные станции?",
-      message: "Список станций будет заменён восемью встроенными. Свои станции будут удалены, группы и избранное сохранятся, если их станции остались.",
+      message: "Список станций будет заменён восемью встроенными. Свои станции будут удалены, группы и избранное сохранятся, если их станции остались. Перед заменой сохраняется резервная копия.",
       confirmLabel: "Вернуть станции",
       cancelLabel: "Отмена",
       danger: false,
@@ -658,6 +708,7 @@
     if (store.state.playback.stationId) MR.audio.stop();
     store.restoreDefaultStations();
     renderStorage();
+    syncBackupButton();
     MR.toast.success("Стандартный список восстановлен.");
   }
 
@@ -671,6 +722,7 @@
     bufferMinutesSelect = dom.$("#setting-buffer-minutes");
     autoHealthCheckbox = dom.$("#setting-auto-health");
     fileInput = dom.$("#import-file");
+    restoreBackupBtn = dom.$("#restore-backup");
     versionLabel = dom.$("#settings-version");
     storageLabel = dom.$("#settings-storage");
     importModal = dom.$("#modal-import");
@@ -712,6 +764,7 @@
       },
       "settings:reset": resetAll,
       "settings:restore-stations": restoreStations,
+      "settings:restore-backup": restoreBackup,
     });
 
     if (versionLabel) versionLabel.textContent = config.version;

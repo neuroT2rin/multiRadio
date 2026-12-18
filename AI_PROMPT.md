@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.32.0** · обновлено: 2026-12-18
+> Версия проекта: **2.33.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -99,6 +99,11 @@ MultiRadio — одностраничное интернет-радио **без
 - Производительный режим: остаётся плеер и избранные станции, без
   визуализации, проверок, буфера, записи и статистики.
 - Всё состояние — `localStorage`, экспорт/импорт JSON, миграция v1.
+- Резервная копия: перед заменой импортом, `resetAll` и возвратом стандартных
+  станций текущие данные пишутся в слот `multiradio:backup:v1`
+  (`createBackup`), а кнопка «↩ Восстановить резервную копию»
+  (`settings:restore-backup` → `restoreBackup`) возвращает их одной заменой
+  без перезаписи самой копии (`skipBackup`). `merge`-импорт копию не меняет.
 - Поиск станций по каталогам (Radio Browser, SomaFM, Radio Paradise, Radio France,
   Radio Record, HostingRadio) с добавлением найденного в свою коллекцию или в группу;
   кнопка ▶ в карточке результата слушает поток до добавления (один `Audio` на
@@ -215,7 +220,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
         audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
-        recorder.test.js
+        recorder.test.js · backup.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
 ```
@@ -387,7 +392,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
 | Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)` |
-| Данные | `exportData() → v2-объект`, `importData(obj, {mode:'replace'\|'merge'}) → {ok, mode, counts\|error}`, `resetAll()`, `restoreDefaultStations()` |
+| Данные | `exportData() → v2-объект`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts\|error}`, `resetAll()`, `restoreDefaultStations()`, `createBackup() → {ok, savedAt, stationCount}`, `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null`, `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
 ### 5.3 Входные данные
 
@@ -450,7 +455,10 @@ payload**. Обработчик обязан делать `payload = payload || 
 
 ### 5.5 Persist (localStorage)
 
-Ключ: `multiradio:state:v2`. Схема:
+Ключ: `multiradio:state:v2`. Слот резервной копии — `multiradio:backup:v1`:
+`{ app: "MultiRadio", backup: 1, savedAt, stationCount, groupCount, favoritesCount, data: <v2-снимок> }`;
+`restoreBackup()` применяет `data` как `replace` с `skipBackup: true`; битая
+копия/неизвестная версия считаются отсутствием копии (`getBackupInfo() → null`). Схема:
 
 ```js
 {
@@ -551,7 +559,7 @@ id), объединяет с текущей историей по `id`, сорт
 | `ui:theme` | `ui/theme.js` |
 | `record:toggle` | `ui/recorder.js` |
 | `recordings:clear` | `ui/recordings.js` |
-| `settings:open`, `settings:export`, `settings:import`, `settings:reset`, `settings:restore-stations`, `playlist:export` | `ui/settings.js` |
+| `settings:open`, `settings:export`, `settings:import`, `settings:reset`, `settings:restore-stations`, `settings:restore-backup`, `playlist:export` | `ui/settings.js` |
 | `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` |
 | `ui:panel-opacity` | `ui/panels.js` |
 | `ui:perf-mode` | `ui/performance.js` |
@@ -638,7 +646,7 @@ document.querySelector("#stations-list").appendChild(row);
 Настройки: modal-settings, setting-bg, setting-mode, setting-panel-opacity,
           setting-perf-mode, setting-compat,
           setting-buffer, setting-buffer-minutes, setting-auto-health, import-file,
-          settings-version, settings-storage,
+          restore-backup, settings-version, settings-storage,
           bg-gallery, bg-url, bg-name, bg-hint
 Поделиться: modal-share, share-title, share-subtitle, share-preview, share-warning,
           share-link-row, share-link, share-hint, share-copy, share-add, share-cancel
@@ -1517,6 +1525,7 @@ node tests/audio.test.js                # 10 passed
 node tests/sleep-timer.test.js          # 6 passed
 node tests/playlist.test.js             # 9 passed
 node tests/undo.test.js                 # 4 passed
+node tests/backup.test.js               # 4 passed — копия перед сбросом/заменой/стандартными
 node tests/eq-presets.test.js           # 4 passed
 node tests/storage.test.js              # 4 passed — квота/память и status()
 ```

@@ -2174,6 +2174,67 @@
     };
   }
 
+  /**
+   * Резервная копия текущих данных в отдельном слоте. Создаётся перед
+   * разрушительными операциями (замена импортом, полный сброс, возврат
+   * стандартных станций), чтобы их можно было отменить кнопкой восстановления.
+   */
+  function createBackup() {
+    const snapshot = serialize();
+    const record = {
+      app: "MultiRadio",
+      backup: 1,
+      savedAt: Date.now(),
+      stationCount: state.stations.length,
+      groupCount: state.groups.length,
+      favoritesCount: state.favorites.size,
+      data: snapshot,
+    };
+    const ok = MR.storage.set(config.backupKey, record);
+    return { ok: Boolean(ok), savedAt: record.savedAt, stationCount: record.stationCount };
+  }
+
+  /** Сведения о резервной копии без её применения (null — копии нет/повреждена). */
+  function getBackupInfo() {
+    const record = MR.storage.get(config.backupKey, null);
+    if (!record || typeof record !== "object" || !record.data ||
+        typeof record.data !== "object" || Array.isArray(record.data)) {
+      return null;
+    }
+    const version = Number(record.data.version);
+    if (version !== 1 && version !== 2) return null;
+    return {
+      savedAt: Number(record.savedAt) || 0,
+      stationCount: Number(record.stationCount) || (Array.isArray(record.data.stations) ? record.data.stations.length : 0),
+      groupCount: Number(record.groupCount) || 0,
+      favoritesCount: Number(record.favoritesCount) || 0,
+    };
+  }
+
+  function hasBackup() {
+    return Boolean(getBackupInfo());
+  }
+
+  /** Восстанавливает данные из слота резервной копии (замена текущих). */
+  function restoreBackup() {
+    const record = MR.storage.get(config.backupKey, null);
+    const info = getBackupInfo();
+    if (!record || !info) {
+      return { ok: false, error: "Резервная копия не найдена" };
+    }
+    // skipBackup: не затираем восстанавливаемую копию текущим состоянием.
+    const result = importData(record.data, { mode: "replace", skipBackup: true });
+    if (!result || !result.ok) {
+      return { ok: false, error: (result && result.error) || "Не удалось восстановить копию" };
+    }
+    return {
+      ok: true,
+      mode: "replace",
+      counts: result.counts,
+      savedAt: info.savedAt,
+    };
+  }
+
   function importData(data, options) {
     if (!data || typeof data !== "object" || Array.isArray(data)) {
       return { ok: false, error: "Файл не содержит объекта настроек" };
@@ -2188,6 +2249,9 @@
       return mergeImport(data);
     }
 
+    // Замена текущих данных: сохраняем копию, если это не восстановление из неё.
+    if (!(options && options.skipBackup)) createBackup();
+
     const counts = hydrate(data);
     saveNow();
     emitAll();
@@ -2196,6 +2260,8 @@
   }
 
   function resetAll() {
+    // Перед сбросом — резервная копия, чтобы сброс можно было отменить.
+    createBackup();
     storage.remove(config.storageKey);
     hydrate({});
     state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
@@ -2209,6 +2275,8 @@
   }
 
   function restoreDefaultStations() {
+    // Перед заменой списка — резервная копия текущих данных.
+    createBackup();
     const stations = cloneDefaultStations();
     const ids = new Set(stations.map(function (station) { return station.id; }));
 
@@ -2333,6 +2401,10 @@
 
     exportData: exportData,
     importData: importData,
+    createBackup: createBackup,
+    getBackupInfo: getBackupInfo,
+    hasBackup: hasBackup,
+    restoreBackup: restoreBackup,
     resetAll: resetAll,
     restoreDefaultStations: restoreDefaultStations,
   };
