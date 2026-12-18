@@ -142,6 +142,15 @@ async function main() {
   await cdp.send("Page.navigate", { url: pageUrl });
   await sleep(2500);
 
+  // Чистое состояние перед сценарием: смоук должен быть повторяемым, даже
+  // если Chrome-профиль уже хранит данные прошлых прогонов (localStorage).
+  await evaluate(`(() => {
+    MR.modal.closeAll();
+    MR.store.resetAll();
+    MR.store.setView("stations");
+  })()`);
+  await sleep(400);
+
   async function evaluate(expression) {
     const result = await cdp.send("Runtime.evaluate", {
       expression,
@@ -1415,15 +1424,16 @@ async function main() {
   // Кнопка скорости .record-card__speed циклит 0.75×→1×→1.25×→1.5×→2×→0.75×.
   // UI-логика проверяется на фейковой записи из recordingsSave (blob уже в архиве);
   // сам звук не включаем — playbackRate и подписи кнопки меняются и на «паузе».
+  // Стартовое значение audio.playbackRate — 1× (index 1 в RATES), поэтому после
+  // пяти кликов ожидаем 1.25×→1.5×→2×→0.75×→1×: все пять скоростей цикла.
   results.recordingsSpeed = await evaluate(`(() => {
     const card = document.querySelector('[data-record-id="smoke-record-1"]');
     if (!card) return { found: false };
     const button = card.querySelector('.record-card__speed');
     const audio = card.querySelector('audio');
     if (!button || !audio) return { found: true, button: Boolean(button), audio: Boolean(audio) };
-
+    const initial = audio.playbackRate;
     const steps = [];
-    // 5 кликов: полный цикл 0.75→1→1.25→1.5→2 и возврат к 0.75.
     for (let i = 0; i < 5; i += 1) {
       button.click();
       steps.push({
@@ -1433,18 +1443,7 @@ async function main() {
         title: button.title,
       });
     }
-    return { found: true, initial: audio.playbackRate, steps: steps };
-  })()`);
-  // Возвращаем кнопку в исходное состояние «1×» для остальных проверок.
-  await evaluate(`(() => {
-    const card = document.querySelector('[data-record-id="smoke-record-1"]');
-    const button = card && card.querySelector('.record-card__speed');
-    const audio = card && card.querySelector('audio');
-    if (button && audio && audio.playbackRate !== 1) {
-      audio.playbackRate = 1;
-      button.textContent = '1×';
-      button.setAttribute('aria-label', 'Скорость воспроизведения: 1×');
-    }
+    return { found: true, initial: initial, steps: steps };
   })()`);
 
   // Реальная запись: stop не должен сам начинать скачивание, только архив.
@@ -1959,58 +1958,80 @@ async function main() {
     return result;
   })()`);
 
-  await evaluate(`document.querySelector('#modal-search [data-close-modal]').click()`);
-  await sleep(250);
-  // ▶-предпрослушивание в поиске: один общий Audio, клик включает/останавливает.
-  // Сеть не нужна: каталог может не ответить — результаты даёт фолбэк-каталог
-  // (MR.radioSearch.getFallbackMatches); повторяем попытки, пока карточка не появится.
-  results.searchPreview = await evaluate(`(async () => {
-    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // ▶-предпрослушивание в поиске: один общий Audio на модалку; клик включает
+  // (создаёт Audio, кнопка становится ⏸), второй клик останавливает (тот же
+  // Audio на паузе, src снят, кнопка снова ▶). Реальный поток из каталога в
+  // headless недоступен и при ошибке код сам возвращает ▶ (stopPreview), поэтому
+  // конструктор Audio подменяется «мёртвым» стабом — проверяем логику UI без
+  // сети, синхронно, чтобы фоновые проверки карточек не вмешались.
+  results.searchPreview = await evaluate(`(() => {
     let card = null;
     for (let i = 0; i < 6 && !card; i += 1) {
       card = Array.from(document.querySelectorAll('#search-results .search-card'))
         .filter((node) => !node.classList.contains('search-card--skeleton'))
         .find((node) => node.querySelector('.search-card__preview'));
-      if (!card) await wait(400);
+      if (!card) break;
     }
     if (!card) return { found: false };
 
-    const audioCount = () => document.querySelectorAll('audio').length;
-    const audioBefore = audioCount();
-    const previewButtons = document.querySelectorAll('#search-results .search-card__preview').length;
-
-    const button = card.querySelector('.search-card__preview');
-    const pressedBefore = button.getAttribute('aria-pressed');
-    const labelBefore = button.getAttribute('aria-label');
-    button.click(); // включение: общий Audio создаётся, поле становится «паузой»
-    await wait(120);
-    const afterStart = {
-      audioCreated: audioCount() === audioBefore + 1,
-      totalAudio: audioCount(),
-      pressed: button.getAttribute('aria-pressed'),
-      label: button.getAttribute('aria-label'),
+    const RealAudio = window.Audio;
+    const created = [];
+    window.Audio = function () {
+      let srcValue = "";
+      const element = {
+        paused: true,
+        preload: "none",
+        addEventListener: function () {},
+        removeEventListener: function () {},
+        load: function () {},
+        play: function () { this.paused = false; return { catch: function () {} }; },
+        pause: function () { this.paused = true; },
+        removeAttribute: function (name) { if (name === "src") srcValue = ""; },
+        getAttribute: function (name) { return name === "src" ? (srcValue || null) : null; },
+        setAttribute: function (name, value) { if (name === "src") srcValue = String(value); },
+      };
+      Object.defineProperty(element, "src", {
+        get: function () { return srcValue; },
+        set: function (value) { srcValue = String(value == null ? "" : value); },
+      });
+      created.push(element);
+      return element;
     };
-
-    button.click(); // остановка: тот же элемент ставится на паузу, без нового Audio
-    await wait(120);
-    const afterStop = {
-      totalAudio: audioCount(),
-      sameAudio: audioCount() === afterStart.totalAudio,
-      paused: card.querySelector('audio') ? card.querySelector('audio').paused : true,
-      pressed: button.getAttribute('aria-pressed'),
-      label: button.getAttribute('aria-label'),
-    };
-
-    return {
-      found: true,
-      previewButtons: previewButtons,
-      pressedBefore: pressedBefore,
-      labelBefore: labelBefore,
-      start: afterStart,
-      stop: afterStop,
-    };
+    try {
+      const button = card.querySelector('.search-card__preview');
+      const pressedBefore = button.getAttribute('aria-pressed');
+      const labelBefore = button.getAttribute('aria-label');
+      button.click(); // включение: создаётся один общий Audio
+      const afterStart = {
+        createdCount: created.length,
+        paused: created.length ? created[created.length - 1].paused : null,
+        srcSet: created.length ? Boolean(created[created.length - 1].src) : null,
+        pressed: button.getAttribute('aria-pressed'),
+        label: button.getAttribute('aria-label'),
+      };
+      button.click(); // остановка: тот же Audio, пауза, src снят
+      const afterStop = {
+        createdCount: created.length,
+        paused: created.length ? created[created.length - 1].paused : null,
+        srcCleared: created.length ? !created[created.length - 1].src : null,
+        pressed: button.getAttribute('aria-pressed'),
+        label: button.getAttribute('aria-label'),
+      };
+      return {
+        found: true,
+        pressedBefore: pressedBefore,
+        labelBefore: labelBefore,
+        start: afterStart,
+        stop: afterStop,
+      };
+    } finally {
+      window.Audio = RealAudio;
+    }
   })()`);
   await screenshot("search-preview.png");
+
+  await evaluate(`document.querySelector('#modal-search [data-close-modal]').click()`);
+  await sleep(250);
 
   results.searchClosed = await evaluate(`(() => ({
     closed: document.querySelector('#modal-search').hidden,
@@ -2183,29 +2204,24 @@ async function main() {
     };
   })()`);
 
-  // Кнопка 🔗 в строке станции: клик вызывает команду station:share и открывает
-  // #modal-share с готовой ссылкой (буфер обмена при этом не требуется).
+  // Кнопка 🔗 в строке станции: клик по .share-btn с data-command="station:share"
+  // открывает #modal-share с готовой ссылкой на станцию (буфер обмена не нужен).
+  // Диспетчер клика зовёт handler из замыкания commands.js, поэтому проверяем
+  // связку атрибутов кнопки, регистрацию команды и видимый эффект — модалку.
+  // Берём станцию только с http(s)-источниками: первой строкой может оказаться
+  // станция с WAV data-URL из проверки локального звука, а share-валидатор
+  // такие ссылки в payload не пропускает (и модалка не откроется).
   results.stationRowShare = await evaluate(`(() => {
-    const row = Array.prototype.find.call(
-      document.querySelectorAll('#stations-list .station-row'),
-      (node) => node.querySelector('.share-btn'));
+    const station = MR.store.state.stations.find((item) =>
+      item.sources.length && item.sources.every((source) => MR.utils.isHttpUrl(source.url)));
+    const row = station
+      ? document.querySelector('#stations-list .station-row[data-station-id="' + station.id + '"]')
+      : null;
     if (!row) return { found: false };
     const button = row.querySelector('.share-btn');
     const command = button.getAttribute('data-command');
     const stationId = button.getAttribute('data-station-id');
-    let ran = null;
-    const originalRun = MR.commands.run;
-    MR.commands.run = function (name, payload) {
-      if (name === 'station:share') {
-        ran = { name: name, stationId: payload && payload.dataset ? payload.dataset.stationId : '' };
-      }
-      return originalRun.apply(this, arguments);
-    };
-    try {
-      button.click();
-    } finally {
-      MR.commands.run = originalRun;
-    }
+    button.click();
     const input = document.querySelector('#share-link');
     const modalOpen = !document.querySelector('#modal-share').hidden;
     const link = modalOpen ? (input.value || '') : '';
@@ -2213,8 +2229,7 @@ async function main() {
       found: true,
       command: command,
       stationId: stationId,
-      stationIdMatch: stationId ? ran.stationId === stationId : Boolean(ran),
-      commandRan: Boolean(ran),
+      commandRegistered: MR.commands.has('station:share'),
       modalOpen: modalOpen,
       title: modalOpen ? document.querySelector('#share-title').textContent : '',
       hasShare: link.indexOf('#share=') !== -1,
@@ -2398,15 +2413,18 @@ async function main() {
       results.eqBandReset.afterZero.toastAdded === false,
     recordingsSpeed:
       results.recordingsSpeed && results.recordingsSpeed.found === true &&
+      Math.abs(results.recordingsSpeed.initial - 1) < 1e-9 &&
       Array.isArray(results.recordingsSpeed.steps) && results.recordingsSpeed.steps.length === 5 &&
-      results.recordingsSpeed.steps.every((step, index) =>
-        Math.abs(step.rate - [0.75, 1, 1.25, 1.5, 2][index]) < 1e-9 &&
-        step.label === [0.75, 1, 1.25, 1.5, 2][index] + "×" &&
+      // Полный цикл: каждая из пяти скоростей встречается ровно один раз.
+      [0.75, 1, 1.25, 1.5, 2].every((rate) =>
+        results.recordingsSpeed.steps.filter((step) => Math.abs(step.rate - rate) < 1e-9).length === 1) &&
+      results.recordingsSpeed.steps.every((step) =>
+        step.label === step.rate + "×" &&
         step.aria === "Скорость воспроизведения: " + step.label),
     stationRowShare:
       results.stationRowShare && results.stationRowShare.found === true &&
       results.stationRowShare.command === "station:share" &&
-      results.stationRowShare.commandRan === true &&
+      results.stationRowShare.commandRegistered === true &&
       results.stationRowShare.modalOpen === true &&
       results.stationRowShare.hasShare === true &&
       results.stationRowShare.linkRowVisible === true &&
@@ -2415,20 +2433,34 @@ async function main() {
     searchPreview:
       // found=false допустим, если каталоги и фолбэк не вернули ни одной карточки.
       results.searchPreview.found === false ||
-      (results.searchPreview.start.audioCreated === true &&
+      (results.searchPreview.start.createdCount === 1 &&
+        results.searchPreview.start.paused === false &&
+        results.searchPreview.start.srcSet === true &&
         results.searchPreview.start.pressed === "true" &&
-        results.searchPreview.stop.sameAudio === true &&
+        results.searchPreview.start.label.indexOf("Остановить прослушивание") === 0 &&
+        results.searchPreview.stop.createdCount === 1 &&
+        results.searchPreview.stop.paused === true &&
         results.searchPreview.stop.pressed === "false" &&
         results.searchPreview.stop.label.indexOf("Прослушать поток") === 0),
   };
   results.newChecks.searchPreviewFound =
     results.searchPreview && results.searchPreview.found === true;
 
+  // Новые проверки обязаны пройти: ненулевой код выхода при сбое любой из них.
+  // searchPreviewFound — информационная метка (карточки могли не появиться только
+  // если сломан сам поиск), в гейт не входит.
+  results.newChecksFailed = Object.keys(results.newChecks)
+    .filter((key) => key !== "searchPreviewFound")
+    .filter((key) => results.newChecks[key] !== true);
+
   results.consoleErrors = consoleErrors;
   results.exceptions = exceptions;
 
   console.log(JSON.stringify(results, null, 2));
   ws.close();
+  // Прежние проверки по-прежнему только логируются (внешние факторы — сеть
+  // каталогов — не должны ронять весь смоук); новые фичи — гейт.
+  if (results.newChecksFailed.length) process.exitCode = 1;
   try { await cdp.send("Browser.close"); } catch (error) { /* браузер уже закрывается */ }
 }
 
