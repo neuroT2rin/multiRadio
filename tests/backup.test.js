@@ -4,7 +4,8 @@
  *
  * Проверяется: сброс, замена импортом и возврат стандартных станций создают
  * копию прошлого состояния; восстановление возвращает станции/группы/избранное;
- * объединение импорта копию не трогает; без копии восстановление отказывает.
+ * объединение импорта копию не трогает; без копии восстановление отказывает;
+ * явная связка createBackup() → getBackupInfo() → restoreBackup() (сценарий §17).
  */
 "use strict";
 
@@ -124,6 +125,36 @@ test("замена импортом сохраняет копию, а объед
   const restored = store.restoreBackup();
   assert.strictEqual(restored.ok, true);
   assert.strictEqual(store.state.stations.length, stateBeforeReplace);
+});
+
+// Сценарий «сделать копию → прочитать сведения → восстановить» из §17:
+// createBackup() обязана вернуть ок и снять копию до разрушительной операции.
+test("createBackup → getBackupInfo → restoreBackup возвращает данные и восстанавливает состояние", () => {
+  store.resetAll();
+  const custom = addCustom("Копия-тест");
+  store.toggleFavorite(custom.id);
+
+  const created = store.createBackup();
+  assert.strictEqual(created.ok, true, JSON.stringify(created));
+  assert.ok(created.savedAt > 0, "метка времени есть");
+  assert.strictEqual(created.stationCount, store.state.stations.length);
+
+  const info = store.getBackupInfo();
+  assert.ok(info, "getBackupInfo возвращает данные копии");
+  assert.strictEqual(info.savedAt, created.savedAt);
+  assert.strictEqual(info.stationCount, created.stationCount);
+  assert.strictEqual(info.favoritesCount, store.state.favorites.size);
+
+  // После разрушительной замены состояние другое, копия — прежнее.
+  store.resetAll();
+  assert.strictEqual(store.findStation(custom.id), null);
+  assert.strictEqual(store.getBackupInfo().stationCount, created.stationCount);
+
+  const restored = store.restoreBackup();
+  assert.strictEqual(restored.ok, true, JSON.stringify(restored));
+  assert.strictEqual(restored.savedAt, created.savedAt);
+  assert.ok(store.findStation(custom.id), "станция из копии вернулась");
+  assert.ok(store.state.favorites.has(custom.id), "★ вернулся");
 });
 
 test("возврат стандартных станций сохраняет копию со своими станциями", () => {

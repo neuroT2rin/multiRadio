@@ -1,6 +1,26 @@
 /**
  * tests/browser-smoke.js — дымовой тест в Chrome через CDP.
  * Запуск: node tests/browser-smoke.js <url> <ws-endpoint> <screenshots-dir>
+ *
+ * Дополнительные проверки новых фич (см. AI_PROMPT.md §14/§17):
+ *  1. скорость записей: .record-card__speed циклит 0.75×→1×→1.25×→1.5×→2× (results.recordingsSpeed);
+ *  2. ▶-предпрослушивание в поиске: один Audio на модалку, клик включает/останавливает
+ *     (results.searchPreview) — результат зависит от каталогов, поэтому при пустом
+ *     поиске запись не ловим (found=false), сам прогон не считаем проваленным;
+ *  3. кнопка 🔗 в строке станции: клик вызывает station:share и открывает #modal-share
+ *     (results.stationRowShare);
+ *  4. двойной клик по полосе EQ сбрасывает её в 0 дБ и показывает тост
+ *     (results.eqBandReset);
+ *  5. резервная копия store.createBackup()/getBackupInfo()/restoreBackup() —
+ *     проверяется логическим тестом tests/backup.test.js (см. сценарий create-restore).
+ *
+ * РУЧНОЙ сценарий (в smoke не входит): перестановка строки Ctrl+ArrowUp/ArrowDown
+ * с озвучиванием в #reorder-live. js/ui/reorder.js слушает keydown на контейнере
+ * списка, а строки станций (.station-row) не фокусируются программно: чтобы
+ * document.activeElement попал внутрь строки, нужен реальный клик мышью по
+ * станции (Input.dispatchMouseEvent в headless) с последующим Ctrl+↑/↓. Синтетический
+ * KeyboardEvent с bubbles от активной кнопки требует запуска аудиопотока, что
+ * нестабильно без сети — проверять руками или отдельным CDP-скриптом.
  */
 "use strict";
 
@@ -401,6 +421,38 @@ async function main() {
     };
   })()`);
   await screenshot("equalizer.png");
+
+  // Двойной клик по полосе EQ: сброс в 0 дБ и тост только при ненулевом значении.
+  results.eqBandReset = await evaluate(`(() => {
+    const slider = document.querySelector('.eq-band__slider');
+    const band = Number(slider.dataset.band);
+    const label = slider.closest('.eq-band').querySelector('.eq-band__label').textContent;
+
+    // Ненулевая полоса: двойной клик сбрасывает значение и показывает тост.
+    MR.store.setEqGain(band, 6);
+    document.querySelector('#panel-equalizer .eq-band__slider').dispatchEvent(
+      new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    const toastNodes = document.querySelectorAll('#toast-region .toast');
+    const resetToast = toastNodes.length ? toastNodes[toastNodes.length - 1].textContent : '';
+    const afterReset = {
+      gain: MR.store.state.eqGains[band],
+      sliderValue: Number(slider.value),
+      valueLabel: slider.closest('.eq-band').querySelector('.eq-band__value').textContent,
+      toast: resetToast,
+      toastMentionsBand: resetToast.indexOf(label) !== -1 && resetToast.indexOf('0 дБ') !== -1,
+    };
+
+    // Уже нулевая полоса: повторный двойной клик не должен добавлять тост.
+    const toastsBefore = document.querySelectorAll('#toast-region .toast').length;
+    slider.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    const afterZero = {
+      gain: MR.store.state.eqGains[band],
+      toastAdded: document.querySelectorAll('#toast-region .toast').length > toastsBefore,
+    };
+
+    MR.store.setEqGain(band, 0);
+    return { band: band, label: label, afterReset: afterReset, afterZero: afterZero };
+  })()`);
   await evaluate(`document.querySelector('#tab-stations').click()`);
 
   // Фон: переключатель теперь живёт только в меню «Вид».
@@ -1360,6 +1412,41 @@ async function main() {
     };
   })()`);
 
+  // Кнопка скорости .record-card__speed циклит 0.75×→1×→1.25×→1.5×→2×→0.75×.
+  // UI-логика проверяется на фейковой записи из recordingsSave (blob уже в архиве);
+  // сам звук не включаем — playbackRate и подписи кнопки меняются и на «паузе».
+  results.recordingsSpeed = await evaluate(`(() => {
+    const card = document.querySelector('[data-record-id="smoke-record-1"]');
+    if (!card) return { found: false };
+    const button = card.querySelector('.record-card__speed');
+    const audio = card.querySelector('audio');
+    if (!button || !audio) return { found: true, button: Boolean(button), audio: Boolean(audio) };
+
+    const steps = [];
+    // 5 кликов: полный цикл 0.75→1→1.25→1.5→2 и возврат к 0.75.
+    for (let i = 0; i < 5; i += 1) {
+      button.click();
+      steps.push({
+        rate: audio.playbackRate,
+        label: button.textContent.trim(),
+        aria: button.getAttribute('aria-label'),
+        title: button.title,
+      });
+    }
+    return { found: true, initial: audio.playbackRate, steps: steps };
+  })()`);
+  // Возвращаем кнопку в исходное состояние «1×» для остальных проверок.
+  await evaluate(`(() => {
+    const card = document.querySelector('[data-record-id="smoke-record-1"]');
+    const button = card && card.querySelector('.record-card__speed');
+    const audio = card && card.querySelector('audio');
+    if (button && audio && audio.playbackRate !== 1) {
+      audio.playbackRate = 1;
+      button.textContent = '1×';
+      button.setAttribute('aria-label', 'Скорость воспроизведения: 1×');
+    }
+  })()`);
+
   // Реальная запись: stop не должен сам начинать скачивание, только архив.
   results.recordingsRecorder = await evaluate(`(async () => {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1874,6 +1961,57 @@ async function main() {
 
   await evaluate(`document.querySelector('#modal-search [data-close-modal]').click()`);
   await sleep(250);
+  // ▶-предпрослушивание в поиске: один общий Audio, клик включает/останавливает.
+  // Сеть не нужна: каталог может не ответить — результаты даёт фолбэк-каталог
+  // (MR.radioSearch.getFallbackMatches); повторяем попытки, пока карточка не появится.
+  results.searchPreview = await evaluate(`(async () => {
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    let card = null;
+    for (let i = 0; i < 6 && !card; i += 1) {
+      card = Array.from(document.querySelectorAll('#search-results .search-card'))
+        .filter((node) => !node.classList.contains('search-card--skeleton'))
+        .find((node) => node.querySelector('.search-card__preview'));
+      if (!card) await wait(400);
+    }
+    if (!card) return { found: false };
+
+    const audioCount = () => document.querySelectorAll('audio').length;
+    const audioBefore = audioCount();
+    const previewButtons = document.querySelectorAll('#search-results .search-card__preview').length;
+
+    const button = card.querySelector('.search-card__preview');
+    const pressedBefore = button.getAttribute('aria-pressed');
+    const labelBefore = button.getAttribute('aria-label');
+    button.click(); // включение: общий Audio создаётся, поле становится «паузой»
+    await wait(120);
+    const afterStart = {
+      audioCreated: audioCount() === audioBefore + 1,
+      totalAudio: audioCount(),
+      pressed: button.getAttribute('aria-pressed'),
+      label: button.getAttribute('aria-label'),
+    };
+
+    button.click(); // остановка: тот же элемент ставится на паузу, без нового Audio
+    await wait(120);
+    const afterStop = {
+      totalAudio: audioCount(),
+      sameAudio: audioCount() === afterStart.totalAudio,
+      paused: card.querySelector('audio') ? card.querySelector('audio').paused : true,
+      pressed: button.getAttribute('aria-pressed'),
+      label: button.getAttribute('aria-label'),
+    };
+
+    return {
+      found: true,
+      previewButtons: previewButtons,
+      pressedBefore: pressedBefore,
+      labelBefore: labelBefore,
+      start: afterStart,
+      stop: afterStop,
+    };
+  })()`);
+  await screenshot("search-preview.png");
+
   results.searchClosed = await evaluate(`(() => ({
     closed: document.querySelector('#modal-search').hidden,
     modalOpen: MR.modal.hasOpen,
@@ -2045,6 +2183,49 @@ async function main() {
     };
   })()`);
 
+  // Кнопка 🔗 в строке станции: клик вызывает команду station:share и открывает
+  // #modal-share с готовой ссылкой (буфер обмена при этом не требуется).
+  results.stationRowShare = await evaluate(`(() => {
+    const row = Array.prototype.find.call(
+      document.querySelectorAll('#stations-list .station-row'),
+      (node) => node.querySelector('.share-btn'));
+    if (!row) return { found: false };
+    const button = row.querySelector('.share-btn');
+    const command = button.getAttribute('data-command');
+    const stationId = button.getAttribute('data-station-id');
+    let ran = null;
+    const originalRun = MR.commands.run;
+    MR.commands.run = function (name, payload) {
+      if (name === 'station:share') {
+        ran = { name: name, stationId: payload && payload.dataset ? payload.dataset.stationId : '' };
+      }
+      return originalRun.apply(this, arguments);
+    };
+    try {
+      button.click();
+    } finally {
+      MR.commands.run = originalRun;
+    }
+    const input = document.querySelector('#share-link');
+    const modalOpen = !document.querySelector('#modal-share').hidden;
+    const link = modalOpen ? (input.value || '') : '';
+    const result = {
+      found: true,
+      command: command,
+      stationId: stationId,
+      stationIdMatch: stationId ? ran.stationId === stationId : Boolean(ran),
+      commandRan: Boolean(ran),
+      modalOpen: modalOpen,
+      title: modalOpen ? document.querySelector('#share-title').textContent : '',
+      hasShare: link.indexOf('#share=') !== -1,
+      linkRowVisible: modalOpen ? !document.querySelector('#share-link-row').hidden : null,
+      copyVisible: modalOpen ? !document.querySelector('#share-copy').hidden : null,
+      addHidden: modalOpen ? document.querySelector('#share-add').hidden : null,
+    };
+    if (modalOpen) document.querySelector('#share-cancel').click();
+    return result;
+  })()`);
+
   // Мобильный вид
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: 390, height: 844, deviceScaleFactor: 2, mobile: true,
@@ -2204,6 +2385,44 @@ async function main() {
     };
   })()`);
   await evaluate(`document.querySelector('#theme-toggle').click()`);
+
+  // Сводка по новым проверкам: сбой одной фичи не должен молча пройти.
+  // Поиск/фолбэк каталога — внешние факторы, поэтому запись ищем «best effort».
+  results.newChecks = {
+    eqBandReset:
+      results.eqBandReset &&
+      results.eqBandReset.afterReset.gain === 0 &&
+      results.eqBandReset.afterReset.sliderValue === 0 &&
+      results.eqBandReset.afterReset.toastMentionsBand === true &&
+      results.eqBandReset.afterZero.gain === 0 &&
+      results.eqBandReset.afterZero.toastAdded === false,
+    recordingsSpeed:
+      results.recordingsSpeed && results.recordingsSpeed.found === true &&
+      Array.isArray(results.recordingsSpeed.steps) && results.recordingsSpeed.steps.length === 5 &&
+      results.recordingsSpeed.steps.every((step, index) =>
+        Math.abs(step.rate - [0.75, 1, 1.25, 1.5, 2][index]) < 1e-9 &&
+        step.label === [0.75, 1, 1.25, 1.5, 2][index] + "×" &&
+        step.aria === "Скорость воспроизведения: " + step.label),
+    stationRowShare:
+      results.stationRowShare && results.stationRowShare.found === true &&
+      results.stationRowShare.command === "station:share" &&
+      results.stationRowShare.commandRan === true &&
+      results.stationRowShare.modalOpen === true &&
+      results.stationRowShare.hasShare === true &&
+      results.stationRowShare.linkRowVisible === true &&
+      results.stationRowShare.copyVisible === true &&
+      results.stationRowShare.addHidden === true,
+    searchPreview:
+      // found=false допустим, если каталоги и фолбэк не вернули ни одной карточки.
+      results.searchPreview.found === false ||
+      (results.searchPreview.start.audioCreated === true &&
+        results.searchPreview.start.pressed === "true" &&
+        results.searchPreview.stop.sameAudio === true &&
+        results.searchPreview.stop.pressed === "false" &&
+        results.searchPreview.stop.label.indexOf("Прослушать поток") === 0),
+  };
+  results.newChecks.searchPreviewFound =
+    results.searchPreview && results.searchPreview.found === true;
 
   results.consoleErrors = consoleErrors;
   results.exceptions = exceptions;
