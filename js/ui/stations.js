@@ -43,7 +43,10 @@
   function flushDeferredRender() {
     if (!dragRenderPending) return;
     dragRenderPending = false;
-    scheduleRender();
+    // Рисуем синхронно в том же задании, что и снятие щели: иначе браузер
+    // успевает показать кадр со старым порядком (карточки «прыгают» назад).
+    renderQueued = false;
+    render();
   }
 
   /**
@@ -321,6 +324,8 @@
     if (renderQueued) return;
     renderQueued = true;
     requestAnimationFrame(function () {
+      // Синхронный flush после drop уже перерисовал список — кадр лишний.
+      if (!renderQueued) return;
       renderQueued = false;
       // К этому моменту мог начаться жест — не разрушаем DOM под пальцем.
       if (isDragActive()) {

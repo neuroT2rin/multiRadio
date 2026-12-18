@@ -996,6 +996,228 @@ async function runScenarios() {
       "до: [" + orderBefore + "], после: [" + orderAfter + "]");
   });
 
+  // --- 4.5. Перестановка станций без «прыжков» соседей -------------------
+  await stage("перестановка станции без фьюзов", async () => {
+    if (!firstGroupId) {
+      check("в группе минимум три станции", false, "нет группы для перестановки");
+      return;
+    }
+
+    await evaluate(`(() => {
+      const group = MR.store.getGroup(${JSON.stringify(firstGroupId)});
+      if (!group) return false;
+      const extra = MR.store.state.stations.filter(
+        (station) => group.stationIds.indexOf(station.id) === -1
+      ).slice(0, 2);
+      extra.forEach((station) => MR.store.assignStationToGroup(station.id, group.id));
+      MR.store.setView('stations');
+      MR.store.setFilters({
+        groupId: group.id, favoritesOnly: false, workingOnly: false,
+        recentOnly: false, query: '',
+      });
+      return true;
+    })()`);
+    await sleep(700);
+
+    await evaluate(`(() => {
+      const rows = document.querySelectorAll('#stations-list .station-row');
+      if (rows.length > 2) rows[2].scrollIntoView({ block: 'center' });
+      return true;
+    })()`);
+    await sleep(350);
+
+    const beforeOrder = await evaluate(`Array.prototype.map.call(
+      document.querySelectorAll('#stations-list .station-row'),
+      (row) => row.dataset.stationId
+    )`);
+    check("в группе минимум три станции", beforeOrder.length >= 3,
+      "строк: " + beforeOrder.length + " (" + beforeOrder.join(", ") + ")");
+    if (beforeOrder.length < 3) return;
+
+    // Ведём первую строку к третьему слоту и останавливаем указатель.
+    const point = await stationGrabPoint(beforeOrder[0], 0.25, 0.5);
+    const target = await stationGrabPoint(beforeOrder[2], 0.5, 0.5);
+    if (!point || !target) {
+      check("щель не перескакивает при остановке", false, "нет строк для перетаскивания");
+      return;
+    }
+
+    await mouseHover(point.x, point.y);
+    await sleep(60);
+    await mousePress(point.x, point.y);
+    await sleep(260);
+
+    const startX = point.x;
+    const startY = point.y;
+    for (let step = 1; step <= 6; step += 1) {
+      await mouseMove(startX + (target.x - startX) * (step / 6),
+        startY + (target.y - startY) * (step / 6));
+      await sleep(25);
+    }
+    await mouseMove(target.x, target.y);
+    await sleep(120);
+
+    const gapSlot = () => evaluate(`(() => {
+      const gap = document.querySelector('#stations-list .reorder-gap');
+      if (!gap) return -1;
+      const gapTop = gap.getBoundingClientRect().top;
+      const rows = Array.prototype.slice.call(
+        document.querySelectorAll('#stations-list .station-row')
+      );
+      let slot = 0;
+      for (const row of rows) {
+        if (row.classList.contains('is-dragging')) continue;
+        if (row.getBoundingClientRect().bottom <= gapTop + 1) slot += 1;
+      }
+      return slot;
+    })()`);
+
+    const slots = [];
+    for (let i = 0; i < 7; i += 1) {
+      slots.push(await gapSlot());
+      await sleep(100);
+    }
+    const stable = slots[0] >= 0 && slots.every((value) => value === slots[0]);
+    check("щель не перескакивает при остановке", stable,
+      "слоты щели под неподвижным указателем: [" + slots.join(", ") +
+      "]; ожидался один и тот же слот");
+
+    const expectedOrder = [beforeOrder[1], beforeOrder[2], beforeOrder[0]]
+      .concat(beforeOrder.slice(3));
+
+    // Слушаем pointerup на window (всплытие после обработчика document):
+    // к этому моменту список уже должен быть перерисован в новый порядок,
+    // иначе браузер успевает показать кадр отката.
+    await evaluate(`(() => {
+      window.__mrOrderAtPointerUp = null;
+      window.__mrPointerUpProbe = function () {
+        window.__mrOrderAtPointerUp = Array.prototype.map.call(
+          document.querySelectorAll('#stations-list .station-row'),
+          (row) => row.dataset.stationId
+        ).join(',');
+        window.removeEventListener('pointerup', window.__mrPointerUpProbe, false);
+      };
+      window.addEventListener('pointerup', window.__mrPointerUpProbe, false);
+      return true;
+    })()`);
+
+    await releasePointer();
+    await waitFor(CLEAN_DOM_EXPRESSION, 2000, 50);
+    await sleep(120);
+
+    const afterOrder = await evaluate(`Array.prototype.map.call(
+      document.querySelectorAll('#stations-list .station-row'),
+      (row) => row.dataset.stationId
+    ).join(',')`);
+    const atPointerUp = await evaluate("window.__mrOrderAtPointerUp || ''");
+    const expectedJoined = expectedOrder.join(",");
+
+    check("drop ставит станцию в целевой слот", afterOrder === expectedJoined,
+      "ожидалось [" + expectedJoined + "], получено [" + afterOrder + "]");
+    check("порядок обновляется без кадра отката", atPointerUp === expectedJoined,
+      "в момент pointerup: [" + atPointerUp + "]; ожидалось [" + expectedJoined + "]");
+  });
+
+  // --- 4.6. То же плиткой: цель — слот под указателем -------------------
+  await stage("перестановка плиткой без фьюзов", async () => {
+    await evaluate("(() => { MR.store.setStationView('grid'); return true; })()");
+    await sleep(650);
+    await evaluate(`(() => {
+      const list = document.querySelector('#stations-list');
+      if (list) list.scrollIntoView({ block: 'center' });
+      return true;
+    })()`);
+    await sleep(300);
+
+    const beforeOrder = await evaluate(`Array.prototype.map.call(
+      document.querySelectorAll('#stations-list .station-row'),
+      (row) => row.dataset.stationId
+    )`);
+    check("в плитке минимум три станции", beforeOrder.length >= 3,
+      "плиток: " + beforeOrder.length + " (" + beforeOrder.join(", ") + ")");
+    if (beforeOrder.length < 3) return;
+
+    const point = await stationGrabPoint(beforeOrder[0], 0.3, 0.5);
+    const target = await stationGrabPoint(beforeOrder[2], 0.5, 0.5);
+    if (!point || !target) {
+      check("щель плитки не перескакивает", false, "нет плиток для перетаскивания");
+      return;
+    }
+
+    await mouseHover(point.x, point.y);
+    await sleep(60);
+    await mousePress(point.x, point.y);
+    await sleep(260);
+
+    const startX = point.x;
+    const startY = point.y;
+    for (let step = 1; step <= 6; step += 1) {
+      await mouseMove(startX + (target.x - startX) * (step / 6),
+        startY + (target.y - startY) * (step / 6));
+      await sleep(25);
+    }
+    await mouseMove(target.x, target.y);
+    await sleep(120);
+
+    const gapSlot = () => evaluate(`(() => {
+      const list = document.querySelector('#stations-list');
+      if (!list) return -1;
+      const gap = list.querySelector('.reorder-gap');
+      if (!gap) return -1;
+      let slot = 0;
+      for (const child of list.children) {
+        if (child === gap) return slot;
+        if (child.classList && child.classList.contains('station-row') &&
+            !child.classList.contains('is-dragging')) slot += 1;
+      }
+      return -1;
+    })()`);
+
+    const slots = [];
+    for (let i = 0; i < 7; i += 1) {
+      slots.push(await gapSlot());
+      await sleep(100);
+    }
+    const stable = slots[0] >= 0 && slots.every((value) => value === slots[0]);
+    check("щель плитки не перескакивает", stable,
+      "слоты щели плитки под неподвижным указателем: [" + slots.join(", ") +
+      "]; ожидался один и тот же слот");
+
+    const expectedOrder = [beforeOrder[1], beforeOrder[2], beforeOrder[0]]
+      .concat(beforeOrder.slice(3));
+    const expectedJoined = expectedOrder.join(",");
+
+    await evaluate(`(() => {
+      window.__mrGridOrderAtPointerUp = null;
+      window.__mrGridPointerUpProbe = function () {
+        window.__mrGridOrderAtPointerUp = Array.prototype.map.call(
+          document.querySelectorAll('#stations-list .station-row'),
+          (row) => row.dataset.stationId
+        ).join(',');
+        window.removeEventListener('pointerup', window.__mrGridPointerUpProbe, false);
+      };
+      window.addEventListener('pointerup', window.__mrGridPointerUpProbe, false);
+      return true;
+    })()`);
+
+    await releasePointer();
+    await waitFor(CLEAN_DOM_EXPRESSION, 2000, 50);
+    await sleep(120);
+
+    const afterOrder = await evaluate(`Array.prototype.map.call(
+      document.querySelectorAll('#stations-list .station-row'),
+      (row) => row.dataset.stationId
+    ).join(',')`);
+    const atPointerUp = await evaluate("window.__mrGridOrderAtPointerUp || ''");
+    check("drop плитки ставит станцию в целевой слот", afterOrder === expectedJoined,
+      "ожидалось [" + expectedJoined + "], получено [" + afterOrder + "]");
+    check("плитка обновляется без кадра отката", atPointerUp === expectedJoined,
+      "в момент pointerup: [" + atPointerUp + "]; ожидалось [" + expectedJoined + "]");
+
+    await evaluate("(() => { MR.store.setStationView('list'); return true; })()");
+    await sleep(400);
+  });
+
   // --- 5. Скриншоты стиля: обычная карточка внутри группы --------------
   await stage("скриншоты стиля (тёмная тема)", async () => {
     // В «Все станции» drop запрещён, поэтому для скриншота стиля включаем

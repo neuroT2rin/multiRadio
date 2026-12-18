@@ -17,6 +17,14 @@
  * поэтому drop в порядке запрещён — карточка появляется, но порядок не меняется.
  * Станцию при этом можно бросить на карточку группы (allowGroupDrop/onGroupDrop).
  *
+ * Цель перестановки — слот исходной раскладки под указателем. Базовая
+ * геометрия слотов снимается один раз (и на scroll/resize), когда щель
+ * временно стоит в исходном слоте; она не зависит от текущего положения
+ * щели. Поэтому соседние карточки не «прыгают» туда-обратно: щель двигается
+ * только при смене слота, а у границы есть гистерезис (HYSTERESIS). Store
+ * обновляется до снятия щели, а список дорисовывается в том же задании —
+ * после отпускания карточка сразу встаёт на новое место без кадра отката.
+ *
  * Своих постоянных rAF-циклов модуль не создаёт: тикер живёт только во время
  * активного жеста. В кадре нет ни одного чтения layout — геометрия соседей,
  * групп и контейнеров кэшируется и пересчитывается по scroll/resize вне кадра.
@@ -33,6 +41,7 @@
   const EDGE = 48;              // зона автопрокрутки у края контейнера
   const MAX_SCROLL_STEP = 16;   // пикселей за кадр на краю зоны
   const GEOMETRY_MS = 80;       // троттлинг пересчёта геометрии
+  const HYSTERESIS = 10;        // px: запас внутри текущего слота до смены цели
   const GHOST_MARGIN = 8;       // отступ призрака от края вьюпорта
   const ANCHOR_INSET = 10;      // кламп точки захвата внутри призрака
   const TILE_SCALE = 0.85;      // призрак в плитке — 85% плитки
@@ -217,6 +226,7 @@
       gap: null,
       rect: null,
       siblings: [],
+      baseSlots: [],
       sourcePos: 0,
       insertIndex: null,
       targetId: null,
@@ -692,28 +702,51 @@
     }, GEOMETRY_MS);
   }
 
+  /**
+   * Базовая геометрия слотов: исходный порядок, когда щель временно стоит
+   * на месте исходной плашки. Сумма высот при этом не меняется, поэтому
+   * раскладка совпадает с раскладкой до начала жеста. Rect'ы не зависят от
+   * того, куда передвинута щель, — цель перестановки считается по ним и не
+   * может «дёргаться» от собственного перемещения щели.
+   */
   function refreshSiblings(s) {
     const children = s.container.children;
+    const gap = s.gap;
     const siblings = s.siblings || (s.siblings = []);
+    const slots = s.baseSlots || (s.baseSlots = []);
     siblings.length = 0;
+    slots.length = 0;
 
-    let beforeNode = true;
-    let sourcePos = 0;
+    // Временно возвращаем щель в исходный слот и меряем исходную раскладку.
+    if (gap && gap.parentNode === s.container && gap.nextSibling !== s.node) {
+      s.container.insertBefore(gap, s.node);
+    }
 
     for (let i = 0; i < children.length; i += 1) {
       const child = children[i];
-      if (child === s.gap) continue;
-      if (child === s.node) {
-        beforeNode = false;
+      if (child === s.node) continue;
+      if (child === gap) {
+        slots.push({ id: s.id, el: null, rect: gap.getBoundingClientRect() });
         continue;
       }
       const id = resolveId(s.opts, child, s.config);
       if (!id) continue;
-      siblings.push({ el: child, id: id, rect: child.getBoundingClientRect() });
-      if (beforeNode) sourcePos += 1;
+      const rect = child.getBoundingClientRect();
+      slots.push({ id: id, el: child, rect: rect });
+      siblings.push({ el: child, id: id, rect: rect });
     }
 
+    let sourcePos = 0;
+    for (let i = 0; i < slots.length; i += 1) {
+      if (slots[i].id === s.id) {
+        sourcePos = i;
+        break;
+      }
+    }
     s.sourcePos = sourcePos;
+
+    // Возвращаем щель на текущую цель в том же JS-задании, без кадра.
+    if (gap && s.insertIndex !== null) placeGap(s, s.insertIndex);
   }
 
   function refreshScrollers(s) {
@@ -765,37 +798,59 @@
     }
   }
 
+  function pointInExpandedSlot(rect, x, y, margin, grid) {
+    if (!rect) return false;
+    const inY = y >= rect.top - margin && y <= rect.bottom + margin;
+    if (!grid) return inY;
+    return inY && x >= rect.left - margin && x <= rect.right + margin;
+  }
+
+  function pointToRectDistance(rect, x, y) {
+    const dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+    const dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
+    return dx * dx + dy * dy;
+  }
+
+  /**
+   * Цель — слот исходной раскладки под указателем (0..slots.length-1):
+   * карточка встанет ровно на место, куда указывает курсор, а остальные
+   * сдвинутся на одну позицию. Базовая геометрия не зависит от положения
+   * щели, поэтому цель не осциллирует. Пока указатель внутри текущего слота
+   * с запасом HYSTERESIS, цель не меняется: дрожание на границе не
+   * переставляет соседей туда-обратно.
+   */
   function computeInsertIndex(s) {
-    const others = s.siblings;
-    if (!others.length) return 0;
+    const slots = s.baseSlots;
+    if (!slots || !slots.length) return 0;
 
-    if (isGrid(s.container)) {
-      let best = 0;
-      let bestDist = Infinity;
-      for (let i = 0; i < others.length; i += 1) {
-        const rect = others[i].rect;
-        const dx = s.x - (rect.left + rect.width / 2);
-        const dy = s.y - (rect.top + rect.height / 2);
-        const dist = dx * dx + dy * dy;
-        if (dist < bestDist) {
-          bestDist = dist;
-          best = i;
-        }
+    const grid = isGrid(s.container);
+    const last = slots.length - 1;
+    const current = s.insertIndex === null
+      ? s.sourcePos
+      : utils.clamp(s.insertIndex, 0, last);
+
+    if (slots[current] &&
+        pointInExpandedSlot(slots[current].rect, s.x, s.y, HYSTERESIS, grid)) {
+      return current;
+    }
+
+    let best = current;
+    let bestEdge = Infinity;
+    let bestCenter = Infinity;
+    for (let i = 0; i < slots.length; i += 1) {
+      const rect = slots[i].rect;
+      if (!rect || !rect.width || !rect.height) continue;
+      const edge = pointToRectDistance(rect, s.x, s.y);
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const center = (s.x - cx) * (s.x - cx) + (s.y - cy) * (s.y - cy);
+      if (edge < bestEdge || (edge === bestEdge && center < bestCenter)) {
+        bestEdge = edge;
+        bestCenter = center;
+        best = i;
       }
-      const rect = others[best].rect;
-      const horizontal = Math.abs(s.x - (rect.left + rect.width / 2)) >
-        Math.abs(s.y - (rect.top + rect.height / 2));
-      const after = horizontal
-        ? s.x > rect.left + rect.width / 2
-        : s.y > rect.top + rect.height / 2;
-      return best + (after ? 1 : 0);
     }
-
-    for (let index = 0; index < others.length; index += 1) {
-      const rect = others[index].rect;
-      if (s.y < rect.top + rect.height / 2) return index;
-    }
-    return others.length;
+    return best;
   }
 
   function updateTarget(s) {
@@ -809,8 +864,8 @@
     if (index !== s.insertIndex) {
       s.insertIndex = index;
       placeGap(s, index);
-      // Соседи сдвинулись — обновим кэш вне кадра.
-      scheduleGeometry(s);
+      // Базовая геометрия слотов не зависит от положения щели,
+      // поэтому пересчёт по таймеру здесь не нужен.
     }
 
     if (!s.siblings.length) {
@@ -1110,8 +1165,10 @@
   }
 
   /**
-   * Завершает жест: сессия закрывается синхронно (store обновляется сразу),
-   * призрак отдельно доигрывает короткое исчезновение и удаляется по таймеру.
+   * Завершает жест. Store обновляется, пока сессия ещё занята: списки
+   * откладывают рендер и не разрушают DOM под щелью. Затем щель снимается,
+   * а onDragEnd дорисовывает итоговый порядок синхронно в том же задании —
+   * кадра с откатом к старому порядку нет.
    */
   function finish(s, commit) {
     const opts = s.opts;
@@ -1125,9 +1182,8 @@
     const moved = s.insertIndex !== null && s.insertIndex !== s.sourcePos;
     let changed = false;
 
-    teardown(s);
-
     if (!commit) {
+      teardown(s);
       // Отмена (Esc, blur, pointercancel) не должна глотать следующий клик.
       if (opts.onDragEnd) opts.onDragEnd(false);
       return;
@@ -1152,6 +1208,7 @@
       }
     }
 
+    teardown(s);
     if (opts.onDragEnd) opts.onDragEnd(changed);
   }
 
@@ -1225,6 +1282,7 @@
     s.ghostTarget = null;
     s.gap = null;
     s.siblings = [];
+    s.baseSlots = [];
     s.scrollers = [];
     s.groupTargets = [];
 
