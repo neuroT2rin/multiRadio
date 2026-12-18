@@ -332,6 +332,125 @@ async function test(name, fn) {
     }
   });
 
+  await test("отложенный переход на резерв отменяется новым запуском станции", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const savedRetry = MR.config.audio.retryDelayMs;
+    MR.config.audio.retryDelayMs = 40;
+    try {
+      const result = store.addStation({
+        name: "Два потока",
+        genre: "Test",
+        emoji: "📻",
+        sources: [
+          { url: "https://example.com/retry-a.mp3", bitrate: 256 },
+          { url: "https://example.com/retry-b.mp3", bitrate: 128 },
+        ],
+      });
+      assert.strictEqual(result.ok, true);
+      const station = result.station;
+
+      MR.audio.playStation(station.id);
+      lastAudio().emit("error");
+      assert.strictEqual(store.state.playback.status, "connecting");
+
+      // Пользователь сам запускает станцию заново до срабатывания таймера.
+      MR.audio.playStation(station.id, { urlIndex: 0 });
+      await sleep(120);
+      assert.strictEqual(store.state.playback.urlIndex, 0, "старый таймер не переключил резерв");
+      assert.strictEqual(store.state.playback.status, "connecting");
+      MR.audio.stop();
+    } finally {
+      MR.config.audio.retryDelayMs = savedRetry;
+    }
+  });
+
+  await test("возобновление с паузы ставит «connecting» и сторожа зависания", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const savedConnect = MR.config.audio.connectTimeoutMs;
+    MR.config.audio.connectTimeoutMs = 50;
+    try {
+      const station = addTestStation();
+      MR.audio.playStation(station.id);
+      let audio = lastAudio();
+      audio.emit("playing");
+      MR.audio.pause();
+      assert.strictEqual(store.state.playback.status, "paused");
+
+      MR.audio.toggle();
+      assert.strictEqual(store.state.playback.status, "connecting", "возобновление не залипает в паузе");
+      audio = lastAudio();
+      audio.emit("waiting");
+      assert.strictEqual(store.state.playback.status, "buffering");
+      await sleep(110);
+      // Сторож сработал: без резерва и без Web Audio — честная ошибка, а не вечная пауза.
+      assert.strictEqual(store.state.playback.status, "error");
+      MR.audio.stop();
+    } finally {
+      MR.config.audio.connectTimeoutMs = savedConnect;
+    }
+  });
+
+  await test("выключение режима совместимости снова поднимает Web Audio", () => {
+    store.resetAll();
+    function fakeNode() {
+      return {
+        gain: { value: 1, setTargetAtTime() {} },
+        frequency: { value: 0 },
+        Q: { value: 0 },
+        fftSize: 0,
+        smoothingTimeConstant: 0,
+        connect() {},
+        disconnect() {},
+      };
+    }
+    function FakeContext() {
+      this.currentTime = 0;
+      this.state = "running";
+      this.destination = {};
+      this.createMediaElementSource = () => fakeNode();
+      this.createGain = () => fakeNode();
+      this.createAnalyser = () => fakeNode();
+      this.createBiquadFilter = () => fakeNode();
+      this.resume = () => Promise.resolve();
+      this.close = () => Promise.resolve();
+    }
+    delete global.AudioContext;
+    try {
+      const station = addTestStation();
+      MR.audio.playStation(station.id);
+      assert.strictEqual(MR.audio.isCompat, true, "без AudioContext включился compat");
+      assert.strictEqual(MR.audio.isGraphReady, false);
+
+      // Браузер «научился» Web Audio: пользователь снимает режим совместимости.
+      global.AudioContext = FakeContext;
+      store.setCompatMode(false);
+      assert.strictEqual(MR.audio.isCompat, false, "compat выключен пользователем");
+      assert.strictEqual(MR.audio.isGraphReady, true, "граф собрался заново");
+      MR.audio.stop();
+    } finally {
+      delete global.AudioContext;
+      store.setCompatMode(true);
+    }
+  });
+
+  await test("затухание отдаёт множитель громкости для шины буфера", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const station = addTestStation();
+    MR.audio.playStation(station.id);
+    lastAudio().emit("playing");
+
+    MR.audio.fadeOut(200, () => {});
+    await sleep(120);
+    const factor = MR.audio.getFadeFactor();
+    assert.ok(typeof factor === "number" && factor >= 0 && factor < 0.85, "множитель затухания: " + factor);
+    MR.audio.cancelFade();
+    assert.strictEqual(MR.audio.getFadeFactor(), 1);
+    MR.audio.stop();
+  });
+
   await test("dispose снимает слушатель online и отменяет отложенный повтор", async () => {
     store.resetAll();
     global.navigator.onLine = true;

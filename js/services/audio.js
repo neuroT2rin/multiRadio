@@ -39,6 +39,7 @@
   let connectTimer = null;
   let stallTimer = null;
   let onlineRetryTimer = null;
+  let retryTimer = null;
   let fadeTimer = null;
   let fadeDone = null;
   let fadeFactor = 1;
@@ -318,6 +319,12 @@
       // иначе — сам элемент.
       audioEl.volume = graphUsable() ? 1 : effective;
     }
+
+    // Затухание таймера сна должно гасить и буфер «машины времени»,
+    // который играет через отдельную шину в обход живого GainNode.
+    if (MR.timemachine && typeof MR.timemachine.applyVolume === "function") {
+      MR.timemachine.applyVolume();
+    }
   }
 
   function applyEq() {
@@ -468,6 +475,14 @@
     }
   }
 
+  /** Отменяет отложенное переключение на резерв (tryNext/режим совместимости). */
+  function clearRetryTimer() {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  }
+
   /**
    * Возврат сети после ошибки потока: пробуем включить ту же станцию ещё раз.
    * Не трогаем паузу, остановку и успешное воспроизведение — только статус
@@ -522,6 +537,7 @@
     clearConnectTimer();
     clearStallTimer();
     clearOnlineRetry();
+    clearRetryTimer();
     cancelFade();
 
     store.setPlayback({
@@ -603,8 +619,11 @@
         sourceLabel: sourceLabel(station, nextIndex),
       });
 
-      setTimeout(function () {
-        if (!intendedPlaying) return;
+      const token = currentToken;
+      clearRetryTimer();
+      retryTimer = setTimeout(function () {
+        retryTimer = null;
+        if (!intendedPlaying || token !== currentToken) return;
         if (store.state.playback.stationId !== station.id) return;
         playStation(station.id, { urlIndex: nextIndex });
       }, config.audio.retryDelayMs);
@@ -621,8 +640,11 @@
         message: "Поток не отдаёт CORS-заголовки. Включён режим совместимости: звук есть, эквалайзер и спектр недоступны.",
       });
 
-      setTimeout(function () {
-        if (!wasPlaying || !intendedPlaying) return;
+      const token = currentToken;
+      clearRetryTimer();
+      retryTimer = setTimeout(function () {
+        retryTimer = null;
+        if (!wasPlaying || !intendedPlaying || token !== currentToken) return;
         if (store.state.playback.stationId !== station.id) return;
         playStation(station.id, { urlIndex: 0 });
       }, 250);
@@ -679,7 +701,8 @@
 
   function onWaiting() {
     if (!intendedPlaying) return;
-    if (store.state.playback.status === "playing") {
+    const status = store.state.playback.status;
+    if (status === "playing" || status === "connecting" || status === "paused") {
       store.setPlayback({ status: "buffering", isPlaying: true });
       startStallTimer();
     }
@@ -695,6 +718,7 @@
   function onEnded() {
     clearConnectTimer();
     clearStallTimer();
+    clearRetryTimer();
     cancelFade();
     intendedPlaying = false;
     store.setPlayback({ status: "idle", isPlaying: false, bitrate: null });
@@ -727,6 +751,12 @@
     const shouldRestart = Boolean(options && options.restart) && intendedPlaying;
 
     compat = enabled;
+    // Ручное выключение режима совместимости — шанс снова собрать Web Audio:
+    // сбрасываем флаг аварийного отказа, иначе граф больше не поднимется.
+    if (!enabled) {
+      graphFailed = false;
+      noticeShown = false;
+    }
 
     syncingCompat = true;
     store.setCompatMode(enabled);
@@ -765,6 +795,7 @@
     clearConnectTimer();
     clearStallTimer();
     clearOnlineRetry();
+    clearRetryTimer();
     cancelFade();
     if (audioEl) {
       try { audioEl.pause(); } catch (error) { /* noop */ }
@@ -780,6 +811,7 @@
     clearConnectTimer();
     clearStallTimer();
     clearOnlineRetry();
+    clearRetryTimer();
     cancelFade();
 
     if (audioEl) {
@@ -823,13 +855,24 @@
     }
 
     // Пауза на живом потоке: продолжаем с буфера, а не перезагружаем его.
+    // Статус «connecting» и подключённый сторож нужны, чтобы зависший при
+    // возобновлении поток не залип в «паузе» навсегда — перейдём к резерву.
     if (playback.status === "paused" && audioEl && audioEl.src) {
       intendedPlaying = true;
+      currentToken += 1;
+      const token = currentToken;
+      clearConnectTimer();
+      clearStallTimer();
+      clearOnlineRetry();
+      clearRetryTimer();
+      store.setPlayback({ status: "connecting", isPlaying: false, error: null });
+      startConnectTimer(station, playback.urlIndex);
       resumeContext();
+      applyVolume();
       const promise = audioEl.play();
       if (promise && typeof promise.catch === "function") {
         promise.catch(function (error) {
-          handlePlayRejection(error, currentToken, station, playback.urlIndex);
+          handlePlayRejection(error, token, station, playback.urlIndex);
         });
       }
       return;
@@ -913,6 +956,7 @@
         clearConnectTimer();
         clearStallTimer();
         clearOnlineRetry();
+        clearRetryTimer();
         cancelFade();
         if (audioEl) {
           try {
@@ -933,6 +977,7 @@
     clearConnectTimer();
     clearStallTimer();
     clearOnlineRetry();
+    clearRetryTimer();
     cancelFade();
     if (typeof global.removeEventListener === "function") {
       global.removeEventListener("online", onOnlineRetry);
@@ -958,6 +1003,7 @@
     fadeOut: fadeOut,
     cancelFade: cancelFade,
     get isFading() { return Boolean(fadeTimer); },
+    getFadeFactor: function () { return fadeFactor; },
     getSourceLabel: sourceLabel,
     getCaptureStream: getCaptureStream,
     createPCMTap: createPCMTap,

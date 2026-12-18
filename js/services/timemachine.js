@@ -240,7 +240,8 @@
     if (!bus) return;
     const volume = Number(store.state.volume);
     const safe = Number.isFinite(volume) ? utils.clamp(volume, 0, 1) : 1;
-    const value = store.state.muted ? 0 : safe;
+    const fade = MR.audio.getFadeFactor ? MR.audio.getFadeFactor() : 1;
+    const value = store.state.muted ? 0 : safe * fade;
     try {
       bus.gain.gain.setTargetAtTime(value, bus.context.currentTime, 0.02);
     } catch (error) {
@@ -711,5 +712,7 @@
     isEnabled: isEnabled,
     isBufferPlaying: isBufferPlaying,
     maxSeconds: maxSeconds,
+    /** Пересчёт громкости шины (в том числе при затухании таймера сна). */
+    applyVolume: applyBufferVolume,
   };
 })(window);

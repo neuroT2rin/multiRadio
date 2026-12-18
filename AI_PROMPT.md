@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.27.2** · обновлено: 2026-12-18
+> Версия проекта: **2.27.3** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -251,7 +251,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
-| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `next`, `prev`, `random`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading` |
+| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `next`, `prev`, `random`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor` |
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
@@ -260,7 +260,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) | `init`, `getSummary`, `reset`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB с fallback в память; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `fileName` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
-| `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `dispose` |
+| `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
 | `js/services/share.js` | Ссылки `#share=` для станции/группы/фона, прямая ссылка `#bg=`: encode/decode, приём, добавление | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
@@ -775,6 +775,16 @@ document.querySelector("#stations-list").appendChild(row);
   появления `recent` плеер может законно иметь `stationId` последней станции
   при `idle` (после hydrate), поэтому не сужай условие до `stationId === null` —
   иначе старый поток продолжит играть поверх нового состояния.
+- **Отложенные переключения** (`retryTimer`, `clearRetryTimer`) — один таймер на
+  `tryNext` (пауза `retryDelayMs`) и перезапуск после compat (250 мс). Он
+  отменяется в `playStation`/`pause`/`stop`/`onEnded`/`dispose` и сверяет
+  `currentToken`, поэтому старый таймер не перебьёт новый выбор пользователя.
+  `applyCompatMode(false)` (ручное выключение compat) сбрасывает `graphFailed`
+  и `noticeShown` — после этого `ensureGraph()` снова пробует собрать граф.
+  Возобновление с паузы (`toggle()` в `paused`) ставит `connecting`, запускает
+  `startConnectTimer` и `resumeContext`; `waiting` при `connecting`/`paused`
+  переводит в `buffering` и включает сторож зависания — поток не залипает в
+  паузе при отсутствии ответа.
 - `state.playback.sourceLabel` — «320 kbps · лучший источник» / «128 kbps · резерв N из M».
 - `toggle()`: играет → pause; пауза с загруженным src → resume;
   ошибка → повтор с `urlIndex=0`. Если после загрузки `stationId` уже выбран
@@ -795,7 +805,9 @@ document.querySelector("#stations-list").appendChild(row);
 - **Плавное затухание** (`fadeOut(ms, done)` / `cancelFade()` / `isFading`):
   громкость умножается на временный `fadeFactor` в `applyVolume()` (GainNode в
   обычном режиме, `audioEl.volume` в compat), сам `state.volume` не меняется.
-  Шаг — 100 мс; по завершении `done(true)`, при отмене — `done(false)`.
+  `applyVolume()` также пересчитывает шину буфера «машины времени»
+  (`MR.timemachine.applyVolume()` умножает на `getFadeFactor()`), поэтому
+  таймер сна гасит и звучащий буфер. Шаг — 100 мс; по завершении `done(true)`, при отмене — `done(false)`.
   `playStation`/`pause`/`stop`/`onEnded`/`dispose` вызывают `cancelFade()` и
   восстанавливают громкость; таймер сна снимает своё состояние «Затухание…»
   по `done(false)`. Не создавай второй таймер затухания и не меняй
@@ -1433,7 +1445,7 @@ node tests/stats.test.js                # 3 passed
 node tests/media-session.test.js        # 6 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
-node tests/audio.test.js                # 6 passed
+node tests/audio.test.js                # 10 passed
 node tests/sleep-timer.test.js          # 4 passed
 node tests/playlist.test.js             # 9 passed
 node tests/undo.test.js                 # 4 passed
