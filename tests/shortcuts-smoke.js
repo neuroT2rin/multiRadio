@@ -200,6 +200,26 @@ async function main() {
   })()`);
   results.typingIgnored = typing;
 
+  // «/» переключает на «Станции» и фокусирует поиск, не срабатывая в поле ввода.
+  const searchEvent = await evaluate(`(() => {
+    MR.store.setView("favorites");
+    const event = new KeyboardEvent("keydown", { code: "Slash", key: "/", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    return { prevented: event.defaultPrevented };
+  })()`);
+  await sleep(150);
+  results.searchShortcut = await evaluate(`(() => {
+    const input = document.querySelector("#stations-search");
+    const active = document.activeElement === input;
+    return {
+      view: MR.store.state.view,
+      focused: active,
+      selected: active && input.selectionStart === 0 && input.selectionEnd === input.value.length,
+      prevented: ${JSON.stringify(searchEvent.prevented)},
+    };
+  })()`);
+  await evaluate(`if (document.activeElement && document.activeElement.blur) document.activeElement.blur()`);
+
   // ? открывает окно подсказки; внутри окна клавиши не срабатывают; Esc закрывает.
   const helpEvent = await press("Slash", { key: "?", shiftKey: true });
   await sleep(200);
@@ -307,6 +327,10 @@ async function main() {
     /убрана из избранного/.test(results.favorite.removed.toast) &&
     results.typingIgnored.calls.length === 0 &&
     results.typingIgnored.prevented === false &&
+    results.searchShortcut.view === "stations" &&
+    results.searchShortcut.focused === true &&
+    results.searchShortcut.selected === true &&
+    results.searchShortcut.prevented === true &&
     results.help.open === true &&
     results.help.rows >= 12 &&
     results.help.focusOnClose === true &&

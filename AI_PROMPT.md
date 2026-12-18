@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.19.0** · обновлено: 2026-12-18
+> Версия проекта: **2.20.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -108,9 +108,10 @@ MultiRadio — одностраничное интернет-радио **без
 - Горячие клавиши по всему приложению (по физической клавише, раскладка не
   важна): `Space` — play/pause, `N`/`P` — следующая/предыдущая станция,
   `S` — стоп, `M` — mute, `R` — запись, `F` — избранное, `=`/`+` и `−` —
-  громкость ±5%, `?`/`F1` — окно подсказки «Горячие клавиши» (там же `V`, `Esc`,
-  стрелки и `Home`/`End`). В полях ввода, при открытом окне или меню
-  клавиши не срабатывают.
+  громкость ±5%, `/` — перейти к поиску станций (фокус в поле), `?`/`F1` —
+  окно подсказки «Горячие клавиши» (там же `V`, `Esc`, стрелки и
+  `Home`/`End`). В полях ввода, при открытом окне или меню клавиши не
+  срабатывают.
 - Таймер сна: 5/10/15/30/60/90/120 минут; в шапке виден отсчёт, а перед
   остановкой звук плавно затихает 12 секунд («Затухание…»). Отмена во время
   затухания возвращает громкость, не останавливая радио; сохранённая
@@ -251,7 +252,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура, drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
 | `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
-| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`) и окно «Горячие клавиши»; `record:toggle` через шину команд, `favorite` — текущая станция | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `VOLUME_STEP` |
+| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`) и окно «Горячие клавиши»; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `VOLUME_STEP` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, пресеты, индикаторы | `init`, `tick(analysis)`, `update` |
@@ -1236,7 +1237,10 @@ VPN точно определить нельзя — не обещать это�
 - **Горячие клавиши** (`ui/shortcuts.js`): буквы определяются по `event.code`,
   поэтому раскладка не важна; `Ctrl`/`Meta`/`Alt` не перехватываются, поля
   ввода, открытые модалки и меню (`.nav-group.is-open`, drawer) игнорируются,
-  `event.repeat` повторяет только громкость. Не дублируй в модуле `Space`,
+  `event.repeat` повторяет только громкость. `/` (без Shift) вызывает
+  `focusSearch()`: переключает на раздел «Станции», в `requestAnimationFrame`
+  ставит фокус и выделяет `#stations-search`; в производительном режиме
+  показывает тост, потому что поиск скрыт. Не дублируй в модуле `Space`,
   `V`/`М`, `Esc` и стрелки вкладок/меню — они уже в `ui/player.js`,
   `visualizer/index.js`, `ui/nav.js`, `ui/views.js` и `ui/modal.js`.
   Кнопки-подсказки с названиями клавиш должны совпадать с окном
@@ -1328,7 +1332,7 @@ node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 3 passed
 node tests/media-session.test.js        # 6 passed
-node tests/shortcuts.test.js            # 5 passed
+node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
 node tests/audio.test.js                # 3 passed
 node tests/sleep-timer.test.js          # 4 passed

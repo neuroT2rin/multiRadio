@@ -39,7 +39,7 @@
     if (event.ctrlKey || event.metaKey || event.altKey) return null;
 
     if (event.key === "?") return "help";
-    if (event.code === "Slash") return event.shiftKey ? "help" : null;
+    if (event.code === "Slash") return event.shiftKey ? "help" : "search";
 
     return CODE_ACTIONS[event.code] || null;
   }
@@ -78,8 +78,39 @@
     MR.modal.open("#modal-shortcuts", { initialFocus: "#shortcuts-close" });
   }
 
+  /**
+   * «/» — быстрый переход к поиску станций: открывает раздел «Станции»
+   * и ставит фокус в поле поиска. В производительном режиме поиск скрыт,
+   * поэтому показываем подсказку.
+   */
+  function focusSearch() {
+    if (store.state.ui && store.state.ui.perfMode) {
+      MR.toast.info("В производительном режиме поиск отключён.");
+      return;
+    }
+
+    if (store.state.view !== "stations") store.setView("stations");
+
+    const focus = function () {
+      const dom = MR.dom;
+      const input = dom && dom.$("#stations-search");
+      if (!input || typeof input.focus !== "function") return;
+      input.focus();
+      if (typeof input.select === "function") input.select();
+    };
+
+    if (typeof global.requestAnimationFrame === "function") {
+      global.requestAnimationFrame(focus);
+    } else {
+      focus();
+    }
+  }
+
   function runAction(action) {
     switch (action) {
+      case "search":
+        focusSearch();
+        return true;
       case "next":
         MR.audio.next();
         return true;
@@ -148,6 +179,7 @@
     run: runAction,
     isTypingTarget: isTypingTarget,
     openHelp: openHelp,
+    focusSearch: focusSearch,
     VOLUME_STEP: VOLUME_STEP,
   };
 })(window);

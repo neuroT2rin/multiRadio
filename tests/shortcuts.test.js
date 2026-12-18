@@ -75,8 +75,18 @@ MR.modal = {
   get hasOpen() { return modalOpen; },
   open(target, options) { calls.push("modal:" + target); this.lastOptions = options; },
 };
+const searchInput = {
+  focused: false,
+  selected: false,
+  focus() { this.focused = true; },
+  select() { this.selected = true; },
+};
 MR.dom = {
-  $: (selector) => (selector === "#modal-shortcuts" ? {} : null),
+  $: (selector) => {
+    if (selector === "#modal-shortcuts") return {};
+    if (selector === "#stations-search") return searchInput;
+    return null;
+  },
 };
 
 const shortcuts = MR.shortcuts;
@@ -131,7 +141,7 @@ test("карта клавиш не зависит от раскладки и н�
   assert.strictEqual(shortcuts.match(keyEvent("F1")), "help");
   assert.strictEqual(shortcuts.match(keyEvent("Slash", { shiftKey: true })), "help");
   assert.strictEqual(shortcuts.match(keyEvent("KeyQ", { key: "?" })), "help");
-  assert.strictEqual(shortcuts.match(keyEvent("Slash")), null);
+  assert.strictEqual(shortcuts.match(keyEvent("Slash")), "search");
   assert.strictEqual(shortcuts.match(keyEvent("KeyN", { ctrlKey: true })), null);
   assert.strictEqual(shortcuts.match(keyEvent("KeyN", { altKey: true })), null);
   assert.strictEqual(shortcuts.match(keyEvent("KeyN", { metaKey: true })), null);
@@ -186,6 +196,26 @@ test("действия вызывают движок, громкость и из
   shortcuts.run("favorite");
   assert.strictEqual(store.state.favorites.has("fip"), false);
   assert.ok(/убрана из избранного/.test(calls[0]));
+});
+
+test("«/» открывает раздел станций и фокусирует поиск, кроме производительного режима", () => {
+  store.resetAll();
+  store.setView("equalizer");
+  searchInput.focused = false;
+  searchInput.selected = false;
+
+  shortcuts.run("search");
+  assert.strictEqual(store.state.view, "stations");
+  assert.strictEqual(searchInput.focused, true);
+  assert.strictEqual(searchInput.selected, true);
+
+  store.setPerfMode(true);
+  resetCalls();
+  searchInput.focused = false;
+  shortcuts.run("search");
+  assert.strictEqual(searchInput.focused, false);
+  assert.ok(calls.some((item) => /поиск отключён/.test(item)));
+  store.setPerfMode(false);
 });
 
 test("справка открывает окно и регистрирует команду", () => {
