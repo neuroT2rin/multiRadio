@@ -145,9 +145,14 @@ multifunctional-radio/
 │   ├── base.css               — сброс, токены, типографика, утилиты
 │   ├── layout.css             — каркас, меню, прогресс, адаптив
 │   ├── components.css         — кнопки, формы, модальные окна, тосты, группы
-│   ├── player.css             — плеер, вкладки, станции, эквалайзер
+│   ├── player.css             — плеер, вкладки, станции, эквалайзер, записи
 │   ├── visualizer.css         — фоновая визуализация
-│   └── wallpaper.css          — слой фона по URL и галерея фонов
+│   ├── wallpaper.css          — слой фона по URL и галерея фонов
+│   ├── panels.css             — три уровня прозрачности панелей и кромка
+│   ├── nav-view.css           — компактное меню «Вид»
+│   ├── repair.css             — окно «Корректировка станции»
+│   ├── reorder.css            — призрак, щель и подсветка перетаскивания
+│   └── performance.css        — производительный режим
 ├── js/
 │   ├── config/                — данные и константы (станции, EQ, каталоги поиска, фоны, лимиты)
 │   ├── core/                  — utils, storage, state (стор), dom
@@ -167,18 +172,19 @@ multifunctional-radio/
 │   ├── media-session.test.js  — проверки Media Session: метаданные, кнопки, отключение
 │   ├── shortcuts.test.js      — проверки горячих клавиш и окна подсказки
 │   ├── recent.test.js         — проверки истории недавних станций и фильтра
-│   ├── audio.test.js          — проверки автоповтора потока и плавного затухания
+│   ├── audio.test.js          — проверки автоповтора потока, сторожа зависания, затухания и случайной станции
 │   ├── sleep-timer.test.js    — проверки таймера сна и затухания перед остановкой
-│   ├── playlist.test.js       — проверки разбора M3U/M3U8/PLS и добавления станций
-│   ├── playlist-smoke.js      — проверка импорта плейлистов в браузере (CDP)
+│   ├── playlist.test.js       — проверки разбора M3U/M3U8/PLS, импорта и экспорта
 │   ├── undo.test.js           — проверки снимков и возврата удалённых станций/групп
-│   ├── undo-smoke.js          — проверка «Вернуть» в тосте и отмены удаления (CDP)
 │   ├── eq-presets.test.js     — проверки своих пресетов эквалайзера
-│   ├── recent-smoke.js        — проверка «Недавних» в браузере (CDP)
 │   ├── run-all.js              — единый прогон: синтаксис всех js + все *.test.js
-│   ├── shortcuts-smoke.js     — проверка горячих клавиш и окна подсказки (CDP)
 │   ├── browser-smoke.js       — дымовой тест через Chrome DevTools Protocol
-│   └── background-smoke.js    — проверка фонов в браузере (CDP)
+│   ├── background-smoke.js    — проверка фонов в браузере (CDP)
+│   ├── drag-visual.js         — визуальная приёмка перетаскивания (CDP)
+│   ├── shortcuts-smoke.js     — проверка горячих клавиш и окна подсказки (CDP)
+│   ├── recent-smoke.js        — проверка «Недавних» в браузере (CDP)
+│   ├── playlist-smoke.js      — проверка импорта и экспорта плейлистов в браузере (CDP)
+│   └── undo-smoke.js          — проверка «Вернуть» в тосте и отмены удаления (CDP)
 ├── AI_PROMPT.md               — контракт и маршруты для нейросетей (читать первым)
 ├── ARCHITECTURE.md            — карта модулей, события, команды, потоки данных
 └── README.md
@@ -251,7 +257,10 @@ multifunctional-radio/
 
 `recent` — последние включённые станции (до 20, новые первыми, `at` — время
 прослушивания в мс); при импорте истории id станций переносятся на актуальные,
-дубли и неизвестные станции отбрасываются. `mode` — режим фоновой визуализации, `miniMode` — режим полосы в плеере,
+дубли и неизвестные станции отбрасываются. `eq.customPresets` — свои пресеты
+эквалайзера (`id`, `name`, `gains`; имена до 24 символов, не совпадают со
+встроенными, до 20 штук); `eq.preset` может быть ключом встроенного пресета,
+id своего (`my-…`) или `"custom"`. `mode` — режим фоновой визуализации, `miniMode` — режим полосы в плеере,
 `wallpaper` — id выбранного фона (пресеты живут в `js/config/backgrounds.js`,
 в `backgrounds` — только свои), `bufferMinutes` — 1/2/3/5/10 (недопустимое
 значение откатывается к 3), `autoHealthCheck` — фоновые автопроверки станций
@@ -289,14 +298,26 @@ JSON-файл можно перетащить в любое место окна 
 
 ## Тесты
 
+Единый прогон синтаксиса и всей логики без браузера:
+
+```bash
+node tests/run-all.js
+```
+
+Он проверяет `node --check` всех `js/**/*.js` и запускает все `tests/*.test.js`
+(16 наборов). Отдельно для отладки:
+
 ```bash
 node tests/store.test.js
-node tests/autocheck.test.js
-node tests/search.test.js
-node tests/share.test.js
 node tests/recordings.test.js
-node tests/background-catalog.test.js
-node tests/backgrounds.test.js
+node tests/media-session.test.js
+node tests/shortcuts.test.js
+node tests/recent.test.js
+node tests/audio.test.js
+node tests/sleep-timer.test.js
+node tests/playlist.test.js
+node tests/undo.test.js
+node tests/eq-presets.test.js
 ```
 
 - `store` — 47 проверок: валидация станций и источников, битрейты и порядок
@@ -304,16 +325,31 @@ node tests/backgrounds.test.js
 - `autocheck` — 20 проверок настройки автопроверки и её гейта.
 - `search` — 23 проверки нормализации, дедупликации и выбора основного источника.
 - `share` — 21 проверка кодирования/разбора ссылок и лимитов.
-- `recordings` — 7 проверок архива и memory-fallback.
-- `background-catalog` — 11 проверок каталога фонов (id, ссылки, контрасты палитры).
-- `backgrounds` — 25 проверок своих фонов, выбора, сохранения и ссылок `#share=`/`#bg=`.
+- `recordings` — 9 проверок архива, переименования и memory-fallback.
+- `background-catalog` — 13 проверок каталога фонов (id, ссылки, контрасты палитры).
+- `backgrounds` — 27 проверок своих фонов, выбора, сохранения и ссылок `#share=`/`#bg=`.
+- `stats` — 3 проверки накопления и заморозки статистики в производительном режиме.
+- `media-session` — 6 проверок метаданных, системных кнопок и отключения без API.
+- `shortcuts` — 6 проверок горячих клавиш, `/`, справки и игнорирования полей ввода.
+- `recent` — 9 проверок истории «Недавних», фильтра, reload и последней станции.
+- `audio` — 6 проверок автоповтора по `online`, сторожа зависания, затухания,
+  сброса в `idle` и случайной станции.
+- `sleep-timer` — 4 проверки таймера сна и затухания.
+- `playlist` — 9 проверок разбора M3U/PLS, импорта и экспорта M3U.
+- `undo` — 4 проверки снимков и возврата удалённых станций/групп.
+- `eq-presets` — 4 проверки своих пресетов эквалайзера.
 
-Для дымового теста интерфейса нужен Chrome и его CDP-порт:
+Для браузерных CDP-проверок нужен Chrome с удалённым портом:
 
 ```bash
 chrome --headless=new --remote-debugging-port=9223 --user-data-dir=/tmp/mr about:blank
 node tests/browser-smoke.js <file-url-or-http> <ws-endpoint> tests/screenshots
 node tests/background-smoke.js <file-url-or-http> <ws-endpoint> tests/screenshots
+node tests/drag-visual.js <file-url-or-http> <ws-endpoint> tests/screenshots
+node tests/shortcuts-smoke.js <file-url-or-http> <ws-endpoint> tests/screenshots
+node tests/recent-smoke.js <file-url-or-http> <ws-endpoint> tests/screenshots
+node tests/playlist-smoke.js <file-url-or-http> <ws-endpoint>
+node tests/undo-smoke.js <file-url-or-http> <ws-endpoint>
 ```
 
 ## Частые проблемы
