@@ -3,7 +3,8 @@
  * Запуск: node tests/background-smoke.js <url> <ws-endpoint> [screenshots-dir]
  *
  * Проверяет: каталог пресетов, галерею в настройках, выбор фона, слой и
- * акцентные переменные, светлую тему, добавление своего фона, валидацию URL,
+ * акцентные переменные, светлую тему, палитру из превью (3840 ради сэмпла
+ * не запрашивается), добавление своего фона, валидацию URL,
  * ссылку #share= и прямую #bg=, сохранение после reload, удаление, 390px.
  */
 "use strict";
@@ -88,6 +89,27 @@ async function main() {
   await cdp.send("Runtime.enable");
   await cdp.send("Page.enable");
   await cdp.send("Log.enable");
+
+  // Сетевые запросы слоя фона: палитра должна сэмплировать превью (thumb,
+  // 960 px), а не качать полноразмерный url (3840 px) ради 32×32-сэмплов.
+  // Трекинг включается вручную вокруг проверяемого сценария (resetRequests /
+  // requestsSince), чтобы в список не попадала навигация и прочие страницы.
+  const requestedUrls = [];
+  await cdp.send("Network.enable");
+  cdp.ws.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data));
+    if (message.method === "Network.requestWillBeSent" &&
+        message.params && message.params.request) {
+      requestedUrls.push(message.params.request.url);
+    }
+  });
+  function resetRequests() {
+    requestedUrls.length = 0;
+  }
+  function requestsSince(pattern) {
+    return requestedUrls.filter((url) => pattern.test(url));
+  }
+
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
   });
@@ -231,6 +253,18 @@ async function main() {
 
   /* ------------------------------------------------------------------ */
   console.log("\nВыбор пресета и акценты");
+  // В headless-среде navigator.connection может репортить "3g" (rtt 550,
+  // downlink ~1.5) — штатный гейт allowsLargeImage() оставит слой на превью
+  // и апгрейд до srcset не проверить. На время секции подменяем connection
+  // собственным свойством navigator (геттер прототипа присваиванием не
+  // переопределить — молча игнорируется в sloppy-режиме):
+  await evaluate(`(() => {
+    if (!("connection" in navigator)) return;
+    Object.defineProperty(navigator, "connection", {
+      value: { saveData: false, effectiveType: "4g" },
+      configurable: true,
+    });
+  })()`);
   await evaluate(`document.querySelectorAll('#bg-gallery .bg-tile:not(.bg-tile--default) .bg-tile__select')[0].click()`);
   await sleep(700);
 
@@ -300,6 +334,49 @@ async function main() {
   await screenshot("bg-wallpaper-light.png");
   await evaluate('MR.store.setTheme("dark")');
   await sleep(400);
+  // Возвращаем navigator.connection: снимаем собственное свойство, геттер
+  // прототипа снова становится видимым.
+  await evaluate(`(() => {
+    try { delete navigator.connection; } catch (error) { /* не критично */ }
+  })()`);
+
+  /* ------------------------------------------------------------------ */
+  console.log("\nПалитра из превью (без загрузки 3840)");
+  // У пресетов палитра уже есть в каталоге, поэтому apply() сам extractPalette
+  // не зовёт — вызываем его напрямую с описанием фона, как это делает apply()
+  // для фонов без accent. Кеш палитр предварительно сброшен через публичный
+  // dispose()+init(), иначе повторный вызов не запросил бы ничего. За окном
+  // следит Network.requestWillBeSent: сэмпл должен пойти с превью 960 px,
+  // полноразмерный url (3840) ради палитры не запрашивается вовсе.
+  resetRequests();
+  await evaluate("MR.wallpaper.dispose(); MR.wallpaper.init();");
+  await sleep(800);
+
+  const paletteProbe = await evaluate(`(() => {
+    const bg = MR.store.findBackground(MR.store.state.ui.wallpaper);
+    const img = document.querySelector('#bg-wallpaper img');
+    const current = (img && typeof img.currentSrc === 'string') ? img.currentSrc : '';
+    return MR.wallpaper.extractPalette({
+      url: bg && bg.url,
+      thumb: bg && bg.thumb,
+      currentSrc: current,
+    }).then(function (palette) {
+      return {
+        palette: palette,
+        hasThumb: Boolean(bg && bg.thumb),
+        current: current,
+      };
+    });
+  })()`);
+  check("у пресета есть thumb (960 px)", paletteProbe.hasThumb, JSON.stringify(paletteProbe));
+  check("extractPalette вернул палитру", Boolean(paletteProbe.palette) &&
+    /^#[0-9a-f]{6}$/i.test(paletteProbe.palette.accent || ""),
+    JSON.stringify(paletteProbe.palette));
+  check("превью 960 запрашивалось в окне проверки",
+    requestsSince(/\/960px-/).length > 0,
+    "нет запроса превью 960 px");
+  check("3840 не запрашивался ради палитры",
+    requestsSince(/\/3840px-/).length === 0, requestsSince(/\/3840px-/).join(", "));
 
   /* ------------------------------------------------------------------ */
   console.log("\nПроизводительный режим и выключенная визуализация");

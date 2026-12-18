@@ -5,7 +5,7 @@
  * ровно один <img>. Выбранный фон хранится в `ui.wallpaper`, описание берётся
  * из каталога `store.findBackground(id)`. Если в описании есть `accent`/
  * `accent2`/`accent3`/`ink` — они применяются сразу; иначе палитра извлекается
- * из самого изображения (`extractPalette`) на offscreen-canvas. Для внешних
+ * из лёгкого превью изображения (`extractPalette`) на offscreen-canvas. Для внешних
  * обоев нужен CORS: если canvas «испорчен», акценты возвращаются к теме и в
  * консоли появляется предупреждение — интерфейс при этом не ломается.
  *
@@ -14,7 +14,8 @@
  * (960/1280/1920/3840), и браузер сам выбирает вариант по ширине окна и DPR.
  * Старое изображение остаётся на экране, пока новое не декодируется, поэтому
  * подмена не даёт вспышки. На медленной сети (saveData, 2g/3g) крупный
- * вариант не запрашивается — остаётся превью.
+ * вариант не запрашивается — остаётся превью. Палитра акцентов тоже берётся
+ * из превью (`thumb` или `currentSrc`): 3840 px ради 32×32-сэмплов не качаем.
  *
  * Своего rAF и постоянных таймеров нет: единственный таймер — страж загрузки
  * изображения на 8 с. В производительном режиме фон скрыт CSS, а загрузка и
@@ -65,8 +66,10 @@
   let loadedStage = "none";         // none | thumb (превью) | full (srcset)
   let fullFailedId = "";            // фон, у которого крупный вариант не пришёл
 
-  /* Кеш палитр: url → Promise<палитра|null>. Ошибки кешируются как null,
-     чтобы не грузить битую картинку повторно на каждое событие `ui`. */
+  /* Кеш палитр: адрес сэмпла → Promise<палитра|null>. Ошибки кешируются
+     как null, чтобы не грузить битую картинку повторно на каждое событие
+     `ui`. Ключ — thumb (превью 960 px): повторное применение того же фона
+     не должно повторно грузить картинку ради палитры. */
   const paletteCache = new Map();
 
   /* ------------------------------------------------------------------------
@@ -352,12 +355,35 @@
   }
 
   /**
-   * Палитра по изображению. Кешируется по url (включая null при ошибке),
-   * поэтому повторные вызовы не перезагружают картинку.
+   * Выбирает адрес картинки для разбора палитры. Приоритет — лёгкое превью:
+   * 32×32-сэмплу всё равно, 960 там px или 3840, а трафик разница заметная.
+   * `currentSrc` учитывается, только когда совпадает с thumb/url: после
+   * смены фона <img> ещё показывает прошлую картинку, и сэмпл по нему
+   * перекрасил бы новый фон в цвета старого.
+   * @returns {string} непустой адрес или ""
+   */
+  function pickPaletteSource(source) {
+    const info = source && typeof source === "object" ? source : {};
+    const url = typeof info.url === "string" ? info.url.trim() : "";
+    const thumb = typeof info.thumb === "string" ? info.thumb.trim() : "";
+    if (!url && !thumb) return "";
+
+    const current = typeof info.currentSrc === "string" ? info.currentSrc.trim() : "";
+    const sampled = thumb || url;
+    if (current && (current === thumb || current === url)) return current;
+
+    return sampled;
+  }
+
+  /**
+   * Палитра по изображению. Аргумент — описание фона `{url, thumb,
+   * currentSrc}` или адрес-строка (старый контракт, sample = url).
+   * Кешируется по адресу сэмпла (включая null при ошибке), поэтому
+   * повторные вызовы не перезагружают картинку.
    * @returns {Promise<{accent: string, accent2: string, accent3: string, ink: string}|null>}
    */
-  function extractPalette(url) {
-    const src = typeof url === "string" ? url.trim() : "";
+  function extractPalette(source) {
+    const src = pickPaletteSource(source);
     if (!src) return Promise.resolve(null);
     if (paletteCache.has(src)) return paletteCache.get(src);
 
@@ -674,9 +700,15 @@
     //    При битой картинке извлечение тоже бессмысленно.
     if (perf || blocked) return;
 
-    // 3. Палитра по картинке — асинхронно, с защитой от гонки.
+    // 3. Палитра по картинке — асинхронно, с защитой от гонки. Сэмпл берём
+    //    с лёгкого превью: уже загруженный thumb попадает в HTTP-кеш, и
+    //    отдельного запроса 3840 px ради 32×32-сэмпла не будет.
     const token = paletteToken;
-    extractPalette(bg.url).then(function (result) {
+    extractPalette({
+      url: bg.url,
+      thumb: bg.thumb,
+      currentSrc: typeof img.currentSrc === "string" ? img.currentSrc : "",
+    }).then(function (result) {
       if (token !== paletteToken) return; // фон или тему успели сменить
       if (!result) {
         // CORS/ошибка разбора: чужие акценты не оставляем — возвращаем тему.
