@@ -822,6 +822,19 @@ input[type="range"].range:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.record-card__speed {
+  flex: 0 0 auto;
+  min-width: 40px;
+  font-size: 0.69rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.record-card__speed:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .record-card__download {
   color: var(--text-muted);
   text-decoration: none;

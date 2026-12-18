@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.27.9** · обновлено: 2026-12-18
+> Версия проекта: **2.28.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -102,7 +102,7 @@ MultiRadio — одностраничное интернет-радио **без
   Radio Record, HostingRadio) с добавлением найденного в свою коллекцию или в группу.
 - У кнопки LIVE — бейдж отставания от эфира (`−5 с`), пока слушается буфер.
 - Архив записей эфира в IndexedDB и вкладка «Записи» (прослушивание с перемоткой,
-  скачивание, переименование, удаление).
+  кнопка скорости `0.75×/1×/1.25×/1.5×/2×`, скачивание, переименование, удаление).
 - Передача станции/группы ссылкой `#share=…` и генерация ссылки из формы.
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
 - Системные медиаклавиши (Media Session API): экран блокировки и уведомление ОС
@@ -290,7 +290,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/stats.js` | Панель статистики (модалка «Статистика») | `init`, `render`, `open` |
 | `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
-| `js/ui/recordings.js` | Вкладка «Записи»: список, плеер с перемоткой, скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление | `init`, `dispose`, `render` |
+| `js/ui/recordings.js` | Вкладка «Записи»: список, плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление | `init`, `dispose`, `render` |
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира | `init`, `render` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель) | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode` |
@@ -677,7 +677,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Источники | `.sources-list`, `.source-row`, `.source-row__url/__rate/__bitrate/__unit/__remove/__error`, `#st-add-source`, `.info-sources`, `.info-sources__title/__list`, `.info-source`, `.is-best`, `.is-current` |
 | Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-error`, `.search-results`, `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
 | Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty` |
-| Записи | `.recordings-*` (карточка, плеер, range, действия), `.is-playing` |
+| Записи | `.recordings-*` (карточка, плеер, range, действия), `.record-card__speed`, `.is-playing` |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`) |
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |

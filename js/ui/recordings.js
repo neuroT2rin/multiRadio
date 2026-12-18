@@ -16,6 +16,7 @@
 
   /** id записи → { audio, url, durationSec, seek, time, button, blobUrl } */
   const players = new Map();
+  const RATES = [0.75, 1, 1.25, 1.5, 2];
 
   let listEl = null;
   let emptyEl = null;
@@ -136,6 +137,17 @@
       attrs: { "aria-label": "Удалить запись", title: "Удалить запись" },
     });
 
+    // Скорость воспроизведения записи: 0.75× / 1× / 1.25× / 1.5× / 2×.
+    const speedBtn = dom.el("button", {
+      class: "icon-btn icon-btn--sm record-card__speed",
+      type: "button",
+      text: "1×",
+      attrs: {
+        "aria-label": "Скорость воспроизведения: 1×",
+        title: "Скорость воспроизведения",
+      },
+    });
+
     const player = {
       audio: audio,
       url: url,
@@ -229,6 +241,20 @@
 
     removeBtn.addEventListener("click", function () { removeCard(entry.id); });
 
+    speedBtn.addEventListener("click", function () {
+      const index = RATES.indexOf(audio.playbackRate);
+      const next = RATES[(index + 1) % RATES.length];
+      try {
+        audio.playbackRate = next;
+      } catch (error) {
+        return;
+      }
+      const label = next + "×";
+      speedBtn.textContent = label;
+      speedBtn.setAttribute("aria-label", "Скорость воспроизведения: " + label);
+      speedBtn.title = "Скорость воспроизведения: " + label;
+    });
+
     const titleText = entry.title || entry.stationName;
     const titleEl = dom.el("span", { class: "record-card__station", text: titleText, title: titleText });
     const renameBtn = dom.el("button", {
@@ -318,6 +344,7 @@
       toggle,
       seek,
       time,
+      speedBtn,
       download,
       removeBtn
     );
