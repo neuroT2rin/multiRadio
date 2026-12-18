@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.17.0** · обновлено: 2026-12-18
+> Версия проекта: **2.18.0** · обновлено: 2026-12-18
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -111,6 +111,10 @@ MultiRadio — одностраничное интернет-радио **без
   громкость ±5%, `?`/`F1` — окно подсказки «Горячие клавиши» (там же `V`, `Esc`,
   стрелки и `Home`/`End`). В полях ввода, при открытом окне или меню
   клавиши не срабатывают.
+- Таймер сна: 5/10/15/30/60/90/120 минут; в шапке виден отсчёт, а перед
+  остановкой звук плавно затихает 12 секунд («Затухание…»). Отмена во время
+  затухания возвращает громкость, не останавливая радио; сохранённая
+  громкость в state не меняется.
 - Язык интерфейса — русский. Код и API — английские имена.
 
 **Технологии:** HTML5, CSS3 (Grid/Flex, переменные), JavaScript ES2017+,
@@ -174,6 +178,7 @@ js/
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · recent.test.js
+        audio.test.js · sleep-timer.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js
 ```
@@ -218,7 +223,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
-| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `next`, `prev`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent` |
+| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `next`, `prev`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading` |
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
@@ -248,7 +253,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pane
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
 | `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop только JSON), reset | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка | `init`, `render`, `dispose` |
-| `js/ui/sleep-timer.js` | Таймер сна в шапке: отсчёт и остановка радио | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs` |
+| `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
 | `js/ui/stats.js` | Панель статистики (модалка «Статистика») | `init`, `render`, `open` |
 | `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
@@ -726,6 +731,14 @@ document.querySelector("#stations-list").appendChild(row);
   `dispose()` снимает слушатель `online` и отменяет отложенный таймер. Это
   единственный автозапуск звука без жеста: он происходит только после
   пользовательской попытки воспроизведения, завершившейся ошибкой.
+- **Плавное затухание** (`fadeOut(ms, done)` / `cancelFade()` / `isFading`):
+  громкость умножается на временный `fadeFactor` в `applyVolume()` (GainNode в
+  обычном режиме, `audioEl.volume` в compat), сам `state.volume` не меняется.
+  Шаг — 100 мс; по завершении `done(true)`, при отмене — `done(false)`.
+  `playStation`/`pause`/`stop`/`onEnded`/`dispose` вызывают `cancelFade()` и
+  восстанавливают громкость; таймер сна снимает своё состояние «Затухание…»
+  по `done(false)`. Не создавай второй таймер затухания и не меняй
+  `state.volume` ради плавности.
 - **Буфер эфира** играет через отдельную шину `getBufferBus()` — собственный
   `GainNode` в том же `AudioContext` (второй контекст и второй `<audio>` не
   создаются). Живой эфир глушится `setBufferSilent(true)`, но продолжает
@@ -926,7 +939,7 @@ VPN точно определить нельзя — не обещать это�
 | Эквалайзер, пресеты, полосы | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq` | те же | 10 полос, пресет, метры |
 | Визуализатор, режимы, canvas | `visualizer/*`, `analyser.js` | те же + `visualizer.css` | скриншот, `level>0`, нет ошибок, 6 режимов |
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layout.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
-| Таймер сна | `ui/sleep-timer.js`, меню в шапке | `sleep-timer.js`, `index.html`, `main.js` | запуск/отмена, отсчёт, остановка |
+| Таймер сна | `ui/sleep-timer.js`, меню в шапке, `services/audio.js` (`fadeOut`/`cancelFade`) | `sleep-timer.js`, `index.html`, `audio.js`, `main.js` | `tests/sleep-timer.test.js`, `tests/audio.test.js`, запуск/отмена, затухание 12 с, `Затухание…` |
 | Голосовой подбор станции | `ui/voice-search.js`, `index.html` (toolbar) | те же | `MR.voiceSearch.match()`, микрофон, fallback |
 | Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс |
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
@@ -1302,7 +1315,8 @@ node tests/stats.test.js                # 3 passed
 node tests/media-session.test.js        # 6 passed
 node tests/shortcuts.test.js            # 5 passed
 node tests/recent.test.js               # 9 passed
-node tests/audio.test.js                # 2 passed
+node tests/audio.test.js                # 3 passed
+node tests/sleep-timer.test.js          # 4 passed
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**

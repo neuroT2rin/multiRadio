@@ -38,6 +38,9 @@
   let currentToken = 0;
   let connectTimer = null;
   let onlineRetryTimer = null;
+  let fadeTimer = null;
+  let fadeDone = null;
+  let fadeFactor = 1;
   let syncingCompat = false;
   let noticeShown = false;
 
@@ -298,7 +301,8 @@
      ------------------------------------------------------------------------ */
 
   function applyVolume() {
-    const effective = store.state.muted || bufferSilent ? 0 : store.state.volume;
+    const base = store.state.muted || bufferSilent ? 0 : store.state.volume;
+    const effective = base * fadeFactor;
 
     if (gainNode && ctx) {
       try {
@@ -325,6 +329,65 @@
         filter.gain.value = target;
       }
     });
+  }
+
+  /* ------------------------------------------------------------------------
+     Плавное затухание (таймер сна)
+     ------------------------------------------------------------------------ */
+
+  /** Останавливает затухание и возвращает громкость к обычной. */
+  function cancelFade() {
+    const pending = fadeDone;
+    fadeDone = null;
+    if (fadeTimer) {
+      clearInterval(fadeTimer);
+      fadeTimer = null;
+    }
+    if (fadeFactor !== 1) {
+      fadeFactor = 1;
+      applyVolume();
+    }
+    // Отменённое затухание сообщает об этом колбэком (false), чтобы таймер
+    // сна мог снять состояние «Затухание…» и не останавливать радио.
+    if (pending) pending(false);
+  }
+
+  /**
+   * Плавно гасит звук за durationMs без изменения сохранённой громкости.
+   * Работает и через GainNode, и в режиме совместимости (audioEl.volume).
+   * По завершении вызывает done(true); при отмене — done(false). Пауза, стоп
+   * и смена станции отменяют затухание и восстанавливают громкость.
+   */
+  function fadeOut(durationMs, done) {
+    cancelFade();
+    const duration = Math.max(0, Number(durationMs) || 0);
+    const callback = typeof done === "function" ? done : null;
+    const playback = store.state.playback;
+
+    if (duration <= 0 || (!intendedPlaying && !playback.isPlaying)) {
+      if (callback) callback(true);
+      return;
+    }
+
+    fadeDone = callback;
+    fadeFactor = 1;
+    const startedAt = Date.now();
+
+    fadeTimer = setInterval(function () {
+      const progress = Math.min(1, (Date.now() - startedAt) / duration);
+      fadeFactor = 1 - progress;
+      applyVolume();
+
+      if (progress >= 1) {
+        const finish = fadeDone;
+        fadeDone = null;
+        clearInterval(fadeTimer);
+        fadeTimer = null;
+        // Звук уже на нуле; следующий playStation вернёт громкость из state.
+        fadeFactor = 1;
+        if (finish) finish(true);
+      }
+    }, 100);
   }
 
   /* ------------------------------------------------------------------------
@@ -425,6 +488,7 @@
     currentToken += 1;
     clearConnectTimer();
     clearOnlineRetry();
+    cancelFade();
 
     store.setPlayback({
       status: "connecting",
@@ -593,6 +657,7 @@
 
   function onEnded() {
     clearConnectTimer();
+    cancelFade();
     intendedPlaying = false;
     store.setPlayback({ status: "idle", isPlaying: false, bitrate: null });
   }
@@ -661,6 +726,7 @@
     currentToken += 1;
     clearConnectTimer();
     clearOnlineRetry();
+    cancelFade();
     if (audioEl) {
       try { audioEl.pause(); } catch (error) { /* noop */ }
     }
@@ -674,6 +740,7 @@
     currentToken += 1;
     clearConnectTimer();
     clearOnlineRetry();
+    cancelFade();
 
     if (audioEl) {
       try {
@@ -804,6 +871,7 @@
     intendedPlaying = false;
     clearConnectTimer();
     clearOnlineRetry();
+    cancelFade();
     if (typeof global.removeEventListener === "function") {
       global.removeEventListener("online", onOnlineRetry);
     }
@@ -824,6 +892,9 @@
     prev: prev,
     get isCompat() { return compat; },
     get isGraphReady() { return graphReady; },
+    fadeOut: fadeOut,
+    cancelFade: cancelFade,
+    get isFading() { return Boolean(fadeTimer); },
     getSourceLabel: sourceLabel,
     getCaptureStream: getCaptureStream,
     createPCMTap: createPCMTap,

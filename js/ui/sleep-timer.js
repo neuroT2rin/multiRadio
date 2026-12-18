@@ -9,10 +9,14 @@
   const dom = MR.dom;
   const store = MR.store;
 
+  /** Сколько секунд длится плавное затухание перед остановкой. */
+  const FADE_MS = 12000;
+
   let button = null;
   let label = null;
   let endAt = 0;
   let timerId = null;
+  let fading = false;
 
   function formatLeft(ms) {
     const total = Math.max(0, Math.ceil(ms / 1000));
@@ -29,6 +33,13 @@
     if (!button || !label) return;
 
     if (!endAt) {
+      if (fading) {
+        label.textContent = "Затухание…";
+        button.classList.add("is-active");
+        button.title = "Таймер сна: радио плавно затихает";
+        button.setAttribute("aria-label", "Таймер сна: плавное затухание");
+        return;
+      }
       label.textContent = "Таймер";
       button.classList.remove("is-active");
       button.title = "Таймер сна: остановить радио через заданное время";
@@ -50,12 +61,9 @@
     render();
   }
 
-  function fire() {
-    const wasActive = Boolean(endAt);
-    clear();
-    if (!wasActive) return;
-
-    if (store.state.playback.isPlaying || store.state.playback.stationId) {
+  function stopAndNotify() {
+    const playback = store.state.playback;
+    if (playback.isPlaying || playback.stationId) {
       MR.audio.stop();
     }
     store.emit("notice", {
@@ -64,9 +72,39 @@
     });
   }
 
+  function fire() {
+    const wasActive = Boolean(endAt);
+    clear();
+    if (!wasActive) return;
+
+    if (store.state.playback.isPlaying && store.state.playback.stationId) {
+      fading = true;
+      render();
+      store.emit("notice", {
+        level: "info",
+        message: "Таймер сна: радио плавно затихает и остановится через " +
+          Math.round(FADE_MS / 1000) + " с.",
+      });
+      MR.audio.fadeOut(FADE_MS, function (completed) {
+        if (!fading) return;
+        fading = false;
+        if (completed) stopAndNotify();
+        render();
+      });
+      return;
+    }
+
+    stopAndNotify();
+  }
+
   function start(minutes) {
     const value = Number(minutes);
     if (!Number.isFinite(value) || value <= 0) return;
+
+    if (fading) {
+      if (typeof MR.audio.cancelFade === "function") MR.audio.cancelFade();
+      fading = false;
+    }
 
     endAt = Date.now() + value * 60000;
     if (timerId) clearInterval(timerId);
@@ -83,7 +121,12 @@
   }
 
   function cancel() {
-    if (!endAt) return;
+    const wasFading = fading;
+    if (fading) {
+      if (typeof MR.audio.cancelFade === "function") MR.audio.cancelFade();
+      fading = false;
+    }
+    if (!endAt && !wasFading) return;
     clear();
     store.emit("notice", { level: "info", message: "Таймер сна отменён." });
   }
@@ -107,6 +150,8 @@
   function dispose() {
     if (timerId) clearInterval(timerId);
     timerId = null;
+    endAt = 0;
+    fading = false;
   }
 
   MR.sleepTimer = {
@@ -114,6 +159,8 @@
     dispose: dispose,
     start: start,
     cancel: cancel,
+    FADE_MS: FADE_MS,
+    get isFading() { return fading; },
     get remainingMs() { return endAt ? Math.max(0, endAt - Date.now()) : 0; },
   };
 })(window);

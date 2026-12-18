@@ -186,6 +186,50 @@ async function test(name, fn) {
     assert.strictEqual(store.state.playback.status, "idle");
   });
 
+  await test("плавное затухание: завершение, отмена и восстановление громкости", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const station = addTestStation();
+
+    // Затухание до нуля вызывает колбэк с true и не меняет сохранённую громкость.
+    MR.audio.playStation(station.id);
+    const audio = lastAudio();
+    audio.emit("playing");
+    assert.strictEqual(store.state.playback.status, "playing");
+
+    const finished = [];
+    MR.audio.fadeOut(200, (completed) => finished.push(completed));
+    assert.strictEqual(MR.audio.isFading, true);
+    await sleep(360);
+    assert.deepStrictEqual(finished, [true]);
+    assert.strictEqual(MR.audio.isFading, false);
+    assert.ok(audio.volume < 0.01, "громкость элемента у нуля: " + audio.volume);
+    assert.strictEqual(store.state.volume, 0.8);
+
+    // Новый запуск возвращает громкость из state.
+    MR.audio.playStation(station.id);
+    assert.ok(Math.abs(lastAudio().volume - 0.8) < 0.01, "громкость восстановлена");
+    lastAudio().emit("playing");
+
+    // Отмена (в т.ч. паузой) сообщает false и сразу возвращает громкость.
+    const cancelled = [];
+    MR.audio.fadeOut(3000, (completed) => cancelled.push(completed));
+    await sleep(150);
+    assert.ok(lastAudio().volume < 0.8, "звук успел затихнуть");
+    MR.audio.cancelFade();
+    assert.deepStrictEqual(cancelled, [false]);
+    assert.ok(Math.abs(lastAudio().volume - 0.8) < 0.01, "громкость вернулась");
+    assert.strictEqual(MR.audio.isFading, false);
+
+    const cancelledByPause = [];
+    MR.audio.fadeOut(3000, (completed) => cancelledByPause.push(completed));
+    await sleep(120);
+    MR.audio.pause();
+    assert.deepStrictEqual(cancelledByPause, [false]);
+    assert.strictEqual(store.state.playback.status, "paused");
+    assert.ok(Math.abs(lastAudio().volume - 0.8) < 0.01, "громкость вернулась после паузы");
+  });
+
   await test("dispose снимает слушатель online и отменяет отложенный повтор", async () => {
     store.resetAll();
     global.navigator.onLine = true;
