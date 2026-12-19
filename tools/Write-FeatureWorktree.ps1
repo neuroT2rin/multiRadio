@@ -6,7 +6,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$repo = $PSScriptRoot | Split-Path | Split-Path
+$repo = Split-Path -Path $PSScriptRoot -Parent   # tools\ -> корень репозитория
 Set-Location $repo
 
 $branch = "feature/$Name"
