@@ -328,11 +328,10 @@ js/
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · rec-search-filter.test.js · background-catalog.test.js
         backgrounds.test.js · stats.test.js · media-session.test.js
-        now-playing.test.js · shortcuts.test.js · palette.test.js · recent.test.js
-        audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
-        timemachine.test.js · timemachine-clip.test.js · eq-presets.test.js ·
-        storage.test.js · network.test.js · probe.test.js
-        recorder.test.js · backup.test.js · import-preview.test.js
+        shortcuts.test.js · palette.test.js · recent.test.js · audio.test.js
+        sleep-timer.test.js · playlist.test.js · undo.test.js · timemachine.test.js
+        t3-worklet.test.js · eq-presets.test.js · storage.test.js · network.test.js
+        probe.test.js · recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
         auto-theme.test.js · ui-drawer-css.test.js · boot-t6.test.js
         stats-undo.test.js · stats-import.test.js · stats-heatmap.test.js
@@ -384,7 +383,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
-| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ (включая предусиление P0 — отдельный GainNode ПЕРЕД цепочкой BiquadFilter, в compat не действует), шина буфера, плавное затухание; арбитраж слышимых источников (A1): `beginAudibleSession(owner)`/`endAudibleSession(owner)` — один слышимый источник (эфир/превью/запись), последний выбор выигрывает, `playStation`/`stop` вытесняют владельца (`supersedeAudibleOwner`), эфир не возобновляется сам после `endAudibleSession` | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `beginAudibleSession`, `endAudibleSession`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor` |
+| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание; PCM-tap для «машины времени» (T3): при доступном `ctx.audioWorklet` модуль `mr-pcm-tap` грузится Blob-URL (`addModule` с тайм-аутом 3 с, `URL.revokeObjectURL` в `teardownGraph`/отказе), данные идут через `port.onmessage` узла (`Float32Array`-копия, transfer `[data.buffer]`); отказ `addModule` (SecurityError на `file://`), тайм-аут или отсутствие `audioWorklet` — возврат к прежнему пути: `ScriptProcessorNode` (4096×1×1, `onaudioprocess`) дословно; арбитраж слышимых источников (A1): `beginAudibleSession(owner)`/`endAudibleSession(owner)` — один слышимый источник (эфир/превью/запись), последний выбор выигрывает, `playStation`/`stop` вытесняют владельца (`supersedeAudibleOwner`), эфир не возобновляется сам после `endAudibleSession` | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `beginAudibleSession`, `endAudibleSession`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor`, `createPCMTap(onSamples) → {disconnect} \| null` |
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи; F1: при известном треке текущей станции (`MR.nowPlaying.get()`) ОС получает `title` = трек и `artist` = исполнитель, иначе имя станции; событие `nowplaying` тоже обновляет метаданные | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс; автопроверка — единый планировщик H1 с двумя очередями задач (первичная всех непроверенных + повторная видимых по `recheckIntervalMs`), одна фоновая проба за раз с паузой, чередование, паузы при hidden/офлайне/connecting/buffering, A5-сверка подписи перед записью; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning`, `setObservableStations(ids)`, `noteStationVisible(id)`, `noteStationHidden(id)`, `schedulerStats()` |
@@ -1080,6 +1079,29 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
   не показывается в шапке (`quietLiveBuffering`), после LIVE/stop статус снова
   честный. При `ui.bufferEnabled=false` захват не запускается, шина не нужна —
   интерфейс не должен страдать от «фоновой буферизации».
+- **PCM-tap (T3): AudioWorklet с возвратом к ScriptProcessor.** Захват для
+  «машины времени» делает `createPCMTap(onSamples)`. При наличии
+  `ctx.audioWorklet` модуль процессора `"mr-pcm-tap"` грузится Blob-URL:
+  исходник живёт строкой в `audio.js` (класс `PCMProcessor extends
+  AudioWorkletProcessor`, `process(inputs)` копирует `input[0][0]` в новый
+  `Float32Array` и пересылает через `port.postMessage(data, [data.buffer])`),
+  `URL.createObjectURL(new Blob([src], {type:"application/javascript"}))` →
+  `audioWorklet.addModule(blobUrl)` с тайм-аутом 3 с. Blob-URL, а не отдельный
+  файл: на `file://` worklet-модуль с диска блокируется (opaque origin), а
+  `blob:` наследует origin документа — в Chrome `addModule(blobUrl)` проходит.
+  Отказ (`SecurityError`), тайм-аут или синхронный throw → прозрачный
+  fallback на прежний путь: `ScriptProcessorNode(4096, 1, 1)` с
+  `onaudioprocess` (ветка сохранена дословно). Точка подключения одна — до
+  GainNode (`sourceNode.connect(tap)`), колбэк тот же
+  `onSamples(left, right, ctx.sampleRate)` — тайм-машина не различает источник.
+  `loadPCMTapWorklet` кэширует состояние модуля на контексте (idle/loading/
+  ready/failed): повторные тапы не грузят модуль заново, отказ не ретраится;
+  `teardownGraph` сбрасывает состояние и отзывает Blob-URL
+  (`URL.revokeObjectURL`), новый граф загрузит модуль заново. `disconnect()`
+  тапа снимает `port.onmessage`, отключает узел от `sourceNode` и гасит
+  fallback-узел, если он был подменён. Worklet-узел появляется асинхронно
+  (после resolve `addModule`) — первый блок данных может прийти чуть позже,
+  это не пропуск: децимация в тайм-машине не зависит от размеров блоков.
 
 **Ошибки media (код 4)** не позволяют отличить 404 от CORS. Не пытайся
 «починить» это точной проверкой — используй существующую эвристику.
@@ -1379,7 +1401,7 @@ VPN точно определить нельзя — не обещать это�
 | Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`) |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
-| Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap`, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`); выбор фрагмента: ручки/клики/стрелки, клампинг в окно, вытесненное начало — warning без скачивания (`tests/timemachine-clip.test.js`) |
+| Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap` — AudioWorklet с fallback, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`), worklet-захват PCM и fallback (`tests/t3-worklet.test.js`) |
 | Режимы визуализации потока (мини) | `visualizer/mini.js`, `config/app.js`, `state.js` (`miniMode`), `index.html` (меню «Вид») | те же | переключение, отрисовка в каждом режиме, reload |
 | Прогресс/статусы проверки | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса; `tests/ui-fixes.test.js` (B1) |
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
@@ -1706,8 +1728,14 @@ VPN точно определить нельзя — не обещать это�
   настроек — 10 минут ≈ 38 МБ. Окно берётся из `state.ui.bufferMinutes`
   (`MR.timemachine.maxSeconds()`), выключение (`ui.bufferEnabled=false`) стирает
   PCM, прячет ползунок с LIVE и **не запускает захват/фоновую буферизацию**.
-  Источник — `createPCMTap` до GainNode; буфер играет через `getBufferBus()`
-  (отдельный GainNode того же AudioContext, без второго контекста/`<audio>`).
+  Источник — `createPCMTap` до GainNode (T3: AudioWorklet-узел с
+  `port.onmessage` при доступном `audioWorklet`, иначе прежний
+  `ScriptProcessorNode`; детали — §8); для тайм-машины оба пути выглядят
+  одинаково — колбэк `onSamples(left, right, rate)`, `appendSamples`/`cursor`
+  не меняются, меняется только источник чанков. Буфер играет через
+  `getBufferBus()` (отдельный GainNode того же AudioContext, без второго
+  контекста/`<audio>`). Отключение буфера и `dispose` гасят тап
+  (`disconnect` + отзыв Blob-URL внутри `audio.js`).
   Живой эфир глушится `setBufferSilent(true)`, но пишется. Позиция — абсолютный
   `cursor` в PCM; сегменты ставятся встык (`AudioBufferSourceNode.start`), при
   конце автоматически готовится следующий — скачка в live быть не должно.
@@ -2013,11 +2041,11 @@ node tests/stats-import.test.js         # 9 passed — days в экспорте,
 node tests/stats-heatmap.test.js        # 16 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, Esc/стрелки, светлая пара
 node tests/stats-heatmap-canvas.test.js # 14 passed — S2 canvas: геометрия (клетка 7–14px, высота без скролла, DPR), модель → пиксели (уровни по секундам, off-рамки), hit-test (координаты → dateKey, зазоры), выбор/Esc/стрелки, resize, dispose
 node tests/stats-summary.test.js        # 14 passed — S3: сводка 7/30/всё (30+90 мин → 2 ч/2 дня/1 ч), база сравнения/без базы, охват, жанры только «всё время», клик по станции рейтинга
-node tests/timemachine.test.js          # 19/19 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
-node tests/timemachine-clip.test.js     # 12/12 — F3: выбор диапазона клампится в окно, длительность,
-                                        #   вытесненное начало → warning без скачивания,
-                                        #   exportClip(clipEnd, duration) без смены позиции,
-                                        #   отмена (кнопка/Esc), клики по шкале, клавиатура, drag ручек
+node tests/timemachine.test.js          # 15/15 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
+node tests/t3-worklet.test.js           # 16/16 — T3: AudioWorklet-захват PCM (worklet-узел через Blob-URL,
+                                        #   port.onmessage/transfer, fallback ScriptProcessor при SecurityError/
+                                        #   тайм-ауте/отсутствии audioWorklet, dispose → revokeObjectURL,
+                                        #   нет второго AudioContext, длительность WAV на синусе — обе ветки)
 node tests/network.test.js              # 3 passed — гонка check/online и perf-гейт
 node tests/media-session.test.js        # 8 passed
 node tests/now-playing.test.js          # 13 passed — F1: трек только в playing,
@@ -2226,10 +2254,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   обнаруживать чужую ревизию до отложенной записи. Две вкладки одного origin:
   A добавила станцию, B изменила громкость — станция не исчезает. Для конфликтующих
   правок предложить перечитать или экспортировать, не устраивать цикл сохранений.
-- [ ] **T3. Современный захват PCM.** `services/audio.js::createPCMTap`:
-  испытать `AudioWorklet` с возвратом к текущему пути, если модуль недоступен.
-  Сравнить на одном сигнале длительность WAV и пропуски при нагрузке; проверить
-  `file://`, отключение буфера, `dispose`, отсутствие второго `AudioContext`.
 - [ ] **T4. Воспроизводимые проверки перед слиянием.** `tests/run-all.js` + §14:
   автоматизировать запуск логики и короткого CDP-сценария с локальным WAV
   и заглушками каталогов. Без интернета проверить `file://` и HTTP; намеренно

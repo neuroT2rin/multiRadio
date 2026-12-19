@@ -37,6 +37,134 @@
   let bufferBus = null;
   /** Пока слушаем буфер «машины времени», живой эфир беззвучен, но продолжает играть. */
   let bufferSilent = false;
+
+  /* ------------------------------------------------------------------------
+     PCM-tap для «машины времени»: AudioWorklet с возвратом к ScriptProcessor
+     ------------------------------------------------------------------------ */
+
+  /** Имя, под которым зарегистрирован PCM-процессор в AudioWorklet. */
+  const PCM_WORKLET_NAME = "mr-pcm-tap";
+
+  /**
+   * Код worklet-процессора для захвата PCM (T3). Живёт строкой и грузится
+   * через Blob-URL: на file:// отдельный .js-файл для AudioWorklet
+   * блокируется (модуль с file:// имеет opaque origin), а blob:-URL
+   * наследует origin документа, и addModule проходит в Chrome. Синтаксис
+   * class/registerProcessor исполняется внутри AudioWorkletGlobalScope,
+   * а не как файл приложения — ограничение «без ES-модулей» на js/ не
+   * нарушается. process() копирует input[0][0] в новый Float32Array и
+   * пересылает его через port.postMessage с transfer-списком [data.buffer] —
+   * данные не остаются в worklet-потоке и не затираются следующим блоком.
+   */
+  const PCM_WORKLET_SOURCE =
+    "(function(){ 'use strict';" +
+    "class PCMProcessor extends AudioWorkletProcessor{" +
+    "constructor(){super();}" +
+    "process(inputs){" +
+    "var channel=inputs[0]&&inputs[0][0];" +
+    "if(channel&&channel.length){" +
+    "var data=new Float32Array(channel.length);data.set(channel);" +
+    "this.port.postMessage(data,[data.buffer]);" +
+    "}" +
+    "return true;}" +
+    "}" +
+    "registerProcessor('" + PCM_WORKLET_NAME + "',PCMProcessor);})();";
+
+  /** Сколько ждём addModule(blobUrl) — дальше fallback на ScriptProcessorNode. */
+  const PCM_WORKLET_TIMEOUT_MS = 3000;
+  /** Blob-URL загруженного модуля (отзывается в dispose и при отказе). */
+  let pcmWorkletUrl = null;
+  /** addModule уже завершён (успех или отказ) — не грузим модуль дважды. */
+  let pcmWorkletState = "idle"; // idle | loading | ready | failed
+  /** Ожидание текущей загрузки worklet-модуля (см. loadPCMTapWorklet). */
+  let pcmWorkletPending = [];
+
+  /** Отзывает Blob-URL worklet-модуля, если он был создан. */
+  function revokeWorkletUrl() {
+    if (pcmWorkletUrl && typeof URL.revokeObjectURL === "function") {
+      try { URL.revokeObjectURL(pcmWorkletUrl); } catch (error) { /* noop */ }
+    }
+    pcmWorkletUrl = null;
+  }
+
+  /**
+   * Готовит AudioWorklet-модуль для PCM-tap: Blob-URL + addModule с тайм-аутом.
+   * Возвращает Promise, который разрешается true при успехе; повторные вызовы
+   * (пока загрузка идёт) присоединяются к той же попытке. Отказ (SecurityError
+   * на file://, тайм-аут, отсутствие Blob/URL) разрешается false — вызывающий
+   * код уходит в fallback на ScriptProcessorNode.
+   */
+  function loadPCMTapWorklet(context) {
+    if (pcmWorkletState === "ready") return Promise.resolve(true);
+    if (pcmWorkletState === "failed") return Promise.resolve(false);
+    if (pcmWorkletState === "loading") {
+      // Возврат к текущей попытке: колбэк pending resolve(ready/failed).
+      return new Promise(function (resolve) {
+        pcmWorkletPending.push(resolve);
+      });
+    }
+
+    pcmWorkletState = "loading";
+
+    let settled = false;
+    function settle(ok) {
+      if (settled) return;
+      settled = true;
+      pcmWorkletState = ok ? "ready" : "failed";
+      const waiters = pcmWorkletPending;
+      pcmWorkletPending = [];
+      waiters.forEach(function (fn) { fn(ok); });
+    }
+
+    // Blob-URL из строки: на file:// отдельный worklet-файл не загрузить
+    // (opaque origin), а blob: наследует origin документа.
+    try {
+      const blob = new Blob([PCM_WORKLET_SOURCE], { type: "application/javascript" });
+      pcmWorkletUrl = URL.createObjectURL(blob);
+    } catch (error) {
+      pcmWorkletState = "failed";
+      return Promise.resolve(false);
+    }
+
+    return new Promise(function (resolve) {
+      pcmWorkletPending.push(resolve);
+
+      const timer = setTimeout(function () {
+        // Зависший addModule — скорее всего сработает позже, но тапу нужен
+        // ответ сейчас: считаем модуль недоступным и идём в fallback.
+        settle(false);
+      }, PCM_WORKLET_TIMEOUT_MS);
+
+      let modulePromise = null;
+      try {
+        modulePromise = context.audioWorklet.addModule(pcmWorkletUrl);
+      } catch (error) {
+        // Синхронный отказ (например, SecurityError на file:// в некоторых
+        // браузерах) — сразу fallback.
+        clearTimeout(timer);
+        settle(false);
+        return;
+      }
+
+      if (!modulePromise || typeof modulePromise.then !== "function") {
+        clearTimeout(timer);
+        settle(Boolean(modulePromise));
+        return;
+      }
+
+      modulePromise.then(
+        function () {
+          clearTimeout(timer);
+          settle(true);
+        },
+        function () {
+          clearTimeout(timer);
+          settle(false);
+        }
+      );
+    });
+  }
+
   let intendedPlaying = false;
   let activeUrl = "";
   let currentToken = 0;
@@ -198,6 +326,14 @@
     bufferBus = null;
     bufferSilent = false;
     graphReady = false;
+    // Worklet-модуль привязан к закрываемому контексту — новый граф загрузит
+    // его заново, а Blob-URL (модуль уже не нужен) отзываем. Висящие попытки
+    // addModule разрешаем отказом, чтобы тапы старого графа доиграли disconnect.
+    pcmWorkletState = "idle";
+    const waiters = pcmWorkletPending;
+    pcmWorkletPending = [];
+    waiters.forEach(function (fn) { fn(false); });
+    revokeWorkletUrl();
 
     if (ctx) {
       const context = ctx;
@@ -247,17 +383,109 @@
   }
 
   /**
-   * Поток для записи эфира. В обычном режиме берём звук после анализатора,
-   * чтобы запись совпадала с тем, что слышно (с эквалайзером). В режиме
-   * совместимости пробуем captureStream() самого элемента (может быть
-   * недоступен из-за CORS).
-   */
-  /**
-   * PCM-ответвление для «тайм-машины»: отдаёт сырые сэмплы после анализатора,
-   * не влияя на звук (второй путь уходит в gain=0). Возвращает объект с
-   * disconnect() или null, если граф недоступен.
+   * PCM-ответвление для «тайм-машины» (T3): отдаёт сырые сэмплы после
+   * анализатора, не влияя на звук (второй путь уходит в gain=0).
+   *
+   * При доступном ctx.audioWorklet модуль процессора грузится Blob-URL
+   * ("mr-pcm-tap", addModule с тайм-аутом 3 с), данные идут через
+   * port.onmessage (Float32Array-копия из worklet, transfer). Отказ
+   * addModule (SecurityError на file://), тайм-аут или отсутствие
+   * audioWorklet — возврат к прежнему пути: ScriptProcessorNode (4096, 1, 1,
+   * onaudioprocess, та же точка подключения). Частота контекста
+   * (ctx.sampleRate) и формат колбэка onSamples(left, right, rate) не
+   * меняются. Возвращает объект с disconnect() (отключает узлы; Blob-URL
+   * отзывается в teardownGraph/dispose) или null, если граф недоступен.
    */
   function createPCMTap(onSamples) {
+    if (!graphUsable() || !sourceNode || !ctx) return null;
+
+    // Современный путь: AudioWorklet (без onaudioprocess в main-потоке,
+    // данные не теряются при загрузке UI). Модуль грузится Blob-URL.
+    if (ctx.audioWorklet && typeof ctx.audioWorklet.addModule === "function") {
+      return createWorkletTap(onSamples);
+    }
+
+    return createScriptProcessorTap(onSamples);
+  }
+
+  /**
+   * Тап на AudioWorkletNode. addModule/Blob-URL — асинхронные: на время
+   * загрузки модуля возвращается «пустой» тап, который активируется по
+   * готовности; если модуль не поднялся (SecurityError на file://, тайм-аут,
+   * отсутствие AudioWorklet) — прозрачно подменяет себя ScriptProcessor-тапом.
+   * onSamples получает те же (left, right, sampleRate), что и раньше.
+   */
+  function createWorkletTap(onSamples) {
+    const context = ctx;
+    const rate = context.sampleRate;
+
+    let node = null;
+    let fallback = null;
+    let disconnected = false;
+
+    function deliver(channel) {
+      if (disconnected) return;
+      onSamples(channel, channel, rate);
+    }
+
+    loadPCMTapWorklet(context).then(function (ok) {
+      if (disconnected) return;
+
+      if (!ok) {
+        // Модуль недоступен (SecurityError, тайм-аут, файловая загрузка):
+        // возврат к текущему пути — ScriptProcessorNode.
+        fallback = createScriptProcessorTap(onSamples);
+        return;
+      }
+
+      try {
+        node = new AudioWorkletNode(context, PCM_WORKLET_NAME);
+      } catch (error) {
+        fallback = createScriptProcessorTap(onSamples);
+        return;
+      }
+
+      node.port.onmessage = function (event) {
+        // Worklet пересылает Float32Array-копию с transfer-ом: данные уже
+        // принадлежат main-потоку и не затираются следующим блоком.
+        const data = event.data;
+        if (data instanceof Float32Array) deliver(data);
+      };
+
+      try {
+        // Ответвляемся до GainNode: «машина времени» должна продолжать писать
+        // живой эфир даже когда он беззвучен из-за прослушивания буфера.
+        sourceNode.connect(node);
+      } catch (error) {
+        try { node.disconnect(); } catch (disconnectError) { /* noop */ }
+        node = null;
+        fallback = createScriptProcessorTap(onSamples);
+      }
+    });
+
+    return {
+      disconnect: function () {
+        if (disconnected) return;
+        disconnected = true;
+        if (node) {
+          try { node.port.onmessage = null; } catch (error) { /* noop */ }
+          try { sourceNode.disconnect(node); } catch (error) { /* узел уже отключён */ }
+          try { node.disconnect(); } catch (error) { /* noop */ }
+          node = null;
+        }
+        if (fallback) {
+          fallback.disconnect();
+          fallback = null;
+        }
+      },
+    };
+  }
+
+  /**
+   * Тап на ScriptProcessorNode — прежний путь (T3). Сохранён дословно:
+   * та же точка подключения, размер блока и формат колбэка.
+   */
+  function createScriptProcessorTap(onSamples) {
     if (!graphUsable() || !sourceNode || !ctx) return null;
     if (typeof ctx.createScriptProcessor !== "function") return null;
 
