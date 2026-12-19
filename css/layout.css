@@ -23,8 +23,13 @@
   width: 100%;
   max-width: 1240px;
   height: var(--header-height);
+  /* Вырез/чёлка сверху: шапка растёт на safe-area-top, контент остаётся
+     ниже статус-бара; на десктопе env() даёт 0 — высота прежняя. */
+  height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
   margin: 0 auto;
   padding: 0 24px;
+  /* Боковые и верхняя безопасные зоны; строка выше — фолбэк для старых браузеров. */
+  padding: env(safe-area-inset-top, 0px) calc(24px + env(safe-area-inset-right, 0px)) 0 calc(24px + env(safe-area-inset-left, 0px));
 }
 
 .brand {
@@ -436,6 +441,9 @@ body.is-viz-mode .viz-btn {
   z-index: 1;
   margin-top: 8px;
   padding: 18px 24px 26px;
+  /* Нижняя и боковые безопасные зоны (жестовая полоса, вырезы);
+     на десктопе env() даёт 0 — отступы прежние. */
+  padding: 18px calc(24px + env(safe-area-inset-right, 0px)) calc(26px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
   border-top: 1px solid var(--border-soft);
   background: linear-gradient(180deg, transparent, rgba(4, 8, 15, 0.6));
 }
@@ -509,9 +517,17 @@ body.is-viz-mode .viz-btn {
     flex-direction: column;
     align-items: stretch;
     gap: 0;
+    /* Drawer на всю оставшуюся высоту: сначала vh (старые браузеры),
+       затем dvh (новые: высота учитывает адресную строку мобильного браузера);
+       шапка под чёлкой выше на safe-area-top — вычитаем её из остатка. */
     height: calc(100vh - var(--header-height));
+    height: calc(100vh - var(--header-height) - env(safe-area-inset-top, 0px));
+    height: calc(100dvh - var(--header-height) - env(safe-area-inset-top, 0px));
     margin: 0;
+    /* Safe-area-top уже учтён в высоте (шапка под чёлкой выше) — здесь только
+       боковые зоны и нижняя (жестовая полоса); старые браузеры — фолбэк выше. */
     padding: 14px 18px 48px;
+    padding: 14px calc(18px + env(safe-area-inset-right, 0px)) calc(48px + env(safe-area-inset-bottom, 0px)) calc(18px + env(safe-area-inset-left, 0px));
     overflow-y: auto;
     background: rgba(6, 10, 20, 0.98);
     backdrop-filter: blur(20px);
@@ -603,8 +619,11 @@ body.is-viz-mode .viz-btn {
 
 @media (max-width: 720px) {
   .header-inner {
+    /* Компактная шапка тоже растёт на safe-area-top (телефоны с вырезом). */
     height: 62px;
+    height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
     padding: 0 16px;
+    padding: env(safe-area-inset-top, 0px) calc(16px + env(safe-area-inset-right, 0px)) 0 calc(16px + env(safe-area-inset-left, 0px));
     gap: 10px;
   }
 
@@ -649,7 +668,9 @@ body.is-viz-mode .viz-btn {
   }
 
   .app-footer {
+    /* Компактный подвал: сохраняем safe-area снизу и по бокам. */
     padding: 16px;
+    padding: 16px calc(16px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
   }
 
   .footer-inner {
@@ -680,7 +701,9 @@ body.is-viz-mode .viz-btn {
 
   .header-inner {
     gap: 6px;
+    /* Узкий экран: боковые safe-area вместо прежних фиксированных 12px. */
     padding: 0 12px;
+    padding: env(safe-area-inset-top, 0px) calc(12px + env(safe-area-inset-right, 0px)) 0 calc(12px + env(safe-area-inset-left, 0px));
   }
 
   .health-progress__label {
