@@ -607,6 +607,63 @@
     );
   }
 
+  /* ---- T2: конфликт двух вкладок ---- */
+
+  /**
+   * Конфликт данных двух вкладок: другая вкладка изменила коллекцию, и эта
+   * тоже. Приходит событием `notice` с флагом tabConflict из store. Тост с
+   * кнопкой («Перечитать») — как у «Вернуть» после удаления. Закрытие без
+   * выбора лишь подавляет спам до новой ревизии диска, состояние не меняется;
+   * любой выбор — ровно одна запись, без циклов сохранений.
+   */
+  function notifyTabConflict(notice) {
+    MR.toast.show(
+      notice.message,
+      {
+        type: "warning",
+        // Пока выбор не сделан, тост не исчезает сам: данные на кону.
+        timeout: 0,
+        action: {
+          label: "Перечитать",
+          onClick: function () {
+            const result = store.resolveTabConflictChoice("reload");
+            if (result.ok) {
+              renderGallery();
+              syncBackupButton();
+              renderStorage();
+              MR.toast.success("Коллекция перечитана с диска.");
+            } else {
+              MR.toast.error("Конфликт уже разрешён.");
+            }
+          },
+        },
+      }
+    );
+    // Контракт MR.toast — одна action-кнопка на тост, поэтому экспорт
+    // предлагается соседним info-тостом.
+    MR.toast.show(
+      "Или скачайте мою копию коллекции, чтобы не потерять локальные изменения.",
+      {
+        type: "info",
+        timeout: 0,
+        action: {
+          label: "Скачать мою копию JSON",
+          onClick: function () {
+            store.resolveTabConflictChoice("export");
+            exportSettings();
+          },
+        },
+      }
+    );
+  }
+
+  function initTabConflictListener() {
+    store.on("notice", function (notice) {
+      if (!notice || !notice.tabConflict) return;
+      notifyTabConflict(notice);
+    });
+  }
+
   function importJsonData(data) {
     const version = Number(data && data.version);
     if (version !== 1 && version !== 2) {
@@ -1139,6 +1196,7 @@
     }
 
     initBackgrounds();
+    initTabConflictListener();
     syncControls();
     syncQualityControls();
     notifyMemoryFallback();

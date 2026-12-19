@@ -65,6 +65,25 @@ test("обычная запись, чтение, размер и удалени�
   assert.strictEqual(storage.status().memoryKeys, 0);
 });
 
+test("peek читает без удаления и без fallback (T2: сверка ревизий вкладок)", () => {
+  // Битая запись не исчезает от «просмотра»: get() удалил бы её, peek — нет.
+  global.localStorage.setItem("broken", "{oops");
+  assert.strictEqual(storage.peek("broken"), null, "битая запись — null");
+  assert.strictEqual(global.localStorage.getItem("broken"), "{oops", "запись не удалена peek");
+
+  storage.set("good", { rev: 7 });
+  assert.deepStrictEqual(storage.peek("good"), { rev: 7 });
+
+  // Отсутствующий ключ и память-fallback тоже честно читаются peek.
+  assert.strictEqual(storage.peek("missing"), null);
+  failWrites = true;
+  storage.set("mem", { v: 2 });
+  assert.deepStrictEqual(storage.peek("mem"), { v: 2 }, "значение из памяти читается");
+  failWrites = false;
+  global.localStorage.removeItem("broken");
+  storage.remove("mem");
+});
+
 test("переполнение квоты: новое значение читается из памяти, а не старое", () => {
   storage.set("k", "old");
   failWrites = true;

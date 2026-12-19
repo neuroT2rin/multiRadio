@@ -124,6 +124,12 @@ MultiRadio — одностраничное интернет-радио **без
   localStorage недоступен или переполнен, часть данных живёт в памяти; их число
   видно в «Настройки → О приложении → Локальное хранилище», а при первом сбое
   выводится одноразовый info-тост (`MR.storage.takeMemoryNotice`).
+- Две вкладки одного origin не затирают коллекции друг друга (T2): каждая
+  запись помечается ревизией `rev`, отложенная запись сверяет её с диском.
+  Правки только настроек (громкость/тема/вид) объединяются тихо — станция из
+  другой вкладки не исчезает; расхождение данных показывает выбор
+  «Перечитать / Скачать мою копию JSON». Циклов сохранений нет: после выбора
+  пользователя — ровно одна запись.
 - Резервная копия: перед заменой импортом, `resetAll` и возвратом стандартных
   станций текущие данные пишутся в слот `multiradio:backup:v1`
   (`createBackup`); если копия не записалась на диск (memory-fallback),
@@ -334,9 +340,9 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         probe.test.js · recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
         auto-theme.test.js · ui-drawer-css.test.js · boot-t6.test.js
-        stats-undo.test.js · stats-import.test.js · stats-heatmap.test.js
-        stats-heatmap-canvas.test.js · stats-summary.test.js · ui-drawer-inert.test.js
-        focus-preserve.test.js · run-all.js · browser-smoke.js
+        stats-undo.test.js · stats-import.test.js · ui-drawer-inert.test.js
+        focus-preserve.test.js · tab-conflict.test.js · run-all.js
+        browser-smoke.js
         background-smoke.js · shortcuts-smoke.js · drag-visual.js
         recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
@@ -379,8 +385,8 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/config/search-providers.js` | Реестр 6 каталогов для поиска станций, страны/языки, резервный каталог | `MR.searchProviders` (`providers`, `countries`, `languages`, `fallbackStations`) |
 | `js/config/backgrounds.js` | Каталог 14 готовых фонов: путь к файлу на Wikimedia Commons, собранные адреса превью (`url` 3840, `thumb` 960, `tile` 500, `srcset` 960/1280/1920/3840), имя, палитра акцентов, credit | `MR.backgroundPresets` |
 | `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid`, `normalizeSearchText`, `parseSearchQuery`, `matchSearchQuery` |
-| `js/core/storage.js` | Безопасный localStorage + memory fallback (чтение сначала из памяти — при переполнении квоты новое значение сразу видно; удаление чистит оба слоя) | `get`, `set`, `remove`, `size`, `status() → {supported, persistent, memoryKeys, lastError}`, `takeMemoryNotice() → string|null`, `isAvailable` |
-| `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
+| `js/core/storage.js` | Безопасный localStorage + memory fallback (чтение сначала из памяти — при переполнении квоты новое значение сразу видно; удаление чистит оба слоя); `peek` читает без удаления битой записи (сверка ревизий вкладок, T2) | `get`, `set`, `remove`, `peek`, `size`, `status() → {supported, persistent, memoryKeys, lastError}`, `takeMemoryNotice() → string|null`, `isAvailable` |
+| `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт; ревизии снимка `rev` и разрешение конфликтов двух вкладок (T2): `storage`-событие обновляет knownRev, debounce-`save()` сверяет rev диска, merge настроек тихий, расхождение данных — выбор пользователя (одна запись, без циклов) | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
 | `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание; PCM-tap для «машины времени» (T3): при доступном `ctx.audioWorklet` модуль `mr-pcm-tap` грузится Blob-URL (`addModule` с тайм-аутом 3 с, `URL.revokeObjectURL` в `teardownGraph`/отказе), данные идут через `port.onmessage` узла (`Float32Array`-копия, transfer `[data.buffer]`); отказ `addModule` (SecurityError на `file://`), тайм-аут или отсутствие `audioWorklet` — возврат к прежнему пути: `ScriptProcessorNode` (4096×1×1, `onaudioprocess`) дословно; арбитраж слышимых источников (A1): `beginAudibleSession(owner)`/`endAudibleSession(owner)` — один слышимый источник (эфир/превью/запись), последний выбор выигрывает, `playStation`/`stop` вытесняют владельца (`supersedeAudibleOwner`), эфир не возобновляется сам после `endAudibleSession` | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `beginAudibleSession`, `endAudibleSession`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor`, `createPCMTap(onSamples) → {disconnect} \| null` |
@@ -508,7 +514,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 
 | Группа | Сигнатуры |
 |---|---|
-| Жизненный цикл | `init()`, `on(event, fn) → off`, `emit(event, detail)`, `save()`, `saveNow() → {ok, persisted}`, `serialize()`, `hydrate(data)` |
+| Жизненный цикл | `init()`, `on(event, fn) → off`, `emit(event, detail)`, `save()`, `saveNow() → {ok, persisted}`, `serialize()`, `hydrate(data)`, `checkForeignWrite() → {conflict, diskRev, diskData}` (T2: сверка ревизий вкладок), `resolveTabConflictChoice('reload'\|'keep'\|'export')` (T2), `getTabConflict()` (T2: отложенный конфликт или null), `dismissTabConflict()` (T2: закрыть уведомление без выбора, подавление до новой ревизии) |
 | Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `getPanelStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getRecentStations()`, `getHealth(id)`, `getHealthSummary()`, `listBackgrounds()`, `findBackground(id)` |
 | Станции | `addStation(input) → {ok, station?, errors}`, `updateStation(id, input) → {ok, station, errors, streamChanged}`, `removeStation(id)`, `createStationSnapshot(id) → snapshot\|null`, `restoreStation(snapshot) → {ok, station?, errors}`, `validateStationInput(input, excludeId?)` |
 | Избранное | `toggleFavorite(id)`, `clearFavorites()`, `moveFavorite(stationId, targetId\|null, place)` |
@@ -593,6 +599,7 @@ warning-тостом на запуск; при `mode:"manual"` выбранны�
 | `record:quota` | `entry` | переполнение квоты архива (D3): запись в памяти, UI «Записей» открывает окно выбора «что удалить» |
 | `nowplaying` | `{stationId, artist, title} \| null` | «Что сейчас в эфире» (F1): новый трек подтверждённой станции или сброс подписи (смена станции, отмотка, стоп, dispose). `null`/пустые artist+title = данных нет |
 | `notice` | `{ level: 'success'\|'error'\|'warning'\|'info', message }` | тост |
+| `notice` (T2) | `{ level: 'warning', message, tabConflict: true, diskStationCount, localStationCount }` | конфликт данных двух вкладок: `ui/settings.js` показывает тосты с «Перечитать» / «Скачать мою копию JSON»; выбор — `store.resolveTabConflictChoice` |
 
 \* Некоторые вызовы (`emitAll`, `setNetwork` через `emitAll`) приходят **без
 payload**. Обработчик обязан делать `payload = payload || store.state.X`.
@@ -621,7 +628,7 @@ replace. Схема:
 
 ```js
 {
-  app: "MultiRadio", version: 2, savedAt,
+  app: "MultiRadio", version: 2, savedAt, rev,
   stations: [{ id, name, genre, emoji, sources: [{ url, bitrate }] }],
   favorites: [id], groups: [{ id, name, stationIds }],
   backgrounds: [{ id, name, url, accent, accent2, accent3, ink }],
@@ -633,6 +640,28 @@ replace. Схема:
         quality: { mode: 'auto'|'limit'|'manual', limitKbps, manualUrl } }
 }
 ```
+
+**Ревизии и вкладки (T2).** `rev` — положительное целое рядом с `savedAt`:
+монотонно растёт с каждой записью вкладки, случайный старт (2^31) при первом
+создании, поэтому ревизии двух вкладок никогда не совпадают. Вкладка помнит
+`knownRev` (последняя согласованная ревизия диска) и данные последней сверки.
+Событие `storage` (чужие записи того же origin) обновляет `knownRev`.
+Перед debounce-записью `save()` читает ключ (`storage.peek` — битая запись
+не удаляется): `rev` на диске ≠ `knownRev` или замечено непросверенное
+`storage`-событие → конфликт. Разрешение (`resolveTabConflict`):
+  • локально менялись только настройки (поля вне `stations`/`groups`/
+    `favorites`/`backgrounds`/`recent`) → чужие данные + свои настройки
+    объединяются и пишутся одной записью (merge тихий, станция другой
+    вкладки не исчезает);
+  • чужая вкладка писала только настройки → пишется своё состояние;
+  • обе стороны правили данные → `notice` с `tabConflict: true`, выбор
+    пользователя «Перечитать» (данные диска + свои настройки, одна запись) /
+    «Скачать мою копию JSON» (экспорт, диск не тронут) / закрытие тоста
+    (подавление до новой ревизии). «Последний пишет выигрывает» для данных
+    допустим только по явному выбору, циклов сохранений нет.
+`saveNow()` (импорт, сброс, backup, cleanup) конфликт не проверяет — это
+осознанные записи. Снимки без `rev` (до T2) при загрузке получают случайный
+старт; миграция v1 и бэкапы не затрагиваются.
 
 `panelOpacity` проверяется по `MR.config.panelOpacities` (иначе `"soft"`),
 `perfMode` — булево. Оба поля пишутся в снимок и восстанавливаются.
@@ -1380,6 +1409,7 @@ VPN точно определить нельзя — не обещать это�
 | Список станций, поиск, фильтры, избранное | `ui/stations.js`, `store.getVisibleStations` | `ui/stations.js` | список/empty state/фильтр |
 | Недавние станции | `state.js` (`recent`, `markStationPlayed`, `clearRecent`, `getRecentStations`, `getVisibleStations`), `ui/stations.js`, `config/app.js` (`limits.recent`), `index.html` (чипы) | те же | `tests/recent.test.js`, `tests/recent-smoke.js` (`ok: true`), reload, perfMode, 390px |
 | Валидация или добавление станции | `core/state.js` (`validateStationInput`, `addStation`), `ui/station-form.js` | оба + `index.html` (modal) | `tests/store.test.js` |
+| Конфликты двух вкладок (T2) | `core/state.js` (rev, `checkForeignWrite`, `resolveTabConflict`, `applyDiskData`, storage-событие), `core/storage.js` (`peek`), `ui/settings.js` (тосты «Перечитать»/«Скачать мою копию JSON») | те же | `tests/tab-conflict.test.js` (9 проверок: ревизии, merge настроек, конфликт данных, reload/keep/export — одна запись, подавление спама), `tests/storage.test.js`, `tests/backup.test.js`, `tests/store.test.js`; ручной чек: две вкладки браузера, A добавляет станцию, B меняет громкость → после перезагрузки B станция A жива |
 | Источники и битрейт станции | `state.js` (`normalizeStationSources`, `getPlaybackSources`, `validateStationInput`), `ui/station-form.js`, `services/audio.js` | те же + `config/stations.js`, `config/app.js` | тесты порядка/валидации, smoke формы |
 | Поля станции в хранилище | `state.js::normalizeStation`, `serialize`, `hydrate` | те же + `config/stations.js`, форма | тесты, reload |
 | Группы и фильтр группы | `state.js` (group actions), `ui/groups.js`, `ui/stations.js` | те же + modal в HTML | тесты, создание/фильтр, прокрутка/поиск |
@@ -1698,6 +1728,20 @@ VPN точно определить нельзя — не обещать это�
   память синхронизируется. `MR.storage.status()` показывает диагностику
   (`supported`, `persistent`, `memoryKeys`, `lastError`) — её использует панель
   «Настройки → Хранилище».
+- **Две вкладки одного origin (T2): не молча перезаписывай чужие записи.**
+  Каждая запись помечается `rev` в снимке; отложенный `save()` перед записью
+  сверяет ревизию диска с `knownRev` (`storage.peek`, не `get` — битая запись
+  не должна удаляться чьим-то «просмотром»). Правки только настроек
+  (громкость/тема/вид — всё вне `stations`/`groups`/`favorites`/`backgrounds`/
+  `recent`) объединяются тихо; при расхождении данных показывается выбор
+  «Перечитать / Скачать мою копию JSON» (`notice` с `tabConflict: true`,
+  слушает `ui/settings.js`), и только выбор пользователя решает, чья
+  коллекция останется. «Последний пишет выигрывает» недопустим для данных
+  без явного согласия. Не устраивай цикл сохранений: после выбора — ровно
+  одна запись; закрытый без выбора тост подавляется до новой ревизии
+  (`dismissTabConflict`). `beforeunload`/`pagehide` для синхронизации не
+  трогай (T6/bfcache). `saveNow()` конфликт не проверяет — это осознанные
+  записи (импорт/сброс/cleanup), они легитимно перезаписывают диск.
 - **Не обещай несохранённую копию.** `MR.storage.set()` отдаёт
   `{ ok, persisted, error? }`, а не boolean: «принято» (`ok`) и «записано на
   диск» (`persisted`) — разные вещи. `createBackup()` считает успехом только
@@ -2067,12 +2111,13 @@ node tests/backup.test.js               # 12 passed — копия перед с
                                         #   время фиксировано (Date.now) — флак savedAt исключён
 node tests/import-preview.test.js       # 9 passed — предпросмотр импорта, перенос связей дубликата (имя → id, конфликт), merge
 node tests/eq-presets.test.js           # 4 passed
-node tests/eq-preamp.test.js            # 11 passed — P0: предусиление EQ —
-                                        #   клампинг/событие eq/снимок/hydrate-валидация,
-                                        #   resetEq, свой пресет с preamp, старый без поля → 0,
-                                        #   встроенный пресет не трогает preamp
-node tests/storage.test.js              # 5 passed — квота/память, ok/persisted записи,
-                                        #   status() и takeMemoryNotice()
+node tests/storage.test.js              # 6 passed — квота/память, ok/persisted записи,
+                                        #   status() и takeMemoryNotice(), peek без удаления (T2)
+node tests/tab-conflict.test.js         # 9 passed — T2: ревизии вкладок (random seed, рост
+                                        #   с записью, storage-событие), громкость B против
+                                        #   станции A → тихий merge (одна запись), конфликт
+                                        #   данных → выбор, reload/keep/export — ровно одна
+                                        #   запись, подавление спама после закрытия тоста
 node tests/quality.test.js      # 15 passed — F2: 320/128/64 при лимите 160 → 128 затем 64, fallback выше лимита с warning, manual первым, station.sources не изменён, reload, «Авто»
 node tests/canvas-quality.test.js # 9 passed — P0: профиль качества canvas (2 / 1.5 / 1.25 DPR, 1 / 0.6 / 0.5 масштаб), согласованность MR.bg и MR.mini
 node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
@@ -2250,10 +2295,10 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### P3 — качество и сопровождение
 
-- [ ] **T2. Защита от конфликтов двух вкладок.** `core/storage.js`, `core/state.js`:
-  обнаруживать чужую ревизию до отложенной записи. Две вкладки одного origin:
-  A добавила станцию, B изменила громкость — станция не исчезает. Для конфликтующих
-  правок предложить перечитать или экспортировать, не устраивать цикл сохранений.
+- [ ] **T3. Современный захват PCM.** `services/audio.js::createPCMTap`:
+  испытать `AudioWorklet` с возвратом к текущему пути, если модуль недоступен.
+  Сравнить на одном сигнале длительность WAV и пропуски при нагрузке; проверить
+  `file://`, отключение буфера, `dispose`, отсутствие второго `AudioContext`.
 - [ ] **T4. Воспроизводимые проверки перед слиянием.** `tests/run-all.js` + §14:
   автоматизировать запуск логики и короткого CDP-сценария с локальным WAV
   и заглушками каталогов. Без интернета проверить `file://` и HTTP; намеренно

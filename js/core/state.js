@@ -21,6 +21,61 @@
   let saveTimer = null;
   let initialized = false;
 
+  /* ------------------------------------------------------------------------
+     Ревизии для защиты от конфликтов двух вкладок (T2).
+
+     Каждая запись основного ключа помечается числом rev — монотонно растущим,
+     со случайным стартом при первом создании (две вкладки не «угадают» одну
+     ревизию). Вкладка помнит:
+
+       knownRev         — ревизия, которую она ждёт на диске (последнее чтение,
+                          своя запись или чужое событие storage);
+       foreignWriteSeen — видел ли эту чужую запись через событие storage;
+       lastSyncedData   — данные (stations/groups/favorites/backgrounds/recent)
+                          в сериализованной форме на момент последней сверки
+                          с диском (init или своя запись).
+
+     Перед debounce-записью save() читает ключ: rev на диске ≠ knownRev (событие
+     пропущено) или foreignWriteSeen (чужая запись замечена, но состояние не
+     сверено) → конфликт. «Последний пишет выигрывает» для данных недопустим:
+     станции из другой вкладки не должны исчезать. Разрешение — в
+     resolveTabConflict(): правки только настроек объединяются молча (одна
+     запись), расхождение данных показывает выбор пользователю.
+     ------------------------------------------------------------------------ */
+
+  /** Ревизия, которую эта вкладка считает актуальной на диске. */
+  let knownRev = null;
+
+  /** Чужая запись замечена событием storage, но состояние ещё не сверено. */
+  let foreignWriteSeen = false;
+
+  /**
+   * Снимок данных (в форме serialize) на момент последней сверки с диском:
+   * init или собственная запись. Отличает «локально менялись только
+   * настройки» (данные равны) от «локально менялись данные».
+   */
+  let lastSyncedData = null;
+
+  /** Отложенный конфликт данных: пользователь ещё не сделал выбор. */
+  let tabConflictPending = null;
+
+  /** Ревизия, по которой пользователь уже отклонил выбор (не спамим окном). */
+  let dismissedRev = null;
+
+  /**
+   * Событие `storage`: чужая запись в другой вкладке того же origin.
+   * В тестах вызывается напрямую (браузерных событий в Node нет).
+   * @param {{ key: string, newValue: string|null }} event
+   */
+  function handleStorageEvent(event) {
+    if (!event || event.key !== config.storageKey) return;
+    // Событие storage не приходит в вкладку, которая сама писала, —
+    // любая такая запись чужая.
+    foreignWriteSeen = true;
+    const rev = parseSnapshotRev(event.newValue);
+    if (rev !== null) knownRev = rev;
+  }
+
   /** @type {ReturnType<typeof createInitialState>} */
   let state = createInitialState();
 
@@ -739,8 +794,135 @@
     } else {
       hydrate({});
     }
+    // Стартовая ревизия — с диска. Снимок без rev (первый запуск или
+    // хранилище до T2): вкладка создаёт свою случайную, чтобы ревизии
+    // двух вкладок никогда не совпали «случайно».
+    knownRev = snapshotRevOf(saved);
+    if (knownRev === null) knownRev = randomRevSeed();
+    lastSyncedData = extractDataSnapshot();
+    storageEventsInit();
     initialized = true;
     return initialized;
+  }
+
+  /** Случайный старт ревизии: [1, 2^31), безопасно для JSON. */
+  function randomRevSeed() {
+    return Math.floor(Math.random() * 2147483646) + 1;
+  }
+
+  /**
+   * Читает rev сохранённого снимка. null — ключа нет, запись повреждена
+   * или rev отсутствует/мусорный (снимок до T2).
+   */
+  function snapshotRevOf(saved) {
+    if (!saved || typeof saved !== "object") return null;
+    const rev = Number(saved.rev);
+    return Number.isFinite(rev) && rev > 0 ? rev : null;
+  }
+
+  /**
+   * Разбор rev из сырой строки события `storage` (T2). null — значения нет,
+   * оно не строка или JSON битый (в том числе удаление ключа).
+   */
+  function parseSnapshotRev(rawValue) {
+    if (typeof rawValue !== "string" || !rawValue) return null;
+    try {
+      return snapshotRevOf(JSON.parse(rawValue));
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /**
+   * Подписка на событие `storage` (чужие записи других вкладок того же
+   * origin). Повторный init не плодит слушателей.
+   */
+  let storageEventsOn = false;
+  function storageEventsInit() {
+    if (storageEventsOn) return;
+    if (typeof global.addEventListener !== "function") return;
+    storageEventsOn = true;
+    global.addEventListener("storage", handleStorageEvent);
+  }
+
+  /**
+   * Сериализованные данные снимка (в форме serialize): станции, группы,
+   * избранное, фоны, недавние. Сравнение этой формы отличает «локально
+   * менялись только настройки» (данные равны) от «менялись данные».
+   */
+  function extractDataSnapshot() {
+    return {
+      stations: state.stations.map(function (station) {
+        return {
+          id: station.id,
+          name: station.name,
+          genre: station.genre,
+          emoji: station.emoji,
+          sources: station.sources.map(function (source) {
+            return { url: source.url, bitrate: source.bitrate };
+          }),
+        };
+      }),
+      groups: state.groups.map(function (group) {
+        return { id: group.id, name: group.name, stationIds: group.stationIds.slice() };
+      }),
+      favorites: Array.from(state.favorites),
+      backgrounds: state.backgrounds.map(function (background) {
+        return {
+          id: background.id,
+          name: background.name,
+          url: background.url,
+          accent: background.accent,
+          accent2: background.accent2,
+          accent3: background.accent3,
+          ink: background.ink,
+        };
+      }),
+      recent: state.recent.map(function (entry) { return { id: entry.id, at: entry.at }; }),
+    };
+  }
+
+  /**
+   * Глубокое равенство двух значений (массивы/объекты/примитивы). Порядок
+   * элементов важен: порядок списков — часть данных.
+   */
+  function deepEqual(a, b) {
+    if (a === b) return true;
+    if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) {
+      return false;
+    }
+    const aArray = Array.isArray(a);
+    const bArray = Array.isArray(b);
+    if (aArray !== bArray) return false;
+    if (aArray && bArray) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i += 1) {
+        if (!deepEqual(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    const aKeys = Object.keys(a);
+    const bKeys = Object.keys(b);
+    if (aKeys.length !== bKeys.length) return false;
+    for (let i = 0; i < aKeys.length; i += 1) {
+      const key = aKeys[i];
+      if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+      if (!deepEqual(a[key], b[key])) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Разница данных по частям (локальные против сверенных): список имён
+   * частей, которые изменились с последней сверки с диском.
+   */
+  function dataDiffKeys(local, disk) {
+    const keys = ["stations", "groups", "favorites", "backgrounds", "recent"];
+    const changed = [];
+    keys.forEach(function (key) {
+      if (!deepEqual(local[key], disk[key])) changed.push(key);
+    });
+    return changed;
   }
 
   /* ------------------------------------------------------------------------
@@ -752,6 +934,8 @@
       app: "MultiRadio",
       version: 2,
       savedAt: new Date().toISOString(),
+      // Ревизия снимка (T2): монотонно растёт с каждой записью вкладки.
+      rev: knownRev,
       stations: state.stations.map(function (station) {
         return {
           id: station.id,
@@ -822,20 +1006,325 @@
     };
   }
 
+  /**
+   * Запись снимка в хранилище с инкрементом ревизии.
+   * @param {{ checkConflict?: boolean }} options — checkConflict: сверить
+   *        rev на диске с известным этой вкладке (использует debounce save()).
+   * @returns {{ ok, persisted } | { conflict: true, diskRev, diskData }} —
+   *          при checkConflict и расхождении возвращает вердикт без записи.
+   */
+  function writeSnapshot(options) {
+    const opts = options || {};
+
+    if (opts.checkConflict) {
+      const verdict = checkForeignWrite();
+      if (verdict.conflict) return verdict;
+    }
+
+    // Ревизия растёт с каждой записью вкладки: чужая вкладка отличит
+    // свежую запись от известной ей по этому числу.
+    knownRev = nextOwnRev();
+
+    const result = storage.set(config.storageKey, serialize());
+    lastSyncedData = extractDataSnapshot();
+    foreignWriteSeen = false;
+    return { ok: Boolean(result && result.ok), persisted: Boolean(result && result.persisted) };
+  }
+
+  /** Ревизия для собственной записи: инкремент или случайный старт. */
+  function nextOwnRev() {
+    return (typeof knownRev === "number" && Number.isFinite(knownRev) && knownRev > 0)
+      ? knownRev + 1
+      : randomRevSeed();
+  }
+
+  /**
+   * Сверка с диском перед записью (T2): читает текущий rev основного ключа
+   * и сравнивает с knownRev. Конфликт — любое из условий:
+   *  • rev на диске ≠ knownRev: записывала чужая вкладка, событие storage
+   *    могло не дойти (вкладка в фоне) или запись сделана до загрузки;
+   *  • foreignWriteSeen: событие storage заметило чужую запись, но
+   *    состояние ещё не сверено с ней (событие не несёт полных данных).
+   * @returns {{ conflict: boolean, diskRev: number|null, diskData: object|null }}
+   */
+  function checkForeignWrite() {
+    const diskSnapshot = storage.peek(config.storageKey);
+    const diskRev = diskSnapshot ? snapshotRevOf(diskSnapshot) : null;
+
+    const mismatched = diskRev !== knownRev;
+    // Ничья не означает «наш»: оба слот-условия должны быть согласованы.
+    if (!mismatched && !foreignWriteSeen) {
+      return { conflict: false, diskRev: diskRev, diskData: diskSnapshot };
+    }
+
+    return {
+      conflict: true,
+      diskRev: diskRev,
+      diskData: diskSnapshot && typeof diskSnapshot === "object" ? diskSnapshot : null,
+    };
+  }
+
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = null;
-    const result = storage.set(config.storageKey, serialize());
+    const result = writeSnapshot({ checkConflict: false });
     // Совместимость: старые вызовы ждут truthy (объект {ok, persisted} — truthy).
     return { ok: Boolean(result && result.ok), persisted: Boolean(result && result.persisted) };
   }
 
+  /**
+   * Отложенная запись (debounce 300 мс) со сверкой ревизий (T2): перед
+   * записью читается rev с диска; если писал кто-то другой, запись не
+   * выполняется молча — конфликт разбирает resolveTabConflict().
+   */
   function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
       saveTimer = null;
-      storage.set(config.storageKey, serialize());
+      const result = writeSnapshot({ checkConflict: true });
+      if (result.conflict) {
+        resolveTabConflict(result);
+      }
     }, 300);
+  }
+
+  /**
+   * Разрешение конфликта двух вкладок (T2). Матрица:
+   *
+   *   локальные данные менялись? | данные на диске отличны от локальных?
+   *   нет                        | нет   → тихая объединяющая запись
+   *   нет                        | да    → чужие данные + свои настройки (merge)
+   *   да                         | нет   | редкий случай (чужая вкладка писала
+   *                                     | только настройки): своя запись
+   *   да                         | да    → выбор пользователя, состояние не
+   *                                     | меняется до выбора
+   *
+   * Никаких циклов сохранений: каждый исход — не более одной записи,
+   * «keep» (последний пишет выигрывает) допустим только по явному выбору
+   * пользователя.
+   */
+  function resolveTabConflict(verdict) {
+    const diskData = extractFromSnapshot(verdict && verdict.diskData);
+    const localData = extractDataSnapshot();
+
+    // Свежесть чужой записи: сверяем данные диска с последней сверкой
+    // (lastSyncedData), а не с текущим локальным состоянием: локальные
+    // правки настроек не должны «перетирать» чужие данные.
+    const localDataChanged = lastSyncedData === null ||
+      dataDiffKeys(localData, lastSyncedData).length > 0;
+
+    const diskEmpty = diskData === null || (!diskData.stations && !diskData.groups &&
+      !diskData.favorites && !diskData.backgrounds && !diskData.recent);
+
+    // Диска нет (удалён/битый): наша копия — единственный источник.
+    if (diskEmpty) {
+      // knownRev мог остаться от удалённого ключа — запись создаст свежую.
+      saveNow();
+      return;
+    }
+
+    // Данные на диске отличны от известных нам на момент сверки: чужая
+    // вкладка меняла коллекцию.
+    const diskChanged = dataDiffKeys(diskData, lastSyncedData).length > 0;
+
+    // Чужая вкладка писала только настройки: наши данные свежее или равны,
+    // пишем своё состояние (настройки возьмутся наши).
+    if (!diskChanged) {
+      saveNow();
+      return;
+    }
+
+    // Чужие данные новее, локально данные не менялись: аккуратно применяем
+    // чужие данные + свои настройки, одна объединяющая запись.
+    if (!localDataChanged) {
+      applyDiskData(diskData);
+      saveNow();
+      return;
+    }
+
+    // Обе стороны правили данные: не перезаписываем молча — выбор пользователя.
+    notifyTabConflict(verdict, diskData);
+  }
+
+  /**
+   * Извлечение частей данных из чужого снимка. null у части означает
+   * «в чужом снимке части нет» (v1-снимок без backgrounds/recent) —
+   * при применении она не тронется.
+   */
+  function extractFromSnapshot(snapshot) {
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return null;
+    return {
+      stations: Array.isArray(snapshot.stations) ? snapshot.stations : null,
+      groups: Array.isArray(snapshot.groups) ? snapshot.groups : null,
+      favorites: Array.isArray(snapshot.favorites) ? snapshot.favorites : null,
+      backgrounds: Array.isArray(snapshot.backgrounds) ? snapshot.backgrounds : null,
+      recent: Array.isArray(snapshot.recent) ? snapshot.recent : null,
+    };
+  }
+
+  /**
+   * Кладёт чужие данные в state, НЕ трогая настройки (громкость, тема, вид,
+   * EQ, буфер — всё вне stations/groups/favorites/backgrounds/recent).
+   * Части с null остаются прежними. События публикуются, звук не трогается.
+   */
+  function applyDiskData(diskData) {
+    const usedStationIds = new Set();
+    const legacyIdMap = new Map();
+    const stations = [];
+    (diskData.stations || []).forEach(function (raw) {
+      if (stations.length >= config.limits.stations) return;
+      const station = normalizeStation(raw, usedStationIds, legacyIdMap);
+      if (station) stations.push(station);
+    });
+
+    const stationIds = new Set(stations.map(function (s) { return s.id; }));
+    const usedGroupIds = new Set();
+    const usedGroupNames = new Set();
+    const groups = [];
+    (diskData.groups || []).forEach(function (raw) {
+      if (groups.length >= config.limits.groups) return;
+      const group = normalizeGroup(raw, stationIds, usedGroupIds, usedGroupNames, legacyIdMap);
+      if (group) groups.push(group);
+    });
+    dedupeMembership(groups);
+
+    if (diskData.stations) state.stations = stations;
+    if (diskData.groups) state.groups = groups;
+
+    if (diskData.favorites) {
+      state.favorites = new Set(
+        diskData.favorites
+          .map(function (id) { return normalizeStoredId(id, legacyIdMap); })
+          .filter(function (id) { return Boolean(id) && stationIds.has(id); })
+      );
+    }
+
+    if (diskData.recent) {
+      state.recent = normalizeRecent(diskData.recent, stationIds, legacyIdMap);
+    }
+
+    if (diskData.backgrounds) {
+      const usedBackgroundIds = new Set(getPresetBackgrounds().map(function (b) {
+        return b.id;
+      }));
+      const usedBackgroundUrls = new Set();
+      const backgrounds = [];
+      diskData.backgrounds.forEach(function (raw) {
+        if (backgrounds.length >= config.limits.backgrounds) return;
+        const background = normalizeBackground(raw, usedBackgroundIds, usedBackgroundUrls);
+        if (background) backgrounds.push(background);
+      });
+      state.backgrounds = backgrounds;
+    }
+
+    // Выбранный фон мог исчезнуть из коллекции — валидация как при hydrate.
+    if (state.ui.wallpaper) {
+      const known = state.backgrounds.some(function (background) {
+        return background.id === state.ui.wallpaper;
+      }) || getPresetBackgrounds().some(function (background) {
+        return background.id === state.ui.wallpaper;
+      });
+      if (!known) state.ui.wallpaper = "";
+    }
+
+    // Связи текущей станции могли потерять смысл (станция удалена на диске):
+    // карточка сбрасывается, звук не трогаем (как hydrate).
+    if (state.playback.stationId && !stationIds.has(state.playback.stationId)) {
+      state.playback = {
+        status: "idle", stationId: null, urlIndex: 0,
+        url: "", bitrate: null, sourceLabel: "", isPlaying: false, error: null,
+      };
+    }
+
+    emitAll();
+  }
+
+  /**
+   * Конфликт данных (обе вкладки правили коллекцию): публикация выбора.
+   * Событие `notice` с флагом tabConflict слушает ui/settings.js — оно
+   * показывает тост с кнопками «Перечитать» / «Скачать мою копию JSON»
+   * (тост с actions, как «Вернуть» при удалении). Одно уведомление на
+   * ревизию: повторные save() не спамят, пока выбор не сделан или окно
+   * не закрыто пользователем (тогда подавление до новой ревизии диска).
+   */
+  function notifyTabConflict(verdict, diskData) {
+    if (tabConflictPending) return;
+    if (verdict.diskRev !== null && verdict.diskRev === dismissedRev) return;
+
+    tabConflictPending = {
+      diskData: diskData,
+      diskRev: verdict.diskRev,
+    };
+
+    const diskStations = Array.isArray(diskData.stations) ? diskData.stations.length : 0;
+    const localStations = state.stations.length;
+
+    emit("notice", {
+      level: "warning",
+      message:
+        "В другой вкладке изменили коллекцию станций (там " + diskStations +
+        ", здесь " + localStations + "). Перечитать её или скачать мою копию JSON?",
+      tabConflict: true,
+      diskStationCount: diskStations,
+      localStationCount: localStations,
+    });
+  }
+
+  /** Отмена выбора пользователем (тост закрыт без действия): подавление спама. */
+  function dismissTabConflict() {
+    const pending = tabConflictPending;
+    tabConflictPending = null;
+    if (pending && pending.diskRev !== null && pending.diskRev !== undefined) {
+      dismissedRev = pending.diskRev;
+    }
+    return pending;
+  }
+
+  /**
+   * Выбор пользователя при конфликте вкладок (T2).
+   * @param {("reload"|"keep"|"export")} choice
+   *  • "reload" — перечитать: данные с диска кладутся в state (настройки
+   *    остаются локальными), ровно одна запись фиксирует итог;
+   *  • "keep" — записать свою копию поверх чужой: «последний пишет
+   *    выигрывает» только по явному согласию, ровно одна запись;
+   *  • "export" — экспортировать свой JSON (записи нет, данные на диске
+   *    не трогаются; после скачивания конфликт закрывается).
+   * @returns {{ok: true, choice, persisted?} | {ok: false, reason}}
+   */
+  function resolveTabConflictChoice(choice) {
+    const pending = tabConflictPending;
+    if (!pending) return { ok: false, reason: "no-conflict" };
+
+    if (choice === "reload") {
+      tabConflictPending = null;
+      dismissedRev = null;
+      applyDiskData(pending.diskData);
+      const saved = saveNow();
+      return { ok: true, choice: "reload", persisted: saved.persisted };
+    }
+
+    if (choice === "keep") {
+      tabConflictPending = null;
+      dismissedRev = null;
+      const saved = saveNow();
+      return { ok: true, choice: "keep", persisted: saved.persisted };
+    }
+
+    if (choice === "export") {
+      // Экспорт не пишет: диск остаётся с чужой записью, конфликт снят
+      // (пользователь сохранил свою копию вручную). Ревизия диска принята
+      // как известная, чтобы следующая save() не считала её чужой.
+      tabConflictPending = null;
+      dismissedRev = null;
+      knownRev = (typeof pending.diskRev === "number" && Number.isFinite(pending.diskRev))
+        ? pending.diskRev
+        : knownRev;
+      foreignWriteSeen = false;
+      lastSyncedData = extractDataSnapshot();
+      return { ok: true, choice: "export" };
+    }
+
+    return { ok: false, reason: "unknown-choice" };
   }
 
   /* ------------------------------------------------------------------------
@@ -3023,6 +3512,26 @@
     saveNow: saveNow,
     serialize: serialize,
     hydrate: hydrate,
+
+    /**
+     * T2 (конфликты двух вкладок): ручная сверка ревизий перед записью.
+     * Тесты и UI могут проверить, не писала ли другая вкладка.
+     */
+    checkForeignWrite: checkForeignWrite,
+    /**
+     * T2: выбор пользователя при конфликте данных вкладок.
+     * "reload" — перечитать данные с диска (настройки остаются локальными);
+     * "keep" — записать свою копию поверх (одна запись, по явному согласию);
+     * "export" — экспорт JSON без записи (диск не трогается).
+     */
+    resolveTabConflictChoice: resolveTabConflictChoice,
+    /** T2: отложенный конфликт вкладок (null — конфликта нет). */
+    getTabConflict: function () { return tabConflictPending; },
+    /**
+     * T2: пользователь закрыл уведомление о конфликте без выбора —
+     * подавление повторных уведомлений до новой ревизии на диске.
+     */
+    dismissTabConflict: dismissTabConflict,
 
     findStation: findStation,
     getStationIndex: getStationIndex,
