@@ -4,7 +4,10 @@
  * Записываем звук после анализатора (с эквалайзером), поэтому файл совпадает
  * с тем, что слышно. Это личная копия эфира: она уходит в локальный архив
  * (`MR.recordings`), никуда не загружается и не скачивается автоматически —
- * скачать файл можно вручную во вкладке «Записи».
+ * скачать файл можно вручную во вкладке «Записи». Если архив недоступен
+ * (`save` вернул `persistent: false`, например на `file://`), запись живёт
+ * только в памяти: рекордер сразу предупреждает тостом «до перезагрузки»
+ * и предлагает скачать файл кнопкой «Скачать».
  */
 (function (global) {
   "use strict";
@@ -61,6 +64,33 @@
     store.emit("record");
   }
 
+  /**
+   * Скачивает blob стандартным механизмом проекта (как ui/timemachine.js
+   * и ui/stats.js): временная ссылка `<a download>` + object URL с отложенным
+   * отзывом. Имя файла — `MR.recordings.fileName`.
+   */
+  function downloadBlob(blob, filename) {
+    if (typeof global.document === "undefined" || !global.document.body) return;
+    if (typeof global.URL === "undefined" || typeof global.URL.createObjectURL !== "function") return;
+
+    let url = "";
+    try {
+      url = global.URL.createObjectURL(blob);
+    } catch (error) {
+      return;
+    }
+
+    const link = global.document.createElement("a");
+    link.href = url;
+    link.download = filename || "";
+    global.document.body.appendChild(link);
+    link.click();
+    global.document.body.removeChild(link);
+    setTimeout(function () {
+      try { global.URL.revokeObjectURL(url); } catch (e) { /* уже отозван */ }
+    }, 1000);
+  }
+
   function finish() {
     const type = mimeType || "audio/webm";
     const blob = new Blob(chunks, { type: type });
@@ -92,6 +122,27 @@
 
     MR.recordings.save(entry).then(function (result) {
       if (result && result.ok) {
+        if (result.persistent === false) {
+          // Архив недоступен (например, file:// без IndexedDB): запись живёт
+          // только до перезагрузки. Честно предупреждаем и предлагаем скачать
+          // файл прямо из плеера. Тост с кнопкой действия возможен только
+          // через прямой вызов MR.toast: шина "notice" не передаёт action.
+          const message = "Запись сохранена до перезагрузки";
+          if (MR.toast && typeof MR.toast.warning === "function") {
+            MR.toast.warning(message, {
+              timeout: 8000,
+              action: {
+                label: "Скачать",
+                onClick: function () { downloadBlob(blob, MR.recordings.fileName(entry)); },
+              },
+            });
+          } else {
+            store.emit("notice", { level: "warning", message: message });
+          }
+          store.emit("record:saved", result.entry || entry);
+          return;
+        }
+
         store.emit("notice", {
           level: "success",
           message: "Запись сохранена в архив",

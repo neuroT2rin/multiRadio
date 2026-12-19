@@ -299,7 +299,8 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         undo.test.js · timemachine.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
-        recordings-idb.test.js · station-form.test.js
+        recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
+        ui-drawer-css.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js
@@ -351,10 +352,10 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников; `probeStation` перебирает все источники, `probeSource` проверяет один URL, общая проба URL не зависит от сигнала одного вызывающего, `dispose` разрешает очередь | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probeStation(record, {signal, refresh})`, `probeSource(url, {signal, refresh})`, `probe` |
-| `js/services/playlist.js` | Разбор и экспорт M3U/M3U8/PLS/XSPF; XSPF хранит источники, битрейты, группу и ★ в `mr`-расширении; добавление через `store.addStation`; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url,...}], skipped} \| {ok:false, error}` (XSPF-запись несёт `sources`, `group`, `favorite`), `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `toXspf(stations) → string`, `fallbackName(url)` |
+| `js/services/playlist.js` | Разбор и экспорт M3U/M3U8/PLS/XSPF; манифесты HLS распознаются по тегам `#EXT-X-…` (не по расширению) и отклоняются с понятной ошибкой; XSPF хранит источники, битрейты, группу и ★ в `mr`-расширении; добавление через `store.addStation`; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url,...}], skipped} \| {ok:false, error}` (XSPF-запись несёт `sources`, `group`, `favorite`), `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `toXspf(stations) → string`, `fallbackName(url)` |
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) — только при `status === "playing"`; `buffering` время не наращивает; `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations`, подписки снимаются в `dispose()`; экспорт вне `store.exportData` | `init`, `getSummary`, `toJson(now?)`/`exportJson(now?) → string`, `toCsv()`/`exportCsv() → string`, `reset`, `saveNow`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB (база v2: `recordings` — метаданные, `blobs` — фрагменты; миграция v1→v2, `list()` без blob) с fallback в память; при `QuotaExceededError` удаляет старейшие (кроме сохраняемой), повторяет и возвращает `removed`; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `getUsage() → {supported, usedBytes, quotaBytes}`, `fileName` |
-| `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей; повторный `stop()` при уже неактивном рекордере безопасен и не сбрасывает чанки; `dispose()` снимает обработчики до остановки и не сохраняет запись | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
+| `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей; повторный `stop()` при уже неактивном рекордере безопасен и не сбрасывает чанки; `dispose()` снимает обработчики до остановки и не сохраняет запись; при `persistent:false` тост «Запись сохранена до перезагрузки» с действием «Скачать» (`downloadBlob`: `<a download>` + object URL) | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext; неудачный `createPCMTap` повторяется одним отложенным таймером (снимается при выключении буфера и в `dispose`) | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
 | `js/services/share.js` | Ссылки `#share=`/`?share=` для станции/группы/фона, прямая ссылка `#bg=`; encode/decode, приём, тост о битой ссылке, добавление; окно share обслуживает он же; merge-импорт: совпавшая станция (имя без учёта регистра или общий URL) получает «Добавить источники» (`mergeStationSources` — полный `sources` через `store.updateStation`, сохраняя группу и ★; для группы слияние делает `applyGroup`, `findMergeSources` подбирает кандидата, `skipMerge` его отключает); QR-код ссылки на canvas; `clearLocation()` чистит только `share`/`bg`/`bgname`, сохраняя остальной query/hash | `init`, `processLocation`, `apply`, `mergeStationSources`, `findMergeSources`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
 | `js/services/qr.js` | Собственный QR Code Model 2 без зависимостей: byte mode, версии 1–10, уровень L, фиксированная маска 2; GF(256) (полином 0x11D), собственный Рид–Соломон, BCH-строки формата (0x537/0x5412) и версии (0x1F25), спиральное размещение; лимит 271 байт (версия 10), счётчик символов 8 бит до версии 9 | `MR.qr.encode(text) → {ok, size, modules} \| {ok:false, error}`, `MAX_VERSION` |
@@ -1364,7 +1365,9 @@ VPN точно определить нельзя — не обещать это�
   двойное срабатывание. Парсер плейлиста (`services/playlist.js`) не трогает
   DOM, принимает только `http(s)`, пропускает дубли URL (в файле и в
   коллекции), делает имена уникальными и ограничен
-  `config.limits.stations` и размером текста 2 МБ; не используй `eval` и не
+  `config.limits.stations` и размером текста 2 МБ; манифест HLS (`#EXT-X-…`
+  в m3u-формате) отклоняется с объяснением — варианты качества и сегменты
+  не становятся станциями; не используй `eval` и не
   открывай плейлист как настройки. Экспорт M3U (`toM3u`) пишет одну запись на
   станцию — только лучший источник; не дублируй резервы, иначе обратный импорт
   превратит их в отдельные станции. Экспорт M3U и XSPF берёт станции из
@@ -1438,7 +1441,9 @@ VPN точно определить нельзя — не обещать это�
   blob — UI берёт его через `get(id)` лениво (▶/⤓/переименование). При
   `QuotaExceededError` `save` удаляет старейшие (кроме сохраняемой) и повторяет,
   возвращая `removed: [id]`; UI убирает их карточки. На `file://` IDB может быть
-  недоступен — обязателен memory-fallback с `isPersistent()=false`. Auto-download
+  недоступен — обязателен memory-fallback с `isPersistent()=false`; рекордер
+  при `persistent:false` показывает warning-тост с «Скачать» прямым вызовом
+  `MR.toast` (шина `notice` не передаёт action). Auto-download
   при остановке записи больше нет; blob URL освобождай при удалении/перерисовке.
 - Проверка URL в форме станции (`station-form.js`): только `probeSource` для
   своей строки; `AbortController` отменяет при повторном клике/смене URL/удалении
@@ -1734,7 +1739,7 @@ node tests/palette.test.js       # 7 passed — палитра, фильтр, MR
 node tests/recordings.test.js   # 10/10
 node tests/recordings-idb.test.js # 6/6 — схема v2, миграция, квота, getUsage
 node tests/station-form.test.js  # 6 passed — кнопка «Проверить», статус, perfMode, отмена
-node tests/recorder.test.js     # 2 passed — двойной stop и dispose
+node tests/recorder.test.js     # 4 passed — двойной stop и dispose, сценарий D9 (persistent:false → warning + «Скачать», persistent:true → прежний текст)
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 11 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается
@@ -1745,7 +1750,7 @@ node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
 node tests/audio.test.js                # 14 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут
 node tests/sleep-timer.test.js          # 8 passed — плюс истечение таймера в connecting/error отменяет запуск без тоста
-node tests/playlist.test.js             # 14 passed — M3U/PLS/XSPF, импорт/экспорт и round-trip
+node tests/playlist.test.js             # 19 passed — M3U/PLS/XSPF, импорт/экспорт и round-trip; HLS master/media отклоняются по тегам, обычный M3U8 с .m3u8-ссылкой импортируется
 node tests/undo.test.js                 # 4 passed
 node tests/backup.test.js               # 10 passed — копия перед сбросом/заменой/стандартными,
                                         #   гейт «копия записана на диск» (unpersisted → отмена),
@@ -1755,6 +1760,8 @@ node tests/import-preview.test.js       # 7 passed — предпросмотр 
 node tests/eq-presets.test.js           # 4 passed
 node tests/storage.test.js              # 5 passed — квота/память, ok/persisted записи,
                                         #   status() и takeMemoryNotice()
+node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
+node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -1968,12 +1975,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   перед `setHealth`, `setHealthBatch` и `markVerified` сверять подпись источников
   с текущей. В `tests/autocheck.test.js` заменить URL во время пробы: старый
   ответ не меняет «Только рабочие», новый URL проверяется, прогресс завершается.
-- [ ] **A6. Отличать HLS от списка радиостанций.** `services/playlist.js`:
-  распознавать манифесты по тегам HLS, а не расширению. В `tests/playlist.test.js`
-  проверить master и media с абсолютными URL: варианты качества и сегменты
-  не становятся станциями, пользователь видит причину. Обычный M3U8 со ссылкой
-  на `.m3u8` как на один поток по-прежнему импортируется.
-
 ### Средний приоритет
 
 - [ ] **Авто-тема по `prefers-color-scheme`** — режим `auto` в `ui.theme` (или
@@ -2076,11 +2077,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 #### P0 — не потерять запись или связи станции
 
-- [ ] **D9. Предупреждать о временной записи сразу.** `services/recorder.js::finish`:
-  `recordings.save()` может вернуть `ok: true, persistent: false`. Подсказка
-  есть в архиве, но пользователь может оставаться в плеере. Вместо «Запись
-  сохранена в архив» показать «До перезагрузки» и действие «Скачать». Тест:
-  без IndexedDB записать эфир и скачать его из плеера; в архиве одна карточка.
 - [ ] **D10. Защитить незавершённую запись при уходе.** `main.js`,
   `services/recorder.js`: сейчас `cleanup` вызывает `dispose`, который снимает
   обработчики до последнего `dataavailable`. Пока идёт запись или сохранение,
@@ -2121,17 +2117,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   обновляется. Не запускать второй `boot` поверх сохранившихся обработчиков.
 
 #### P2 — управление с клавиатуры
-
-- [ ] **T7. Не переключать эфир модифицированным пробелом.** `ui/player.js`:
-  согласовать обработку Space с `ui/shortcuts.js`. При фокусе на странице
-  Ctrl/Alt/Meta+Space, ввод через IME и уже обработанное событие не вызывают
-  `audio.toggle()` и не блокируют системное действие. Обычный пробел работает
-  один раз, а на кнопке активирует только эту кнопку.
-- [ ] **T8. Не отдавать фокус скрытому диалогу.** `ui/modal.js::open`:
-  перед отложенным `initial.focus()` убедиться, что это всё ещё то же открытие
-  верхнего окна. Открыть A и B до следующего кадра, закрыть B до кадра →
-  фокус в A. Повторить с закрытием и повторным открытием A с другим начальным
-  полем; проверить Tab, Shift+Tab и возврат фокуса после Esc.
 
 ### P2 — нововведения: слушать сразу, настраивать по запросу
 
