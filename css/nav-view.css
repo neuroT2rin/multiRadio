@@ -174,6 +174,50 @@ html[data-theme="light"] .nav-menu--view {
   border-color: var(--accent);
 }
 
+/* --- Плавающий мини-плеер (U4): toggle в одном стиле с фоном ------------ */
+
+.nav-menu--view .view-pip-toggle {
+  margin-top: 2px;
+  padding: 10px 12px;
+  background: var(--view-tile-bg);
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+}
+
+.nav-menu--view .view-pip-toggle:hover {
+  background: var(--view-tile-hover);
+  border-color: var(--border-strong);
+}
+
+.nav-menu--view .view-pip-toggle[aria-checked="true"] {
+  background: var(--view-active-bg);
+  border-color: var(--view-accent-line);
+}
+
+.nav-menu--view .view-pip-toggle[aria-checked="true"]:hover {
+  background: var(--view-active-hover);
+}
+
+.nav-menu--view .view-pip-toggle__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: transparent;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.nav-menu--view .view-pip-toggle[aria-checked="true"] .view-pip-toggle__check {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 /* --- Индикаторы: в плитке/сегментах «галочка» из layout.css не нужна ------ */
 
 .nav-menu--view .nav-item[aria-checked]::after {

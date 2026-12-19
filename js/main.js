@@ -140,6 +140,7 @@
     MR.voiceSearch.dispose();
     if (MR.wallpaper) MR.wallpaper.dispose();
     if (MR.themeUI) MR.themeUI.dispose();
+    if (MR.pip) MR.pip.dispose();
     MR.visualizer.dispose();
     MR.infoUI.dispose();
   }
@@ -209,6 +210,7 @@
     MR.wallpaper.init();
     MR.visualizer.init();
     MR.performance.init();
+    MR.pip.init();
     MR.commandPalette.init();
     MR.shortcuts.init();
 

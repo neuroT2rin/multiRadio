@@ -246,6 +246,7 @@ const commandHandlers = new Map();
   ["wallpaper"],
   ["visualizer"],
   ["performance"],
+  ["pip"],
   ["commandPalette"],
   ["shortcuts"],
   ["share", { processLocation: function () {} }],
@@ -256,7 +257,7 @@ const commandHandlers = new Map();
 const CLEANUP_DISPOSE_STUBS = [
   "mediaSession", "nowPlaying", "commandPalette", "shortcuts", "audio", "health", "network",
   "stationSearch", "stats", "recordingsUI", "timemachine", "sleepTimer",
-  "voiceSearch", "wallpaper", "visualizer", "infoUI",
+  "voiceSearch", "wallpaper", "pip", "visualizer", "infoUI",
 ];
 
 /* Архив записей: управляемый промис save — разрешаем из тестов. */

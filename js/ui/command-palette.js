@@ -191,6 +191,23 @@
     },
   ];
 
+  /**
+   * Команды, зависящие от возможностей браузера. Пункт «Плавающий
+   * мини-плеер» показывается только при поддержке Document PiP API;
+   * иначе его скрывают и в меню «Вид», и в палитре (не показываем
+   * нерабочий пункт).
+   */
+  const OPTIONAL_COMMANDS = [
+    {
+      id: "ui:pip",
+      title: "Плавающий мини-плеер",
+      hint: "Пульт поверх других окон (Document PiP)",
+      icon: "🪟",
+      kind: "Сервис",
+      keywords: "плавающее окно pip picture-in-picture мини-плеер пульт поверх",
+    },
+  ];
+
   let modal = null;
   let input = null;
   let list = null;
@@ -223,7 +240,10 @@
   }
 
   function commandItems() {
-    return COMMANDS.map(function (command) {
+    const pipSupported = MR.pip && MR.pip.supported;
+    const optional = pipSupported ? OPTIONAL_COMMANDS : [];
+
+    return COMMANDS.concat(optional).map(function (command) {
       return {
         id: command.id,
         title: command.title,

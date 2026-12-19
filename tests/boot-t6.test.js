@@ -145,8 +145,8 @@ function stubModule(name) {
   "timemachine", "timemachineUI", "stationsUI", "groupsUI", "eqUI",
   "stationForm", "stationSearch", "stationRepair", "settingsUI", "infoUI",
   "statsUI", "sleepTimer", "voiceSearch", "themeUI", "panelsUI",
-  "wallpaper", "visualizer", "performance", "commandPalette", "shortcuts",
-  "share", "health", "recorder",
+  "wallpaper", "visualizer", "performance", "pip", "commandPalette",
+  "shortcuts", "share", "health", "recorder",
 ].forEach(stubModule);
 
 /* Модули, которые boot инициализирует (все, кроме recorder без init). */
@@ -156,7 +156,7 @@ const CLEANUP_DISPOSES = [
   "mediaSession", "nowPlaying", "commandPalette", "shortcuts", "audio", "health", "network",
   "stationSearch", "stats", "recorder", "recorderUI", "recordingsUI",
   "timemachine", "sleepTimer", "voiceSearch", "wallpaper", "themeUI",
-  "visualizer", "infoUI",
+  "pip", "visualizer", "infoUI",
 ];
 
 /* Ожидание: карта имя → число; отсутствующее имя означает 0. */
