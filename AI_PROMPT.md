@@ -360,7 +360,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor` |
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
-| `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
+| `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс; автопроверка — единый планировщик H1 с двумя очередями задач (первичная всех непроверенных + повторная видимых по `recheckIntervalMs`), одна фоновая проба за раз с паузой, чередование, паузы при hidden/офлайне/connecting/buffering, A5-сверка подписи перед записью; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning`, `setObservableStations(ids)`, `noteStationVisible(id)`, `noteStationHidden(id)`, `schedulerStats()` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников; `probeStation` перебирает все источники, `probeSource` проверяет один URL, общая проба URL не зависит от сигнала одного вызывающего, `dispose` разрешает очередь | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probeStation(record, {signal, refresh})`, `probeSource(url, {signal, refresh})`, `probe` |
 | `js/services/playlist.js` | Разбор и экспорт M3U/M3U8/PLS/XSPF; манифесты HLS распознаются по тегам `#EXT-X-…` (не по расширению) и отклоняются с понятной ошибкой; XSPF хранит источники, битрейты, группу и ★ в `mr`-расширении; добавление через `store.addStation`; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url,...}], skipped} \| {ok:false, error}` (XSPF-запись несёт `sources`, `group`, `favorite`), `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `toXspf(stations) → string`, `fallbackName(url)` |
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) — только при `status === "playing"`; `buffering` время не наращивает; `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations` (срез счётчика удалённой станции живёт в `stashes` до возврата: `restoreDeleted`/`canRestoreDeleted`/`forgetDeleted`, сброс стирает срезы — D8); дневные итоги `days` (локальная дата YYYY-MM-DD → секунды, деление отрезка через полночь), экспорт `days` в JSON, `toDailyCsv()` («дата,секунды»), `importFromData(data)` — замена без сложения с предпросмотром `describeImportData` (старый экспорт без `days` принимается, неверная дата/неизвестная станция не роняют, perfMode-гейт); подписки снимаются в `dispose()`; экспорт вне `store.exportData` | `init`, `getSummary`, `toJson(now?)`/`exportJson(now?) → string`, `toCsv()`/`exportCsv() → string`, `toDailyCsv()`, `describeImportData(data)`, `importFromData(data)`, `restoreDeleted(id)`, `canRestoreDeleted(id)`, `forgetDeleted(id)`, `reset`, `saveNow`, `dispose` |
@@ -376,7 +376,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки, `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space` | `init`, `render` |
-| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры у назначенных, `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts | `init`, `render`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
+| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры у назначенных, `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`) | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
@@ -392,7 +392,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
-| `js/ui/stats.js` | Панель статистики (модалка «Статистика»), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*` | `init`, `render`, `open`, `exportJson`, `exportCsv` |
+| `js/ui/stats.js` | Панель статистики (модалка «Статистика»), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*`; календарная тепловая карта прослушивания (S2): столбец-неделя с понедельника, подписи месяцев, уровни 0/до 15 мин/15–59 мин/1–3 ч/от 3 ч, дни «до начала учёта» и будущее — off-клетки, детали дня по клику/Enter (итог `days`, станции по `lastAt`, жанры станций дня), роуминг стрелками при единственной точке Tab, пересборка по подписи `days` только при открытой панели | `init`, `render`, `open`, `exportJson`, `exportCsv`, `buildHeatmapModel(days, todayMs)`, `heatLevelOf`, `renderHeatmap(force?)`, `selectHeatmapDay(dateKey)` |
 | `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
 | `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка `#rec-sort` по дате/размеру, счётчик «Найдено: N … · X МБ» в `#rec-found`; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено») | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound` |
@@ -797,7 +797,11 @@ document.querySelector("#stations-list").appendChild(row);
           search-genre, search-language, search-count, search-status,
           search-recheck, search-clear, search-error, search-results, search-empty
 Статистика: modal-stats, stats-modal-title, stats-total, stats-export-json,
-          stats-export-csv, stats-stations, stats-genres, stats-empty
+          stats-export-csv, stats-stations, stats-genres, stats-empty,
+          stats-heatmap, stats-heatmap-title, stats-heatmap-today,
+          stats-heatmap-scroll (tabindex="0", role="group"), stats-heatmap-months,
+          stats-heatmap-weeks, stats-heatmap-weekdays, stats-heatmap-empty,
+          stats-heatmap-legend, stats-heatmap-detail (aria-live="polite")
 Настройки: modal-settings, setting-bg, setting-mode, setting-panel-opacity,
           setting-perf-mode, setting-compat,
           setting-buffer, setting-buffer-minutes, setting-auto-health, import-file,
@@ -848,7 +852,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Формы | `.form`, `.form-grid`, `.field`, `.field--span2`, `.field__error`, `.input`, `.checklist`, `.check-item` |
 | Источники | `.sources-list`, `.source-row`, `.source-row__url/__rate/__bitrate/__check/__remove/__error/__probe`, `#st-add-source`, `.info-sources`, `.info-sources__title/__list`, `.info-source`, `.is-best`, `.is-current` |
 | Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-recheck[.is-busy]` (`.search-recheck__icon/__label`), `.search-error`, `.search-results`, `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__preview/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
-| Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty` |
+| Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty`, `.stats-heatmap`, `.stats-heat__*` (head, wrap, weekdays, scroller, months, month, weeks, week, cell, legend, detail), `.stats-heat__cell--l0..l4` (уровни через `var(--accent-3)` и прозрачность), `.stats-heat__cell--off` (до учёта/будущее), `.is-today`, `.is-selected` |
 | Записи | `.recordings-*` (карточка, плеер, range, действия), `.recordings-toolbar` (панель поиска F12: `.rec-search`, `.rec-sort`, `#rec-found`), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …») |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`, `.share-qr-canvas` — QR на белом фоне, `hidden` вне показа) |
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
@@ -1138,12 +1142,26 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
   «только резерв» — когда лучший недоступен, но другой источник жив;
 - адрес, который сейчас звучит, не проверяется повторно (`reason: "now-playing"`):
   второй запрос к тому же потоку может оборвать вещание;
-- **таймера нет.** Автопроверка событийная и проверяет только станции без
-  актуальной метки (`multiradio:autocheck:v1`):
-  • старт приложения (через 250 мс) — все непроверенные;
-  • событие `stations` — новые и изменённые станции (debounce 500 мс);
-  • возврат сети (`network.status === "online"` / `window.online`) и
-    возврат на вкладку — непроверенные.
+- **таймера полного обхода нет.** Автопроверка — один планировщик (H1) с двумя
+  источниками задач в общей очереди ограниченной нагрузки:
+  1. Первичная проверка всех станций без отметки (`multiradio:autocheck:v1`)
+     для текущего набора URL — включая скрытые фильтром и вне экрана;
+     изменение URL (подпись `url|bitrate`) требует новой проверки. Триггеры
+     прежние событийные: старт приложения (250 мс), `stations` (debounce
+     500 мс), возврат сети/вкладки — непроверенные.
+  2. Повторная — только по истечении `config.health.recheckIntervalMs`
+     (30 мин) и только для реально видимых строк/плиток активной панели
+     (`IntersectionObserver` в `ui/stations.js`: `noteStationVisible`/
+     `noteStationHidden`/`setObservableStations`; прокрутка снимает повторы
+     ушедших строк, возврат на экран не обнуляет срок и не копит повторы).
+  Планировщик стартует одну фоновую пробу URL за раз с паузой
+  `backgroundPauseMs` (350 мс), чередует первичные и повторные задачи,
+  дедуплицирует совпадающие и звучащий URL, перед стартом сверяет подпись.
+  Ручная проверка приоритетнее фоновой. При `perfMode` или отключённой
+  автопроверке — таймеры и наблюдение сняты, фоновые пробы отменены без
+  ложных ошибок; при `document.hidden`/офлайне/`connecting`/`buffering`
+  новые фоновые запросы приостановлены, после паузы очередь пересчитывается
+  без всплеска. Полный обход по таймеру не запускается.
   Фоновые триггеры уважают `state.ui.autoHealthCheck !== false`, а проверка
   только что добавленной/изменённой станции выполняется всегда. Пока прогон
   идёт, новые запросы ставятся в очередь (один отложенный прогон);
@@ -1801,9 +1819,10 @@ node tests/run-all.js
 **Логика (обязательно при изменении store/config/сервисов):**
 ```bash
 node tests/store.test.js        # 53 passed
-node tests/autocheck.test.js    # 22 passed — плюс A5: старый ответ при замене URL во время пробы не пишется, новый URL проверяется отложенным прогоном
+node tests/autocheck.test.js    # 26 passed — A5 + H1: планировщик с управляемыми часами (200 станций, видимые 8, скрытые проверяются, повтор только видимых)
 node tests/search.test.js       # 23 passed
-node tests/probe.test.js        # 10 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode)
+node tests/probe.test.js        # 11 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode), изоляция проб health и поиска
+node tests/health-queue.test.js # 11 passed — H1: планировщик (одна проба за раз с паузой, чередование, звучащий URL, perfMode/тумблер, паузы без всплеска, приоритет manual, A5, dispose)
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 8 passed
@@ -1829,6 +1848,7 @@ node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 14 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается; срезы удалённой станции (D8)
 node tests/stats-undo.test.js           # 4 passed — отмена удаления возвращает счётчик станции без удвоения, сброс стирает срез (D8)
 node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)
+node tests/stats-heatmap.test.js        # 18 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, стрелки, светлая пара
 node tests/timemachine.test.js          # 15/15 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
 node tests/network.test.js              # 3 passed — гонка check/online и perf-гейт
 node tests/media-session.test.js        # 7 passed
@@ -2017,33 +2037,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   В `tests/recordings-idb.test.js` смоделировать постоянный `QuotaExceededError`:
   при отмене все прежние записи читаются, новый фрагмент доступен для скачивания.
 
-### P1 — автопроверка без повторного обхода коллекции
-
-- [ ] **H1. Проверять все непроверенные станции, повторно — только на экране.**
-  `services/health.js`, `ui/stations.js`, `config/app.js`. При включённой
-  автопроверке два источника задач в одной очереди с ограниченной нагрузкой:
-  1. Первичная проверка всех станций без отметки для текущего набора URL,
-     включая скрытые фильтром и вне экрана. Изменение URL требует новой проверки.
-  2. Повторная — только по истечении интервала с последней проверки станции
-     и только для реально видимых строк/плиток активной панели. Не путать
-     `getPanelStations()` с областью просмотра. Использовать `IntersectionObserver`;
-     при прокрутке снимать ожидающие повторы ушедших с экрана строк. Интервал
-     вынести в конфиг; возврат на экран не обнуляет срок и не копит повторы.
-  3. Один планировщик, не таймер на строку. Начать с одной фоновой пробы URL
-     за раз с паузой между стартами. Чередовать первичные и повторные задачи,
-     не дублировать совпадающие и звучащий URL, перед стартом сверять актуальность,
-     учитывать A5. Обновлять статусы пакетно, не перестраивать список на каждый URL.
-     Ручная проверка приоритетнее фоновой. Не запускать полный обход по таймеру.
-  4. При `perfMode` или отключении автопроверки снять таймер и наблюдение,
-     отменить фоновые пробы без ложных ошибок. При скрытой вкладке, офлайне,
-     подключении или буферизации эфира приостановить новые фоновые запросы.
-     После паузы пересчитать очередь без всплеска запросов.
-  5. Приёмка: `tests/autocheck.test.js` с управляемыми часами и CDP. Из 200
-     станций видны 8, две непроверенные за экраном — проверить обе. Когда срок
-     истёк у всех, повторно проверять только эти 8. Прокрутить до старта пробы,
-     сменить панель, включить `perfMode` — ни одной лишней фоновой пробы.
-     Проверить предел одновременных запросов и отсутствие второго потока эфира.
-
 ### P1 — воспроизведение, поиск и импорт
 
 - [ ] **A1. Один слышимый источник.** `services/audio.js`, `ui/station-search.js`,
@@ -2203,15 +2196,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 #### Статистика — когда, сколько и что я слушал
 
-- [ ] **S2. Календарная тепловая карта прослушивания.** `ui/stats.js`, `#modal-stats`:
-  для детализации дня использовать местную дату и итоги по станциям и жанрам;
-  не распределять старые общие счётчики задним числом. Столбец — неделя,
-  строка — день с понедельника, подписи месяцев. Легенда: 0,
-  до 15 мин, 15–59 мин, 1–3 ч, от 3 ч. Отличить дни до начала учёта и будущее
-  от нулевых. На телефоне открыть последние недели с прокруткой назад. По касанию,
-  клику или Enter показать дату, длительность, станции и жанры дня. Стрелки для
-  навигации, одна точка Tab, текстовые значения без зависимости от цвета и hover.
-  Проверить 29 февраля, границу года, пустой календарь и обе темы.
 - [ ] **S3. Сводка за период с переходом к прослушиванию.** `services/stats.js`,
   `ui/stats.js`: 7/30 дней или всё время. Для 7/30 — общее время, активные дни,
   среднее за активный день, сравнение с предыдущим равным периодом и доли жанров.

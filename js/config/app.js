@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "2.48.0",
+    version: "2.46.0",
     storageKey: "multiradio:state:v2",
     /** Слот резервной копии перед «Заменить», «Сбросить всё» и возвратом станций. */
     backupKey: "multiradio:backup:v1",
@@ -40,6 +40,12 @@
       autocheckDebounceMs: 500,
       /** Максимум отметок автопроверки в хранилище (старые вытесняются). */
       autocheckLimit: 200,
+      /** Интервал повторной проверки видимой станции (мс с последней проверки). */
+      recheckIntervalMs: 1800000,
+      /** Пауза между стартами фоновых проб планировщика (мс). */
+      backgroundPauseMs: 350,
+      /** Сколько фоновых проб URL может идти одновременно (по одной на старте). */
+      backgroundConcurrency: 1,
     },
 
     audio: {

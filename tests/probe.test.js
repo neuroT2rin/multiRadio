@@ -292,6 +292,46 @@ function recordWith(sources) {
     assert.strictEqual(FakeAudio.instances.length, 1, "дублирующая проба не создана");
   });
 
+  await test("фоновая проверка MR.health не вмешивается в пробы поиска (изолированные подсистемы)", async () => {
+    // Планировщик автопроверки (H1) держит свою очередь и дедупликацию:
+    // его проба не попадает в кеш проб поиска и наоборот.
+    require(path.join(root, "js/services/health.js"));
+    const url = "https://example.com/health-vs-search.mp3";
+    const added = store.addStation({
+      name: "Изолированная",
+      genre: "test",
+      emoji: "🧪",
+      sources: [{ url: url, bitrate: 128 }],
+    });
+    assert.strictEqual(added.ok, true);
+
+    FakeAudio.instances = [];
+    const healthStarted = MR.health.enqueuePrimary([added.station.id], "test");
+    assert.strictEqual(healthStarted, 1, "планировщик поставил URL в очередь");
+    await sleep(5);
+    assert.strictEqual(FakeAudio.instances.length, 1, "фоновая проба health стартовала");
+
+    // Тот же URL через панель поиска — отдельная проба со своим кешем.
+    const searchPromise = MR.radioSearch.probeSource(url);
+    await sleep(5);
+    assert.strictEqual(FakeAudio.instances.length, 2,
+      "проба поиска не делится с фоновой очередью health");
+
+    // Обе завершаются независимо: health пишет store.state.health,
+    // поиск возвращает своё состояние.
+    const healthAudio = FakeAudio.instances.find((item) => item !== undefined);
+    healthAudio.emit("error");
+    await sleep(5);
+    assert.strictEqual(store.state.health[added.station.id].sources[0].ok, false,
+      "health записал свой результат");
+    FakeAudio.instances[1].emit("loadedmetadata");
+    const searchResult = await searchPromise;
+    assert.strictEqual(searchResult.state, "online", JSON.stringify(searchResult));
+
+    MR.health.dispose();
+    store.removeStation(added.station.id);
+  });
+
   /* ------------------------------------------------------------------
      UI-уровень: кнопка «↻ Проверить видимые» (минимальный DOM)
      ------------------------------------------------------------------ */

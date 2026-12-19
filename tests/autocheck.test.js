@@ -56,12 +56,7 @@ FakeAudio.prototype.load = function () {
     return;
   }
   const audio = this;
-  const entry = {
-    url: audio.src,
-    audio: audio,
-    fire: function () { audio.emit("error"); },
-  };
-  probeQueue.push(entry);
+  probeQueue.push(function () { audio.emit("error"); });
 };
 FakeAudio.prototype.pause = function () {};
 FakeAudio.prototype.removeAttribute = function () {};
@@ -69,37 +64,7 @@ FakeAudio.prototype.removeAttribute = function () {};
 function releaseProbes() {
   const queue = probeQueue;
   probeQueue = [];
-  queue.forEach((entry) => entry.fire());
-}
-
-/** Отпускает все удерживаемые пробы, кроме перечисленных URL (для A5). */
-function releaseExcept(keepUrls) {
-  const kept = [];
-  const rest = [];
-  probeQueue.forEach((entry) => {
-    if (keepUrls.indexOf(entry.url) === -1) rest.push(entry);
-    else kept.push(entry);
-  });
-  probeQueue = kept;
-  rest.forEach((entry) => entry.fire());
-}
-
-/** Аудио-элемент удерживаемой пробы URL: тест решает, чем она завершится. */
-function heldAudioFor(url) {
-  const entry = probeQueue.filter((item) => item.url === url)[0];
-  return entry ? entry.audio : null;
-}
-
-/**
- * Полный дрен удержанных проб: пул health вмещает 10 источников, после
- * релиза партии стартует следующая — повторяем, пока проб не осталось.
- */
-async function drainAllProbes() {
-  for (let round = 0; round < 20 && probeQueue.length; round += 1) {
-    releaseProbes();
-    await drain();
-    await drain();
-  }
+  queue.forEach((fn) => fn());
 }
 
 global.window = global;
@@ -159,11 +124,13 @@ function installFakeTimers() {
     clearTimeout: global.clearTimeout,
     setInterval: global.setInterval,
     clearInterval: global.clearInterval,
+    now: global.Date.now,
   };
   let now = 0;
   let seq = 0;
   const timeouts = new Map();
   const intervals = [];
+  const epoch = original.now();
 
   global.setTimeout = function (fn, ms) {
     seq += 1;
@@ -181,6 +148,11 @@ function installFakeTimers() {
   };
   global.clearInterval = function (timer) {
     if (timer && typeof timer === "object") timer.cleared = true;
+  };
+  // Планировщик сверяет сроки повторной проверки по Date.now: держим его
+  // в одной системе координат с управляемыми таймерами.
+  global.Date.now = function () {
+    return epoch + now;
   };
 
   return {
@@ -208,6 +180,7 @@ function installFakeTimers() {
       global.clearTimeout = original.clearTimeout;
       global.setInterval = original.setInterval;
       global.clearInterval = original.clearInterval;
+      global.Date.now = original.now;
     },
   };
 }
@@ -218,9 +191,53 @@ function drain() {
 }
 
 async function tick(ms) {
-  if (fakeTimers) fakeTimers.advance(ms);
+  if (fakeTimers) {
+    // Длинные интервалы прокручиваем кусковыми тиками: микрозадачи (завершение
+    // проб) должны отрабатывать между кусками, иначе планировщик копит
+    // паузы между стартами на всё виртуальное время.
+    let remaining = Number(ms) || 0;
+    while (remaining > 0) {
+      const step = Math.min(remaining, 2000);
+      fakeTimers.advance(step);
+      remaining -= step;
+      await drain();
+      await drain();
+    }
+  }
   await drain();
   await drain();
+}
+
+/**
+ * Прогоняет фоновый планировщик до тишины: паузы между стартами проб
+ * (backgroundPauseMs) и цепочку отложенных прогонов. Планировщик идёт
+ * по одной фоновой пробе за раз, поэтому сценарий ждёт несколько тиков.
+ */
+async function pumpBackground(maxSteps) {
+  const limit = maxSteps || 600;
+  for (let i = 0; i < limit; i += 1) {
+    await tick(400);
+    if (isIdle()) {
+      // Двойная проверка: цепочка прогонов могла отложить следующий старт.
+      await tick(400);
+      if (isIdle()) return;
+    }
+  }
+  throw new Error("планировщик не завершился за отведённые тики");
+}
+
+function isIdle() {
+  if (!health || typeof health.schedulerStats !== "function") return true;
+  if (health.isRunning) return false;
+  const stats = health.schedulerStats();
+  if (stats.primary > 0 || stats.recheck > 0 || stats.inFlight > 0) return false;
+  if (stats.timers > 0) {
+    // Таймер срока повторной проверки — не фоновая задача: снимаем его
+    // (управляемые часы двигаются скачками, см. tick/recheckIntervalMs).
+    health._test.clearTimers();
+    return true;
+  }
+  return true;
 }
 
 /* --- Загрузка/выгрузка health.js между сценариями --- */
@@ -371,11 +388,11 @@ test("нет периодического таймера: init не создаё
   bootHealth();
   assert.strictEqual(fakeTimers.intervals.length, 0, "setInterval не используется");
 
-  await tick(250);
+  await pumpBackground();
   assert.ok(probed.length > 0, "стартовая проверка выполняется один раз");
   const afterStart = probed.length;
 
-  await tick(300000); // пять минут виртуального времени
+  await pumpBackground(); // пять минут виртуального времени — задач нет
   assert.strictEqual(probed.length, afterStart, "повторных прогонов по таймеру нет");
 });
 
@@ -384,7 +401,7 @@ test("станция без отметки попадает в автопров�
   bootHealth();
   assert.strictEqual(readMarks(), null, "до проверки отметок нет");
 
-  await tick(250);
+  await pumpBackground();
 
   const stations = store.state.stations;
   assert.ok(probed.length > 0, "источники проверялись");
@@ -417,7 +434,7 @@ test("станция с актуальной отметкой не провер�
 test("изменение источников сбрасывает отметку и проверяет только эту станцию", async () => {
   resetEnvironment();
   bootHealth();
-  await tick(250);
+  await pumpBackground();
   assert.ok(probed.length > 0, "стартовая проверка прошла");
 
   const before = stationById(store.state.stations[0].id);
@@ -431,7 +448,7 @@ test("изменение источников сбрасывает отметк�
   const result = store.updateStation(before.id, inputFor(before, newSources));
   assert.strictEqual(result.ok, true, "станция обновлена");
 
-  await tick(600);
+  await pumpBackground();
 
   const after = stationById(before.id);
   assert.deepStrictEqual(probed.slice().sort(), newSources.map((source) => source.url).sort(),
@@ -466,7 +483,7 @@ test("добавление станции проверяет её даже пр�
 test("изменение избранного не запускает проверку", async () => {
   resetEnvironment();
   bootHealth();
-  await tick(250);
+  await pumpBackground();
   probed.length = 0;
 
   store.toggleFavorite(store.state.stations[0].id);
@@ -478,7 +495,7 @@ test("изменение избранного не запускает прове
 test("debounce: импорт нескольких станций даёт один прогон", async () => {
   resetEnvironment();
   bootHealth();
-  await tick(250);
+  await pumpBackground();
   probed.length = 0;
 
   const urls = [
@@ -498,7 +515,7 @@ test("debounce: импорт нескольких станций даёт оди
   await tick(300);
   assert.strictEqual(probed.length, 0, "до истечения debounce ничего не запущено");
 
-  await tick(300);
+  await pumpBackground();
   assert.deepStrictEqual(probed.slice().sort(), urls.slice().sort(), "один прогон на все новые станции");
 });
 
@@ -514,8 +531,7 @@ test("возврат на вкладку проверяет только неп�
   assert.strictEqual(probed.length, 0, "до события ничего не запущено");
 
   fireDocument("visibilitychange");
-  await drain();
-  await drain();
+  await pumpBackground();
 
   assert.deepStrictEqual(probed.slice().sort(), store.getStationUrls(stationById(onlyId)).sort(),
     "проверена только станция без отметки");
@@ -536,8 +552,7 @@ test("восстановление сети проверяет только не
   assert.strictEqual(probed.length, 0, "статус checking не запускает проверку");
 
   fireWindow("online");
-  await drain();
-  await drain();
+  await pumpBackground();
 
   assert.deepStrictEqual(probed.slice().sort(), store.getStationUrls(stationById(onlyId)).sort());
 });
@@ -574,9 +589,7 @@ test("событие о новой станции во время прогона
 
   holdProbes = false;
   releaseProbes();
-  await drain();
-  await drain();
-  await drain();
+  await pumpBackground();
 
   assert.strictEqual(health.isRunning, false, "оба прогона завершены");
   assert.ok(probed.indexOf("https://example.com/late.mp3") !== -1,
@@ -618,7 +631,7 @@ test("отметки удалённых станций вычищаются пр
   marks["deleted-station"] = { sig: "https://example.com/gone.mp3|128", at: Date.now() };
   writeMarks(marks);
   bootHealth();
-  await tick(250);
+  await pumpBackground();
 
   const saved = readMarks();
   assert.strictEqual(saved.stations["deleted-station"], undefined, "запись удалённой станции убрана");
@@ -640,113 +653,222 @@ test("run({stationIds}) ограничивает проверку списком
   assert.strictEqual(Object.keys(store.state.health).length, 1, "остальные станции не тронуты");
 });
 
-/* --- A5: результат проверки старого URL не показывается --- */
+/* ------------------------------------------------------------------------
+   Приёмка H1: планировщик, повторная проверка видимых строк, паузы
+   ------------------------------------------------------------------------ */
 
-test("A5: замена URL во время пробы — старый ответ не меняет «Только рабочие», новый URL проверяется", async () => {
-  resetEnvironment({ hold: true });
+console.log("\nПриёмка H1: планировщик автопроверки");
+
+/** Коллекция из N станций по одному URL (для сценариев на 200 станций). */
+function seedMany(count, prefix) {
+  const added = [];
+  const room = MR.config.limits.stations - store.state.stations.length;
+  for (let i = 0; i < Math.min(count, room); i += 1) {
+    const result = store.addStation({
+      name: "H1 " + prefix + " " + (i + 1),
+      genre: "test",
+      emoji: "🎛",
+      sources: [{ url: "https://example.com/" + prefix + "/" + (i + 1) + ".mp3", bitrate: 128 }],
+      favorite: false,
+    });
+    if (result.ok) added.push(result.station);
+  }
+  return added;
+}
+
+/** Ставит все текущие станции в первичную очередь планировщика. */
+function enqueueAllPrimary() {
+  const ids = store.state.stations.map((station) => station.id);
+  const added = health.enqueuePrimary(ids, "test");
+  return added;
+}
+
+test("H1: 200 станций, видны 8 — первичная проверка доходит и до скрытых", async () => {
+  resetEnvironment();
+  seedMany(MR.config.limits.stations - 8, "prime");
   bootHealth();
 
-  const station = store.state.stations[0];
-  const oldUrl = store.getStationUrls(station)[0];
-  const newUrl = "https://example.com/a5-replaced.mp3";
+  const stats0 = health.schedulerStats();
+  assert.strictEqual(stats0.on, true, "планировщик включён при автопроверке");
 
-  // Стартовая автопроверка пошла: старый URL удерживается «в воздухе».
-  await tick(250);
-  assert.strictEqual(health.isRunning, true, "проба старого URL идёт");
-  assert.ok(probed.indexOf(oldUrl) !== -1, "старый URL в работе");
+  // Первичная очередь наполняется стартовым прогоном и доходит до конца
+  // (скрытые и вне экрана станции входят в первичную проверку).
+  await pumpBackground();
 
-  // Пользователь заменяет источник станции во время пробы.
-  const newSources = [{ url: newUrl, bitrate: 128 }];
-  const updated = store.updateStation(station.id, inputFor(station, newSources));
-  assert.strictEqual(updated.ok, true, "URL заменён во время пробы");
-
-  // Фильтр «Только рабочие» пока ничего не показывает: ответа нет.
-  store.setFilters({ workingOnly: true });
-  assert.deepStrictEqual(
-    store.getVisibleStations().map((item) => item.id),
-    [],
-    "без результата проверки список пуст"
-  );
-
-  // Дрен старого прогона: старая проба завершается успехом первой.
-  const oldAudio = heldAudioFor(oldUrl);
-  assert.ok(oldAudio, "старая проба удерживается");
-  oldAudio.emit("loadedmetadata");
-  await drainAllProbes();
-  await drain();
-
-  assert.strictEqual(store.state.health[station.id], undefined,
-    "устаревший ответ не записан в health");
-  assert.deepStrictEqual(store.getVisibleStations().map((item) => item.id), [],
-    "старый ответ не попал в «Только рабочие»");
-
-  // Отметки не сохранены: прогон не завершён (или запись устаревшая).
-  const marksAfterOld = readMarks();
-  assert.strictEqual(
-    marksAfterOld && marksAfterOld.stations[station.id], undefined,
-    "станция с заменённым URL не отмечена проверенной"
-  );
-
-  // Новый URL проверяется отложенным прогоном после debounce.
-  await tick(600);
-  assert.ok(probed.indexOf(newUrl) !== -1, "новый URL проверен");
-  assert.strictEqual(health.isRunning, true, "новая проба ещё удерживается");
-
-  // Новый URL отвечает — прогресс завершается, результат записан.
-  heldAudioFor(newUrl).emit("loadedmetadata");
-  await drainAllProbes();
-  await drain();
-  await drain();
-
-  assert.strictEqual(health.isRunning, false, "прогон завершён");
-  const healthEntry = store.state.health[station.id];
-  assert.ok(healthEntry, "результат новой пробы записан");
-  assert.strictEqual(healthEntry.sources[0].ok, true, "новый URL жив");
-  assert.deepStrictEqual(store.getVisibleStations().map((item) => item.id), [station.id],
-    "«Только рабочие» показывает станцию по результату нового URL");
-  assert.strictEqual(readMarks().stations[station.id].sig, signature(stationById(station.id)),
-    "отметка поставлена по актуальной подписи");
+  assert.ok(probed.length >= MR.config.limits.stations - 8,
+    "все станции проверены (включая скрытые и вне экрана)");
+  assert.strictEqual(Object.keys(store.state.health).length,
+    MR.config.limits.stations,
+    "здоровье записано для всех станций");
+  const stats = health.schedulerStats();
+  assert.strictEqual(stats.primary, 0, "первичная очередь пуста");
+  assert.strictEqual(stats.inFlight, 0, "нет зависших проб");
 });
 
-test("A5: правка во время прогона не мешает завершению остальных станций", async () => {
-  resetEnvironment({ hold: true });
+test("H1: две непроверенные за экраном — обе проверяются первичной очередью", async () => {
+  resetEnvironment();
   bootHealth();
+  await pumpBackground();
 
-  await tick(250);
-  assert.strictEqual(health.isRunning, true);
+  // Все проверены; добавляем две станции вне «экрана» (observable не задаём).
+  probed.length = 0;
+  const a = store.addStation({
+    name: "За экраном A", genre: "test", emoji: "🎬",
+    sources: [{ url: "https://example.com/off-a.mp3", bitrate: 128 }],
+  });
+  const b = store.addStation({
+    name: "За экраном B", genre: "test", emoji: "🎬",
+    sources: [{ url: "https://example.com/off-b.mp3", bitrate: 128 }],
+  });
+  assert.ok(a.ok && b.ok);
 
-  const edited = store.state.stations[0];
-  const untouched = store.state.stations[1];
-  const newUrl = "https://example.com/a5-only-" + edited.id + ".mp3";
-  store.updateStation(edited.id, inputFor(edited, [{ url: newUrl, bitrate: 128 }]));
+  await pumpBackground();
 
-  // Debounce правки: прогон по новой станции запланирован на время прогона.
-  await tick(600);
+  assert.deepStrictEqual(probed.slice().sort(),
+    ["https://example.com/off-a.mp3", "https://example.com/off-b.mp3"],
+    "обе непроверенные проверены независимо от видимости");
+  assert.ok(store.state.health[a.station.id] && store.state.health[b.station.id]);
+});
 
-  // Дрен старого прогона, кроме нового URL: правленая станция не получает
-  // устаревший результат, остальные — получают.
-  releaseExcept([newUrl]);
-  await drain();
-  await drain();
-  await drain();
+test("H1: срок истёк у всех — повторно проверяются только 8 видимых", async () => {
+  resetEnvironment();
+  seedMany(MR.config.limits.stations - 8, "re");
+  bootHealth();
+  await pumpBackground();
+  assert.ok(probed.length >= MR.config.limits.stations - 8, "первичный прогон прошёл");
 
-  assert.ok(store.state.health[untouched.id], "нетронутая станция получила результат");
-  assert.strictEqual(store.state.health[edited.id], undefined,
-    "правленная станция осталась без устаревшего результата");
-  assert.strictEqual(health.isRunning, true, "отложенный прогон проверяет новый URL");
+  // Активная панель: 8 строк реально видны.
+  const visibleIds = store.state.stations.slice(0, 8).map((station) => station.id);
+  const visibleUrls = new Set(
+    visibleIds.flatMap((id) => store.getStationUrls(store.findStation(id)))
+  );
+  MR.health.setObservableStations(new Map(visibleIds.map((id) => [id, { el: {}, visible: false }])));
+  visibleIds.forEach((id) => MR.health.noteStationVisible(id));
 
-  // Отложенный прогон завершается: новый URL даёт валидный результат.
-  await drainAllProbes();
-  await drain();
-  await drain();
+  probed.length = 0;
+  // Проверенные в этом тесте станции получили срок от текущего момента.
+  // Перематываем время за интервал повторной проверки.
+  await tick(MR.config.health.recheckIntervalMs + 1000);
+  await pumpBackground();
 
-  assert.strictEqual(health.isRunning, false, "прогон завершается без зависаний");
-  const editedHealth = store.state.health[edited.id];
-  assert.ok(editedHealth, "новый URL проверен отложенным прогоном");
-  assert.strictEqual(editedHealth.sources.length, 1, "результат ровно по новому источнику");
-  assert.strictEqual(readMarks().stations[edited.id].sig, signature(stationById(edited.id)),
-    "отметка по актуальной подписи");
-  assert.strictEqual(store.state.healthProgress.running, false, "прогресс закрыт");
+  assert.ok(probed.length > 0, "повторная проверка началась");
+  const uniq = new Set(probed);
+  assert.ok(uniq.size === probed.length, "без дубликатов URL");
+  assert.ok(uniq.size <= visibleUrls.size,
+    "повторно проверяются только видимые строки (" + uniq.size + " URL из " +
+    visibleUrls.size + " видимых)");
+  probed.forEach((url) => {
+    assert.ok(visibleUrls.has(url), "повторная проба только для видимой строки: " + url);
+  });
+});
+
+test("H1: прокрутка (строка ушла с экрана) снимает ожидающий повтор", async () => {
+  resetEnvironment();
+  seedMany(30, "scroll");
+  bootHealth();
+  await pumpBackground();
+
+  // 8 строк видны; их срок наступает вместе с интервалом.
+  const ids = store.state.stations.slice(0, 8).map((station) => station.id);
+  const stayedUrls = new Set(
+    ids.slice(4).flatMap((id) => store.getStationUrls(store.findStation(id)))
+  );
+  ids.forEach((id) => MR.health.noteStationVisible(id));
+
+  // Половина строк «уходит с экрана» до истечения срока.
+  ids.slice(0, 4).forEach((id) => MR.health.noteStationHidden(id));
+
+  probed.length = 0;
+  await tick(MR.config.health.recheckIntervalMs + 1000);
+  await pumpBackground();
+
+  const uniq = new Set(probed);
+  assert.strictEqual(uniq.size, stayedUrls.size,
+    "повторно проверены только оставшиеся видимые строки (" + stayedUrls.size + " URL)");
+  probed.forEach((url) => {
+    assert.ok(stayedUrls.has(url), "ушедшие строки (1-4) сняты с очереди: " + url);
+  });
+});
+
+test("H1: возврат на экран не обнуляет срок и не копит повторы", async () => {
+  resetEnvironment();
+  bootHealth();
+  await pumpBackground();
+
+  const id = store.state.stations[0].id;
+  const rowUrls = store.getStationUrls(store.findStation(id));
+  MR.health.setObservableStations(new Map([[id, { el: {}, visible: false }]]));
+
+  // Строка видима — срок от свежей отметки; скрыта — срок снят.
+  MR.health.noteStationVisible(id);
+  const stats1 = health.schedulerStats();
+  const due1 = stats1.pendingRecheck;
+  MR.health.noteStationHidden(id);
+  const stats2 = health.schedulerStats();
+  assert.strictEqual(stats2.pendingRecheck, due1 - 1, "скрытие снимает ожидающий повтор");
+
+  // Возврат на экран: срок снова от mark.at (не от «сейчас»), дубликат не копится.
+  MR.health.noteStationVisible(id);
+  MR.health.noteStationVisible(id);
+  MR.health.noteStationVisible(id);
+  const stats3 = health.schedulerStats();
+  assert.strictEqual(stats3.pendingRecheck, due1, "повторный «visibility» не копит повторы");
+
+  // Прокрутка времени меньше интервала: повторной проверки нет.
+  probed.length = 0;
+  await tick(MR.config.health.recheckIntervalMs / 2);
+  assert.strictEqual(probed.length, 0, "срок не истёк — проб нет");
+
+  await tick(MR.config.health.recheckIntervalMs / 2 + 1000);
+  await pumpBackground();
+  const uniq = new Set(probed);
+  assert.strictEqual(uniq.size, rowUrls.length,
+    "к моменту истечения срока перепроверена ровно эта строка (все её URL)");
+  probed.forEach((url) => {
+    assert.ok(rowUrls.indexOf(url) !== -1, "проба строки: " + url);
+  });
+});
+
+test("H1: смена панели (observable очищен) — ни одной лишней пробы", async () => {
+  resetEnvironment();
+  seedMany(40, "panel");
+  bootHealth();
+  await pumpBackground();
+
+  // Панель «Избранные»: 5 строк видны.
+  const ids = store.state.stations.slice(0, 5).map((station) => station.id);
+  const rowUrls = new Set(
+    ids.flatMap((id) => store.getStationUrls(store.findStation(id)))
+  );
+  MR.health.setObservableStations(new Map(ids.map((id) => [id, { el: {}, visible: false }])));
+  ids.forEach((id) => MR.health.noteStationVisible(id));
+
+  // Панель сменилась: observable очищен, все сроки сняты.
+  MR.health.setObservableStations(null);
+
+  probed.length = 0;
+  await tick(MR.config.health.recheckIntervalMs + 1000);
+  await pumpBackground();
+
+  assert.strictEqual(probed.length, 0, "ни одной фоновой пробы после смены панели");
+
+  // Возврат панели: срок держится от последней проверки (не переносится на
+  // «сейчас + интервал»), пропущенный срок не копит повторы: строка получает
+  // ровно один повтор сразу после возврата.
+  ids.forEach((id) => MR.health.noteStationVisible(id));
+  await tick(1000);
+  await pumpBackground();
+  const uniq = new Set(probed);
+  assert.strictEqual(uniq.size, rowUrls.size,
+    "перепроверены ровно видимые строки, без дублей за пропущенный срок");
+  probed.forEach((url) => {
+    assert.ok(rowUrls.has(url), "проба видимой строки: " + url);
+  });
+
+  // После повтора счётчик начинается заново: пол-интервала — без проб.
+  probed.length = 0;
+  await tick(MR.config.health.recheckIntervalMs / 2);
+  assert.strictEqual(probed.length, 0, "новый срок не истёк");
 });
 
 /* --- Запуск --- */

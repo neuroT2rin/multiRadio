@@ -17,107 +17,6 @@
     "no-url": "нет адреса",
   };
 
-  /** Радиокнопки 1–9 (F15): цифра, назначенная станции, или null. */
-  function stationHotkeyDigit(stationId) {
-    const hotkeys = store.getStationHotkeys ? store.getStationHotkeys() : {};
-    const digits = Object.keys(hotkeys);
-    for (let i = 0; i < digits.length; i += 1) {
-      if (hotkeys[digits[i]] === stationId) return digits[i];
-    }
-    return null;
-  }
-
-  /** Станция, для которой открыто меню назначения цифры (null — меню закрыто). */
-  let hotkeyMenuStationId = null;
-
-  /**
-   * Меню строки «Радиокнопка 1–9»: кнопка в списке команд строки.
-   * Открывается отдельной кнопкой (клавиша/цифра), цифры перечислены
-   * в подписи — пользователь выбирает конкретную цифру нажатием 1–9
-   * (Esc/повторный клик — закрыть без изменений).
-   */
-  function openHotkeyMenu(stationId) {
-    const station = store.findStation(stationId);
-    if (!station) return;
-
-    hotkeyMenuStationId = stationId;
-    const currentDigit = stationHotkeyDigit(stationId);
-    const lines = ["Назначьте цифру для «" + station.name + "»: нажмите 1–9."];
-    if (currentDigit) {
-      lines.push("Сейчас закреплена цифра " + currentDigit + " — Esc снимает её.");
-    }
-    MR.toast.info(lines.join(" "), { timeout: 6000 });
-  }
-
-  /** Закрывает меню назначения цифры (снимая номер, если requested). */
-  function closeHotkeyMenu(clearSlot) {
-    if (!hotkeyMenuStationId) return;
-    const stationId = hotkeyMenuStationId;
-    hotkeyMenuStationId = null;
-    if (clearSlot) {
-      const digit = stationHotkeyDigit(stationId);
-      if (digit) store.setStationHotkey(digit, null);
-    }
-  }
-
-  /**
-   * Назначение цифры из UI: тост показывает прежнее имя, если слот
-   * был занят другой станцией (требование F15 «замена показывает
-   * прежнее имя»).
-   */
-  function assignHotkey(stationId, digit) {
-    const station = store.findStation(stationId);
-    if (!station || !digit) return;
-
-    const previous = store.setStationHotkey(digit, stationId);
-    if (previous === null || previous === undefined) {
-      MR.toast.error("Не удалось назначить цифру " + digit + ".");
-      return;
-    }
-
-    if (previous === station.id) {
-      MR.toast.info("Цифра " + digit + " уже закреплена за «" + station.name + "».");
-      return;
-    }
-
-    const previousStation = store.findStation(previous);
-    if (previousStation) {
-      MR.toast.success(
-        "Цифра " + digit + ": «" + station.name + "» (было: «" + previousStation.name + "»).",
-        { timeout: 3400 }
-      );
-    } else {
-      MR.toast.success("Цифра " + digit + ": «" + station.name + "».", { timeout: 3000 });
-    }
-  }
-
-  /**
-   * Цифра при открытом меню строки — назначение станции; без меню —
-   * запуск назначенной станции (гейты как у глобальных горячих клавиш).
-   * Вызывается из ui/shortcuts.js до общих действий.
-   * @returns {boolean} true, если цифра обработана здесь.
-   */
-  function handleHotkeyDigit(digit) {
-    if (!/^[1-9]$/.test(String(digit || ""))) return false;
-
-    // Открытое меню назначения: цифра выбирает слот для выбранной станции.
-    if (hotkeyMenuStationId) {
-      assignHotkey(hotkeyMenuStationId, String(digit));
-      hotkeyMenuStationId = null;
-      return true;
-    }
-
-    return false;
-  }
-
-  /** Esc закрывает меню назначения (снимая закреплённую цифру). */
-  function handleHotkeyEscape() {
-    if (!hotkeyMenuStationId) return false;
-    closeHotkeyMenu(true);
-    return true;
-  }
-
-
   let list = null;
   let favoritesList = null;
   let empty = null;
@@ -231,7 +130,6 @@
     const isFavorite = store.state.favorites.has(station.id);
     const group = store.getGroupOfStation(station.id);
     const health = healthInfo(station);
-    const hotkeyDigit = stationHotkeyDigit(station.id);
 
     const nameLine = dom.el("span", { class: "station-row__name" },
       dom.el("span", { text: station.name }),
@@ -253,7 +151,6 @@
           station.genre + " · " + bitrateSummary(station))
       )
     );
-
 
     const healthDot = dom.el("span", {
       class: "health-dot",
@@ -291,19 +188,6 @@
       title: "Ссылка на станцию",
     }, "🔗");
 
-    // Радиокнопка 1–9 (F15): назначение цифры станцией из строки списка.
-    // «⌗» — символ клавиши; при назначенной цифре показываем её рядом.
-    const hotkeyButton = dom.el("button", {
-      class: "icon-btn icon-btn--sm hotkey-btn",
-      type: "button",
-      "data-command": "station:assign-hotkey",
-      "data-station-id": station.id,
-      "aria-label": "Назначить цифру 1–9 для станции " + station.name,
-      title: hotkeyDigit
-        ? "Радиокнопка " + hotkeyDigit + " — изменить назначение"
-        : "Назначить радиокнопку 1–9",
-    }, hotkeyDigit ? "⌗" + hotkeyDigit : "⌗");
-
     const row = dom.el("li", {
       class: "station-row" + (isActive ? " is-active" : ""),
       "data-station-id": station.id,
@@ -311,18 +195,9 @@
       healthDot,
       favoriteButton,
       editButton,
-      shareButton,
-      hotkeyButton,
-      hotkeyDigit
-        ? dom.el("span", {
-            class: "station-row__group station-row__hotkey",
-            text: hotkeyDigit,
-            role: "img",
-            "aria-label": "Радиокнопка " + hotkeyDigit,
-            title: "Включается клавишей " + hotkeyDigit,
-          })
-        : null
+      shareButton
     ));
+
     return row;
   }
 
@@ -393,6 +268,11 @@
     updateEmptyState(empty, visible, all.length, emptyMessage);
     updateEmptyState(favoritesEmpty, favorites, all.length, emptyMessage);
 
+    // Обновляем набор строк наблюдателя: планировщик health должен знать,
+    // какие строки активной панели реально показаны (в т.ч. после смены
+    // фильтров, поиска и производительного режима).
+    observeRows();
+
     if (countLabel) {
       const filtered = store.state.filters.favoritesOnly || store.state.filters.workingOnly ||
         store.state.filters.recentOnly || store.state.filters.groupId || store.state.filters.query ||
@@ -439,6 +319,98 @@
       healthRenderTimer = null;
       scheduleRender();
     }, 220);
+  }
+
+  /* ------------------------------------------------------------------------
+     Наблюдение за видимыми строками активной панели (планировщик health)
+     ------------------------------------------------------------------------ */
+
+  /**
+   * IntersectionObserver сообщает планировщику health, какие строки активной
+   * панели реально на экране. Повторная проверка по интервалу выполняется
+   * только для видимых строк: ушедшие с экрана снимают ожидающие повторы
+   * (возврат на экран не обнуляет срок и не копит повторы).
+   */
+  let rowObserver = null;
+  /** Свежие события наблюдателя между rAF-коалесингом (id -> visible). */
+  let rowVisibility = null;
+  let rowFlushQueued = false;
+
+  function flushRowVisibility() {
+    rowFlushQueued = false;
+    const updates = rowVisibility;
+    rowVisibility = null;
+    if (!updates || !MR.health || !MR.health.noteStationVisible) return;
+    updates.forEach(function (visible, stationId) {
+      if (visible) MR.health.noteStationVisible(stationId);
+      else MR.health.noteStationHidden(stationId);
+    });
+  }
+
+  function queueRowVisibility() {
+    if (rowFlushQueued) return;
+    rowFlushQueued = true;
+    requestAnimationFrame(function () {
+      if (!rowFlushQueued) return;
+      flushRowVisibility();
+    });
+  }
+
+  function ensureRowObserver() {
+    if (rowObserver || typeof global.IntersectionObserver !== "function") return rowObserver;
+    rowObserver = new IntersectionObserver(function (entries) {
+      if (!rowVisibility) rowVisibility = new Map();
+      entries.forEach(function (entry) {
+        const row = entry.target;
+        const stationId = row && row.getAttribute ? row.getAttribute("data-station-id") : "";
+        if (!stationId) return;
+        rowVisibility.set(stationId, Boolean(entry.isIntersecting));
+      });
+      queueRowVisibility();
+    }, { root: null, rootMargin: "0px", threshold: 0.05 });
+    return rowObserver;
+  }
+
+  /** Сообщает планировщику health актуальный набор строк активной панели. */
+  function syncObservableStations() {
+    if (!MR.health || !MR.health.setObservableStations) return;
+    const map = new Map();
+    [list, favoritesList].forEach(function (container) {
+      if (!container) return;
+      Array.prototype.forEach.call(container.querySelectorAll(".station-row"), function (row) {
+        const stationId = row.getAttribute("data-station-id");
+        if (stationId) map.set(stationId, { el: row });
+      });
+    });
+    MR.health.setObservableStations(map);
+  }
+
+  function observeRows() {
+    const observer = ensureRowObserver();
+    if (!observer) {
+      // Без IntersectionObserver вторая очередь просто не наполняется:
+      // первичная проверка всех станций работает как раньше.
+      if (MR.health && MR.health.setObservableStations) MR.health.setObservableStations(null);
+      return;
+    }
+
+    // render() перестраивает список целиком: старые узлы уничтожены,
+    // снимаем устаревшие наблюдения, чтобы observer не копил ссылки.
+    observer.disconnect();
+    syncObservableStations();
+    Array.prototype.forEach.call(document.querySelectorAll(".station-row"), function (row) {
+      observer.observe(row);
+    });
+    // Ничего не изменилось — observer сам пришлёт записи для видимых строк.
+  }
+
+  function detachRowObserver() {
+    if (rowObserver) {
+      rowObserver.disconnect();
+    }
+    rowVisibility = null;
+    rowFlushQueued = false;
+    if (MR.health && MR.health.setObservableStations) MR.health.setObservableStations(null);
   }
 
   function scheduleRender() {
@@ -587,10 +559,6 @@
         const stationId = payload && payload.dataset ? payload.dataset.stationId : "";
         if (stationId) MR.stationForm.open({ mode: "edit", stationId: stationId });
       },
-      "station:assign-hotkey": function (payload) {
-        const stationId = payload && payload.dataset ? payload.dataset.stationId : "";
-        if (stationId) openHotkeyMenu(stationId);
-      },
       "filter:working": function () {
         store.setFilters({ workingOnly: !store.state.filters.workingOnly });
       },
@@ -634,14 +602,14 @@
     render();
   }
 
+  /** Снимает наблюдение строк (вызывается из main.js cleanup). */
+  function dispose() {
+    detachRowObserver();
+  }
+
   MR.stationsUI = {
     init: init,
     render: render,
-    /** F15: цифра при открытом меню строки назначает станцию (true — обработано). */
-    handleHotkeyDigit: handleHotkeyDigit,
-    /** F15: Esc закрывает меню назначения, снимая закреплённую цифру. */
-    handleHotkeyEscape: handleHotkeyEscape,
-    /** F15: станция с открытым меню назначения цифры (null — меню закрыто). */
-    isHotkeyMenuOpen: function () { return Boolean(hotkeyMenuStationId); },
+    dispose: dispose,
   };
 })(window);

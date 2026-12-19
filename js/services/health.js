@@ -6,10 +6,30 @@
  * а не поддержка CORS. Результаты и прогресс публикуются в store —
  * полоса прогресса в шапке подписана на health:progress.
  *
- * Автопроверка событийная: таймера нет. Станция проверяется один раз,
- * признак «уже проверялась» лежит в отдельном ключе хранилища вместе с
- * подписью источников (url+bitrate), поэтому правка источника снова делает
- * станцию непроверенной.
+ * Автопроверка (H1) — один планировщик с двумя источниками задач в одной
+ * очереди ограниченной нагрузки:
+ *  1. Первичная проверка всех станций без отметки (включая скрытые и вне
+ *     экрана); изменение URL (подпись `url|bitrate`) требует новой проверки.
+ *  2. Повторная — только по истечении интервала с последней проверки
+ *     (config.health.recheckIntervalMs) и только для реально видимых строк
+ *     активной панели: список строк сообщает ui/stations.js через
+ *     IntersectionObserver. Ушедшие с экрана строки снимают ожидающие
+ *     повторы; возврат на экран не обнуляет срок и не копит повторы.
+ *  3. Один планировщик: таймеров на строку нет, фоновая проба URL — одна
+ *     за раз (config.health.backgroundConcurrency) с паузой между стартами
+ *     (config.health.backgroundPauseMs). Первичные и повторные задачи
+ *     чередуются, совпадающие и звучащий URL не дублируются, перед стартом
+ *     сверяется актуальность очереди. Статусы пишутся пакетно (прогон
+ *     завершается одним setHealthBatch; точечные setHealth — по ходу).
+ *     Полного обхода коллекции по таймеру нет.
+ *  4. В производительном режиме или при выключенной автопроверке планировщик
+ *     снят: таймеры очищены, новые фоновые пробы не стартуют. При скрытой
+ *     вкладке, офлайне, подключении/буферизации эфира новые фоновые запросы
+ *     приостанавливаются; после паузы очередь пересчитывается без всплеска.
+ *
+ * Ручная проверка (и проверка изменённой станции) идёт вне планировщика
+ * обычным пулом и приоритетнее фоновой: на время ручного прогона фоновые
+ * старты приостановлены, совпадающие URL не дублируются.
  */
 (function (global) {
   "use strict";
@@ -18,6 +38,10 @@
   const store = MR.store;
   const config = MR.config;
   const utils = MR.utils;
+
+  /* ------------------------------------------------------------------------
+     Состояние прогона
+     ------------------------------------------------------------------------ */
 
   let running = false;
   /** Поколение прогона: dispose() увеличивает его, и старый прогон замолкает. */
@@ -32,27 +56,79 @@
   let knownSigs = null;
   let queuedIds = null;
   const offHandlers = [];
+  /** Активный фоновый/ручной прогон: perStation, счётчики, подписи. */
+  let activeRun = null;
+
+  /* ------------------------------------------------------------------------
+     Планировщик H1: две очереди задач, одна фоновая проба за раз
+     ------------------------------------------------------------------------ */
+
+  let schedulerOn = false;
+  let paused = false;
+  let pauseReason = "";
+  /** Пауза между стартами фоновых проб (config.health.backgroundPauseMs). */
+  let probeTimer = null;
+  /** Ближайший срок повторной проверки видимых строк. */
+  let recheckTimer = null;
+  let recheckDueAt = 0;
+  /** Чередование первичных и повторных задач. */
+  let preferPrimary = true;
+  /** url -> Set<stationId>: первичные задачи (станции без отметки). */
+  const primaryUrls = new Map();
+  /** url -> Set<stationId>: повторные задачи (видимые строки с истёкшим сроком). */
+  const recheckUrls = new Map();
+  /** url -> { gen, manual }: идущие пробы (включая прямые, вне планировщика). */
+  const inFlight = new Map();
+  /** stationId -> { el, visible }: строки активной панели (от ui/stations.js). */
+  const observable = new Map();
+  /** stationId -> true: строки, заявленные видимыми без наблюдателя (fallback). */
+  const registeredFallback = new Set();
+  /** stationId -> срок повторной проверки (мс, абсолютные). */
+  const recheckDue = new Map();
+  /** Ожидающие завершения очереди фоновые прогоны. */
+  let drainWaiters = [];
+
+  function healthConfig() {
+    return (config && config.health) || {};
+  }
+
+  function recheckIntervalMs() {
+    return healthConfig().recheckIntervalMs || 1800000;
+  }
+
+  function backgroundPauseMs() {
+    return healthConfig().backgroundPauseMs || 350;
+  }
+
+  function backgroundConcurrency() {
+    return healthConfig().backgroundConcurrency || 1;
+  }
 
   /** Автопроверки в фоне выполняются, только если пользователь их не выключил. */
   function autoCheckEnabled() {
     return store.state.ui.autoHealthCheck !== false;
   }
 
+  /**
+   * Фоновые запросы приостанавливаются при скрытой вкладке, офлайне и
+   * подключении/буферизации эфира — а также ручной проверкой и perfMode.
+   */
+  function backgroundAllowed() {
+    if (paused) return false;
+    if (store.state.ui.perfMode) return false;
+    if (!autoCheckEnabled()) return false;
+    const doc = global.document;
+    if (doc && doc.visibilityState === "hidden") return false;
+    if (global.navigator && global.navigator.onLine === false) return false;
+    const status = store.state.playback.status;
+    if (status === "connecting" || status === "buffering") return false;
+    return true;
+  }
+
   function sourcesSignature(station) {
     return store.getStationSources(station)
       .map(function (source) { return source.url + "|" + (source.bitrate || 0); })
       .join("\n");
-  }
-
-  /**
-   * A5: сверка подписи источников с зафиксированной на старте прогона.
-   * false — станцию удалили или изменили её источники во время прогона:
-   * результат устарел и не должен описывать текущую станцию.
-   */
-  function liveSig(stationId, fixed) {
-    const station = store.findStation(stationId);
-    if (!station) return false;
-    return sourcesSignature(station) === fixed;
   }
 
   function snapshotSigs() {
@@ -82,7 +158,7 @@
       alive[stationId] = { sig: entry.sig, at: Number(entry.at) || 0 };
     });
 
-    const limit = config.health.autocheckLimit || 200;
+    const limit = healthConfig().autocheckLimit || 200;
     Object.keys(alive)
       .filter(function (stationId) { return Boolean(store.findStation(stationId)); })
       .sort(function (a, b) { return alive[b].at - alive[a].at; })
@@ -100,7 +176,7 @@
   /** Записывает отметки, обрезая удалённые станции: ключ не должен расти. */
   function saveMarks() {
     if (!marks) return;
-    const limit = config.health.autocheckLimit || 200;
+    const limit = healthConfig().autocheckLimit || 200;
     const alive = marks.stations;
     const next = {};
     Object.keys(alive)
@@ -135,6 +211,517 @@
     return store.state.stations.filter(function (station) {
       return !isVerified(station);
     });
+  }
+
+  /* ------------------------------------------------------------------------
+     Очереди планировщика
+     ------------------------------------------------------------------------ */
+
+  function schedulerInFlight() {
+    let count = 0;
+    inFlight.forEach(function (info) { if (!info.manual) count += 1; });
+    return count;
+  }
+
+  function isUrlQueued(url) {
+    return primaryUrls.has(url) || recheckUrls.has(url) || inFlight.has(url);
+  }
+
+  function enqueue(url, stationIds, kind) {
+    const target = kind === "recheck" ? recheckUrls : primaryUrls;
+    let who = target.get(url);
+    if (!who) {
+      who = new Set();
+      target.set(url, who);
+    }
+    stationIds.forEach(function (stationId) { who.add(stationId); });
+  }
+
+  /** Убирает URL из очередей (целиком или только перечисленные станции). */
+  function removeFromQueue(url, stationIds) {
+    [primaryUrls, recheckUrls].forEach(function (map) {
+      const who = map.get(url);
+      if (!who) return;
+      if (stationIds) {
+        stationIds.forEach(function (stationId) { who.delete(stationId); });
+        if (who.size === 0) map.delete(url);
+      } else {
+        map.delete(url);
+      }
+    });
+  }
+
+  function stationsWithUrl(perStation, url) {
+    const ids = [];
+    perStation.forEach(function (entry, stationId) {
+      if (entry.urls.indexOf(url) !== -1) ids.push(stationId);
+    });
+    return ids;
+  }
+
+  /** Ставит URL фонового прогона в первичную очередь. false — уже в очереди/в работе. */
+  function enqueueRunUrl(url, stationIds) {
+    if (isUrlQueued(url)) return false;
+    enqueue(url, stationIds, "primary");
+    return true;
+  }
+
+  function pickNextUrl() {
+    const first = preferPrimary ? primaryUrls : recheckUrls;
+    const second = preferPrimary ? recheckUrls : primaryUrls;
+    if (first.size > 0) return first.keys().next().value;
+    if (second.size > 0) return second.keys().next().value;
+    return null;
+  }
+
+  function clearProbeTimer() {
+    if (probeTimer) {
+      clearTimeout(probeTimer);
+      probeTimer = null;
+    }
+  }
+
+  function clearRecheckTimer() {
+    if (recheckTimer) {
+      clearTimeout(recheckTimer);
+      recheckTimer = null;
+    }
+    recheckDueAt = 0;
+  }
+
+  /**
+   * Единственная точка старта фоновых проб: одна за раз, с паузой между
+   * стартами. Повторная задача перед стартом сверяется с актуальным
+   * состоянием строки — ушедшие с экрана снимаются с очереди.
+   */
+  function pump() {
+    if (!schedulerOn || probeTimer) return;
+    for (;;) {
+      if (!running || !backgroundAllowed()) return;
+      if (schedulerInFlight() >= backgroundConcurrency()) {
+        // Занято: повторяем попытку после паузы (без всплеска запросов).
+        probeTimer = setTimeout(function () {
+          probeTimer = null;
+          pump();
+        }, backgroundPauseMs());
+        return;
+      }
+
+      const url = pickNextUrl();
+      if (!url) {
+        if (recheckTimer) clearRecheckTimer();
+        preferPrimary = true;
+        notifyDrainIfEmpty();
+        return;
+      }
+
+      // Звучащий URL не проверяем повторно: второй запрос к тому же потоку
+      // может оборвать вещание.
+      const playback = store.state.playback;
+      const playingUrl = playback.isPlaying && playback.url ? playback.url : "";
+      if (url === playingUrl) {
+        removeFromQueue(url);
+        continue;
+      }
+
+      const primary = primaryUrls.has(url);
+      const who = (primary ? primaryUrls : recheckUrls).get(url) || new Set();
+
+      if (!primary) {
+        // Повторная проверка: строка должна оставаться реально видимой,
+        // иначе снимаем задачу (ушедшие с экрана строки не проверяются).
+        const alive = Array.from(who).filter(function (stationId) {
+          return isRowVisible(stationId);
+        });
+        if (alive.length === 0) {
+          removeFromQueue(url);
+          continue;
+        }
+      }
+
+      preferPrimary = !preferPrimary; // чередуем первичные и повторные
+      removeFromQueue(url);
+      inFlight.set(url, { gen: runGeneration, manual: false });
+      startProbeAsync(url, Array.from(who), runGeneration);
+      probeTimer = setTimeout(function () {
+        probeTimer = null;
+        pump();
+      }, backgroundPauseMs());
+      return;
+    }
+  }
+
+  /** Немедленная попытка старта (первая проба — без паузы). */
+  function kick() {
+    pump();
+  }
+
+  function startProbeAsync(url, stationIds, gen) {
+    const promise = probeUrl(url).then(function (result) {
+      const info = inFlight.get(url);
+      if (info && info.gen === gen && info.manual === false) inFlight.delete(url);
+      if (gen !== runGeneration) return;
+      if (activeRun && activeRun.gen === runGeneration && !activeRun.finished) {
+        finishProbeUrl(url, stationIds, result);
+        return;
+      }
+      // Вне активного прогона (повторная очередь): записываем результат
+      // напрямую, с той же сверкой подписи.
+      let handled = false;
+      stationIds.forEach(function (stationId) {
+        if (applyStandaloneProbeResult(stationId, url, result)) handled = true;
+      });
+      if (!handled) {
+        // Станции нет/URL устарел — пометим отметку недействительной без записи.
+        stationIds.forEach(function (stationId) {
+          recheckDue.delete(stationId);
+        });
+      }
+      notifyDrainIfEmpty();
+    });
+    // Прямые прогоны (ручная проверка, правка станции) могут разделить
+    // эту пробу вместо дублирующего запроса к тому же потоку.
+    const info = inFlight.get(url);
+    if (info && info.gen === gen) info.promise = promise;
+    return promise;
+  }
+
+  /**
+   * Фоновая проба завершилась: заполняем результаты активного прогона,
+ * станция с полностью проверенными источниками получает health сразу
+   * (пакетный setHealthBatch будет в конце прогона).
+   */
+  function finishProbeUrl(url, stationIds, result) {
+    const runState = activeRun;
+    if (!runState || runState.gen !== runGeneration) {
+      notifyDrainIfEmpty();
+      return;
+    }
+
+    runState.done += 1;
+    stationIds.forEach(function (stationId) {
+      const entry = runState.perStation.get(stationId);
+      if (!entry) return;
+      entry.urls.forEach(function (stationUrl, index) {
+        if (stationUrl !== url) return;
+        entry.results[index] = result;
+        entry.remaining -= 1;
+      });
+      if (entry.remaining === 0 && entry.urls.length > 0 && !entry.finished) {
+        entry.finished = true;
+        runState.stationsDone += 1;
+        markStationChecked(runState, stationId, Date.now());
+      }
+    });
+
+    store.setHealthProgress({
+      done: runState.done,
+      total: runState.totalToProbe,
+      stationsDone: runState.stationsDone,
+    });
+    notifyDrainIfEmpty();
+  }
+
+  /**
+   * Повторная проба URL вне активного прогона (очередь повтора без задач
+   * прогона): результат применяется напрямую, с той же сверкой подписи A5,
+   * что и у прогонов. Возвращает true, если статус записан.
+   */
+  function applyStandaloneProbeResult(stationId, url, result) {
+    const station = store.findStation(stationId);
+    if (!station) return false;
+    if (store.getStationUrls(station).indexOf(url) === -1) return false;
+    const previous = store.getHealth(stationId);
+    const sources = store.getStationSources(station);
+    const probes = previous && Array.isArray(previous.sources)
+      ? previous.sources.slice(0)
+      : sources.map(function () { return null; });
+    sources.forEach(function (source, index) {
+      if (source.url === url) probes[index] = result;
+    });
+    const mark = ensureMarks().stations[stationId];
+    if (!mark) return false;
+    store.setHealth(stationId, {
+      sources: probes.map(function (item) {
+        return item || { ok: false, reason: "unknown" };
+      }),
+      checkedAt: Date.now(),
+    });
+    if (isRowVisible(stationId)) {
+      recheckDue.set(stationId, Date.now() + recheckIntervalMs());
+      syncRecheckTimer();
+    }
+    return true;
+  }
+  /**
+   * A5: ответ устаревшей пробы не должен менять статус станции, если её
+   * источники изменились во время проверки. Сверка подписи перед каждой
+   * записью: setHealth, setHealthBatch и отметками (§17 A5).
+   */
+  function markStationChecked(runState, stationId, at) {
+    const entry = runState.perStation.get(stationId);
+    const station = store.findStation(stationId);
+    if (!entry || !station) return;
+    const current = sourcesSignature(station);
+    if (entry.sig !== current) {
+      // URL менялся — старый ответ не применяется, отметка не ставится.
+      entry.stale = true;
+      return;
+    }
+    entry.stale = false;
+    store.setHealth(stationId, {
+      sources: entry.results.map(function (item) {
+        return item || { ok: false, reason: "no-url" };
+      }),
+      checkedAt: at || Date.now(),
+    });
+    if (isRowVisible(stationId)) {
+      // Строка осталась на экране: планируем следующий срок.
+      recheckDue.set(stationId, Date.now() + recheckIntervalMs());
+      syncRecheckTimer();
+    }
+  }
+
+  /** Очередь пуста и ничего не проверяется — будим ожидающий прогон. */
+  function notifyDrainIfEmpty() {
+    if (primaryUrls.size > 0 || recheckUrls.size > 0) return;
+    if (schedulerInFlight() > 0) return;
+    const waiters = drainWaiters;
+    drainWaiters = [];
+    waiters.forEach(function (notify) { notify(); });
+  }
+
+  /** Принудительно будим ожидающий прогон (пауза/отключение планировщика). */
+  function releaseDrainWaiters() {
+    const waiters = drainWaiters;
+    drainWaiters = [];
+    waiters.forEach(function (notify) { notify(); });
+  }
+
+  function waitForQueueDrain() {
+    return new Promise(function (resolve) {
+      drainWaiters.push(resolve);
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Повторная проверка видимых строк (по интервалу)
+     ------------------------------------------------------------------------ */
+
+  function syncRecheckTimer() {
+    if (!schedulerOn) return;
+    let nearest = 0;
+    recheckDue.forEach(function (dueAt) {
+      if (!nearest || dueAt < nearest) nearest = dueAt;
+    });
+    if (!nearest) {
+      clearRecheckTimer();
+      return;
+    }
+    if (recheckTimer && recheckDueAt === nearest) return;
+    clearRecheckTimer();
+    recheckDueAt = nearest;
+    recheckTimer = setTimeout(function () {
+      recheckTimer = null;
+      onRecheckDue();
+    }, Math.max(0, nearest - Date.now()));
+  }
+
+  /** Истёк срок повторной проверки: ставим задачи только для видимых строк. */
+  function onRecheckDue() {
+    recheckDueAt = 0;
+    const now = Date.now();
+    const due = [];
+    recheckDue.forEach(function (dueAt, stationId) {
+      if (!isRowVisible(stationId)) {
+        // Ушедшая с экрана строка: ожидающий повтор снимается.
+        recheckDue.delete(stationId);
+        return;
+      }
+      const station = store.findStation(stationId);
+      if (!station) {
+        recheckDue.delete(stationId);
+        return;
+      }
+      if (!isVerified(station)) {
+        // Нет отметки — станцию проверит первичная очередь.
+        recheckDue.delete(stationId);
+        return;
+      }
+      const mark = ensureMarks().stations[stationId];
+      if (mark && (now - mark.at) < recheckIntervalMs()) {
+        // Срок ещё не истёк (возврат на экран не обнуляет срок) — пересчёт.
+        recheckDue.set(stationId, mark.at + recheckIntervalMs());
+        return;
+      }
+      recheckDue.delete(stationId);
+      due.push(stationId);
+    });
+
+    let addedAny = false;
+    if (due.length > 0) {
+      const playback = store.state.playback;
+      const playingUrl = playback.isPlaying && playback.url ? playback.url : "";
+      due.forEach(function (stationId) {
+        const station = store.findStation(stationId);
+        if (!station) return;
+        store.getStationUrls(station).forEach(function (url) {
+          if (url === playingUrl) return;        // звучащий URL не дублируем
+          if (!utils.isHttpUrl(url)) return;
+          if (isUrlQueued(url)) return;          // уже в очереди или в работе
+          enqueue(url, [stationId], "recheck");
+          addedAny = true;
+        });
+      });
+    }
+
+    if (addedAny) ensureBackgroundRun("recheck");
+    syncRecheckTimer();
+  }
+
+  /**
+   * Гарантирует прогон для очередей планировщика. Если прогон уже идёт —
+   * очередь подхватывается им; иначе запускается фоновый прогон.
+   */
+  function ensureBackgroundRun(reason) {
+    if (running) {
+      kick();
+      return;
+    }
+    startBackground(reason);
+  }
+
+  /** Станция стала видимой: строка получает (или сохраняет) срок повтора. */
+  function noteStationVisible(stationId) {
+    const meta = observable.get(stationId);
+    if (meta) {
+      meta.visible = true;
+    } else {
+      // Регистрация без наблюдателя (fallback, тесты).
+      registeredFallback.add(stationId);
+    }
+    gateScheduler();
+    if (!schedulerOn) return false;
+
+    const station = store.findStation(stationId);
+    if (!station) return false;
+    const mark = ensureMarks().stations[stationId];
+    const fresh = Boolean(mark) &&
+      mark.sig === sourcesSignature(station) &&
+      (Date.now() - mark.at) < recheckIntervalMs();
+
+    if (!fresh) {
+      if (!mark || mark.sig !== sourcesSignature(station)) {
+        // Непроверенная станция: её проверит первичная очередь.
+        recheckDue.delete(stationId);
+        return false;
+      }
+      // Срок истёк — повторная проверка прямо сейчас.
+      recheckDue.set(stationId, Date.now());
+    } else {
+      // Возврат на экран не обнуляет срок и не копит повторы.
+      recheckDue.set(stationId, mark.at + recheckIntervalMs());
+    }
+    syncRecheckTimer();
+    return true;
+  }
+
+  /** Строка ушла с экрана: снимаем ожидающий повтор и очередь повтора. */
+  function noteStationHidden(stationId) {
+    const meta = observable.get(stationId);
+    if (meta) meta.visible = false;
+    registeredFallback.delete(stationId);
+    recheckDue.delete(stationId);
+    Array.from(recheckUrls.keys()).forEach(function (url) {
+      removeFromQueue(url, [stationId]);
+    });
+    syncRecheckTimer();
+  }
+
+  /** ui/stations.js сообщает актуальный набор строк активной панели. */
+  function setObservableStations(mapOrNull) {
+    observable.clear();
+    registeredFallback.clear();
+    if (mapOrNull) {
+      mapOrNull.forEach(function (meta, stationId) {
+        observable.set(stationId, { el: meta && meta.el ? meta.el : null, visible: false });
+      });
+    }
+  }
+
+  /** Нет наблюдателя (fallback): все зарегистрированные строки считаются на экране. */
+  function observingRows() {
+    return observable.size > 0;
+  }
+
+  /** Строка считается «реально видимой»: с наблюдателем — по его отметке. */
+  function isRowVisible(stationId) {
+    const meta = observable.get(stationId);
+    if (meta) return Boolean(meta.visible);
+    // Без наблюдателя (IntersectionObserver недоступен или API вызван
+    // напрямую) явная регистрация noteStationVisible трактуется как видимость.
+    return registeredFallback.has(stationId);
+  }
+
+  /* ------------------------------------------------------------------------
+     Пауза/возобновление и гейт планировщика
+     ------------------------------------------------------------------------ */
+
+  function pauseScheduler(reason) {
+    if (paused && pauseReason === reason) return;
+    paused = true;
+    pauseReason = reason || "pause";
+    clearProbeTimer();
+    clearRecheckTimer();
+    releaseDrainWaiters();
+  }
+
+  /**
+   * После паузы очередь пересчитывается без всплеска: максимум один новый
+   * старт немедленно, дальше — с паузой между стартами.
+   */
+  function resumeScheduler() {
+    paused = false;
+    pauseReason = "";
+    if (!schedulerOn) return;
+    if (!running && (primaryUrls.size > 0 || recheckUrls.size > 0)) {
+      ensureBackgroundRun("resumed");
+      return;
+    }
+    kick();
+    syncRecheckTimer();
+  }
+
+  /** Планировщик включён, только пока автопроверка включена и не perfMode. */
+  function gateScheduler() {
+    const should = autoCheckEnabled() && !store.state.ui.perfMode;
+    if (should && !schedulerOn) {
+      schedulerOn = true;
+      kick();
+      syncRecheckTimer();
+    } else if (!should && schedulerOn) {
+      // Снять таймер и наблюдение; очередь сохраняется до возврата режима.
+      schedulerOn = false;
+      clearProbeTimer();
+      clearRecheckTimer();
+      observable.clear();
+      registeredFallback.clear();
+      releaseDrainWaiters();
+    }
+  }
+
+  /** Сводка состояния планировщика (для тестов и отладки). */
+  function schedulerStats() {
+    return {
+      on: schedulerOn,
+      paused: paused,
+      pauseReason: pauseReason,
+      primary: primaryUrls.size,
+      recheck: recheckUrls.size,
+      inFlight: schedulerInFlight(),
+      pendingRecheck: recheckDue.size,
+      timers: (probeTimer ? 1 : 0) + (recheckTimer ? 1 : 0),
+    };
   }
 
   /* ------------------------------------------------------------------------
@@ -182,7 +769,7 @@
         audio.addEventListener("canplay", function () { finish(true, "canplay"); });
         audio.addEventListener("error", function () { finish(false, "media-error"); });
 
-        timer = setTimeout(function () { finish(false, "timeout"); }, config.health.probeTimeoutMs);
+        timer = setTimeout(function () { finish(false, "timeout"); }, healthConfig().probeTimeoutMs);
         audio.src = url;
         audio.load();
       } catch (error) {
@@ -191,7 +778,7 @@
     });
   }
 
-  /** Пул воркеров: не больше N одновременных проверок. */
+  /** Пул воркеров: не больше N одновременных проверок (ручной путь). */
   async function runPool(tasks, limit) {
     let cursor = 0;
     const workers = new Array(Math.min(limit, tasks.length)).fill(null).map(async function () {
@@ -231,8 +818,11 @@
 
   /**
    * Полная проверка станций.
-   * @param {{manual?: boolean, stationIds?: string[], reason?: string}} [options]
-   *        stationIds ограничивает проверку списком; без него проверяются все станции.
+   * @param {{manual?: boolean, stationIds?: string[], reason?: string,
+   *          background?: boolean}} [options]
+   *        stationIds ограничивает проверку списком; без него проверяются все
+   *        станции. background=true — фоновый прогон через планировщик
+   *        (по одной пробе с паузой), иначе обычный пул.
    */
   /**
    * Публичная обёртка: любое исключение внутри прогона не должно оставить
@@ -246,6 +836,8 @@
       if (gen === runGeneration) {
         running = false;
         pendingRun = false;
+        activeRun = null;
+        if (paused && pauseReason === "manual") resumeScheduler();
         try {
           store.setHealthProgress({ running: false, finishedAt: Date.now() });
         } catch (progressError) { /* noop */ }
@@ -257,6 +849,7 @@
 
   async function executeRun(options, gen) {
     const manual = Boolean(options && options.manual);
+    const background = Boolean(options && options.background) && !manual;
     const requestedIds = options && Array.isArray(options.stationIds) ? options.stationIds : null;
 
     // Производительный режим: никаких проверок и сетевых запросов.
@@ -298,11 +891,27 @@
     });
 
     running = true;
+    // Ручная проверка приоритетнее фоновой: на время прогона фоновые
+    // старты приостановлены (проверка только что изменённой станции
+    // идёт обычным пулом и планировщик не глушит).
+    if (manual) pauseScheduler("manual");
 
     let totalUrls = 0;
     stations.forEach(function (station) {
       totalUrls += store.getStationUrls(station).length;
     });
+
+    const runState = {
+      gen: gen,
+      perStation: new Map(),
+      done: 0,
+      stationsDone: 0,
+      totalToProbe: 0,
+      stationsTotal: stations.length,
+      startedAt: startedAt,
+      totalUrls: totalUrls,
+    };
+    activeRun = runState;
 
     if (offline) {
       const results = {};
@@ -323,6 +932,7 @@
         startedAt: startedAt,
         finishedAt: Date.now(),
       });
+      activeRun = null;
       // Сеть недоступна — отметок не ставим, отложенный прогон бессмысленен.
       finishRun(true, gen);
       if (manual) {
@@ -331,9 +941,7 @@
       return { ok: false, reason: "offline" };
     }
 
-    let done = 0;
-    let stationsDone = 0;
-    const perStation = new Map();
+    const perStation = runState.perStation;
     /** Одинаковые адреса разных станций проверяем один раз. */
     const uniqueUrls = new Map();
     /** Адрес, который сейчас звучит, повторно не запрашиваем: второй запрос
@@ -344,9 +952,14 @@
       const urls = store.getStationUrls(station);
       const entry = {
         station: station,
+        /** Подпись на старте — сверяется при каждой записи (A5). */
+        sig: signatures.get(station.id),
         urls: urls,
         results: new Array(urls.length).fill(null),
         remaining: urls.length,
+        finished: false,
+        /** Пробы, которые идёт в планировщике: результат придёт оттуда. */
+        sharedInFlight: new Set(),
       };
       perStation.set(station.id, entry);
 
@@ -356,29 +969,34 @@
           entry.remaining -= 1;
           return;
         }
+        if (!utils.isHttpUrl(url)) {
+          // Невалидный адрес не создаёт Audio и завершается сразу.
+          entry.results[index] = { ok: false, reason: "invalid-url" };
+          entry.remaining -= 1;
+          return;
+        }
+        if (inFlight.has(url)) {
+          // Проба уже идёт (планировщик): разделяем её, не дублируя запрос
+          // к тому же потоку. Результат запишет сама фоновая проба.
+          entry.sharedInFlight.add(url);
+          return;
+        }
         if (!uniqueUrls.has(url)) uniqueUrls.set(url, url);
       });
 
-      if (entry.remaining === 0 && urls.length > 0) {
-        stationsDone += 1;
-        // A5: подпись сверена перед записью — источники не менялись.
-        if (liveSig(station.id, signatures.get(station.id))) {
-          store.setHealth(station.id, {
-            sources: entry.results.map(function (result) {
-              return result || { ok: false, reason: "no-url" };
-            }),
-            checkedAt: Date.now(),
-          });
-        }
+      if (entry.remaining === 0 && urls.length > 0 && !entry.finished) {
+        entry.finished = true;
+        runState.stationsDone += 1;
+        markStationChecked(runState, station.id, Date.now());
       }
     });
 
-    const totalToProbe = uniqueUrls.size;
+    runState.totalToProbe = uniqueUrls.size;
 
     store.setHealthProgress({
       running: true,
       done: 0,
-      total: totalToProbe,
+      total: runState.totalToProbe,
       stationsDone: 0,
       stationsTotal: stations.length,
       startedAt: startedAt,
@@ -388,96 +1006,133 @@
     // Станции без адресов завершаем сразу — их нечем проверять.
     perStation.forEach(function (entry, stationId) {
       if (entry.urls.length > 0) return;
-      // A5: станцию правили во время прогона — её «пустой» результат не пишем.
-      if (!liveSig(stationId, signatures.get(stationId))) return;
-      stationsDone += 1;
-      store.setHealth(stationId, {
-        sources: [],
-        checkedAt: Date.now(),
-      });
+      entry.finished = true;
+      runState.stationsDone += 1;
+      markStationChecked(runState, stationId, Date.now());
     });
 
-    const tasks = [];
+    if (background) {
+      // H1: фоновый прогон ставит URL в единый планировщик — по одной пробе
+      // за раз с паузой между стартами, с чередованием и дедупликацией.
+      // URL, уже стоящие в очереди (повторная проверка), подхватит pump.
+      let enqueued = 0;
+      uniqueUrls.forEach(function (url) {
+        if (enqueueRunUrl(url, stationsWithUrl(perStation, url))) enqueued += 1;
+      });
+      kick();
+      await waitForQueueDrain();
+    } else {
+      const tasks = [];
 
-    uniqueUrls.forEach(function (url) {
-      tasks.push(async function () {
-        const result = await probeUrl(url);
-        // Прогон отменён (dispose) — не трогаем состояние и прогресс.
-        if (gen !== runGeneration) return;
-        done += 1;
-
-        perStation.forEach(function (entry, stationId) {
-          let matched = false;
-          entry.urls.forEach(function (stationUrl, index) {
-            if (stationUrl !== url) return;
-            entry.results[index] = result;
-            entry.remaining -= 1;
-            matched = true;
-          });
-          if (!matched) return;
-
-          if (entry.remaining === 0) {
-            // A5: станцию правили во время прогона — старый ответ не пишем,
-            // заменённый URL попадёт в отложенный прогон после debounce.
-            stationsDone += 1;
-            if (!liveSig(stationId, signatures.get(stationId))) return;
-            store.setHealth(stationId, {
-              sources: entry.results.map(function (result) {
-                return result || { ok: false, reason: "no-url" };
-              }),
-              checkedAt: Date.now(),
-            });
+      uniqueUrls.forEach(function (url) {
+        if (inFlight.has(url)) return; // уже проверяется планировщиком
+        tasks.push(async function () {
+          inFlight.set(url, { gen: gen, manual: true });
+          let result;
+          try {
+            result = await probeUrl(url);
+          } finally {
+            inFlight.delete(url);
+            // Прямая проверка обновила URL — ожидающие задачи снимаются,
+            // чтобы планировщик не повторял только что проверенный адрес.
+            primaryUrls.delete(url);
+            recheckUrls.delete(url);
           }
-        });
+          // Прогон отменён (dispose) — не трогаем состояние и прогресс.
+          if (gen !== runGeneration) return;
+          runState.done += 1;
 
-        store.setHealthProgress({
-          done: done,
-          total: totalToProbe,
-          stationsDone: stationsDone,
+          perStation.forEach(function (entry, stationId) {
+            let matched = false;
+            entry.urls.forEach(function (stationUrl, index) {
+              if (stationUrl !== url) return;
+              entry.results[index] = result;
+              entry.remaining -= 1;
+              matched = true;
+            });
+            if (!matched) return;
+
+            if (entry.remaining === 0 && !entry.finished) {
+              entry.finished = true;
+              runState.stationsDone += 1;
+              markStationChecked(runState, stationId, Date.now());
+            }
+          });
+
+          store.setHealthProgress({
+            done: runState.done,
+            total: runState.totalToProbe,
+            stationsDone: runState.stationsDone,
+          });
         });
       });
-    });
 
-    await runPool(tasks, config.health.concurrency);
+      await runPool(tasks, healthConfig().concurrency);
+    }
 
     if (gen !== runGeneration) return { ok: false, reason: "disposed" };
 
-    const results = {};
+    // URL, отправленные на совместное использование фоновых проб, но ещё не
+    // завершённые к концу прогона, остаются без отметки: их завершат
+    // фоновые пробы, и результаты будут записаны без второй ошибки.
     perStation.forEach(function (entry, stationId) {
-      // A5: устаревшая станция не попадает в батч — старый ответ не затирает
-      // текущее состояние; заменённый URL проверит отложенный прогон.
-      if (!liveSig(stationId, signatures.get(stationId))) return;
+      if (entry.finished) return;
+      if (entry.remaining === 0) {
+        entry.finished = true;
+        entry.pendingShared = false;
+        return;
+      }
+      entry.pendingShared = entry.sharedInFlight.size > 0;
+    });
+
+    // Планировщик могли снять посреди прогона (perfMode, тумблер, пауза):
+    // недопроверенные станции не получают ложных ошибок и остаются без
+    // отметки — их подхватит следующий фоновый прогон. Устаревшие записи
+    // (URL менялся во время прогона) не попадают в пакет и отметки.
+    const results = {};
+    const verifiedEntries = [];
+    perStation.forEach(function (entry, stationId) {
+      if (!entry.finished) return;
+      if (entry.pendingShared) return;
+      if (entry.stale) return;
       results[stationId] = {
         sources: entry.results.map(function (result) {
           return result || { ok: false, reason: "no-url" };
         }),
         checkedAt: Date.now(),
       };
+      verifiedEntries.push({ id: stationId, sig: signatures.get(stationId) });
     });
 
-    store.setHealthBatch(results);
+    if (Object.keys(results).length > 0) {
+      store.setHealthBatch(results);
+    }
     store.setHealthProgress({
       running: false,
-      done: totalToProbe,
-      total: totalToProbe,
-      stationsDone: stations.length,
+      done: runState.done,
+      total: runState.totalToProbe,
+      stationsDone: runState.stationsDone,
       stationsTotal: stations.length,
       startedAt: startedAt,
       finishedAt: Date.now(),
     });
 
-    // Ручная проверка — тоже проверка: отметки ставим для всех проверенных станций.
-    markVerified(stations.map(function (station) {
-      return { id: station.id, sig: signatures.get(station.id) };
-    }).filter(function (entry) {
-      // A5: правленную во время прогона станцию не отмечаем — она остаётся
-      // непроверенной и попадёт в следующий отложенный прогон.
-      return Boolean(liveSig(entry.id, entry.sig));
-    }));
+    // Ручная проверка — тоже проверка: отметки ставим для проверенных станций.
+    if (verifiedEntries.length > 0) {
+      markVerified(verifiedEntries);
+    }
+
+    activeRun = null;
+
+    // Очередь не опустела (планировщик вернулся) — продолжим фоновым прогоном.
+    if (!manual && schedulerOn && (primaryUrls.size > 0 || recheckUrls.size > 0)) {
+      pendingRun = true;
+    }
 
     const summary = store.getHealthSummary();
 
     if (manual) {
+      resumeScheduler();
       store.emit("notice", {
         level: summary.offline === summary.total ? "warning" : "success",
         message: "Проверка завершена: " + summary.online + " онлайн, " +
@@ -491,26 +1146,43 @@
   }
 
   /**
-   * Проверяет только станции без актуальной отметки автопроверки.
-   * Если таких нет — тихо выходит.
+   * Проверяет станции без актуальной отметки автопроверки и очередь
+   * повторных проверок видимых строк. Если задач нет — тихо выходит.
    */
   async function runUnverified(reason) {
+    // Фоновая проверка уважает тумблер: с выключенной автопроверкой
+    // планировщик снят и очередь не обслуживается.
+    if (!autoCheckEnabled()) return { ok: false, reason: "autocheck-disabled" };
+
     if (running) {
       pendingRun = true;
+      kick();
       return { ok: false, reason: "busy" };
     }
 
+    gateScheduler();
+
     const stations = collectUnverified();
-    if (stations.length === 0) return { ok: false, reason: "nothing" };
+    const ids = stations.map(function (station) { return station.id; });
+    // Повторные задачи, уже стоящие в очереди планировщика.
+    recheckUrls.forEach(function (who) {
+      who.forEach(function (stationId) {
+        if (ids.indexOf(stationId) === -1) ids.push(stationId);
+      });
+    });
+
+    if (ids.length === 0) return { ok: false, reason: "nothing" };
 
     return run({
       manual: false,
-      stationIds: stations.map(function (station) { return station.id; }),
+      background: true,
+      stationIds: ids,
       reason: reason,
     });
   }
 
   function startBackground(reason) {
+    gateScheduler();
     const promise = runUnverified(reason);
     if (promise && typeof promise.catch === "function") {
       promise.catch(function (error) {
@@ -554,7 +1226,7 @@
           console.warn("[MultiRadio] Автопроверка станции не выполнена:", error);
         });
       }
-    }, config.health.autocheckDebounceMs || 500);
+    }, healthConfig().autocheckDebounceMs || 500);
   }
 
   function onStationsChange() {
@@ -565,7 +1237,12 @@
 
   function onNetworkChange(payload) {
     const network = payload || store.state.network;
-    if (!network || network.status !== "online") return;
+    if (!network || network.status !== "online") {
+      // Офлайн: новые фоновые запросы приостанавливаются.
+      if (schedulerOn) pauseScheduler("offline");
+      return;
+    }
+    if (paused && pauseReason === "offline") resumeScheduler();
     if (!autoCheckEnabled()) return;
     startBackground("network");
   }
@@ -576,9 +1253,33 @@
 
   function onVisibilityChange() {
     const doc = global.document;
-    if (!doc || doc.visibilityState !== "visible") return;
+    if (!doc) return;
+    if (doc.visibilityState !== "visible") {
+      // Скрытая вкладка: фоновые запросы приостанавливаются.
+      pauseScheduler("hidden");
+      return;
+    }
+    if (paused && pauseReason === "hidden") resumeScheduler();
     if (!autoCheckEnabled()) return;
     startBackground("visibility");
+  }
+
+  function onUiChange() {
+    gateScheduler();
+    if (!schedulerOn || paused) return;
+    if (primaryUrls.size > 0 || recheckUrls.size > 0) kick();
+    syncRecheckTimer();
+  }
+
+  function onPlaybackChange() {
+    if (!schedulerOn) return;
+    const status = store.state.playback.status;
+    if (status === "connecting" || status === "buffering") {
+      // Эфир устанавливает соединение — не мешаем вторыми запросами.
+      pauseScheduler("playback");
+      return;
+    }
+    if (paused && pauseReason === "playback") resumeScheduler();
   }
 
   function init() {
@@ -588,6 +1289,8 @@
 
     offHandlers.push(store.on("stations", onStationsChange));
     offHandlers.push(store.on("network", onNetworkChange));
+    offHandlers.push(store.on("ui", onUiChange));
+    offHandlers.push(store.on("playback", onPlaybackChange));
 
     const doc = global.document;
     if (doc && typeof doc.addEventListener === "function") {
@@ -596,6 +1299,8 @@
     if (typeof global.addEventListener === "function") {
       global.addEventListener("online", onWindowOnline);
     }
+
+    gateScheduler();
 
     // Небольшая задержка, чтобы интерфейс успел отрисоваться.
     startTimer = setTimeout(function () {
@@ -615,6 +1320,19 @@
     running = false;
     pendingRun = false;
     queuedIds = null;
+    activeRun = null;
+    schedulerOn = false;
+    paused = false;
+    pauseReason = "";
+    clearProbeTimer();
+    clearRecheckTimer();
+    primaryUrls.clear();
+    recheckUrls.clear();
+    inFlight.clear();
+    observable.clear();
+    registeredFallback.clear();
+    recheckDue.clear();
+    releaseDrainWaiters();
     if (wasRunning) {
       try {
         store.setHealthProgress({ running: false, finishedAt: Date.now() });
@@ -644,5 +1362,39 @@
     runUnverified: runUnverified,
     dispose: dispose,
     get isRunning() { return running; },
+
+    /* Планировщик H1: набор видимых строк сообщает ui/stations.js. */
+    setObservableStations: setObservableStations,
+    noteStationVisible: noteStationVisible,
+    noteStationHidden: noteStationHidden,
+    /** Ставит станции в первичную очередь (триггеры, тесты). Возвращает число новых URL. */
+    enqueuePrimary: function (stationIds, reason) {
+      gateScheduler();
+      if (!schedulerOn) return 0;
+      const wanted = new Set(Array.isArray(stationIds) ? stationIds : []);
+      const playback = store.state.playback;
+      const playingUrl = playback.isPlaying && playback.url ? playback.url : "";
+      let added = 0;
+      store.state.stations.forEach(function (station) {
+        if (!wanted.has(station.id)) return;
+        store.getStationUrls(station).forEach(function (url) {
+          if (url === playingUrl) return;
+          if (!utils.isHttpUrl(url)) return;
+          if (isUrlQueued(url)) return;
+          enqueue(url, [station.id], "primary");
+          added += 1;
+        });
+      });
+      if (added > 0) ensureBackgroundRun(reason || "enqueue");
+      return added;
+    },
+    schedulerStats: schedulerStats,
+    /** Тестовые крюки: пауза/возобновление и снятие таймеров. */
+    _test: {
+      pause: function (reason) { pauseScheduler(reason || "test"); },
+      resume: function () { resumeScheduler(); },
+      /** Снимает таймеры ожидания повторной проверки (клон тестовых часов). */
+      clearTimers: function () { clearProbeTimer(); clearRecheckTimer(); },
+    },
   };
 })(window);
