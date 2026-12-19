@@ -592,12 +592,6 @@
     }
   }
 
-  /** Ширина N колонок-неделей (ячейка + промежутки). */
-  function heatWeeksWidth(weekCount) {
-    return "calc(var(--heat-cell) * " + weekCount + " + var(--heat-gap) * " +
-      Math.max(0, weekCount - 1) + ")";
-  }
-
   function buildHeatWeekdays() {
     if (!heatWeekdays) return;
     heatWeekdays.textContent = "";
@@ -631,27 +625,30 @@
   function renderHeatMonths(model) {
     if (!heatMonths) return;
     heatMonths.textContent = "";
+    // Месяцы живут в отдельной сетке с теми же колонками-неделями:
+    // метка растягивается на span колонок, выравнивание совпадает с днями.
     model.months.forEach(function (mark, markIndex) {
       if (markIndex === 0 && mark.weekIndex > 0) {
         // Сдвиг до первой метки: над колонками до 1-го числа месяца.
-        heatMonths.appendChild(dom.el("span", {
+        const gap = dom.el("span", {
           class: "stats-heat__month-gap",
-          style: { width: heatWeeksWidth(mark.weekIndex) },
           attrs: { "aria-hidden": "true" },
-        }));
+        });
+        gap.style.gridColumn = "1 / span " + mark.weekIndex;
+        heatMonths.appendChild(gap);
       }
-      heatMonths.appendChild(dom.el("span", {
+      const labelNode = dom.el("span", {
         class: "stats-heat__month",
-        style: { width: heatWeeksWidth(mark.span) },
         text: mark.label,
         attrs: { "aria-hidden": "true" },
-      }));
+      });
+      labelNode.style.gridColumn = "span " + mark.span;
+      heatMonths.appendChild(labelNode);
     });
   }
 
   function renderHeatWeeks(model) {
     model.weeks.forEach(function (week) {
-      const column = dom.el("div", { class: "stats-heat__week" });
       week.cells.forEach(function (cell) {
         const label = heatCellLabel(cell, model);
         const classes = ["stats-heat__cell", "stats-heat__cell--l" + cell.level];
@@ -673,9 +670,8 @@
           button.setAttribute("aria-current", "date");
         }
         heatCells.set(cell.key, button);
-        column.appendChild(button);
+        heatWeeks.appendChild(button);
       });
-      heatWeeks.appendChild(column);
     });
   }
 

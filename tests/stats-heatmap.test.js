@@ -421,7 +421,7 @@ try {
 
     MR.statsUI.renderHeatmap(true);
     const weeks = nodes["#stats-heatmap-weeks"];
-    assert.strictEqual(weeks.children.length, 53, "полная годовая решётка");
+    assert.strictEqual(weeks.children.length, 371, "53 недели × 7 дней — полная годовая решётка");
     // Данные в конце решётки: 2026-03-02 — колонка 50 (53 недели, текущая — 52).
     const cell = findDomCell("2026-03-07");
     assert.strictEqual(cell.getAttribute("data-date"), "2026-03-07", "кнопка субботы");
@@ -515,7 +515,7 @@ try {
     assert.strictEqual(nextSunday.focusCalls, 1, "→ передал фокус на 03-15");
 
     // ← за левый край — фокус не уходит.
-    const first = weeks.children[0].children[0];
+    const first = weeks.children[0];
     const before = first.focusCalls;
     scroller.dispatch("keydown", { key: "ArrowLeft", target: first });
     assert.strictEqual(first.focusCalls, before, "за краем решётки стоим");
@@ -568,7 +568,7 @@ try {
     MR.stats.reset();
     MR.statsUI.renderHeatmap(true);
     // Решётка года выводится целиком даже без дневных итогов.
-    assert.strictEqual(nodes["#stats-heatmap-weeks"].children.length, 53, "полная решётка");
+    assert.strictEqual(nodes["#stats-heatmap-weeks"].children.length, 371, "полная решётка 53×7");
     assert.ok(findDomCell("2026-03-19"), "сегодня в решётке");
     assert.strictEqual(nodes["#stats-heatmap-empty"].hidden, false, "подсказка видна");
     assert.ok(nodes["#stats-heatmap-empty"].textContent.length > 10, "текст подсказки");
@@ -694,10 +694,8 @@ if (failures.length) {
 function findDomCell(dateKey) {
   const weeks = nodes["#stats-heatmap-weeks"];
   let found = null;
-  weeks.children.forEach((column) => {
-    column.children.forEach((cell) => {
-      if (cell.getAttribute("data-date") === dateKey) found = cell;
-    });
+  weeks.children.forEach((cell) => {
+    if (cell.getAttribute("data-date") === dateKey) found = cell;
   });
   if (!found) throw new Error("ячейка не найдена: " + dateKey);
   return found;
