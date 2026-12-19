@@ -144,6 +144,8 @@
   let previewAudio = null;
   let previewKey = "";
   let previewButton = null;
+  /** Владение арбитражем слышимых источников (эфир ↔ превью ↔ запись). */
+  let previewOwner = null;
 
   function setPreviewButton(button, playing) {
     if (!button) return;
@@ -154,8 +156,25 @@
     button.title = playing ? "Остановить прослушивание" : "Прослушать поток";
   }
 
+  /**
+   * Останавливает превью и снимает владение арбитражем. quiet — когда звук
+   * остановлен по внешней причине (рендер, закрытие панели, новый источник):
+   * кнопка найдётся по data-preview-key, потому что ссылка на старый узел
+   * могла погибнуть при перерисовке.
+   */
+  /** Безопасный доступ к арбитражу (в тестах MR.audio может отсутствовать). */
+  function audioArbiter() {
+    return (MR.audio && typeof MR.audio.beginAudibleSession === "function") ? MR.audio : null;
+  }
+
   function stopPreview() {
-    if (previewButton) setPreviewButton(previewButton, false);
+    const arbiter = audioArbiter();
+    if (arbiter) arbiter.endAudibleSession(previewOwner);
+    previewOwner = null;
+
+    const button = previewButton || (previewKey
+      ? resultsList.querySelector('[data-preview-key="' + cssEscape(previewKey) + '"]')
+      : null);
     previewButton = null;
     previewKey = "";
     if (previewAudio) {
@@ -167,6 +186,12 @@
         /* элемент уже мог быть удалён */
       }
     }
+    setPreviewButton(button, false);
+  }
+
+  /** Экранирует строку для селектора атрибута (URL содержит кавычки редко, но бывает). */
+  function cssEscape(value) {
+    return String(value).replace(/["\\]/g, "\\$&");
   }
 
   function recordStreamUrl(record) {
@@ -180,17 +205,20 @@
   }
 
   function togglePreview(record, key, button) {
+    // Тот же результат и тот же URL: клик по активной кнопке — это стоп.
     if (previewAudio && previewKey === key && !previewAudio.paused) {
       stopPreview();
       return;
     }
-    stopPreview();
 
     const url = recordStreamUrl(record);
     if (!url) {
       store.emit("notice", { level: "warning", message: "У этой станции нет адреса для прослушивания." });
       return;
     }
+
+    // Новый результат или другой URL той же карточки: прошлый звук гасим.
+    stopPreview();
 
     if (!previewAudio) {
       previewAudio = new global.Audio();
@@ -203,6 +231,7 @@
       });
       previewAudio.addEventListener("ended", function () {
         stopPreview();
+        try { previewAudio.removeAttribute("src"); } catch (error) { /* noop */ }
       });
       previewAudio.addEventListener("error", function () {
         if (!previewKey) return;
@@ -216,6 +245,10 @@
 
     previewKey = key;
     previewButton = button;
+    previewOwner = createPreviewOwner();
+    const arbiter = audioArbiter();
+    if (arbiter) arbiter.beginAudibleSession(previewOwner);
+
     previewAudio.src = url;
     previewAudio.preload = "auto";
     try {
@@ -235,6 +268,30 @@
     }
   }
 
+  /** Владелец арбитража для текущего превью; создаётся при каждом запуске. */
+  function createPreviewOwner() {
+    return {
+      key: "preview",
+      isActive: function () {
+        return Boolean(previewAudio && !previewAudio.paused);
+      },
+      stop: function () {
+        // Эфир включили мимо панели: гасим превью и возвращаем кнопке ▶,
+        // не трогая владение арбитражем (оно уже снято вызывающим).
+        const current = previewButton ||
+          (previewKey ? resultsList.querySelector('[data-preview-key="' + cssEscape(previewKey) + '"]') : null);
+        if (previewAudio) {
+          try {
+            previewAudio.pause();
+            previewAudio.removeAttribute("src");
+          } catch (error) { /* noop */ }
+        }
+        previewKey = "";
+        setPreviewButton(current, false);
+      },
+    };
+  }
+
   function createCard(record, index) {
     const key = cardKey(record);
     const health = state.health.get(key) || {
@@ -246,7 +303,11 @@
       class: "icon-btn icon-btn--sm search-card__preview",
       type: "button",
       text: "▶",
-      dataset: { previewName: record.name },
+      dataset: {
+        previewName: record.name,
+        // Ключ результата для повторной привязки звука после перерисовки (A3).
+        previewKey: key,
+      },
       "aria-label": "Прослушать поток: " + record.name,
       "aria-pressed": "false",
       title: "Прослушать поток",
@@ -366,8 +427,23 @@
   function render() {
     if (!resultsList) return;
 
-    // Перерисовка уничтожает кнопки карточек — останавливаем предпрослушивание.
-    stopPreview();
+    // Догрузка каталога перестраивает карточки, но не должна обрывать
+    // прослушивание: если результат превью (ключ + URL) остался в выдаче,
+    // звук продолжается без паузы — перепривязывается только кнопка.
+    // Иначе (результат исчез) — штатный stopPreview. Новый запрос и закрытие
+    // панели гасят звук отдельно (runSearch/cleanupSearch).
+    const keep = previewAudio && previewKey && !previewAudio.paused
+      ? { key: previewKey, url: previewAudio.currentSrc || previewAudio.src || "" }
+      : null;
+    let keepRecord = null;
+    if (keep && keep.url) {
+      keepRecord = state.results.find(function (item) {
+        return cardKey(item) === keep.key;
+      }) || null;
+      if (keepRecord && recordStreamUrl(keepRecord) !== keep.url) keepRecord = null;
+    }
+
+    if (!keepRecord) stopPreview();
     closeGroupMenu({ refocus: false });
 
     viewButtons.forEach(function (button) {
@@ -391,6 +467,25 @@
         fragment.appendChild(createCard(record, index));
       });
       resultsList.appendChild(fragment);
+    }
+
+    // Результат остался в выдаче — продолжаем тот же Audio: привязываем
+    // звук к новой кнопке (по data-preview-key), не создавая второй Audio
+    // и не стартуя поток заново. Владение арбитражем не менялось: прежний
+    // previewOwner остаётся у арбитра — новый объект вызвал бы stop()
+    // прежнего владельца и заглушил продолжающийся звук.
+    if (keepRecord) {
+      const button = resultsList.querySelector('[data-preview-key="' + cssEscape(keep.key) + '"]');
+      if (button) {
+        previewButton = button;
+        previewKey = keep.key;
+        if (!previewOwner) {
+          previewOwner = createPreviewOwner();
+          const arbiter = audioArbiter();
+          if (arbiter) arbiter.beginAudibleSession(previewOwner);
+        }
+        setPreviewButton(button, true);
+      }
     }
 
     if (emptyNode) {
@@ -911,6 +1006,8 @@
 
     if (state.controller) state.controller.abort();
     if (state.healthController) state.healthController.abort();
+    // Новый запрос гасит превью: результаты и их URL устарели вместе с seq.
+    stopPreview();
     // Новый поиск отменяет ручную перепроверку: её результаты устарели.
     cancelRecheck();
     state.controller = new AbortController();

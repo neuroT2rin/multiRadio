@@ -136,6 +136,9 @@ function addTestStation() {
 let passed = 0;
 const failures = [];
 
+/** Настоящий Math.random — некоторые проверки подменяют его на детерминированный. */
+const savedRandom = Math.random;
+
 async function test(name, fn) {
   try {
     await fn();
@@ -668,6 +671,232 @@ async function test(name, fn) {
       MR.config.audio.retryDelayMs = savedRetry;
     }
   });
+
+  
+  /* ------------------------------------------------------------------------
+     A4 вЂ” РїРѕСЂСЏРґРѕРє РїР°РЅРµР»Рё Рё Р°СЂР±РёС‚СЂР°Р¶ СЃР»С‹С€РёРјС‹С… РёСЃС‚РѕС‡РЅРёРєРѕРІ (A1).
+     ------------------------------------------------------------------------ */
+
+  function makeOwnerStub(key) {
+    const owner = {
+      key: key,
+      stoppedCount: 0,
+      active: false,
+      isActive() { return owner.active; },
+      stop() { owner.stoppedCount += 1; owner.active = false; },
+    };
+    return owner;
+  }
+
+  await test("A4: next/prev/random РёРґСѓС‚ РїРѕ РїРѕСЂСЏРґРєСѓ РѕС‚РєСЂС‹С‚РѕР№ РїР°РЅРµР»Рё", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    Math.random = savedRandom;
+
+    // РџР°РЅРµР»СЊ СЃ Р°РєС‚РёРІРЅС‹Рј РїРѕРёСЃРєРѕРј СЃРѕРґРµСЂР¶РёС‚ С‚РѕР»СЊРєРѕ СЃРѕРІРїР°РІС€РёРµ СЃС‚Р°РЅС†РёРё.
+    store.setFilters({ query: "fip" });
+    const visible = store.getVisibleStations();
+    assert.ok(visible.length >= 1, "РїРѕРёСЃРє РЅР°С…РѕРґРёС‚ СЃС‚Р°РЅС†РёРё");
+    assert.strictEqual(visible.length, store.getPanelStations().length, "РїР°РЅРµР»СЊ = РІРёРґРёРјС‹Р№ СЃРїРёСЃРѕРє");
+
+    // РўРµРєСѓС‰РµР№ СЃС‚Р°РЅС†РёРё РЅРµС‚ вЂ” next Р±РµСЂС‘С‚ РїРµСЂРІСѓСЋ РїР°РЅРµР»Рё.
+    MR.audio.next();
+    assert.strictEqual(store.state.playback.stationId, visible[0].id, "next Р±РµР· С‚РµРєСѓС‰РµР№ Р±РµСЂС‘С‚ РїРµСЂРІСѓСЋ РїР°РЅРµР»Рё");
+
+    // РўРµРєСѓС‰Р°СЏ СЃС‚Р°РЅС†РёСЏ РІРЅРµ РїР°РЅРµР»Рё (РїРѕРёСЃРє СЃСѓР·РёР»СЃСЏ): next РЅР°С‡РёРЅР°РµС‚ СЃ РїРµСЂРІРѕР№.
+    store.setFilters({ query: "groove" });
+    assert.strictEqual(store.getPanelStations().length, 1, "РїР°РЅРµР»СЊ СЃСѓР·РёР»Р°СЃСЊ РґРѕ РѕРґРЅРѕР№");
+    MR.audio.next();
+    assert.strictEqual(store.state.playback.stationId, "groove-salad", "next РІРЅРµ СЃРїРёСЃРєР° РЅР°С‡РёРЅР°РµС‚ СЃ РїРµСЂРІРѕР№ РїР°РЅРµР»Рё");
+
+    // РџР°РЅРµР»СЊ Р±РµР· С„РёР»СЊС‚СЂРѕРІ: next СЃРґРІРёРіР°РµС‚ РІРїРµСЂС‘Рґ РїРѕ РїР°РЅРµР»Рё, prev РІРѕР·РІСЂР°С‰Р°РµС‚ РЅР°Р·Р°Рґ.
+    store.setFilters({ query: "" });
+    const panel = store.getPanelStations();
+    assert.ok(panel.length > 1, "РїР°РЅРµР»СЊ РїРѕРєР°Р·С‹РІР°РµС‚ РІСЃРµ СЃС‚Р°РЅС†РёРё");
+    MR.audio.next(); // current "groove-salad" СѓР¶Рµ РІ РїР°РЅРµР»Рё вЂ” СЃРґРІРёРі РЅР° СЃР»РµРґСѓСЋС‰СѓСЋ
+    const afterNext = store.state.playback.stationId;
+    const nextIndex = panel.findIndex((s) => s.id === "groove-salad");
+    assert.strictEqual(afterNext, panel[(nextIndex + 1) % panel.length].id,
+      "next РёРґС‘С‚ РїРѕ РїРѕСЂСЏРґРєСѓ РїР°РЅРµР»Рё");
+    MR.audio.prev();
+    assert.strictEqual(store.state.playback.stationId, "groove-salad", "prev РІРѕР·РІСЂР°С‰Р°РµС‚ РЅР°Р·Р°Рґ РїРѕ РїР°РЅРµР»Рё");
+
+    // РЎР»СѓС‡Р°Р№РЅР°СЏ СЃС‚Р°РЅС†РёСЏ вЂ” РёР· СЃРїРёСЃРєР° РїР°РЅРµР»Рё, РЅРµ РїРѕРІС‚РѕСЂСЏСЏ С‚РµРєСѓС‰СѓСЋ.
+    const currentBefore = store.state.playback.stationId;
+    Math.random = () => 0;
+    try {
+      MR.audio.random();
+      const pool = panel.filter((s) => s.id !== currentBefore);
+      assert.strictEqual(store.state.playback.stationId, pool[0].id, "random РёРґС‘С‚ РїРѕ РїР°РЅРµР»Рё");
+    } finally {
+      Math.random = savedRandom;
+      MR.audio.stop();
+    }
+  });
+
+  await test("A4: в…-РїР°РЅРµР»СЊ РґР°С‘С‚ РїРѕСЂСЏРґРѕРє РёР·Р±СЂР°РЅРЅРѕРіРѕ, РїСѓСЃС‚РѕРµ в… РЅРёС‡РµРіРѕ РЅРµ РІРєР»СЋС‡Р°РµС‚", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    Math.random = savedRandom;
+
+    store.setView("favorites");
+    // РџСѓСЃС‚РѕРµ РёР·Р±СЂР°РЅРЅРѕРµ: next/prev/random/Space РЅРµ РІРєР»СЋС‡Р°СЋС‚ СЃС‚Р°РЅС†РёРё РјРёРјРѕ РїР°РЅРµР»Рё.
+    assert.strictEqual(store.getPanelStations().length, 0, "РёР·Р±СЂР°РЅРЅРѕРµ РїСѓСЃС‚Рѕ");
+    const playsBefore = lastAudio() ? lastAudio().playCount : 0;
+    MR.audio.next();
+    MR.audio.prev();
+    Math.random = () => 0;
+    try {
+      MR.audio.random();
+    } finally {
+      Math.random = savedRandom;
+    }
+    MR.audio.toggle();
+    assert.strictEqual(store.state.playback.status, "idle", "РїСѓСЃС‚РѕРµ в… РЅРµ СЃС‚Р°СЂС‚СѓРµС‚ СЌС„РёСЂ");
+    assert.strictEqual(store.state.playback.isPlaying, false);
+    assert.strictEqual(lastAudio().playCount, playsBefore, "play() РЅРµ РІС‹Р·С‹РІР°Р»СЃСЏ");
+
+    // Р”РѕР±Р°РІРёРј РёР·Р±СЂР°РЅРЅРѕРµ РІ РЅРµСЃС‚Р°РЅРґР°СЂС‚РЅРѕРј РїРѕСЂСЏРґРєРµ: РїР°РЅРµР»СЊ РµРіРѕ СЃРѕС…СЂР°РЅСЏРµС‚.
+    store.toggleFavorite("dfm");
+    store.toggleFavorite("groove-salad");
+    store.moveFavorite("groove-salad", "dfm", "before");
+    const panel = store.getPanelStations();
+    assert.deepStrictEqual(
+      panel.map((s) => s.id),
+      ["groove-salad", "dfm"],
+      "РїР°РЅРµР»СЊ В«РР·Р±СЂР°РЅРЅС‹РµВ» С…СЂР°РЅРёС‚ СЂСѓС‡РЅРѕР№ РїРѕСЂСЏРґРѕРє"
+    );
+
+    MR.audio.next();
+    assert.strictEqual(store.state.playback.stationId, "groove-salad", "next РЅР°С‡РёРЅР°РµС‚ СЃ РїРµСЂРІРѕР№ в…");
+
+    MR.audio.prev();
+    assert.strictEqual(store.state.playback.stationId, "dfm", "prev СЃ РїРµСЂРІРѕР№ Р·Р°РјС‹РєР°РµС‚ в…-РїР°РЅРµР»СЊ");
+    MR.audio.stop();
+
+    // РџСЂРѕРёР·РІРѕРґРёС‚РµР»СЊРЅС‹Р№ СЂРµР¶РёРј: С‚РѕР»СЊРєРѕ РёР·Р±СЂР°РЅРЅРѕРµ; РїСѓСЃС‚РѕРµ в… РјРѕР»С‡РёС‚.
+    store.setPerfMode(true);
+    store.clearFavorites();
+    assert.strictEqual(store.getPanelStations().length, 0);
+    const playsBeforePerf = lastAudio().playCount;
+    Math.random = () => 0;
+    try {
+      MR.audio.random();
+    } finally {
+      Math.random = savedRandom;
+    }
+    MR.audio.next();
+    MR.audio.prev();
+    assert.strictEqual(store.state.playback.status, "idle", "perfMode СЃ РїСѓСЃС‚С‹Рј в… РјРѕР»С‡РёС‚");
+    assert.strictEqual(lastAudio().playCount, playsBeforePerf, "Р»РёС€РЅРёС… Р·Р°РїСѓСЃРєРѕРІ РЅРµС‚");
+    store.setPerfMode(false);
+  });
+
+  await test("A4: РїСѓСЃС‚РѕР№ РїРѕРёСЃРє РЅРµ РїРѕРґРјРµРЅСЏРµС‚ РїР°РЅРµР»СЊ РІСЃРµРјРё СЃС‚Р°РЅС†РёСЏРјРё", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    store.setFilters({ query: "РЅРµС‚-С‚Р°РєРѕР№-СЃС‚Р°РЅС†РёРё-xyz" });
+    assert.strictEqual(store.getVisibleStations().length, 0, "РїРѕРёСЃРє РїСѓСЃС‚");
+    assert.strictEqual(store.getPanelStations().length, 0, "РїР°РЅРµР»СЊ РїСѓСЃС‚Р°");
+
+    Math.random = savedRandom;
+    try {
+      MR.audio.random();
+    } finally {
+      Math.random = savedRandom;
+    }
+    MR.audio.next();
+    MR.audio.prev();
+    assert.strictEqual(store.state.playback.stationId, null, "РїСѓСЃС‚РѕР№ РїРѕРёСЃРє РЅРµ РІРєР»СЋС‡Р°РµС‚ СЃС‚Р°РЅС†РёРё");
+    MR.audio.stop();
+  });
+
+  await test("A1: РїСЂРµРІСЊСЋ РіР»СѓС€РёС‚ СЌС„РёСЂ, СЌС„РёСЂ РіР»СѓС€РёС‚ РїСЂРµРІСЊСЋ вЂ” СЃР»С‹С€РµРЅ РїРѕСЃР»РµРґРЅРёР№ РІС‹Р±РѕСЂ", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const station = addTestStation();
+
+    // Р­С„РёСЂ РёРіСЂР°РµС‚...
+    MR.audio.playStation(station.id);
+    let audio = lastAudio();
+    audio.emit("playing");
+    assert.strictEqual(store.state.playback.status, "playing");
+
+    // ...РїСЂРµРІСЊСЋ РїРѕРёСЃРєР° Р·Р°СЏРІР»СЏРµС‚ СЃРµР±СЏ вЂ” СЌС„РёСЂ СЃС‚Р°РІРёС‚СЃСЏ РЅР° РїР°СѓР·Сѓ.
+    const preview = makeOwnerStub("preview");
+    assert.strictEqual(MR.audio.beginAudibleSession(preview), true);
+    assert.strictEqual(store.state.playback.status, "paused", "СЌС„РёСЂ Р·Р°РіР»СѓС€С‘РЅ РїСЂРµРІСЊСЋ");
+    assert.strictEqual(MR.audio.audibleOwner, "preview");
+
+    // Р­С„РёСЂ РІРєР»СЋС‡Р°СЋС‚ СЃРЅРѕРІР° (РєР»Р°РІРёС€Р° N вЂ” РґСЂСѓРіР°СЏ СЃС‚Р°РЅС†РёСЏ): РїСЂРµРІСЊСЋ СѓРјРѕР»РєР°РµС‚.
+    MR.audio.playStation(station.id);
+    assert.strictEqual(preview.stoppedCount, 1, "РїСЂРµРІСЊСЋ РѕСЃС‚Р°РЅРѕРІР»РµРЅРѕ СЌС„РёСЂРѕРј");
+    assert.strictEqual(MR.audio.audibleOwner, "", "РІР»Р°РґРµРЅРёРµ СЃРЅСЏС‚Рѕ");
+    lastAudio().emit("playing");
+    assert.strictEqual(store.state.playback.status, "playing");
+
+    // Р СѓС‡РЅРѕР№ СЃС‚РѕРї СЌС„РёСЂР° С‚РѕР¶Рµ РіР°СЃРёС‚ РїР°РЅРµР»СЊРЅС‹Р№ РёСЃС‚РѕС‡РЅРёРє.
+    const preview2 = makeOwnerStub("preview");
+    MR.audio.beginAudibleSession(preview2);
+    assert.strictEqual(store.state.playback.status, "paused");
+    MR.audio.stop();
+    assert.strictEqual(preview2.stoppedCount, 1, "СЂСѓС‡РЅРѕР№ СЃС‚РѕРї СЌС„РёСЂР° РіР»СѓС€РёС‚ РїСЂРµРІСЊСЋ");
+    assert.strictEqual(store.state.playback.status, "idle");
+    // Р—Р°РєСЂС‹С‚РёРµ РїР°РЅРµР»Рё РїРѕСЃР»Рµ СЂСѓС‡РЅРѕРіРѕ СЃС‚РѕРїР° РЅРµ РІРѕР·РѕР±РЅРѕРІР»СЏРµС‚ СЌС„РёСЂ.
+    MR.audio.endAudibleSession(preview2);
+    assert.strictEqual(store.state.playback.status, "idle", "СЌС„РёСЂ РЅРµ РІРѕР·РѕР±РЅРѕРІРёР»СЃСЏ СЃР°Рј");
+    assert.strictEqual(store.state.playback.isPlaying, false);
+  });
+
+  await test("A1: Р·Р°РїРёСЃСЊ Р°СЂС…РёРІР° Рё РїСЂРµРІСЊСЋ СЃРјРµРЅСЏСЋС‚ РґСЂСѓРі РґСЂСѓРіР°, СЌС„РёСЂ РІС‹С‚РµСЃРЅСЏРµС‚ Р·Р°РїРёСЃСЊ", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const station = addTestStation();
+
+    MR.audio.playStation(station.id);
+    lastAudio().emit("playing");
+
+    // Р—Р°РїРёСЃСЊ РёР· Р°СЂС…РёРІР° Р·Р°СЏРІР»СЏРµС‚ СЃРµР±СЏ вЂ” СЌС„РёСЂ РЅР° РїР°СѓР·Рµ.
+    const recording = makeOwnerStub("recording");
+    MR.audio.beginAudibleSession(recording);
+    assert.strictEqual(store.state.playback.status, "paused");
+    assert.strictEqual(MR.audio.audibleOwner, "recording");
+
+    // РџСЂРµРІСЊСЋ РїРѕРёСЃРєР° СЃРјРµРЅСЏРµС‚ Р·Р°РїРёСЃСЊ: СЃР»С‹С€РµРЅ С‚РѕР»СЊРєРѕ РїРѕСЃР»РµРґРЅРёР№ РІС‹Р±РѕСЂ.
+    const preview = makeOwnerStub("preview");
+    MR.audio.beginAudibleSession(preview);
+    assert.strictEqual(recording.stoppedCount, 1, "Р·Р°РїРёСЃСЊ РѕСЃС‚Р°РЅРѕРІР»РµРЅР° РїСЂРµРІСЊСЋ");
+    assert.strictEqual(MR.audio.audibleOwner, "preview");
+
+    // Р’РѕР·РѕР±РЅРѕРІР»РµРЅРёРµ СЃ РїР°СѓР·С‹ (Space) С‚РѕР¶Рµ РІРѕР·РІСЂР°С‰Р°РµС‚ СЌС„РёСЂ Рё РіР»СѓС€РёС‚ РїР°РЅРµР»СЊ.
+    MR.audio.pause();
+    const preview2 = makeOwnerStub("preview");
+    MR.audio.beginAudibleSession(preview2);
+    assert.strictEqual(store.state.playback.status, "paused");
+    MR.audio.toggle();
+    assert.strictEqual(preview2.stoppedCount, 1, "РІРѕР·РѕР±РЅРѕРІР»РµРЅРёРµ СЌС„РёСЂР° РіР»СѓС€РёС‚ РїР°РЅРµР»СЊ");
+    MR.audio.stop();
+  });
+
+  await test("A1: РїРѕРІС‚РѕСЂРЅС‹Р№ beginAudibleSession С‚РѕРіРѕ Р¶Рµ РІР»Р°РґРµР»СЊС†Р° РЅРёС‡РµРіРѕ РЅРµ Р»РѕРјР°РµС‚", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const owner = makeOwnerStub("preview");
+
+    assert.strictEqual(MR.audio.beginAudibleSession(owner), true);
+    assert.strictEqual(MR.audio.beginAudibleSession(owner), false, "С‚РѕС‚ Р¶Рµ РІР»Р°РґРµР»РµС† вЂ” false");
+    assert.strictEqual(MR.audio.audibleOwner, "preview");
+    assert.strictEqual(owner.stoppedCount, 0, "РІР»Р°РґРµР»РµС† РЅРµ Р±С‹Р» РѕСЃС‚Р°РЅРѕРІР»РµРЅ СЃР°Рј");
+
+    // endAudibleSession С‡СѓР¶РѕРіРѕ РІР»Р°РґРµР»СЊС†Р° РёРіРЅРѕСЂРёСЂСѓРµС‚СЃСЏ.
+    const stranger = makeOwnerStub("preview");
+    assert.strictEqual(MR.audio.endAudibleSession(stranger), false);
+    assert.strictEqual(MR.audio.audibleOwner, "preview");
+
+    MR.audio.endAudibleSession(owner);
+    assert.strictEqual(MR.audio.audibleOwner, "");
+  });
+
 
   store.saveNow();
   console.log("\n" + passed + " passed, " + failures.length + " failed\n");

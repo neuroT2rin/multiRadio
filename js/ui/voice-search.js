@@ -67,6 +67,12 @@
   let listening = false;
   let processing = false;
   let lastTranscript = "";
+  /**
+   * Сессия обработки запроса (A11): растёт при ручном выборе, стопе, dispose
+   * и новом запросе, поэтому поздние ответы модели/распознавания и локальный
+   * подбор устаревшей сессии не меняют звук.
+   */
+  let currentGeneration = 0;
 
   const SpeechRecognitionClass = global.SpeechRecognition || global.webkitSpeechRecognition;
   const supported = Boolean(SpeechRecognitionClass);
@@ -163,8 +169,16 @@
     setTimeout(function () { setStatus(""); }, 1600);
   }
 
+  /** Ручное действие с плеером (включение/стоп) отменяет ждущий голосовой ответ. */
+  function onPlaybackChange(payload) {
+    const current = payload || store.state.playback;
+    if (current.isPlaying || (current.status === "idle" && !current.isPlaying)) {
+      currentGeneration += 1;
+    }
+  }
+
   /** Пытаемся использовать встроенную бесплатную модель Chrome, если она готова. */
-  async function askBuiltInAI(transcript) {
+  async function askBuiltInAI(transcript, session) {
     const LanguageModel = global.LanguageModel ||
       (global.ai && global.ai.languageModel) || null;
     if (!LanguageModel) return null;
@@ -179,39 +193,66 @@
         return station.id + " | " + station.name + " | " + station.genre;
       });
 
-      const session = await LanguageModel.create({
+      const modelSession = await LanguageModel.create({
         systemPrompt:
           "Ты помогаешь выбрать интернет-радиостанцию. Пользователь диктует, что хочет послушать. " +
           "Выбери ровно одну станцию из списка и верни только её id, без пояснений.",
       });
+      if (session.generation !== currentGeneration) {
+        if (typeof modelSession.destroy === "function") modelSession.destroy();
+        return undefined;
+      }
 
       const answer = await Promise.race([
-        session.prompt(
+        modelSession.prompt(
           "Станции (id | название | жанр):\n" + stations.join("\n") +
           "\n\nЗапрос: «" + transcript + "»\nОтветь только id."
         ),
-        new Promise(function (resolve) { setTimeout(function () { resolve(""); }, 8000); }),
+        new Promise(function (resolve) {
+          session.promptTimer = setTimeout(function () { resolve(""); }, 8000);
+        }),
       ]);
 
-      if (session && typeof session.destroy === "function") session.destroy();
+      if (typeof modelSession.destroy === "function") modelSession.destroy();
 
-      const id = String(answer || "").trim().replace(/[^a-z0-9-]/gi, "");
+      if (session.generation !== currentGeneration) return undefined;
+
+      const id = String(answer === undefined ? "" : answer).trim().replace(/[^a-z0-9-]/gi, "");
       return id ? store.findStation(id) : null;
     } catch (error) {
       return null;
     }
   }
 
+  /**
+   * Подбор станции по услышанной фразе. Все источники результата (модель и
+   * локальный матчер) обязаны проверить сессию перед действием (A11): за 8 с
+   * ожидания пользователь мог включить станцию вручную, остановить эфир или
+   * нажать другую голосовую кнопку. Поздний ответ звука не меняет.
+   */
   async function processTranscript(transcript) {
+    const session = { generation: currentGeneration, promptTimer: null };
     processing = true;
     setStatus("«" + transcript + "» — подбираю…");
 
-    let station = null;
+    let station;
     try {
-      station = await askBuiltInAI(transcript);
+      station = await askBuiltInAI(transcript, session);
     } catch (error) {
       station = null;
     }
+
+    if (session.promptTimer) {
+      clearTimeout(session.promptTimer);
+      session.promptTimer = null;
+    }
+
+    // Сессия устарела: ручной выбор, стоп, dispose или новый голосовой запрос.
+    if (session.generation !== currentGeneration) {
+      processing = false;
+      return;
+    }
+
     if (!station) station = match(transcript);
 
     processing = false;
@@ -228,6 +269,10 @@
       return;
     }
     if (processing) return;
+
+    // Новый запрос начинает новую сессию: поздний ответ модели на прежний
+    // запрос не перебьёт свежий выбор.
+    currentGeneration += 1;
 
     try {
       if (!recognition) {
@@ -252,6 +297,9 @@
         recognition.onerror = function (event) {
           setListening(false);
           processing = false;
+          // Ошибка распознавания закрывает сессию и её таймер: следующий
+          // запрос должен работать с чистого листа.
+          currentGeneration += 1;
           setStatus("");
           if (event && event.error === "not-allowed") {
             MR.toast.error("Нет доступа к микрофону: разрешите его в настройках браузера.");
@@ -279,6 +327,7 @@
       setListening(true);
     } catch (error) {
       setListening(false);
+      currentGeneration += 1;
       MR.toast.error("Не удалось запустить микрофон: " + (error.message || error));
     }
   }
@@ -300,13 +349,30 @@
     MR.commands.registerMany({
       "search:voice": startListening,
     });
+
+    // Ручной выбор станции или стоп эфира отменяют ждущий ответ модели.
+    offPlayback = store.on("playback", onPlaybackChange);
   }
 
+  let offPlayback = null;
+
   function dispose() {
+    if (offPlayback) {
+      offPlayback();
+      offPlayback = null;
+    }
+    // Поздний onend после dispose не должен запускать подбор (A11):
+    // помечаем обработку, снимаем recognition и закрываем сессию.
+    processing = true;
     if (recognition) {
       try { recognition.abort(); } catch (error) { /* уже остановлено */ }
       recognition = null;
     }
+    currentGeneration += 1;
+    processing = false;
+    listening = false;
+    lastTranscript = "";
+    if (live) setStatus("");
   }
 
   MR.voiceSearch = {

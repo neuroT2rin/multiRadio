@@ -14,6 +14,10 @@
  * `main.js` просит у браузера штатное предупреждение beforeunload. При
  * реальном закрытии запись сознательно не спасаем — асинхронное
  * сохранение в момент unload браузер не гарантирует.
+ *
+ * Арбитраж слышимых источников (A1/A10): пока запись играет из архива,
+ * эфир стоит на паузе; включение эфира или превью поиска останавливает
+ * прослушивание записи, чтобы в файл не попал другой эфир.
  */
 (function (global) {
   "use strict";
@@ -39,6 +43,61 @@
   // blob ещё сохраняется в архив — промис MR.recordings.save не завершился.
   // В это время isRecording() уже false, но терять запись всё ещё нельзя.
   let saving = false;
+
+  /** Прослушивание записи из архива: сам `<audio>` и владение арбитражем. */
+  let playback = null;
+
+  /** Останавливает прослушивание записи из архива (если оно есть) и снимает владение. */
+  function stopPlayback() {
+    if (!playback) return;
+    MR.audio.endAudibleSession(playback.owner);
+    try { playback.audio.pause(); } catch (error) { /* элемент уже удалён */ }
+    playback = null;
+  }
+
+  /**
+   * Прослушивание сохранённой записи из архива: одновременно слышим только
+   * один источник, поэтому запуск снимает и превью, и звучащий эфир.
+   * Элемент приходит из ui/recordings.js (карточка держит на нём перемотку
+   * и тайм-код); служба владеет только арбитражем.
+   */
+  function startPlayback(audio) {
+    if (!audio || typeof audio.play !== "function") return false;
+
+    const owner = {
+      key: "recording",
+      isActive: function () {
+        return Boolean(playback && playback.audio === audio && !audio.paused);
+      },
+      stop: function () {
+        // Эфир или превью вытеснили запись: глушим, но src оставляем,
+        // чтобы пользователь мог продолжить с того же места.
+        try { audio.pause(); } catch (error) { /* noop */ }
+      },
+    };
+
+    playback = { audio: audio, owner: owner };
+    // Эфир и превью глушатся арбитражем до первого звука записи.
+    MR.audio.beginAudibleSession(owner);
+
+    const started = audio.play();
+    if (started && typeof started.catch === "function") {
+      started.catch(function () {
+        if (playback && playback.audio === audio) playback = null;
+      });
+    }
+    return true;
+  }
+
+  /** Активное ли прослушивание записи сейчас (для ui/recordings.js). */
+  function isPlaybackActive() {
+    return Boolean(playback && !playback.audio.paused);
+  }
+
+  /** Элемент, которым сейчас владеет прослушивание записи, или null. */
+  function getPlaybackAudio() {
+    return playback ? playback.audio : null;
+  }
 
   function supported() {
     return typeof global.MediaRecorder === "function";
@@ -275,6 +334,43 @@
     return true;
   }
 
+  /**
+   * Завершает запись ДО поступления звука другой станции (A10): смена станции
+   * или остановка эфира (включая стоп по таймеру сна) закрывают текущий файл,
+   * поэтому «A → B → стоп» даёт один файл с именем A и без звука B.
+   * Переход на резервный URL той же станции запись не делит.
+   */
+  function onPlaybackChange(payload) {
+    if (!recorder) return;
+    const playbackState = payload || store.state.playback;
+
+    // Смена станции видна уже в фазе connecting: playStation публикует её
+    // до подмены src, поэтому рекордер закрывается раньше звука B.
+    if (station.id && playbackState.stationId && playbackState.stationId !== station.id) {
+      const nextStation = store.findStation(playbackState.stationId);
+      stop();
+      store.emit("notice", {
+        level: "info",
+        message: "Запись остановлена: эфир сменился на «" +
+          (nextStation ? nextStation.name : "другую станцию") + "».",
+      });
+      return;
+    }
+
+    if (playbackState.status === "idle" && !playbackState.isPlaying) {
+      // Стоп (в том числе по таймеру сна): сохраняем то, что успело записаться.
+      stop();
+    }
+    // Пауза и ошибка поток не глушат, запись продолжает ждать возврата эфира.
+  }
+
+  /**
+   * Подписка на смену эфира ставится сразу при загрузке модуля: main.js не
+   * вызывает recorder.init, а завершение записи при смене станции должно
+   * работать всегда. Пока записи нет, обработчик ничего не делает.
+   */
+  let offPlayback = store.on("playback", onPlaybackChange);
+
   function stop() {
     if (!recorder) return false;
     // Повторный stop() до события stop (двойное нажатие R) не должен
@@ -291,6 +387,10 @@
   }
 
   function dispose() {
+    if (offPlayback) {
+      offPlayback();
+      offPlayback = null;
+    }
     if (recorder) {
       // Снимаем обработчики до stop: после dispose запись не должна
       // сохраняться и слать тосты.
@@ -306,6 +406,7 @@
     // (его результат всё равно уже никому не нужен в этой странице).
     saving = false;
     cleanup();
+    stopPlayback();
   }
 
   MR.recorder = {
@@ -314,6 +415,10 @@
     dispose: dispose,
     supported: supported,
     isRecording: function () { return Boolean(recorder); },
+    isPlaybackActive: isPlaybackActive,
+    getPlaybackAudio: getPlaybackAudio,
+    startPlayback: startPlayback,
+    stopPlayback: stopPlayback,
     /**
      * D10: запись идёт ИЛИ её blob ещё сохраняется в архив. Пока true,
      * уход со страницы должен запрашивать предупреждение браузера.

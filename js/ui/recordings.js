@@ -33,6 +33,15 @@
   /** Задержка применения поиска, как у поиска станций. */
   const SEARCH_DEBOUNCE_MS = 150;
 
+  /**
+   * Вкладка «Записи» не владеет звуком сама: воспроизведение идёт через
+   * MR.recorder.startPlayback (A1 — один слышимый источник). События
+   * <audio> из services/recorder.js раздают состояния кнопкам здесь.
+   */
+  let offAudio = null;
+  let offAudioPause = null;
+  let offAudioEnded = null;
+
   let listEl = null;
   let emptyEl = null;
   let emptyTitleEl = null;
@@ -386,6 +395,14 @@
     const player = players.get(id);
     if (!player) return;
 
+    // Прослушивание этой карточки было активно — служба снимает владение
+    // арбитражем, иначе «пауза ради паузы» оставит эфир заглушённым.
+    // (В тестах служба записи может быть не подключена.)
+    if (MR.recorder && MR.recorder.getPlaybackAudio &&
+        MR.recorder.getPlaybackAudio() === player.audio) {
+      MR.recorder.stopPlayback();
+    }
+
     try { player.audio.pause(); } catch (error) { /* элемент уже удалён */ }
     try {
       player.audio.removeAttribute("src");
@@ -647,23 +664,25 @@
     }
 
     function startPlayback() {
-      // Одновременно звучит только одна запись.
-      players.forEach(function (other, otherId) {
-        if (otherId !== entry.id) {
-          try { other.audio.pause(); } catch (error) { /* noop */ }
-        }
-      });
-
-      const started = audio.play();
-      if (started && typeof started.catch === "function") {
-        started.catch(function () {
-          setPlaying(false);
-          store.emit("notice", {
-            level: "warning",
-            message: "Не удалось включить запись. Попробуйте ещё раз.",
-          });
+      // Одновременно слышим только один источник (A1): служба записи глушит
+      // эфир и превью, а предыдущую запись останавливает сама.
+      const url = attachUrl();
+      if (!url) {
+        store.emit("notice", {
+          level: "warning",
+          message: "Не удалось открыть запись — файл не найден в архиве.",
         });
+        return;
       }
+      if (!MR.recorder || typeof MR.recorder.startPlayback !== "function") {
+        // Служба записи не подключена (заглушки тестов) — прямое включение.
+        const started = audio.play();
+        if (started && typeof started.catch === "function") {
+          started.catch(function () { setPlaying(false); });
+        }
+        return;
+      }
+      MR.recorder.startPlayback(audio);
     }
 
     function totalLabel() {
@@ -690,9 +709,18 @@
     }
 
     toggle.addEventListener("click", function () {
-      if (!audio.paused) {
-        audio.pause();
-        return;
+      // Служба записи может быть не подключена (заглушки тестов).
+      const recorderService = MR.recorder;
+      if (recorderService && typeof recorderService.isPlaybackActive === "function") {
+        if (recorderService.isPlaybackActive() && recorderService.getPlaybackAudio() === audio) {
+          // Тот же источник — кнопка работает как пауза/продолжение.
+          audio.pause();
+          return;
+        }
+        if (recorderService.isPlaybackActive()) {
+          // Звучит другая запись или источник — арбитраж сам их остановит.
+          recorderService.stopPlayback();
+        }
       }
 
       ensureBlob().then(function (ok) {
@@ -713,6 +741,9 @@
       audio.currentTime = 0;
       seek.value = "0";
       syncTime();
+      if (MR.recorder && typeof MR.recorder.stopPlayback === "function") {
+        MR.recorder.stopPlayback();
+      }
     });
     audio.addEventListener("timeupdate", function () {
       if (!seek.disabled) {

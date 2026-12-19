@@ -357,7 +357,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
-| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor` |
+| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание; арбитраж слышимых источников (A1): `beginAudibleSession(owner)`/`endAudibleSession(owner)` — один слышимый источник (эфир/превью/запись), последний выбор выигрывает, `playStation`/`stop` вытесняют владельца (`supersedeAudibleOwner`), эфир не возобновляется сам после `endAudibleSession` | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `beginAudibleSession`, `endAudibleSession`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor` |
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс; автопроверка — единый планировщик H1 с двумя очередями задач (первичная всех непроверенных + повторная видимых по `recheckIntervalMs`), одна фоновая проба за раз с паузой, чередование, паузы при hidden/офлайне/connecting/buffering, A5-сверка подписи перед записью; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning`, `setObservableStations(ids)`, `noteStationVisible(id)`, `noteStationHidden(id)`, `schedulerStats()` |
@@ -1880,7 +1880,9 @@ node tests/network.test.js              # 3 passed — гонка check/online �
 node tests/media-session.test.js        # 7 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
-node tests/audio.test.js                # 15 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут
+node tests/audio.test.js                # 21 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут; A1 арбитраж, A4 порядок панели
+node tests/playback-search-preview.test.js   # 5 passed — A3: превью переживает догрузку каталога и смену вида, другой URL гасит прежний звук, закрытие панели гасит
+node tests/playback-recorder-voice.test.js   # 8 passed — A10: смена станции завершает запись до звука B, резерв/пауза не делят; A11: поздние ответы голосового поиска не меняют звук
 node tests/sleep-timer.test.js          # 8 passed — плюс истечение таймера в connecting/error отменяет запуск без тоста
 node tests/playlist.test.js             # 19 passed — M3U/PLS/XSPF, импорт/экспорт и round-trip; HLS master/media отклоняются по тегам, обычный M3U8 с .m3u8-ссылкой импортируется
 node tests/undo.test.js                 # 4 passed
@@ -2058,18 +2060,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### P0 — сохранность данных
 
-- [ ] **A1. Один слышимый источник.** `services/audio.js`, `ui/station-search.js`,
-  `ui/recordings.js`: согласовать эфир, отмотку, превью и архив. Проверка:
-  эфир → превью → архив → следующая станция с медиаклавиши; слышен только
-  последний выбор. Закрытие поиска после ручного стопа не возобновляет эфир.
-- [ ] **A3. Не обрывать превью при догрузке каталога.** `ui/station-search.js`:
-  при `render()` привязать кнопку заново по ключу результата и URL. В CDP
-  задержать второй каталог и сменить список на плитку: один запуск `Audio`,
-  активная кнопка сохранена. Новый запрос и закрытие по-прежнему гасят звук.
-- [ ] **A4. Листать станции в порядке открытой панели.** `services/audio.js`:
-  согласовать `playbackOrder()` с `getPanelStations()`. Проверить в `tests/audio.test.js`
-  переставленное ★, скрытый поиск, `next`/`prev`/`random` и пустое избранное:
-  в ★ и `perfMode` не включать невыбранные станции при пустом списке.
 - [ ] **A5. Не показывать результат проверки старого URL.** `services/health.js`:
   перед `setHealth`, `setHealthBatch` и `markVerified` сверять подпись источников
   с текущей. В `tests/autocheck.test.js` заменить URL во время пробы: старый
@@ -2141,16 +2131,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 #### P0 — не потерять запись или связи станции
 
-- [ ] **A10. Не смешивать эфиры в одной записи.** `services/audio.js`,
-  `services/recorder.js`: при смене станции или стопе завершать запись до
-  поступления нового звука. A → B → стоп: один файл с именем A, последним
-  фрагментом A и без B. Проверить также стоп по таймеру сна. Переход на
-  резервный URL той же станции не должен сам по себе делить запись.
-- [ ] **A11. Не давать голосовому поиску отменять ручной выбор.** `ui/voice-search.js`:
-  задержать ответ `LanguageModel`, вручную включить B или нажать стоп, затем
-  вернуть A. Ни ответ, ни локальный подбор после таймаута не меняют звук.
-  Проверить поздний `recognition.onend` после `dispose`; при ошибке `prompt`
-  освободить сессию и таймер, следующий запрос должен работать.
 - [ ] **A12. Освобождать очередь проб после отмены поиска.** `services/radio-search.js`:
   убрать ещё не запущенные URL без подписчиков. Занять все слоты поиском A,
   отменить A и запустить B: первый свободный слот достаётся B. Если карточки

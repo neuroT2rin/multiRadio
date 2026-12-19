@@ -47,6 +47,8 @@
   let fadeFactor = 1;
   let syncingCompat = false;
   let noticeShown = false;
+  /** Слышимый источник вместо эфира: превью поиска («preview») или запись архива («recording»). */
+  let audibleOwner = null;
 
   /* ------------------------------------------------------------------------
      Элемент и Web Audio
@@ -298,6 +300,82 @@
     }
 
     return null;
+  }
+
+  /* ------------------------------------------------------------------------
+     Арбитраж слышимых источников (A1)
+     Один слышимый источник: эфир, превью поиска или запись из архива.
+     Последний выбор выигрывает; панель сообщает о закрытии через endAudibleSession.
+     ------------------------------------------------------------------------ */
+
+  /** Идёт ли сейчас слышимое воспроизведение в обход эфира (превью/запись). */
+  function audibleOwnerActive() {
+    return Boolean(audibleOwner && audibleOwner.owner && audibleOwner.owner.isActive());
+  }
+
+  /**
+   * Панель заявляет свой слышимый источник. Эфир ставится на паузу (если играл);
+   * «машина времени» возвращает в живой эфир, потому что слушать буфер поверх
+   * превью бессмысленно. Возвращает false, если тот же источник уже активен.
+   */
+  function beginAudibleSession(owner) {
+    if (!owner || typeof owner.isActive !== "function") return false;
+
+    // Тот же владелец уже владеет звуком (может, ещё не заиграл) — ничего
+    // делать не нужно, и это не ошибка панели.
+    if (audibleOwner && audibleOwner.owner === owner) return false;
+
+    // Прежний слышимый источник (превью поиска или другая запись) замолкает:
+    // слышен только последний выбор.
+    if (audibleOwner && audibleOwner.owner) {
+      const previous = audibleOwner.owner;
+      audibleOwner = null;
+      if (typeof previous.stop === "function") {
+        try { previous.stop(); } catch (error) { /* уже остановлен */ }
+      }
+    }
+
+    audibleOwner = { owner: owner };
+
+    if (MR.timemachine && typeof MR.timemachine.returnLive === "function" &&
+        MR.timemachine.isBuffered()) {
+      MR.timemachine.returnLive();
+    }
+
+    if (store.state.playback.isPlaying || store.state.playback.status === "connecting" ||
+        store.state.playback.status === "buffering") {
+      pause();
+    }
+    return true;
+  }
+
+  /**
+   * Панель закрыта или её источник остановлен пользователем. Эфир НЕ
+   * возобновляется автоматически: пользователь слышал другой источник и
+   * должен включать эфир сам.
+   */
+  function endAudibleSession(owner) {
+    if (!audibleOwner || (owner && audibleOwner.owner !== owner)) return false;
+    audibleOwner = null;
+    return true;
+  }
+
+  /**
+   * Эфир снова играет: слышимый источник панели (превью/запись) устарел —
+   * он останавливается, не дожидаясь реакции панели.
+   */
+  function supersedeAudibleOwner() {
+    if (!audibleOwner) return;
+    const owner = audibleOwner.owner;
+    audibleOwner = null;
+    if (owner && typeof owner.stop === "function") {
+      try { owner.stop(); } catch (error) { /* панель уже могла закрыться */ }
+    }
+  }
+
+  /** Для тестов и диагностики: какой источник сейчас владеет звуком. */
+  function audibleOwnerKey() {
+    return audibleOwner && audibleOwner.owner ? audibleOwner.owner.key || "" : "";
   }
 
   /* ------------------------------------------------------------------------
@@ -629,6 +707,8 @@
 
     intendedPlaying = true;
     currentToken += 1;
+    // Эфир снова включили вручную: превью поиска и запись из архива умолкают.
+    supersedeAudibleOwner();
     clearConnectTimer();
     clearStallTimer();
     clearOnlineRetry();
@@ -960,6 +1040,15 @@
   function stop() {
     intendedPlaying = false;
     currentToken += 1;
+    // Ручной стоп эфира отменяет и слышимый источник панели: тишина по воле
+    // пользователя, ни превью, ни запись не должны звучать поверх неё.
+    if (audibleOwner && audibleOwner.owner) {
+      const owner = audibleOwner.owner;
+      audibleOwner = null;
+      if (typeof owner.stop === "function") {
+        try { owner.stop(); } catch (error) { /* панель уже закрыта */ }
+      }
+    }
     clearConnectTimer();
     clearStallTimer();
     clearOnlineRetry();
@@ -1000,6 +1089,8 @@
     if (!station) {
       const order = playbackOrder();
       if (!order.length) {
+        // Пустая активная панель (например, «Избранные» без ★) — не стартуем
+        // станции, которых пользователь сейчас не видит.
         store.emit("notice", { level: "info", message: "Сначала добавьте хотя бы одну станцию." });
         return;
       }
@@ -1013,6 +1104,8 @@
     if (playback.status === "paused" && audioEl && audioEl.src) {
       intendedPlaying = true;
       currentToken += 1;
+      // Возобновление эфира мимо панели: слышимый источник панели умолкает.
+      supersedeAudibleOwner();
       const token = currentToken;
       clearConnectTimer();
       clearStallTimer();
@@ -1037,10 +1130,20 @@
   }
 
   /**
-   * Порядок переключения next/prev: видимый список (избранное в производительном
-   * режиме, фильтр группы или поиск), а если он пуст — все станции.
+   * Порядок переключения next/prev и пул случайной станции: список активной
+   * панели (store.getPanelStations) — «Избранные» дают порядок ★ без фильтров,
+   * остальные вкладки — видимый список (избранное в производительном режиме,
+   * фильтр группы, поиск, «Недавние»).
+   *
+   * В отличие от прежнего `visible || все станции`, при пустом списке панели
+   * next/prev/random НИЧЕГО не включают: пустое избранное или пустой
+   * производительный режим — не повод стартовать станции, которых пользователь
+   * на этой панели не видит.
    */
   function playbackOrder() {
+    if (store && typeof store.getPanelStations === "function") {
+      return store.getPanelStations();
+    }
     const visible = store.getVisibleStations();
     return visible.length ? visible : store.state.stations;
   }
@@ -1122,6 +1225,13 @@
           }
         }
         activeUrl = "";
+        return;
+      }
+
+      // Ручной выбор снова стал слышимым: превью поиска и прослушивание
+      // записи из архива умолкают, чтобы звучал только последний выбор.
+      if (current.isPlaying) {
+        supersedeAudibleOwner();
       }
     });
   }
@@ -1165,5 +1275,10 @@
     createPCMTap: createPCMTap,
     setBufferSilent: setBufferSilent,
     getBufferBus: getBufferBus,
+    beginAudibleSession: beginAudibleSession,
+    endAudibleSession: endAudibleSession,
+    supersedeAudibleOwner: supersedeAudibleOwner,
+    /** Какой слышимый источник владеет звуком сейчас: "preview" | "recording" | "" */
+    get audibleOwner() { return audibleOwnerKey(); },
   };
 })(window);
