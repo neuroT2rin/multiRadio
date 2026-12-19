@@ -78,6 +78,149 @@
     exportStats("csv");
   }
 
+  /** CSV «дата,секунды»: дневные итоги прослушивания. */
+  function exportDailyCsv() {
+    if (isPerfMode()) {
+      MR.toast.info("В производительном режиме статистика заморожена — экспорт доступен после выхода из режима.");
+      return;
+    }
+    try {
+      downloadFile(
+        MR.stats.toDailyCsv(),
+        statsFileName("daily.csv"),
+        "text/csv; charset=utf-8"
+      );
+      MR.toast.success("Дневная статистика экспортирована в CSV-файл.");
+    } catch (error) {
+      MR.toast.error("Не удалось экспортировать дневную статистику в CSV-файл.");
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Импорт своей статистики (stats:import-stats): выбор JSON-файла,
+     предпросмотр периода и явная замена только статистики.
+     ------------------------------------------------------------------------ */
+
+  let filePickerActive = false;
+
+  /** «1 день / 2 дня / 5 дней» — локальная форма, в utils нет ключа «day». */
+  function pluralDays(count) {
+    const n = Math.abs(Number(count) || 0);
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return "день";
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "дня";
+    return "дней";
+  }
+
+  function formatImportPeriod(info) {
+    // Суммарное время за период дневных итогов; итоговые счётчики файла
+    // могут быть больше — старые общие секунды без дней не распределяются.
+    const seconds = info.daysSeconds > 0
+      ? info.daysSeconds
+      : info.stationsSeconds;
+    return utils.formatDuration(seconds * 1000);
+  }
+
+  /** Предпросмотр: период, число дней и суммарное время из файла. */
+  function buildImportPreview(info) {
+    const days = info.dayCount;
+    const message = "В файле: " + days + " " + pluralDays(days) +
+      " с прослушиванием, суммарно " + formatImportPeriod(info) + ".";
+    const detail = info.firstDay && info.lastDay
+      ? " Период: " + info.firstDay + " — " + info.lastDay + "."
+      : " Дневных итогов в файле нет — будут восстановлены только общие счётчики.";
+    return message + detail +
+      " Текущая статистика будет заменена целиком: станции, жанры и дни.";
+  }
+
+  function applyImportData(data) {
+    const info = MR.stats.describeImportData(data);
+    if (!info || !info.ok) {
+      MR.toast.error("Это не похоже на файл статистики MultiRadio.");
+      return;
+    }
+
+    MR.modal.confirm({
+      title: "Восстановить статистику?",
+      message: buildImportPreview(info),
+      confirmLabel: "Заменить",
+      cancelLabel: "Отмена",
+      danger: true,
+    }).then(function (confirmed) {
+      if (!confirmed) return;
+      const result = MR.stats.importFromData(data);
+      if (result && result.ok) {
+        MR.toast.success("Статистика прослушивания восстановлена из файла.");
+        render();
+      } else if (result && result.reason === "perf-mode") {
+        MR.toast.info("В производительном режиме статистика заморожена — восстановление недоступно.");
+      } else {
+        MR.toast.error("Не удалось восстановить статистику из этого файла.");
+      }
+    });
+  }
+
+  /**
+   * Выбор файла: index.html заморожен, поэтому <input type="file">
+   * создаётся программно и удаляется после выбора (паттерн без правки
+   * разметки). Двойной запуск игнорируется.
+   */
+  function pickImportFile() {
+    if (isPerfMode()) {
+      MR.toast.info("В производительном режиме статистика заморожена — восстановление доступно после выхода из режима.");
+      return;
+    }
+    if (filePickerActive) return;
+    if (typeof document.createElement !== "function") return;
+    filePickerActive = true;
+
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.style.display = "none";
+
+    input.addEventListener("change", function () {
+      const file = input.files && input.files[0];
+      if (!file) {
+        filePickerActive = false;
+        if (input.parentNode) input.parentNode.removeChild(input);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function () {
+        filePickerActive = false;
+        if (input.parentNode) input.parentNode.removeChild(input);
+        let data = null;
+        try {
+          data = JSON.parse(String(reader.result));
+        } catch (error) {
+          data = null;
+        }
+        if (!data || typeof data !== "object") {
+          MR.toast.error("Не удалось прочитать файл: ожидается JSON статистики MultiRadio.");
+          return;
+        }
+        applyImportData(data);
+      };
+      reader.onerror = function () {
+        filePickerActive = false;
+        if (input.parentNode) input.parentNode.removeChild(input);
+        MR.toast.error("Не удалось прочитать выбранный файл.");
+      };
+      try {
+        reader.readAsText(file);
+      } catch (error) {
+        filePickerActive = false;
+        if (input.parentNode) input.parentNode.removeChild(input);
+        MR.toast.error("Не удалось прочитать выбранный файл.");
+      }
+    });
+
+    document.body.appendChild(input);
+    input.click();
+  }
+
   function render() {
     if (!totalLabel) return;
 
@@ -153,6 +296,8 @@
       "stats:reset": reset,
       "stats:export-json": exportJson,
       "stats:export-csv": exportCsv,
+      "stats:export-daily-csv": exportDailyCsv,
+      "stats:import-stats": pickImportFile,
     });
 
     store.on("stats", render);
@@ -167,5 +312,7 @@
     render: render,
     exportJson: exportJson,
     exportCsv: exportCsv,
+    exportDailyCsv: exportDailyCsv,
+    importStats: pickImportFile,
   };
 })(window);

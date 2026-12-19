@@ -312,6 +312,93 @@ try {
     store.setPlayback({ status: "paused", isPlaying: false });
     near(MR.stats.getSummary().totalSeconds, before, "без подписок");
   });
+
+  /* --- D8: возврат статистики при отмене удаления станции --- */
+
+  test("D8: «Вернуть» возвращает счётчики станции, общее время и жанр не удвоены", () => {
+    // Предыдущий тест снял подписки dispose() — возвращаем сервис.
+    MR.stats.init();
+    MR.stats.reset();
+    fakeNow = 8000000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 90000; // 90 с прослушивания
+    store.setPlayback({ status: "paused", isPlaying: false });
+
+    const before = MR.stats.getSummary();
+    near(before.totalSeconds, 90, "до удаления: 90 с");
+    assert.ok(before.stations.some((item) => item.id === "fip"), "FIP в сводке");
+
+    // Снимок + удаление: pruneDeleted по событию stations убирает счётчик.
+    const snapshot = store.createStationSnapshot("fip");
+    assert.ok(store.removeStation("fip"), "станция удалена");
+    const during = MR.stats.getSummary();
+    assert.strictEqual(during.stationsTracked, 0, "счётчик станции скрыт");
+    near(during.totalSeconds, 90, "общее время при удалении не вычитается");
+
+    // Кнопка «Вернуть»: восстановление станции и среза счётчиков.
+    const restored = store.restoreStation(snapshot);
+    assert.strictEqual(restored.ok, true, JSON.stringify(restored.errors));
+    assert.strictEqual(MR.stats.restoreDeleted("fip"), true, "срез возвращён");
+
+    const after = MR.stats.getSummary();
+    near(after.totalSeconds, 90, "общее время не удвоено");
+    assert.strictEqual(after.stationsTracked, 1, "одна станция");
+    near(after.stations[0].seconds, 90, "у станции снова 90 с");
+    near(after.genres[0].seconds, 90, "жанр не удвоен");
+    assert.strictEqual(after.genres.length, 1, "жанр один");
+  });
+
+  test("D8: после сброса статистики «Вернуть» не воскресает старые цифры", () => {
+    MR.stats.reset();
+    fakeNow = 8100000;
+    store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });
+    fakeNow += 30000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+
+    const snapshot = store.createStationSnapshot("dfm");
+    assert.ok(store.removeStation("dfm"), "станция удалена");
+    assert.strictEqual(MR.stats.canRestoreDeleted("dfm"), true, "срез сделан при удалении");
+
+    // Сброс до отмены: срезы стираются вместе со статистикой.
+    MR.stats.reset();
+    assert.strictEqual(MR.stats.canRestoreDeleted("dfm"), false, "срез сброшен");
+
+    const restored = store.restoreStation(snapshot);
+    assert.strictEqual(restored.ok, true, "станция вернулась");
+    assert.strictEqual(MR.stats.restoreDeleted("dfm"), false, "воскрешать нечего");
+
+    const summary = MR.stats.getSummary();
+    assert.strictEqual(summary.stationsTracked, 0, "счётчики не воскресли");
+    near(summary.totalSeconds, 0, "общее время не воскресло");
+  });
+
+  test("D8: повторное удаление без возврата и чужой id безопасны", () => {
+    MR.stats.reset();
+    fakeNow = 8200000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 5000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+
+    const snapshot = store.createStationSnapshot("fip");
+    assert.ok(store.removeStation("fip"));
+    assert.strictEqual(MR.stats.canRestoreDeleted("fip"), true);
+
+    // Неизвестный id и возврат без станции в сторе ничего не меняют.
+    assert.strictEqual(MR.stats.restoreDeleted("nope"), false);
+    assert.strictEqual(MR.stats.restoreDeleted("fip"), false, "станции нет в сторе");
+
+    assert.strictEqual(store.restoreStation(snapshot).ok, true);
+    assert.strictEqual(MR.stats.restoreDeleted("fip"), true, "срез вернулся");
+    near(MR.stats.getSummary().stations[0].seconds, 5, "те же 5 с");
+
+    // Повторный вызов для того же id ничего не меняет: срез уже потрачен.
+    assert.strictEqual(MR.stats.restoreDeleted("fip"), false, "срез одноразовый");
+    near(MR.stats.getSummary().stations[0].seconds, 5, "время не удвоено");
+
+    // Возврат без «Вернуть» (на следующей загрузке) забывает срез.
+    MR.stats.forgetDeleted("fip");
+    assert.strictEqual(MR.stats.canRestoreDeleted("fip"), false);
+  });
 } finally {
   Date.now = realNow;
   MR.stats.init();

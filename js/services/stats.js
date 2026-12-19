@@ -4,6 +4,11 @@
  * Копит секунды по станции и жанру, пока эфир реально звучит (статус
  * «playing»; buffering — ожидание потока, время не идёт), и хранит их
  * отдельным ключом localStorage (не часть основного снимка состояния).
+ * Считает и дневные итоги по локальным датам (YYYY-MM-DD, только реально
+ * накопленное), поддерживает экспорт JSON/CSV (включая «дата,секунды») и
+ * импорт своего JSON (importFromData: предпросмотр и замена ТОЛЬКО
+ * статистики). Удаление станции сохраняет срез счётчика для «Вернуть»
+ * в тосте (restoreDeleted).
  * Не трогает DOM: UI подписан на событие store «stats».
  */
 (function (global) {
@@ -14,7 +19,7 @@
 
   const KEY = MR.config.statsKey;
 
-  let data = { totalSeconds: 0, stations: {}, genres: {} };
+  let data = { totalSeconds: 0, stations: {}, genres: {}, days: {} };
   let startedAt = 0;
   let activeStationId = null;
   let saveTimer = null;
@@ -22,9 +27,44 @@
   let offHandlers = [];
   let onVisibility = null;
   let onBeforeUnload = null;
+  /**
+   * Срезы счётчиков удалённых станций для отмены удаления («Вернуть» в тосте).
+   * Срез берётся в момент удаления и живёт только до первой отмены, сброса
+   * статистики или загрузки из хранилища — намеренно, чтобы reset() не
+   * воскрешал стёртые цифры.
+   */
+  let stashes = new Map();
 
   function fresh() {
-    return { totalSeconds: 0, stations: {}, genres: {} };
+    return { totalSeconds: 0, stations: {}, genres: {}, days: {} };
+  }
+
+  /** Локальная дата YYYY-MM-DD для дневных итогов. */
+  function localDateKey(ms) {
+    const date = new Date(ms);
+    if (Number.isNaN(date.getTime())) return null;
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return date.getFullYear() + "-" + month + "-" + day;
+  }
+
+  /**
+   * Проверка ключа даты «YYYY-MM-DD» по настоящему календарю: 2026-13-45
+   * и 2026-02-30 отбрасываются, 2024-02-29 (високосный) принимается.
+   */
+  function isValidDateKey(dateKey) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return false;
+    const year = Number(dateKey.slice(0, 4));
+    const month = Number(dateKey.slice(5, 7));
+    const day = Number(dateKey.slice(8, 10));
+    if (month < 1 || month > 12 || day < 1) return false;
+    return day <= new Date(year, month, 0).getDate();
+  }
+
+  /** Следующая локальная полночь после момента (месяц/год и DST учтены). */
+  function nextLocalMidnight(ms) {
+    const date = new Date(ms);
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
   }
 
   function normalize(raw) {
@@ -51,6 +91,17 @@
         const seconds = Number(raw.genres[name]);
         if (!Number.isFinite(seconds) || seconds <= 0) return;
         result.genres[name] = seconds;
+      });
+    }
+
+    // Дневные итоги — необязательное поле: старые хранилища и экспорты
+    // без него принимаются, кривые даты и значения отбрасываются.
+    if (raw.days && typeof raw.days === "object") {
+      Object.keys(raw.days).forEach(function (dateKey) {
+        const seconds = Number(raw.days[dateKey]);
+        if (!isValidDateKey(dateKey)) return;
+        if (!Number.isFinite(seconds) || seconds <= 0) return;
+        result.days[dateKey] = seconds;
       });
     }
 
@@ -84,9 +135,16 @@
     store.emit("stats");
   }
 
+  /** Дневной итог: только реально накопленное время, положительное. */
+  function addDaySeconds(dateKey, seconds) {
+    if (!dateKey || seconds <= 0) return;
+    data.days[dateKey] = (data.days[dateKey] || 0) + seconds;
+  }
+
   function commit(now) {
     if (!startedAt || !activeStationId) return;
     const seconds = (now - startedAt) / 1000;
+    const from = startedAt;
     startedAt = now;
     if (seconds < 0.5) return;
 
@@ -99,6 +157,24 @@
 
     const genre = genreOf(store.findStation(activeStationId));
     data.genres[genre] = (data.genres[genre] || 0) + seconds;
+
+    // Дневные итоги: только реально накопленное время, по локальной дате.
+    // Отрезок через полночь делится между двумя датами (тики 30 с, поэтому
+    // больше двух дат за один commit не бывает; защита от сна машины —
+    // не больше трёх полуночей на отрезок, остальное честно попадает в
+    // totalSeconds, но не в дни).
+    let cursor = from;
+    let rest = seconds;
+    for (let guard = 0; guard < 3; guard += 1) {
+      const midnight = nextLocalMidnight(cursor);
+      if (now <= midnight) {
+        addDaySeconds(localDateKey(cursor), rest);
+        break;
+      }
+      addDaySeconds(localDateKey(cursor), (midnight - cursor) / 1000);
+      rest -= (midnight - cursor) / 1000;
+      cursor = midnight;
+    }
 
     scheduleSave();
   }
@@ -218,6 +294,15 @@
       : date.toISOString();
   }
 
+  /** Дневные итоги по возрастанию дат. */
+  function exportDays() {
+    const days = {};
+    Object.keys(data.days)
+      .sort()
+      .forEach(function (dateKey) { days[dateKey] = data.days[dateKey]; });
+    return days;
+  }
+
   function buildExport(now) {
     return {
       version: 1,
@@ -225,6 +310,7 @@
       totalSeconds: data.totalSeconds,
       stations: exportStations(),
       genres: exportGenres(),
+      days: exportDays(),
     };
   }
 
@@ -269,10 +355,174 @@
     return lines.join("\n") + "\n";
   }
 
+  /**
+   * CSV «дата,секунды» — дневные итоги по возрастанию дат.
+   * Пустая статистика даёт валидный CSV из одного заголовка.
+   */
+  function toDailyCsv() {
+    const lines = [csvRow(["date", "seconds"])];
+    Object.keys(exportDays()).forEach(function (dateKey) {
+      lines.push(csvRow([dateKey, data.days[dateKey]]));
+    });
+    return lines.join("\n") + "\n";
+  }
+
+  /* ------------------------------------------------------------------------
+     Импорт своей статистики (замена, без сложения)
+     ------------------------------------------------------------------------ */
+
+  /** Разбор одного значения секунд: конечное неотрицательное число. */
+  function importSeconds(value) {
+    const seconds = Number(value);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+  }
+
+  /**
+   * Разбор файла статистики. Принимает и старый экспорт без дневных итогов
+   * (тогда days пустой — старые общие счётчики не распределяются по дням
+   * задним числом). Битые записи (неверная дата, кривое число, неизвестные
+   * поля) пропускаются, а не роняют импорт.
+   */
+  function parseImport(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { ok: false, error: "bad-shape" };
+    }
+
+    // Файл должен хотя бы отдалённо походить на статистику: чужой JSON
+    // (например, экспорт настроек со stations-массивом) отклоняем целиком,
+    // чтобы случайный файл не стёр накопленное.
+    const looksLikeStats =
+      raw.totalSeconds !== undefined ||
+      (raw.stations && typeof raw.stations === "object" && !Array.isArray(raw.stations)) ||
+      (raw.genres && typeof raw.genres === "object" && !Array.isArray(raw.genres)) ||
+      (raw.days && typeof raw.days === "object" && !Array.isArray(raw.days));
+    if (!looksLikeStats) return { ok: false, error: "bad-shape" };
+
+    const parsed = fresh();
+    const total = Number(raw.totalSeconds);
+    if (Number.isFinite(total) && total > 0) parsed.totalSeconds = total;
+
+    Object.keys(raw.stations && typeof raw.stations === "object" && !Array.isArray(raw.stations)
+      ? raw.stations
+      : {}).forEach(function (id) {
+      const entry = raw.stations[id];
+      const seconds = importSeconds(entry && entry.seconds);
+      if (!seconds) return;
+      parsed.stations[id] = {
+        seconds: seconds,
+        lastAt: Number(entry.lastAt) || 0,
+      };
+    });
+
+    Object.keys(raw.genres && typeof raw.genres === "object" && !Array.isArray(raw.genres)
+      ? raw.genres
+      : {}).forEach(function (name) {
+      const seconds = importSeconds(raw.genres[name]);
+      if (!seconds) return;
+      parsed.genres[name] = seconds;
+    });
+
+    Object.keys(raw.days && typeof raw.days === "object" && !Array.isArray(raw.days)
+      ? raw.days
+      : {}).forEach(function (dateKey) {
+      if (!isValidDateKey(dateKey)) return;
+      const seconds = importSeconds(raw.days[dateKey]);
+      if (!seconds) return;
+      parsed.days[dateKey] = seconds;
+    });
+
+    // Согласование итога: totalSeconds не может быть меньше суммы счётчиков
+    // станций или суммы дней (старые файлы, правка руками). Недостающее
+    // добирается до большего из них — цифры не выдумываются, но панель
+    // и CSV не показывают итог меньше суммы строк.
+    const stationsSum = Object.keys(parsed.stations).reduce(function (sum, id) {
+      return sum + parsed.stations[id].seconds;
+    }, 0);
+    if (stationsSum > parsed.totalSeconds) parsed.totalSeconds = stationsSum;
+    const daysSum = Object.keys(parsed.days).reduce(function (sum, key) {
+      return sum + parsed.days[key];
+    }, 0);
+    if (daysSum > parsed.totalSeconds) parsed.totalSeconds = daysSum;
+
+    return { ok: true, data: parsed };
+  }
+
+  /** Дни с накоплениями по возрастанию дат. */
+  function sortedDayKeys(days) {
+    return Object.keys(days).sort();
+  }
+
+  /**
+   * Итоги файла статистики для предпросмотра: период дневных итогов,
+   * число дней с накоплениями и суммарное время за этот период.
+   * Менять ничего не вызывает.
+   */
+  function describeImportData(raw) {
+    const parsed = parseImport(raw);
+    if (!parsed.ok) return parsed;
+
+    const dateKeys = sortedDayKeys(parsed.data.days);
+    const daysSum = dateKeys.reduce(function (sum, key) {
+      return sum + parsed.data.days[key];
+    }, 0);
+    const stationsSum = Object.keys(parsed.data.stations).reduce(function (sum, id) {
+      return sum + parsed.data.stations[id].seconds;
+    }, 0);
+
+    return {
+      ok: true,
+      totalSeconds: parsed.data.totalSeconds,
+      dayCount: dateKeys.length,
+      firstDay: dateKeys.length ? dateKeys[0] : null,
+      lastDay: dateKeys.length ? dateKeys[dateKeys.length - 1] : null,
+      daysSeconds: daysSum,
+      stationsCount: Object.keys(parsed.data.stations).length,
+      stationsSeconds: stationsSum,
+      genresCount: Object.keys(parsed.data.genres).length,
+    };
+  }
+
+  /**
+   * Полная замена текущей статистики разобранными данными (не сложение,
+   * поэтому повторная загрузка того же файла не удваивает время).
+   * Текущие срезы удалённых станций сбрасываются: после замены старые
+   * цифры «Вернуть» не воскресит. Если радио играет, отсчёт текущего
+   * отрезка начинается заново с момента замены (sync()), чтобы играющий
+   * эфир продолжал копиться и не терял время до смены статуса.
+   */
+  function applyImportData(parsed) {
+    data = parsed;
+    startedAt = 0;
+    activeStationId = null;
+    stashes = new Map();
+    saveNow();
+    sync();
+  }
+
+  /**
+   * Импорт статистики из объекта (точка входа для UI: MR.stats.importFromData).
+   * В производительном режиме запрещён — статистика там заморожена.
+   * Согласие пользователя (MR.modal.confirm) запрашивает UI до вызова,
+   * здесь выполняется только замена.
+   */
+  function importFromData(raw) {
+    if (isPerfMode()) return { ok: false, reason: "perf-mode" };
+    const parsed = parseImport(raw);
+    if (!parsed.ok) return { ok: false, reason: "bad-data" };
+    applyImportData(parsed.data);
+    return { ok: true };
+  }
+
+  /**
+   * Полный сброс статистики. Срезы удалённых станций стираются вместе с ней:
+   * «Вернуть» после сброса возвращает станцию без старых секунд (старые цифры
+   * не воскресают, см. комментарий к stashes).
+   */
   function reset() {
     data = fresh();
     startedAt = 0;
     activeStationId = null;
+    stashes = new Map();
     MR.storage.remove(KEY);
     // Если радио играет, отсчёт продолжается с текущего момента.
     sync();
@@ -282,6 +532,8 @@
   function init() {
     if (tickTimer || offHandlers.length) dispose();
     load();
+    // Срезы живут не дольше тоста: после перезагрузки страницы их нет.
+    stashes = new Map();
 
     offHandlers = [
       store.on("playback", sync),
@@ -324,11 +576,58 @@
     let changed = false;
     Object.keys(data.stations).forEach(function (id) {
       if (!store.findStation(id)) {
+        // Срез счётчиков станции до удаления — точка опоры для «Вернуть»
+        // в тосте (restoreDeleted). Общее время, жанры и дневные итоги
+        // pruneDeleted не трогает, поэтому срез минимальный: одной записи
+        // станции достаточно для возврата без удвоения.
+        if (!stashes.has(id)) {
+          stashes.set(id, {
+            station: {
+              seconds: data.stations[id].seconds,
+              lastAt: data.stations[id].lastAt,
+            },
+          });
+        }
         delete data.stations[id];
         changed = true;
       }
     });
     if (changed) scheduleSave();
+  }
+
+  /**
+   * Возвращает счётчики станции из среза, сделанного при её удалении
+   * (кнопка «Вернуть» в тосте). Возвращает true, если срез был и станция
+   * снова есть в сторе; false — среза нет (сброс статистики, новая загрузка
+   * страницы) или станция не восстановилась — тогда ничего не меняется.
+   *
+   * Общее время, жанры и дневные итоги при удалении не вычитаются
+   * (pruneDeleted чистит только запись станции), поэтому возврат одной
+   * записи станции не может удвоить ни общий итог, ни жанр, ни день.
+   */
+  function restoreDeleted(stationId) {
+    if (!stationId) return false;
+    const stash = stashes.get(stationId);
+    if (!stash || !stash.station) return false;
+    if (!store.findStation(stationId)) return false;
+
+    data.stations[stationId] = {
+      seconds: Number(stash.station.seconds) || 0,
+      lastAt: Number(stash.station.lastAt) || 0,
+    };
+    stashes.delete(stationId);
+    saveNow();
+    return true;
+  }
+
+  /** Есть ли срез счётчиков удалённой станции (для тестов и UI). */
+  function canRestoreDeleted(stationId) {
+    return stashes.has(stationId);
+  }
+
+  /** Срез станции больше не нужен: восстановление не состоялось. */
+  function forgetDeleted(stationId) {
+    stashes.delete(stationId);
   }
 
   function dispose() {
@@ -362,7 +661,14 @@
     exportJson: toJson,
     toCsv: toCsv,
     exportCsv: toCsv,
+    toDailyCsv: toDailyCsv,
+    exportDailyCsv: toDailyCsv,
+    describeImportData: describeImportData,
+    importFromData: importFromData,
     reset: reset,
+    restoreDeleted: restoreDeleted,
+    canRestoreDeleted: canRestoreDeleted,
+    forgetDeleted: forgetDeleted,
     saveNow: saveNow,
   };
 })(window);

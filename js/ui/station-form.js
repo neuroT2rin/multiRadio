@@ -563,8 +563,21 @@
             onClick: function () {
               const restored = store.restoreStation(snapshot);
               if (restored && restored.ok) {
+                // Возврат счётчиков из среза services/stats.js (срез сделан
+                // при удалении); после сброса статистики среза нет, и старые
+                // цифры намеренно не воскресают.
+                if (MR.stats && typeof MR.stats.restoreDeleted === "function") {
+                  if (!MR.stats.restoreDeleted(stationId) &&
+                      typeof MR.stats.forgetDeleted === "function") {
+                    MR.stats.forgetDeleted(stationId);
+                  }
+                }
                 MR.toast.success("Станция «" + restored.station.name + "» возвращена.");
               } else {
+                // Станция не вернулась — срез счётчиков больше не пригодится.
+                if (MR.stats && typeof MR.stats.forgetDeleted === "function") {
+                  MR.stats.forgetDeleted(stationId);
+                }
                 MR.toast.error("Не удалось вернуть станцию: имя или адрес уже заняты.");
               }
             },

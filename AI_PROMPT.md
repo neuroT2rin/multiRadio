@@ -300,7 +300,8 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
-        ui-drawer-css.test.js · boot-t6.test.js
+        ui-drawer-css.test.js · boot-t6.test.js · stats-undo.test.js
+        stats-import.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js
@@ -353,7 +354,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников; `probeStation` перебирает все источники, `probeSource` проверяет один URL, общая проба URL не зависит от сигнала одного вызывающего, `dispose` разрешает очередь | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probeStation(record, {signal, refresh})`, `probeSource(url, {signal, refresh})`, `probe` |
 | `js/services/playlist.js` | Разбор и экспорт M3U/M3U8/PLS/XSPF; манифесты HLS распознаются по тегам `#EXT-X-…` (не по расширению) и отклоняются с понятной ошибкой; XSPF хранит источники, битрейты, группу и ★ в `mr`-расширении; добавление через `store.addStation`; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url,...}], skipped} \| {ok:false, error}` (XSPF-запись несёт `sources`, `group`, `favorite`), `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `toXspf(stations) → string`, `fallbackName(url)` |
-| `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) — только при `status === "playing"`; `buffering` время не наращивает; `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations`, подписки снимаются в `dispose()`; экспорт вне `store.exportData` | `init`, `getSummary`, `toJson(now?)`/`exportJson(now?) → string`, `toCsv()`/`exportCsv() → string`, `reset`, `saveNow`, `dispose` |
+| `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) — только при `status === "playing"`; `buffering` время не наращивает; `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations` (срез счётчика удалённой станции живёт в `stashes` до возврата: `restoreDeleted`/`canRestoreDeleted`/`forgetDeleted`, сброс стирает срезы — D8); дневные итоги `days` (локальная дата YYYY-MM-DD → секунды, деление отрезка через полночь), экспорт `days` в JSON, `toDailyCsv()` («дата,секунды»), `importFromData(data)` — замена без сложения с предпросмотром `describeImportData` (старый экспорт без `days` принимается, неверная дата/неизвестная станция не роняют, perfMode-гейт); подписки снимаются в `dispose()`; экспорт вне `store.exportData` | `init`, `getSummary`, `toJson(now?)`/`exportJson(now?) → string`, `toCsv()`/`exportCsv() → string`, `toDailyCsv()`, `describeImportData(data)`, `importFromData(data)`, `restoreDeleted(id)`, `canRestoreDeleted(id)`, `forgetDeleted(id)`, `reset`, `saveNow`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB (база v2: `recordings` — метаданные, `blobs` — фрагменты; миграция v1→v2, `list()` без blob) с fallback в память; при `QuotaExceededError` удаляет старейшие (кроме сохраняемой), повторяет и возвращает `removed`; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `getUsage() → {supported, usedBytes, quotaBytes}`, `fileName` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей; повторный `stop()` при уже неактивном рекордере безопасен и не сбрасывает чанки; `dispose()` снимает обработчики до остановки и не сохраняет запись; при `persistent:false` тост «Запись сохранена до перезагрузки» с действием «Скачать» (`downloadBlob`: `<a download>` + object URL) | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext; неудачный `createPCMTap` повторяется одним отложенным таймером (снимается при выключении буфера и в `dispose`) | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
@@ -639,14 +640,28 @@ localStations)` — единое правило для `mergeImport` и `preview
 Сохранение — debounce 300 мс; `saveNow()` — немедленно.
 
 Статистика прослушивания хранится отдельным ключом `multiradio:stats:v1`:
-`{ totalSeconds, stations: { id: { seconds, lastAt } }, genres: { name: seconds } }`.
+`{ totalSeconds, stations: { id: { seconds, lastAt } }, genres: { name: seconds },
+days: { "YYYY-MM-DD": seconds } }` (`days` — необязательное поле, локальная
+дата, отрезок через полночь делится между днями; старые хранилища совместимы).
 `reset()` при играющем радио продолжает отсчёт с нуля; удалённые станции
-вычищаются из `stations` по событию `stations`; `dispose()` снимает
+вычищаются из `stations` по событию `stations` — но срез их счётчика живёт
+в памяти (`stashes`) для возврата при отмене удаления: `restoreDeleted(id)`
+возвращает счётчик без удвоения, `reset()` стирает срезы (после сброса
+«Вернуть» не воскрешает старые цифры), срез одноразовый и не переживает
+перезагрузку (D8). `dispose()` снимает
 подписки стора и слушатели документа, поэтому повторный `init()` не удваивает учёт.
 В экспорт/импорт настроек она не входит; сбрасывается командой `stats:reset`.
 `MR.stats.toJson(now?)`/`toCsv()` отдают полные данные по станциям (id, name,
-genre, emoji, seconds, lastAt), genres и totalSeconds; CSV экранирует кавычки,
-запятые и переводы строк. В `ui.perfMode` экспорт заблокирован тостом.
+genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экранирует
+кавычки, запятые и переводы строк. В `ui.perfMode` экспорт заблокирован тостом.
+Импорт своей статистики (S4): `MR.stats.importFromData(data)` — замена
+текущих цифр без сложения (повторная загрузка не удваивает), перед
+применением `describeImportData(data)` показывает период/дни/время для
+подтверждения `MR.modal.confirm`; старый экспорт без `days` принимается,
+неверные даты отбрасываются по календарю, неизвестные станции не роняют
+импорт; в `ui.perfMode` импорт запрещён. Точка входа UI — команды
+`stats:export-daily-csv` и `stats:import-stats` (кнопки в панели «Статистика»,
+`ui/stats.js`).
 
 ---
 
@@ -673,7 +688,7 @@ genre, emoji, seconds, lastAt), genres и totalSeconds; CSV экранирует
 | `health:check` | `ui/info.js` |
 | `timer:start`, `timer:cancel` | `ui/sleep-timer.js` |
 | `search:voice` | `ui/voice-search.js` |
-| `stats:open`, `stats:reset`, `stats:export-json`, `stats:export-csv` | `ui/stats.js` |
+| `stats:open`, `stats:reset`, `stats:export-json`, `stats:export-csv`, `stats:export-daily-csv`, `stats:import-stats` | `ui/stats.js` |
 | `ui:theme` | `ui/theme.js` |
 | `record:toggle` | `ui/recorder.js` |
 | `recordings:clear` | `ui/recordings.js` |
@@ -1761,7 +1776,9 @@ node tests/station-form.test.js  # 6 passed — кнопка «Проверит�
 node tests/recorder.test.js     # 4 passed — двойной stop и dispose, сценарий D9 (persistent:false → warning + «Скачать», persistent:true → прежний текст)
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
-node tests/stats.test.js                # 11 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается
+node tests/stats.test.js                # 14 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается; срезы удалённой станции (D8)
+node tests/stats-undo.test.js           # 4 passed — отмена удаления возвращает счётчик станции без удвоения, сброс стирает срез (D8)
+node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)
 node tests/timemachine.test.js          # 15/15 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
 node tests/network.test.js              # 3 passed — гонка check/online и perf-гейт
 node tests/media-session.test.js        # 7 passed
@@ -2062,12 +2079,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 #### P1 — поведение, которое стоит исправить
 
-- [ ] **D8. Возвращать статистику при отмене удаления.** `services/stats.js`
-  удаляет счётчик в `pruneDeleted`, но `ui/station-form.js` восстанавливает
-  только снимок стора. Удалить станцию с 90 с прослушивания → «Отменить» →
-  проверить панель и JSON после reload: у станции 90 с, общее время и жанр
-  не удвоены. Сброс статистики до отмены не должен воскресить старые цифры.
-
 #### P2 — удобство ежедневного прослушивания
 
 - [ ] **F11. Заменять сломанный поток при заполненной станции.** Сейчас
@@ -2165,11 +2176,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   Показывать неполный охват; без базы сравнения не выводить процент роста.
   Из рейтинга можно включить сохранившуюся станцию; удалённые учитывать в итоге,
   но не давать битую ссылку. Тест: 30 + 90 мин в два дня → 2 ч, 2 дня, 1 ч/день.
-- [ ] **S4. Переносимая статистика.** Расширить отдельный JSON статистики
-  дневными итогами и добавить выгрузку «дата, секунды» в CSV. В настройках —
-  восстановление своего JSON с предпросмотром периода и явной заменой **только**
-  статистики. Повторная загрузка не удваивает время. Проверить старый экспорт,
-  неверную дату и неизвестную станцию; не сопоставлять по одному чужому id (D5).
 
 #### Быстрые действия без новых панелей
 
