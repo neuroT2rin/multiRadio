@@ -8,6 +8,12 @@
  * вытеснения и отсутствие второго AudioContext. А также поведение
  * ensureTap: один таймер повтора создания PCMTap, снятие при выключении
  * буфера и dispose, ровно один тап после повторного init.
+ *
+ * T5 (§17): перенос дробной фазы децимации между PCM-блоками — 3000 × 4096
+ * отсчётов при 48 кГц дают ровно 4 096 000 сэмплов при 16 кГц (а не
+ * 4 095 000), 44,1 кГц с разными размерами блоков без потери на стыках,
+ * сброс фазы при смене станции. Логика handleSamples проверяется подачей
+ * данных в PCM-tap — независимо от будущего внедрения AudioWorklet (T3).
  */
 "use strict";
 
@@ -426,6 +432,149 @@ async function main() {
     assert.strictEqual((storeListeners.volume || []).length, 1, "ровно одна подписка volume");
     assert.strictEqual(createPCMTapCalls - beforeCalls, 1, "ровно одно ответвление захвата");
     assert.ok(tapCallback, "tap жив после повторного init");
+  });
+
+  /* --- T5 (§17): перенос дробной фазы децимации между PCM-блоками --- */
+
+  /**
+   * Пишет count отсчётов через PCM-tap блоками по blockSize при частоте rate
+   * (последний блок обрезается до остатка). Логика handleSamples проверяется
+   * подачей данных — независимо от будущего внедрения AudioWorklet (T3).
+   */
+  function feedBlocks(count, rate, blockSize) {
+    let fed = 0;
+    while (fed < count) {
+      const size = Math.min(blockSize, count - fed);
+      const samples = new Float32Array(size);
+      for (let i = 0; i < size; i += 1) {
+        samples[i] = sampleAt(fedSamples + i);
+      }
+      fedSamples += size;
+      tapCallback(samples, samples, rate);
+      fed += size;
+    }
+  }
+
+  await test("T5: 3000 × 4096 отсчётов при 48 кГц → ровно 4 096 000 при 16 кГц", function () {
+    // Новая станция: чистый буфер и чистая фаза децимации.
+    dispatch("playback", { status: "playing", isPlaying: true, stationId: "t5-48k" });
+    // Окно 5 минут: 4 096 000 сэмплов (256 с) помещаются до вытеснения из кольца.
+    MR.store.state.ui.bufferMinutes = 5;
+
+    const base = fedSamples;
+    feedBlocks(3000 * 4096, 48000, 4096);
+
+    // Ровно 256 с записи: округление длины каждого блока вниз дало бы 4 095 000
+    // сэмплов (255 с) — потерю по 1 сэмплу на 3 из 4 стыков.
+    assert.strictEqual(timemachine.availableSeconds(), 256);
+
+    const result = timemachine.exportClip();
+    assert.strictEqual(result.ok, true);
+    assert.strictEqual(result.seconds, 256);
+    assertWavHeader(result.buffer, 4096000);
+
+    // Выходной сэмпл k лежит на общей сетке k·3 по оси источника: шаг 3 при
+    // 48 кГц точен, интерполяция вырождается в точное значение — проверяем
+    // все 4 096 000 сэмплов, включая каждый стык блоков.
+    const view = new DataView(result.buffer);
+    for (let k = 0; k < 4096000; k += 1) {
+      const expected = toPcm16(sampleAt(base + 3 * k));
+      const actual = view.getInt16(44 + k * 2, true);
+      if (actual !== expected) {
+        assert.strictEqual(actual, expected, "сэмпл " + k + " (источник " + (base + 3 * k) + ")");
+      }
+    }
+
+    MR.store.state.ui.bufferMinutes = 3;
+  });
+
+  await test("T5: 44,1 кГц с разными размерами блоков — без потерь на стыках", function () {
+    dispatch("playback", { status: "playing", isPlaying: true, stationId: "t5-441" });
+
+    // Константный сигнал 0.25: любая интерполяция даёт то же значение,
+    // поэтому проверяется сама непрерывность ленты на каждом стыке.
+    const sizes = [512, 4096, 1000, 97];
+    const total = 132301; // не кратен периоду сетки 441/160 — граница далеко от края
+    let fed = 0;
+    let index = 0;
+    while (fed < total) {
+      const size = Math.min(sizes[index % sizes.length], total - fed);
+      index += 1;
+      const samples = new Float32Array(size);
+      samples.fill(0.25);
+      fedSamples += size;
+      tapCallback(samples, samples, 44100);
+      fed += size;
+    }
+
+    // Выходов: k·(441/160) < 132301 → k = 0..48000 → ровно 48001 (без округления
+    // каждого блока вниз, которое теряло бы сэмплы на каждом стыке).
+    assert.strictEqual(timemachine.availableSeconds(), 48001 / 16000);
+
+    const result = timemachine.exportClip();
+    assert.strictEqual(result.ok, true);
+    assertWavHeader(result.buffer, 48001);
+
+    const view = new DataView(result.buffer);
+    for (let k = 0; k < 48001; k += 1) {
+      assert.strictEqual(view.getInt16(44 + k * 2, true), 8192, "сэмпл " + k);
+    }
+  });
+
+  await test("T5: смена частоты источника сбрасывает фазу децимации", function () {
+    // После потока 44,1 кГц фаза не пуста (последний стык оставил хвост ~1.76);
+    // блок на 48 кГц обязан начать новую сетку с нуля, а не продолжать старую.
+    const base = fedSamples;
+
+    const block = new Float32Array(2);
+    block[0] = sampleAt(base);
+    block[1] = sampleAt(base + 1);
+    fedSamples += 2;
+    tapCallback(block, block, 48000);
+
+    // Ровно один выход: буфер вырос на 1 сэмпл (48001 → 48002).
+    const result = timemachine.exportClip();
+    assert.strictEqual(result.ok, true);
+    assertWavHeader(result.buffer, 48002);
+
+    const view = new DataView(result.buffer);
+    // Первый отсчёт новой сетки — точное значение источника без интерполяции
+    // (продолжение старой фазы дало бы смешанный сэмпл).
+    assert.strictEqual(view.getInt16(44 + 48001 * 2, true), toPcm16(sampleAt(base)));
+    // Предпоследний сэмпл — ещё константная часть прежнего потока.
+    assert.strictEqual(view.getInt16(44 + 48000 * 2, true), 8192);
+  });
+
+  await test("T5: сброс фазы при смене станции", function () {
+    dispatch("playback", { status: "playing", isPlaying: true, stationId: "t5-phase" });
+
+    // 7 отсчётов при 48 кГц: сетка k·3 читает 0, 3, 6 → 3 выхода, хвост фазы 2.
+    feedBlocks(7, 48000, 4096);
+    assert.strictEqual(timemachine.availableSeconds(), 3 / 16000);
+
+    // Блок из 1 отсчёта не даёт выхода: хвост фазы ждёт следующего блока.
+    feedBlocks(1, 48000, 4096);
+    assert.strictEqual(timemachine.availableSeconds(), 3 / 16000);
+
+    // Смена станции: буфер и фаза обнуляются — новая сетка начинается с нуля.
+    dispatch("playback", { status: "playing", isPlaying: true, stationId: "t5-phase-b" });
+    const baseB = fedSamples;
+    feedBlocks(4096, 48000, 4096);
+
+    const result = timemachine.exportClip();
+    assert.strictEqual(result.ok, true);
+    assertWavHeader(result.buffer, 1366); // k·3 < 4096 → k = 0..1365
+
+    // Первые сэмплы новой станции лежат на сетке от нуля: при не сброшенной
+    // фазе первый выход читался бы с позиции 2 и значение не совпало бы.
+    const view = new DataView(result.buffer);
+    for (let k = 0; k < 3; k += 1) {
+      assert.strictEqual(
+        view.getInt16(44 + k * 2, true),
+        toPcm16(sampleAt(baseB + 3 * k)),
+        "сэмпл " + k
+      );
+    }
   });
 
   timemachine.dispose();

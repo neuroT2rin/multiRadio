@@ -2,7 +2,9 @@
  * services/timemachine.js — «машина времени» эфира.
  *
  * В памяти держится последние несколько минут звука в моно-PCM (16 кГц):
- * это ~38 МБ на 10 минут и позволяет точно отмотать назад.
+ * это ~38 МБ на 10 минут и позволяет точно отмотать назад. Децимация из
+ * частоты контекста переносит дробную позицию чтения между PCM-блоками,
+ * поэтому длина записи не теряется на их стыках.
  *
  * Воспроизведение буфера — непрерывная лента в общем AudioContext. В
  * PCM-таймлайне хранятся абсолютная позиция прослушивания (cursor) и текущая
@@ -52,6 +54,8 @@
   let chunks = [];
   let totalSamples = 0;
   let sourceRate = 44100;
+  /** Непрочитанная дробная позиция чтения исходных сэмплов (см. handleSamples). */
+  let decimPosition = 0;
 
   /** Шина AudioContext: { context, gain }. */
   let bus = null;
@@ -135,21 +139,47 @@
     // На паузе поток ещё может отдавать буферы, но это тишина — не пишем её.
     if (!store.state.playback.isPlaying) return;
     if (!left || !left.length) return;
-    sourceRate = rate || sourceRate;
+    if (rate && rate !== sourceRate) {
+      // Частота контекста изменилась: накопленная фаза чтения к новой сетке
+      // неприменима — децимация начинается заново.
+      sourceRate = rate;
+      decimPosition = 0;
+    }
 
+    // Децимация sourceRate → TARGET_RATE. Выходные сэмплы ложатся на общую
+    // сетку k·step по абсолютной оси источника, а дробная позиция чтения
+    // переносится между блоками: 3000 × 4096 отсчётов при 48 кГц дают ровно
+    // 4 096 000 сэмплов при 16 кГц. Округление длины каждого блока вниз
+    // копило бы потерю на стыках и дало бы 4 095 000.
     const step = sourceRate / TARGET_RATE;
-    const outputLength = Math.max(1, Math.floor(left.length / step));
-    const mono = new Float32Array(outputLength);
+    // Позиция первого чтения в этом блоке — фаза с прошлого стыка, [0, step).
+    const firstRead = decimPosition;
 
-    let position = 0;
+    // Сколько выходных сэмплов даёт блок: читаем, пока позиция внутри блока.
+    let position = firstRead;
+    let outputLength = 0;
+    while (position < left.length) {
+      outputLength += 1;
+      position += step;
+    }
+    // Непрочитанный хвост блока уходит в следующий вызов (всегда [0, step)).
+    decimPosition = position - left.length;
+
+    // Блок короче накопленной фазы — читать нечего, фаза ждёт следующих блоков.
+    if (!outputLength) return;
+
+    const mono = new Float32Array(outputLength);
+    // Те же позиции, что при подсчёте: линейная интерполяция между соседними
+    // исходными сэмплами (у края блока сосед клампится, как и раньше).
+    let readPosition = firstRead;
     for (let i = 0; i < outputLength; i += 1) {
-      const index = Math.floor(position);
-      const fraction = position - index;
+      const index = Math.floor(readPosition);
+      const fraction = readPosition - index;
       const nextIndex = Math.min(left.length - 1, index + 1);
       const a = (left[index] + right[index]) * 0.5;
       const b = (left[nextIndex] + right[nextIndex]) * 0.5;
       mono[i] = a + (b - a) * fraction;
-      position += step;
+      readPosition += step;
     }
 
     appendSamples(mono);
@@ -713,6 +743,8 @@
     stopCapture();
     chunks = [];
     totalSamples = 0;
+    // Новая запись (смена станции, выключение, dispose) — чистая сетка децимации.
+    decimPosition = 0;
     stopBuffer();
     activeStationId = null;
     emit();
