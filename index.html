@@ -327,8 +327,15 @@
           <button class="timemachine-live" type="button" id="timemachine-live" hidden>LIVE</button>
           <span class="timemachine-lag" id="timemachine-lag" hidden></span>
         </div>
+        <button class="timemachine-clip" type="button" id="timemachine-clip" data-command="timemachine:clip" hidden aria-label="Выбрать фрагмент буфера эфира" aria-pressed="false" title="Вырезать фрагмент из отмотки">✂ Фрагмент</button>
         <button class="timemachine-export" type="button" id="timemachine-export" data-command="timemachine:export" hidden aria-label="Скачать фрагмент буфера эфира в WAV" title="Скачать последние секунды буфера эфира в WAV">⤓ WAV</button>
         <input type="range" class="timemachine" id="timemachine" min="0" max="1" value="1" step="1" aria-label="Перемотка эфира" title="Буфер эфира наполняется…" disabled />
+        <div class="timemachine-clip-layer" id="timemachine-clip-layer" hidden aria-hidden="true">
+          <span class="timemachine-clip-range" id="timemachine-clip-range" hidden></span>
+          <span class="timemachine-clip-handle timemachine-clip-handle--start" id="timemachine-clip-start" role="slider" tabindex="0" aria-label="Начало фрагмента, секунд назад от эфира" hidden></span>
+          <span class="timemachine-clip-handle timemachine-clip-handle--end" id="timemachine-clip-end" role="slider" tabindex="0" aria-label="Конец фрагмента, секунд назад от эфира" hidden></span>
+        </div>
+        <p class="timemachine-clip-label" id="timemachine-clip-label" hidden></p>
       </div>
     </section>
 

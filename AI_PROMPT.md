@@ -149,7 +149,14 @@ MultiRadio — одностраничное интернет-радио **без
   последние 30 с (или весь буфер, если он короче) через
   `MR.timemachine.exportClip(0, 30)` без второго `AudioContext` и без влияния
   на воспроизведение; недоступна в `perfMode`, compat и при пустом/выключенном
-  буфере.
+  буфере. Режим «✂ Фрагмент» (F3, кнопка `#timemachine-clip` рядом с «⤓ WAV»)
+  поднимает слой выбора поверх ползунка: две ручки (начало/конец,
+  `#timemachine-clip-start/end`) или два последовательных клика по шкале
+  задают границы, выбранный диапазон подсвечен, подпись под LIVE —
+  «Фрагмент: −1:20 … −0:45 (35 с)»; повторный «✂»/Esc отменяет, «⤓ WAV» качает
+  выбранный кусок (`exportClip(clipEnd, clipStart − clipEnd)`), граница
+  клампится в `availableSeconds` с минимумом 1 с, а вытесненное из буфера
+  начало даёт warning-тост «доступно с −N с» без скачивания.
 - Архив записей эфира в IndexedDB и вкладка «Записи» (прослушивание с перемоткой,
   кнопка скорости `0.75×/1×/1.25×/1.5×/2×`, скачивание, переименование, удаление).
   Метаданные и blob хранятся раздельно (база v2, `list()` не тянет аудио),
@@ -315,7 +322,8 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         backgrounds.test.js · stats.test.js · media-session.test.js
         shortcuts.test.js · palette.test.js · recent.test.js · audio.test.js
         sleep-timer.test.js · playlist.test.js · undo.test.js · timemachine.test.js
-        eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
+        timemachine-clip.test.js · eq-presets.test.js · storage.test.js ·
+        network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
         ui-drawer-css.test.js · boot-t6.test.js · stats-undo.test.js
@@ -406,7 +414,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
 | `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка `#rec-sort` по дате/размеру, счётчик «Найдено: N … · X МБ» в `#rec-found`; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено») | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound` |
-| `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера | `init`, `render`, `exportClip` |
+| `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера; режим выбора фрагмента (F3): кнопка `#timemachine-clip` (`timemachine:clip`) поднимает слой `#timemachine-clip-layer` с ручками начала/конца и подсветкой диапазона, границы — отступы от живого края (`clipStart` ≥ `clipEnd` + 1), тянуть/кликать по шкале (два клика)/стрелки/Esc; экспорт диапазона — `exportClip(clipEnd, duration)`, вытесненное начало → warning без скачивания, позиция прослушивания не меняется | `init`, `render`, `exportClip`, `dispose`, `toggleClipMode(force)`, `isClipMode`, `setClipBounds(start, end)`, `getClipBounds`, `clipStartDisplaced`, `exportClipRange` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель) | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode` |
 | `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
@@ -736,7 +744,7 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 | `record:toggle` | `ui/recorder.js` |
 | `recordings:clear` | `ui/recordings.js` |
 | `settings:open`, `settings:export`, `settings:import`, `settings:reset`, `settings:restore-stations`, `settings:restore-backup`, `playlist:export`, `playlist:export-xspf` | `ui/settings.js` |
-| `timemachine:export` | `ui/timemachine.js` (кнопка `#timemachine-export` в плеере) |
+| `timemachine:export`, `timemachine:clip` | `ui/timemachine.js` (кнопки `#timemachine-export` и `#timemachine-clip` в плеере; `clip` включает/выключает режим выбора фрагмента F3) |
 | `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` |
 | `ui:panel-opacity` | `ui/panels.js` |
 | `ui:perf-mode` | `ui/performance.js` |
@@ -798,7 +806,9 @@ document.querySelector("#stations-list").appendChild(row);
           record-chip, player-art-emoji, play-pause-btn, play-pause-icon, stop-btn,
           prev-btn, next-btn, record-btn, volume, volume-value, mute-btn, mute-icon,
           mini-canvas, mini-hint, timemachine, timemachine-live, timemachine-lag,
-          timemachine-export
+          timemachine-export, timemachine-clip, timemachine-clip-layer,
+          timemachine-clip-range, timemachine-clip-start, timemachine-clip-end,
+          timemachine-clip-label
 Вкладки:  tab-stations, tab-favorites, tab-equalizer, tab-recordings,
           panel-stations, panel-favorites, panel-equalizer, panel-recordings,
           stations-search, voice-search-btn, voice-live, filter-working,
@@ -872,6 +882,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Прогресс | `.health-progress` (fixed внизу экрана, см. §1 B1), `.is-active`, `.health-progress__track`, `__fill`, `__label` |
 | Карточки | `.card`, `.content-grid`, `.content-main`, `.content-side`, `.section-head`, `.section-title` |
 | Кнопки | `.btn`, `.btn-primary`, `.btn-outline`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.icon-btn`, `.icon-btn--sm` |
+| Тайм-машина | `.timemachine` (ползунок, `--clipping` — режим фрагмента), `.timemachine-live`, `.timemachine-lag`, `.timemachine-export`, `.timemachine-clip[aria-pressed]`, `.timemachine-clip-layer` (слой выбора поверх шкалы), `.timemachine-clip-range` (подсветка диапазона), `.timemachine-clip-handle--start/--end` (ручки), `.timemachine-clip-label` (подпись «Фрагмент: −1:20 … −0:45 (35 с)») |
 | Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `.station-row__hotkey` (бейдж цифры, виден только у назначенных; F15), `.hotkey-btn` (кнопка ⌗ — `station:assign-hotkey`), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
 | EQ | `.eq-controls`, `.eq-band`, `.eq-band__slider`, `.eq-meter__fill`, `.eq-preamp-row` (P0: `__label/__slider/__value`, горизонтальная строка над полосами, не в `.eq-controls`), `.eq-preset[aria-pressed]`, `.eq-head__actions`, `.eq-save-row`, `.eq-preset-wrap`, `.eq-preset--custom`, `.eq-preset__remove` |
 | Группы | `.group-card`, `.is-filtered`, `.is-expanded`, `.group-card__head/__toggle/__chev/__stations/__actions`, `.group-station`, `.groups-search`, `.groups-list.is-scrollable` |
@@ -1311,7 +1322,7 @@ VPN точно определить нельзя — не обещать это�
 | Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`) |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
-| Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap`, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`) |
+| Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap`, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`); выбор фрагмента: ручки/клики/стрелки, клампинг в окно, вытесненное начало — warning без скачивания (`tests/timemachine-clip.test.js`) |
 | Режимы визуализации потока (мини) | `visualizer/mini.js`, `config/app.js`, `state.js` (`miniMode`), `index.html` (меню «Вид») | те же | переключение, отрисовка в каждом режиме, reload |
 | Прогресс/статусы проверки | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса; `tests/ui-fixes.test.js` (B1) |
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
@@ -1531,6 +1542,20 @@ VPN точно определить нельзя — не обещать это�
   позади эфира, `−5 с`/`−1:05`), виден только при `isBuffered()` и позиции > 0;
   не создавай для него таймер — обновление в `render()` по событию
   `timemachine`. `pointer-events: none`, кнопка LIVE остаётся кликабельной.
+- Режим фрагмента (F3, `ui/timemachine.js`): границы — отступы от живого края
+  (`clipStart` старее `clipEnd`, минимум 1 с), хранятся только в замыкании
+  модуля (не в state — выделение не переживает reload и не должно попадать
+  в снимок). `render()` по событию `timemachine` **не сужает** границы при
+  уменьшении окна: вытесненное начало помечается в подписи и отказывает при
+  экспорте — молча скачать другой кусок нельзя. Экспорт диапазона вызывает
+  `MR.timemachine.exportClip(clipEnd, clipStart − clipEnd)` (параметры
+  сервиса всегда «от живого края») и не трогает `playFrom/seek/returnLive` —
+  позиция прослушивания не прыгает. Слой `#timemachine-clip-layer` лежит
+  поверх ползунка (`z-index: 3`, та же геометрия `right/left: 8px`), ползунок
+  в режиме фрагмента `disabled` и затемнён (`.timemachine--clipping`), LIVE
+  скрыт. Ручки — `pointerdown` + `setPointerCapture`, стрелки (Shift — ×10),
+  Esc гасит режим глобально (кроме полей ввода — через
+  `MR.shortcuts.isTypingTarget`).
 - Ссылки `#share=` кодируются base64url; лимит ~12k, только `http(s)` источники.
   После приёма/отмены `history.replaceState` убирает hash, иначе повторное
   добавление при перезагрузке. Кнопки share — `type="button"`.
@@ -1917,7 +1942,11 @@ node tests/stats-undo.test.js           # 4 passed — отмена удален
 node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)
 node tests/stats-heatmap.test.js        # 18 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, стрелки, светлая пара
 node tests/stats-summary.test.js        # 14 passed — S3: сводка 7/30/всё (30+90 мин → 2 ч/2 дня/1 ч), база сравнения/без базы, охват, жанры только «всё время», клик по станции рейтинга
-node tests/timemachine.test.js          # 15/15 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
+node tests/timemachine.test.js          # 19/19 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
+node tests/timemachine-clip.test.js     # 12/12 — F3: выбор диапазона клампится в окно, длительность,
+                                        #   вытесненное начало → warning без скачивания,
+                                        #   exportClip(clipEnd, duration) без смены позиции,
+                                        #   отмена (кнопка/Esc), клики по шкале, клавиатура, drag ручек
 node tests/network.test.js              # 3 passed — гонка check/online и perf-гейт
 node tests/media-session.test.js        # 7 passed
 node tests/shortcuts.test.js            # 6 passed
@@ -2123,10 +2152,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   исполнитель и трек только для подтверждённой станции. При смене станции сбросить
   подпись, поздний ответ игнорировать. Нет данных/CORS → имя станции; в отмотке
   не выдавать текущий трек за звучащий. Проверить на заглушках без второго потока.
-- [ ] **F3. Вырезать фрагмент из отмотки.** `ui/timemachine.js`: выбрать начало
-  и конец в доступном окне, показать длительность и вызвать `exportClip`.
-  Проверить WAV на известном сигнале, не менять позицию прослушивания; если
-  начало уже вытеснено, предупредить, а не скачивать другой фрагмент.
 
 ### P3 — качество и сопровождение
 

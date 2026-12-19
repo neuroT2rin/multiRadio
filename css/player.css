@@ -382,6 +382,159 @@ input[type="range"].range:focus-visible {
 }
 
 /* --------------------------------------------------------------------------
+   Режим фрагмента (F3): кнопка «✂ Фрагмент», слой выбора поверх шкалы,
+   ручки границ, подсветка диапазона и подпись длительности.
+   Ось шкалы: слева самое старое доступное, справа живой эфир; доля = доля
+   окна буфера. Вне диапазона шкала затемняется — подсветка и есть выбор.
+   -------------------------------------------------------------------------- */
+
+.timemachine-clip {
+  position: absolute;
+  top: 6px;
+  right: 88px;
+  z-index: 4;
+  padding: 2px 8px;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: filter 0.18s, opacity 0.18s;
+}
+
+.timemachine-clip:hover,
+.timemachine-clip:focus-visible {
+  filter: brightness(1.12);
+}
+
+.timemachine-clip[hidden] {
+  display: none;
+}
+
+.timemachine-clip:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.timemachine-clip[aria-pressed="true"] {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Слой выбора: та же геометрия, что у ползунка перемотки. */
+.timemachine-clip-layer {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  z-index: 3;
+  height: 14px;
+  margin: 0;
+  cursor: crosshair;
+}
+
+.timemachine-clip-layer[hidden] {
+  display: none;
+}
+
+/* Подсветка выбранного диапазона: левая граница — начало (старее),
+   правая — конец (ближе к эфиру). Вне диапазона шкала затемнена. */
+.timemachine-clip-layer::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: rgba(4, 8, 16, 0.55);
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}
+
+html[data-theme="light"] .timemachine-clip-layer::before {
+  background: rgba(20, 40, 70, 0.35);
+}
+
+.timemachine-clip-range {
+  position: absolute;
+  top: 5px;
+  bottom: 6px;
+  left: 0;
+  z-index: 1;
+  display: block;
+  width: 0;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.75), rgba(167, 139, 250, 0.75));
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}
+
+.timemachine-clip-range[hidden] {
+  display: none;
+}
+
+/* Ручки границ фрагмента: тянуть пальцем или мышью, переставлять стрелками. */
+.timemachine-clip-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: block;
+  width: 18px;
+  height: 16px;
+  margin-left: -9px;
+  background: #ffffff;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.timemachine-clip-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.28);
+}
+
+.timemachine-clip-handle[hidden] {
+  display: none;
+}
+
+/* Подпись диапазона и длительности над шкалой. */
+.timemachine-clip-label {
+  position: absolute;
+  left: 8px;
+  bottom: 18px;
+  z-index: 3;
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 0.6rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  color: var(--text-dim);
+  background: rgba(4, 8, 16, 0.55);
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.timemachine-clip-label[hidden] {
+  display: none;
+}
+
+/* Шкала в режиме фрагмента неактивна: границы куска важнее позиции. */
+.timemachine--clipping {
+  cursor: default;
+  opacity: 0.2;
+  pointer-events: auto;
+}
+
+/* --------------------------------------------------------------------------
    Вкладки
    -------------------------------------------------------------------------- */
 
@@ -1388,6 +1541,35 @@ input[type="range"].range:focus-visible {
     margin-top: 14px;
   }
 
+  /* Режим фрагмента на узком экране: подпись компактнее и не наезжает
+     на ручки (390px — важная граница приёмки). */
+  .timemachine-clip {
+    top: 4px;
+    right: 72px;
+    padding: 2px 6px;
+    font-size: 0.54rem;
+  }
+
+  .timemachine-clip-layer {
+    right: 6px;
+    left: 6px;
+  }
+
+  .timemachine-clip-handle {
+    width: 24px;
+    height: 18px;
+    margin-left: -12px;
+  }
+
+  .timemachine-clip-label {
+    left: 6px;
+    right: 6px;
+    bottom: 20px;
+    font-size: 0.56rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .eq-head {
     flex-direction: column;
     gap: 8px;
@@ -1475,8 +1657,30 @@ html[data-theme="light"] .mini-visualizer canvas {
 }
 
 html[data-theme="light"] .timemachine-lag,
-html[data-theme="light"] .timemachine-export {
+html[data-theme="light"] .timemachine-export,
+html[data-theme="light"] .timemachine-clip {
   border-color: rgba(11, 120, 168, 0.32);
+}
+
+/* Светлая пара для режима фрагмента (F3). */
+html[data-theme="light"] .timemachine-clip-range {
+  background: linear-gradient(90deg, rgba(11, 120, 168, 0.75), rgba(11, 120, 168, 0.45));
+}
+
+html[data-theme="light"] .timemachine-clip-handle {
+  background: #ffffff;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px rgba(11, 120, 168, 0.14);
+}
+
+html[data-theme="light"] .timemachine-clip-handle:focus-visible {
+  outline-color: var(--accent);
+  box-shadow: 0 0 0 4px rgba(11, 120, 168, 0.22);
+}
+
+html[data-theme="light"] .timemachine-clip-label {
+  color: rgba(20, 40, 70, 0.85);
+  background: rgba(255, 255, 255, 0.82);
 }
 
 html[data-theme="light"] .view-tabs,
