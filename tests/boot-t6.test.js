@@ -155,7 +155,8 @@ const BOOT_INITS = Object.keys(initDispose).filter(function (name) { return name
 const CLEANUP_DISPOSES = [
   "mediaSession", "commandPalette", "shortcuts", "audio", "health", "network",
   "stationSearch", "stats", "recorder", "recorderUI", "recordingsUI",
-  "timemachine", "sleepTimer", "voiceSearch", "wallpaper", "visualizer", "infoUI",
+  "timemachine", "sleepTimer", "voiceSearch", "wallpaper", "themeUI",
+  "visualizer", "infoUI",
 ];
 
 /* Ожидание: карта имя → число; отсутствующее имя означает 0. */
