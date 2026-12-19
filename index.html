@@ -482,6 +482,10 @@
               <dd id="info-playback">—</dd>
             </div>
             <div class="info-row">
+              <dt>Качество</dt>
+              <dd id="info-quality">—</dd>
+            </div>
+            <div class="info-row">
               <dt>Проверка источников</dt>
               <dd id="info-health">—</dd>
             </div>
@@ -780,6 +784,40 @@
               <option value="10">10 минут</option>
             </select>
           </label>
+        </section>
+
+        <section class="settings-section" aria-labelledby="settings-quality">
+          <h3 class="settings-section__title" id="settings-quality">Качество</h3>
+          <label class="settings-row" for="setting-quality-mode">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Режим качества</span>
+              <span class="settings-row__hint">«Лучшее» — максимальный битрейт, как раньше. «Лимит» — не выше выбранного кбит/с (экономия трафика). «Ручной» — конкретный источник станции.</span>
+            </span>
+            <select class="input input--compact" id="setting-quality-mode">
+              <option value="auto">Лучшее</option>
+              <option value="limit">Лимит</option>
+              <option value="manual">Ручной</option>
+            </select>
+          </label>
+          <div class="settings-row settings-row--plain" id="setting-quality-limit-row" hidden>
+            <span class="settings-row__text">
+              <label class="settings-row__title" for="setting-quality-limit">Лимит битрейта</label>
+              <span class="settings-row__hint">Источники выше лимита пробуются только как последний резерв; если в лимите источников нет, приложение предупредит о выходе за лимит.</span>
+            </span>
+            <select class="input input--compact" id="setting-quality-limit">
+              <option value="64">64 kbps</option>
+              <option value="96">96 kbps</option>
+              <option value="128">128 kbps</option>
+              <option value="160">160 kbps</option>
+              <option value="256">256 kbps</option>
+              <option value="320">320 kbps</option>
+            </select>
+          </div>
+          <div class="quality-manual" id="setting-quality-manual" hidden>
+            <p class="quality-manual__hint">Источники текущей станции — выберите один, он будет включаться первым, пока доступен.</p>
+            <div class="quality-manual__list" id="setting-quality-manual-list" role="radiogroup" aria-label="Источник станции"></div>
+            <p class="quality-manual__empty" id="setting-quality-manual-empty" hidden>Сначала включите станцию — здесь появится список её источников.</p>
+          </div>
         </section>
 
         <section class="settings-section" aria-labelledby="settings-wallpaper">

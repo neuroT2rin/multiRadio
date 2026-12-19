@@ -91,6 +91,13 @@
          * Хранится в снимке (persist); неизвестные id отбрасываются при hydrate.
          */
         stationHotkeys: {},
+        /**
+         * Качество и экономия трафика (F2): режим «Лучшее» (как раньше,
+         * по максимальному битрейту), лимит кбит/с или ручной выбор URL.
+         * manualUrl — адрес конкретного источника; при смене станции или
+         * «Авто» сбрасывается UI (валидность проверяет hydrate).
+         */
+        quality: { mode: "auto", limitKbps: 0, manualUrl: null },
       },
 
       loadedAt: Date.now(),
@@ -654,6 +661,9 @@
     // Радиокнопки 1–9 (F15): неизвестные id отбрасываются, у станции один номер.
     const stationHotkeys = normalizeStationHotkeys(ui.stationHotkeys, stationIds);
 
+    // Качество и экономия трафика (F2): режим/лимит/ручной URL из снимка.
+    const quality = normalizeQuality(ui.quality, stations);
+
     state.stations = stations;
     state.groups = groups;
     state.backgrounds = backgrounds;
@@ -679,6 +689,7 @@
       autoHealthCheck: ui.autoHealthCheck !== false,
       perfMode: Boolean(ui.perfMode),
       stationHotkeys: stationHotkeys,
+      quality: quality,
     };
     state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
     state.health = {};
@@ -776,6 +787,12 @@
         perfMode: state.ui.perfMode,
         // Радиокнопки 1–9 (F15): копия карты { "1": stationId }.
         stationHotkeys: getStationHotkeys(),
+        // Качество и экономия трафика (F2).
+        quality: {
+          mode: state.ui.quality.mode,
+          limitKbps: state.ui.quality.limitKbps,
+          manualUrl: state.ui.quality.manualUrl,
+        },
       },
     };
   }
@@ -934,15 +951,63 @@
    * Порядок воспроизведения: индексы источников по убыванию битрейта.
    * При равном битрейте сохраняется порядок ввода. Источники без битрейта
    * (0) идут последними.
+   *
+   * Качество и экономия трафика (F2) — порядок применяется БЕЗ изменения
+   * `station.sources` и соответствия health (`probes[i]` остаётся привязан
+   * к исходному индексу источника):
+   *  • mode "limit": источники с bitrate > limitKbps исключаются из начала
+   *    (в конец как крайний fallback, при попытке воспроизведения приходит
+   *    предупреждение); порядок в пределах лимита — по убыванию битрейта;
+   *  • mode "manual": выбранный URL ставится первым, далее остальные
+   *    по убыванию битрейта;
+   *  • mode "auto": прежнее поведение (лучший по битрейту первым).
    */
   const getPlaybackOrder = function (station) {
     const sources = getStationSources(station);
-    return sources
+    const order = sources
       .map(function (source, index) { return index; })
       .sort(function (a, b) {
         const diff = (sources[b].bitrate || 0) - (sources[a].bitrate || 0);
         return diff !== 0 ? diff : a - b;
       });
+
+    const quality = state.ui.quality;
+
+    if (quality.mode === "manual" && quality.manualUrl) {
+      const manualIndex = order.findIndex(function (index) {
+        return sources[index].url === quality.manualUrl;
+      });
+      if (manualIndex !== -1) {
+        const picked = order.splice(manualIndex, 1)[0];
+        order.unshift(picked);
+      }
+      return order;
+    }
+
+    if (quality.mode === "limit" && quality.limitKbps > 0) {
+      const limit = quality.limitKbps;
+      // В пределах лимита — по убыванию битрейта (неизвестный (0) считается
+      // «не выше лимита» и идёт последним в этой группе).
+      const inLimit = order.filter(function (index) {
+        return (sources[index].bitrate || 0) <= limit;
+      });
+      // Выше лимита — «крайний fallback» в конце: ближайший к лимиту
+      // первым (по возрастанию битрейта), чтобы вынужденный выход за
+      // лимит стоил как можно меньше трафика.
+      const overLimit = order
+        .filter(function (index) {
+          return (sources[index].bitrate || 0) > limit;
+        })
+        .sort(function (a, b) {
+          const diff = (sources[a].bitrate || 0) - (sources[b].bitrate || 0);
+          return diff !== 0 ? diff : a - b;
+        });
+      // Если в пределах лимита пусто — используются выше-лимитные
+      // (потребитель обязан явно предупредить о выходе за лимит).
+      return inLimit.length ? inLimit.concat(overLimit) : overLimit;
+    }
+
+    return order;
   };
 
   /** Источники в порядке воспроизведения: [{url, bitrate, index}]. */
@@ -951,6 +1016,59 @@
     return getPlaybackOrder(station).map(function (index) {
       return { url: sources[index].url, bitrate: sources[index].bitrate, index: index };
     });
+  };
+
+  /**
+   * План качества для станции (F2): что произойдёт при воспроизведении.
+   * Возвращает { mode, limitKbps, manualUrl, inLimit, overLimit, overLimitOnly,
+   * selectedUrl } — только чтение, без изменения station.sources.
+   * overLimitOnly = true, когда в пределах лимита источников нет вообще
+   * (плеер будет вынужден выйти за лимит — UI/тост обязаны предупредить).
+   */
+  const getQualityPlan = function (station) {
+    const quality = state.ui.quality;
+    const sources = getStationSources(station);
+
+    if (quality.mode === "manual") {
+      return {
+        mode: "manual",
+        limitKbps: 0,
+        manualUrl: quality.manualUrl,
+        inLimit: [],
+        overLimit: [],
+        overLimitOnly: false,
+        selectedUrl: quality.manualUrl,
+      };
+    }
+
+    if (quality.mode === "limit" && quality.limitKbps > 0) {
+      const limit = quality.limitKbps;
+      const inLimit = sources.filter(function (source) {
+        return (source.bitrate || 0) <= limit;
+      });
+      const overLimit = sources.filter(function (source) {
+        return (source.bitrate || 0) > limit;
+      });
+      return {
+        mode: "limit",
+        limitKbps: limit,
+        manualUrl: null,
+        inLimit: inLimit,
+        overLimit: overLimit,
+        overLimitOnly: inLimit.length === 0 && overLimit.length > 0,
+        selectedUrl: null,
+      };
+    }
+
+    return {
+      mode: "auto",
+      limitKbps: 0,
+      manualUrl: null,
+      inLimit: sources,
+      overLimit: [],
+      overLimitOnly: false,
+      selectedUrl: null,
+    };
   };
 
   /** Максимальный битрейт среди источников станции (0 — не указан). */
@@ -2117,6 +2235,12 @@
   /** Радиокнопки 1–9 (F15): только строки "1"–"9" со станцией-владельцем. */
   const HOTKEY_DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
+  /** Режимы качества воспроизведения (F2). */
+  const QUALITY_MODES = ["auto", "limit", "manual"];
+
+  /** Допустимые лимиты кбит/с для режима «Лимит» (F2). */
+  const QUALITY_LIMITS = [64, 96, 128, 160, 256, 320];
+
   function normalizeHotkeyDigit(digit) {
     if (typeof digit === "number" && Number.isInteger(digit) && digit >= 1 && digit <= 9) {
       return String(digit);
@@ -2193,6 +2317,41 @@
   }
 
   /**
+   * Нормализация качества воспроизведения из снимка (F2):
+   *  • mode — только "auto" | "limit" | "manual" (иначе "auto");
+   *  • limitKbps — положительное целое (0 и мусор → 0, лимит не задан),
+   *    сохраняется только в режиме "limit";
+   *  • manualUrl — только http(s)-адрес, реально существующий у одной из
+   *    станций; иначе null (битая ссылка сбрасывается, режим остаётся).
+   */
+  function normalizeQuality(raw, stations) {
+    const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const mode = QUALITY_MODES.indexOf(source.mode) !== -1 ? source.mode : "auto";
+
+    let limitKbps = 0;
+    if (source.limitKbps !== null && source.limitKbps !== undefined) {
+      const numeric = Number(source.limitKbps);
+      if (Number.isFinite(numeric) && numeric > 0) {
+        limitKbps = Math.round(utils.clamp(numeric, config.audio.minBitrate, config.audio.maxBitrate));
+      }
+    }
+
+    let manualUrl = null;
+    if (mode === "manual" && typeof source.manualUrl === "string") {
+      const url = source.manualUrl.trim();
+      const known = Array.isArray(stations) && stations.some(function (station) {
+        return getStationSources(station).some(function (item) { return item.url === url; });
+      });
+      if (known && utils.isHttpUrl(url)) manualUrl = url;
+    }
+
+    if (mode !== "limit") limitKbps = 0;
+    if (mode !== "manual") manualUrl = null;
+
+    return { mode: mode, limitKbps: limitKbps, manualUrl: manualUrl };
+  }
+
+  /**
    * Включает/выключает автоматическую проверку станций. Возвращает фактическое значение.
    */
   function setAutoHealthCheck(enabled) {
@@ -2213,6 +2372,60 @@
     emit("ui");
     save();
     return state.ui.perfMode;
+  }
+
+  /**
+   * Качество и экономия трафика (F2). Принимает { mode, limitKbps, manualUrl }
+   * (все поля опциональны; значения проверяются как в normalizeQuality).
+   * Невалидное поле не затирает текущее значение. Возвращает копию
+   * применённого качества.
+   */
+  function setQuality(patch) {
+    const source = patch && typeof patch === "object" ? patch : {};
+
+    const mode = QUALITY_MODES.indexOf(source.mode) !== -1
+      ? source.mode
+      : state.ui.quality.mode;
+
+    // Лимит: невалидное новое значение не меняет текущее.
+    let limitKbps = state.ui.quality.limitKbps;
+    if (source.limitKbps !== undefined && source.limitKbps !== null) {
+      const numeric = Number(source.limitKbps);
+      if (Number.isFinite(numeric) && numeric > 0) {
+        limitKbps = Math.round(utils.clamp(numeric, config.audio.minBitrate, config.audio.maxBitrate));
+      }
+    }
+
+    // Ручной URL: строка проходит на валидацию (принадлежность станции).
+    let manualUrl = state.ui.quality.manualUrl;
+    if (source.manualUrl !== undefined) {
+      manualUrl = typeof source.manualUrl === "string" ? source.manualUrl.trim() : null;
+    }
+
+    if (mode !== "limit") limitKbps = 0;
+    if (mode !== "manual") manualUrl = null;
+
+    if (mode === "manual" && manualUrl !== null) {
+      const known = state.stations.some(function (station) {
+        return getStationSources(station).some(function (item) { return item.url === manualUrl; });
+      });
+      if (!known || !utils.isHttpUrl(manualUrl)) manualUrl = null;
+    }
+
+    const next = { mode: mode, limitKbps: limitKbps, manualUrl: manualUrl };
+    const current = state.ui.quality;
+    if (
+      current.mode === next.mode &&
+      current.limitKbps === next.limitKbps &&
+      current.manualUrl === next.manualUrl
+    ) {
+      return Object.assign({}, current);
+    }
+
+    state.ui = Object.assign({}, state.ui, { quality: next });
+    emit("ui");
+    save();
+    return Object.assign({}, next);
   }
 
   /* ------------------------------------------------------------------------
@@ -2769,6 +2982,7 @@
     getStationUrls: getStationUrls,
     getPlaybackOrder: getPlaybackOrder,
     getPlaybackSources: getPlaybackSources,
+    getQualityPlan: getQualityPlan,
     getStationBitrate: getStationBitrate,
     getRecentStations: getRecentStations,
     getHealth: getHealth,
@@ -2834,6 +3048,9 @@
     setPerfMode: setPerfMode,
     setStationHotkey: setStationHotkey,
     getStationHotkeys: getStationHotkeys,
+    setQuality: setQuality,
+    /** Допустимые лимиты кбит/с для режима «Лимит» (F2). */
+    qualityLimits: QUALITY_LIMITS,
 
     exportData: exportData,
     importData: importData,

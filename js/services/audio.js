@@ -407,6 +407,8 @@
   /**
    * Подпись источника: лучший по битрейту запускается первым, остальные —
    * резерв по убыванию. index — позиция в порядке воспроизведения.
+   * В режиме лимита (F2) отмечает источники выше лимита; в ручном режиме
+   * выбранный источник называется выбранным, а не «лучшим».
    */
   function sourceLabel(station, index) {
     if (!station) return "—";
@@ -414,11 +416,24 @@
     const source = sources[index];
     if (!source) return "—";
 
+    const quality = store.state.ui.quality;
     const bitrate = utils.formatBitrate(source.bitrate);
     const hasBitrate = bitrate !== "— kbps";
-    if (index === 0) return hasBitrate ? bitrate + " · лучший источник" : "лучший источник";
-    return (hasBitrate ? bitrate + " · " : "") +
+    const overLimit = quality.mode === "limit" && quality.limitKbps > 0 &&
+      (source.bitrate || 0) > quality.limitKbps;
+
+    if (quality.mode === "manual" && index === 0) {
+      return hasBitrate ? bitrate + " · выбранный источник" : "выбранный источник";
+    }
+    if (index === 0) {
+      if (overLimit) {
+        return (hasBitrate ? bitrate + " · " : "") + "выше лимита " + quality.limitKbps + " kbps";
+      }
+      return hasBitrate ? bitrate + " · лучший источник" : "лучший источник";
+    }
+    const mark = overLimit ? "резерв " + index + " из " + (sources.length - 1) + " · выше лимита" :
       "резерв " + index + " из " + (sources.length - 1);
+    return (hasBitrate ? bitrate + " · " : "") + mark;
   }
 
   function startConnectTimer(station, urlIndex) {
@@ -576,6 +591,22 @@
     }, 400);
   }
 
+  /** Предупреждение о выходе за лимит качества (F2): показывается один раз на запуск. */
+  let overLimitNotified = false;
+
+  function notifyOverLimit(station, source) {
+    if (overLimitNotified) return;
+    overLimitNotified = true;
+    const quality = store.state.ui.quality;
+    const bitrate = source && source.bitrate ? source.bitrate + " kbps" : "неизвестный битрейт";
+    store.emit("notice", {
+      level: "warning",
+      message: "«" + station.name + "»: источников в пределах лимита " +
+        quality.limitKbps + " kbps нет — включаем " + bitrate +
+        " (выше лимита, экономия трафика не действует).",
+    });
+  }
+
   function playStation(stationId, options) {
     const station = store.findStation(stationId);
     if (!station) return false;
@@ -606,6 +637,15 @@
     // Новый ручной запуск начинает серию автоповторов заново.
     if (!(options && options.fromReconnect)) reconnectAttempt = 0;
     cancelFade();
+    overLimitNotified = false;
+
+    // Выход за лимит качества (F2): в пределах лимита источников нет,
+    // плеер вынужден играть выше лимита — предупреждаем явно.
+    const quality = store.state.ui.quality;
+    if (quality.mode === "limit" && quality.limitKbps > 0 &&
+      (sources[urlIndex].bitrate || 0) > quality.limitKbps) {
+      notifyOverLimit(station, sources[urlIndex]);
+    }
 
     store.setPlayback({
       status: "connecting",
@@ -685,6 +725,8 @@
         bitrate: sources[nextIndex].bitrate || null,
         sourceLabel: sourceLabel(station, nextIndex),
       });
+      // Предупреждение о выходе за лимит (F2) покажет playStation,
+      // который подключит этот источник через retryTimer.
 
       const token = currentToken;
       clearRetryTimer();

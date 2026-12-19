@@ -457,7 +457,8 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
         autoHealthCheck,                // по умолчанию true
         panelOpacity: 'solid'|'soft'|'glass',   // по умолчанию 'soft'
         perfMode,                       // производительный режим, по умолчанию false
-        stationHotkeys }                // радиокнопки 1–9 (F15): { "1": stationId, … }
+        stationHotkeys,               // радиокнопки 1–9 (F15): { "1": stationId, … }
+        quality }                     // выбор качества (F2): { mode: 'auto'|'limit'|'manual', limitKbps, manualUrl }
 }
 ```
 
@@ -487,7 +488,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `applyEqPreset(key)`, `resetEq()`, `saveEqPreset(name) → {ok, preset?, updated?, errors}`, `removeEqPreset(id)` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
-| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15) |
+| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
 | Данные | `exportData() → v2-объект`, `previewImport(obj)` и `importData(obj)` (replace и merge) проходят единую структурную проверку `validateSnapshot` до записи бэкапа и остановки звука: не-объект, неизвестная версия, `{version:2}` без списка станций и `stations:null` отклоняются; валидный v1 и пустой v2 (`stations:[]`) принимаются; `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null` (битая копия = отсутствие копии), `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
 ### 5.3 Входные данные
@@ -528,6 +529,14 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 сортирует источники по убыванию битрейта (при равенстве — по порядку ввода,
 неизвестный битрейт — в конце). `playback.urlIndex` и `sourceLabel` считаются
 в этом порядке; `health.sources` — в порядке ввода (как `station.sources`).
+Выбор качества (F2, `ui.quality`) влияет только на этот порядок: при
+`mode:"limit"` источники выше `limitKbps` уходят в конец (ближайший к лимиту
+первым, крайний резерв), при пустом лимите — fallback выше лимита с одним
+warning-тостом на запуск; при `mode:"manual"` выбранный `manualUrl` — первым
+(сброс при смене станции/«Авто», битая ссылка сбрасывается при hydrate).
+`station.sources` и соответствие health не меняются; `getQualityPlan(station)`
+отдаёт план с пометками, `sourceLabel` помечает «выбранный источник»/«выше
+лимита».
 
 ### 5.4 События
 
@@ -588,7 +597,8 @@ replace. Схема:
   volume, muted, eq: { gains: [10], preset, customPresets: [{ id, name, gains }] }, view,
   ui: { bgEnabled, mode, miniMode, wallpaper, stationView, theme, compatMode,
         bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode,
-        stationHotkeys: { "1": stationId, … } }
+        stationHotkeys: { "1": stationId, … },
+        quality: { mode: 'auto'|'limit'|'manual', limitKbps, manualUrl } }
 }
 ```
 
@@ -1829,7 +1839,7 @@ node tests/run-all.js
 
 **Логика (обязательно при изменении store/config/сервисов):**
 ```bash
-node tests/store.test.js        # 53 passed
+node tests/store.test.js        # 57 passed
 node tests/autocheck.test.js    # 26 passed — A5 + H1: планировщик с управляемыми часами (200 станций, видимые 8, скрытые проверяются, повтор только видимых)
 node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 11 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode), изоляция проб health и поиска
@@ -1868,7 +1878,7 @@ node tests/network.test.js              # 3 passed — гонка check/online �
 node tests/media-session.test.js        # 7 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
-node tests/audio.test.js                # 14 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут
+node tests/audio.test.js                # 15 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут
 node tests/sleep-timer.test.js          # 8 passed — плюс истечение таймера в connecting/error отменяет запуск без тоста
 node tests/playlist.test.js             # 19 passed — M3U/PLS/XSPF, импорт/экспорт и round-trip; HLS master/media отклоняются по тегам, обычный M3U8 с .m3u8-ссылкой импортируется
 node tests/undo.test.js                 # 4 passed
@@ -1880,6 +1890,7 @@ node tests/import-preview.test.js       # 9 passed — предпросмотр 
 node tests/eq-presets.test.js           # 4 passed
 node tests/storage.test.js              # 5 passed — квота/память, ok/persisted записи,
                                         #   status() и takeMemoryNotice()
+node tests/quality.test.js      # 15 passed — F2: 320/128/64 при лимите 160 → 128 затем 64, fallback выше лимита с warning, manual первым, station.sources не изменён, reload, «Авто»
 node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
 node tests/boot-t6.test.js              # 10 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
@@ -2091,10 +2102,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   исполнитель и трек только для подтверждённой станции. При смене станции сбросить
   подпись, поздний ответ игнорировать. Нет данных/CORS → имя станции; в отмотке
   не выдавать текущий трек за звучащий. Проверить на заглушках без второго потока.
-- [ ] **F2. Выбор качества и экономия трафика.** `core/state.js`, `ui/info.js`,
-  `services/audio.js`: «Лучшее» по умолчанию, лимит кбит/с и ручной выбор URL.
-  Для 320/128/64 при лимите 160 сначала пробовать 128, затем 64; явно сообщать
-  о выходе за лимит. Не менять порядок `station.sources` и соответствие health.
 - [ ] **F3. Вырезать фрагмент из отмотки.** `ui/timemachine.js`: выбрать начало
   и конец в доступном окне, показать длительность и вызвать `exportClip`.
   Проверить WAV на известном сигнале, не менять позицию прослушивания; если

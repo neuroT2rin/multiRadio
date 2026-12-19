@@ -28,6 +28,14 @@
   let dropZone = null;
   let dragDepth = 0;
 
+  // Раздел «Качество» (F2): режим, лимит и ручной выбор источника.
+  let qualityModeSelect = null;
+  let qualityLimitRow = null;
+  let qualityLimitSelect = null;
+  let qualityManualBox = null;
+  let qualityManualList = null;
+  let qualityManualEmpty = null;
+
   // Раздел «Фон»: галерея пресетов и своих фонов.
   let bgGallery = null;
   let bgUrl = null;
@@ -433,6 +441,7 @@
     syncControls();
     syncBackupButton();
     renderGallery();
+    syncQualityControls();
     notifyMemoryFallback();
     MR.modal.open(modal);
   }
@@ -821,6 +830,118 @@
     MR.toast.success("Стандартный список восстановлен.");
   }
 
+  /* ------------------------------------------------------------------------
+     Качество и экономия трафика (F2)
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Синхронизирует контролы раздела «Качество» со state: режим, лимит
+   * и список источников текущей станции для ручного выбора.
+   */
+  function syncQualityControls() {
+    if (!qualityModeSelect) return;
+    const quality = store.state.ui.quality;
+
+    qualityModeSelect.value = quality.mode;
+
+    if (qualityLimitRow) {
+      qualityLimitRow.hidden = quality.mode !== "limit";
+    }
+    if (qualityLimitSelect) {
+      const shown = quality.limitKbps || 128;
+      qualityLimitSelect.value = String(shown);
+      if (quality.mode === "limit" && quality.limitKbps > 0) {
+        // Нестандартный лимит (из импорта) добавляется в список на лету.
+        const known = Array.prototype.some.call(qualityLimitSelect.options, function (option) {
+          return Number(option.value) === quality.limitKbps;
+        });
+        if (!known) {
+          const option = document.createElement("option");
+          option.value = String(quality.limitKbps);
+          option.textContent = quality.limitKbps + " kbps";
+          qualityLimitSelect.appendChild(option);
+        }
+        qualityLimitSelect.value = String(quality.limitKbps);
+      }
+    }
+
+    if (qualityManualBox) {
+      qualityManualBox.hidden = quality.mode !== "manual";
+      if (quality.mode === "manual") renderQualityManual();
+    }
+  }
+
+  /** Список источников текущей станции с радио-кнопками для ручного выбора. */
+  function renderQualityManual() {
+    if (!qualityManualList || !qualityManualEmpty) return;
+    const station = store.getCurrentStation();
+    const quality = store.state.ui.quality;
+
+    qualityManualList.textContent = "";
+    if (!station) {
+      qualityManualList.hidden = true;
+      qualityManualEmpty.hidden = false;
+      return;
+    }
+
+    const sources = store.getStationSources(station);
+    if (!sources.length) {
+      qualityManualList.hidden = true;
+      qualityManualEmpty.hidden = false;
+      return;
+    }
+
+    qualityManualList.hidden = false;
+    qualityManualEmpty.hidden = true;
+
+    const health = store.getHealth(station.id);
+    const probes = health && Array.isArray(health.sources) ? health.sources : [];
+
+    sources.forEach(function (source, index) {
+      const probe = probes[index];
+      const checked = quality.manualUrl === source.url;
+      const bitrate = utils.formatBitrate(source.bitrate);
+      const healthState = !probe ? "unknown" : (probe.ok ? "online" : "offline");
+
+      const label = dom.el("label", {
+        class: "quality-source" + (checked ? " is-selected" : ""),
+      },
+        dom.el("input", {
+          type: "radio",
+          name: "quality-manual-source",
+          value: source.url,
+          checked: checked || null,
+        }),
+        dom.el("span", { class: "quality-source__bitrate", text: bitrate }),
+        dom.el("span", { class: "quality-source__url mono", text: source.url }),
+        dom.el("span", {
+          class: "health-dot",
+          "data-health": healthState,
+          role: "img",
+          title: !probe ? "Ещё не проверялся" : (probe.ok ? "Источник отвечает" : "Источник не отвечает"),
+          "aria-label": !probe ? "Ещё не проверялся" : (probe.ok ? "Источник отвечает" : "Источник не отвечает"),
+        })
+      );
+
+      const input = label.querySelector("input");
+      if (input) {
+        input.addEventListener("change", function () {
+          if (!input.checked) return;
+          const applied = store.setQuality({ mode: "manual", manualUrl: source.url });
+          if (!applied.manualUrl) {
+            MR.toast.error("Не удалось выбрать источник: адрес больше не принадлежит станции.");
+            syncQualityControls();
+            return;
+          }
+          syncQualityControls();
+          MR.toast.info("Ручной источник выбран: " + bitrate + ".");
+        });
+      }
+
+      qualityManualList.appendChild(label);
+    });
+  }
+
   function init() {
     modal = dom.$("#modal-settings");
     bgCheckbox = dom.$("#setting-bg");
@@ -830,6 +951,12 @@
     bufferCheckbox = dom.$("#setting-buffer");
     bufferMinutesSelect = dom.$("#setting-buffer-minutes");
     autoHealthCheckbox = dom.$("#setting-auto-health");
+    qualityModeSelect = dom.$("#setting-quality-mode");
+    qualityLimitRow = dom.$("#setting-quality-limit-row");
+    qualityLimitSelect = dom.$("#setting-quality-limit");
+    qualityManualBox = dom.$("#setting-quality-manual");
+    qualityManualList = dom.$("#setting-quality-manual-list");
+    qualityManualEmpty = dom.$("#setting-quality-manual-empty");
     fileInput = dom.$("#import-file");
     restoreBackupBtn = dom.$("#restore-backup");
     versionLabel = dom.$("#settings-version");
@@ -943,6 +1070,37 @@
       });
     }
 
+    if (qualityModeSelect) {
+      qualityModeSelect.addEventListener("change", function () {
+        const mode = qualityModeSelect.value;
+        const patch = { mode: mode };
+        // Первый вход в «Лимит»: если лимита ещё нет — берём текущий выбор
+        // select (по умолчанию 128), чтобы режим не был «пустым».
+        if (mode === "limit" && !store.state.ui.quality.limitKbps && qualityLimitSelect) {
+          patch.limitKbps = Number(qualityLimitSelect.value) || 128;
+        }
+        const applied = store.setQuality(patch);
+        syncQualityControls();
+        if (applied.mode === "auto") {
+          MR.toast.info("Качество: «Лучшее» — источники пробуются по убыванию битрейта, как раньше.");
+        } else if (applied.mode === "limit") {
+          MR.toast.info(
+            "Качество: лимит " + applied.limitKbps + " kbps — источники выше лимита идут последними."
+          );
+        } else {
+          MR.toast.info("Качество: ручной выбор источника — он будет включаться первым, пока доступен.");
+        }
+      });
+    }
+
+    if (qualityLimitSelect) {
+      qualityLimitSelect.addEventListener("change", function () {
+        const applied = store.setQuality({ mode: "limit", limitKbps: Number(qualityLimitSelect.value) });
+        syncQualityControls();
+        MR.toast.info("Лимит качества: " + applied.limitKbps + " kbps.");
+      });
+    }
+
     if (fileInput) {
       fileInput.addEventListener("change", function (event) {
         const file = event.target.files && event.target.files[0];
@@ -962,11 +1120,27 @@
         bufferMinutesSelect.disabled = store.state.ui.bufferEnabled === false;
       }
       if (autoHealthCheckbox) autoHealthCheckbox.checked = store.state.ui.autoHealthCheck !== false;
+      syncQualityControls();
       syncSelection();
     });
 
+    // Ручной выбор источника (F2): список живёт текущей станцией — обновляем
+    // при её смене и при изменении health (точки).
+    if (qualityManualList) {
+      store.on("playback", function () {
+        if (store.state.ui.quality.mode === "manual") renderQualityManual();
+      });
+      store.on("stations", function () {
+        if (store.state.ui.quality.mode === "manual") renderQualityManual();
+      });
+      store.on("health", function () {
+        if (store.state.ui.quality.mode === "manual") renderQualityManual();
+      });
+    }
+
     initBackgrounds();
     syncControls();
+    syncQualityControls();
     notifyMemoryFallback();
   }
 

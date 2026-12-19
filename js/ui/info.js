@@ -50,6 +50,8 @@
     const health = store.getHealth(station.id);
     const probes = health && Array.isArray(health.sources) ? health.sources : [];
     const order = store.getPlaybackOrder(station);
+    const quality = store.state.ui.quality;
+    const plan = store.getQualityPlan ? store.getQualityPlan(station) : null;
     const playback = store.state.playback;
     const currentIndex = playback.stationId === station.id && playback.url
       ? sources.findIndex(function (source) { return source.url === playback.url; })
@@ -68,17 +70,41 @@
       const probe = probes[index];
       const isBest = index === order[0];
       const isCurrent = index === currentIndex;
+      const overLimit = quality.mode === "limit" && quality.limitKbps > 0 &&
+        (source.bitrate || 0) > quality.limitKbps;
       const healthState = !probe ? "unknown" : (probe.ok ? "online" : "offline");
       const healthTitle = !probe
         ? "Ещё не проверялся"
         : (probe.ok ? "Источник отвечает" : "Источник не отвечает");
+      const titleParts = [];
+      if (quality.mode === "manual" && isBest && quality.manualUrl === source.url) {
+        titleParts.push("Выбранный вручную источник.");
+      } else if (isBest && quality.mode === "auto") {
+        titleParts.push("Лучший по битрейту.");
+      } else if (isBest && quality.mode === "limit" && !overLimit) {
+        titleParts.push("Лучший в пределах лимита.");
+      }
+      if (overLimit) {
+        titleParts.push("Выше лимита " + quality.limitKbps + " kbps — крайний резерв.");
+      }
+      titleParts.push(source.url);
 
       const item = dom.el("li", {
-        class: "info-source" + (isBest ? " is-best" : "") + (isCurrent ? " is-current" : ""),
-        title: (isBest ? "Лучший по битрейту. " : "") + source.url,
+        class: "info-source" + (isBest ? " is-best" : "") + (isCurrent ? " is-current" : "") +
+          (overLimit ? " is-over-limit" : ""),
+        title: titleParts.join(" "),
       },
         dom.el("span", { class: "info-source__bitrate", text: utils.formatBitrate(source.bitrate) }),
         dom.el("span", { class: "info-source__url mono", text: source.url }),
+        isBest && plan && plan.mode === "limit"
+          ? dom.el("span", {
+              class: "info-source__mark",
+              text: overLimit ? "выше лимита" : "лимит",
+              title: overLimit
+                ? "Источников в пределах лимита нет — источник выше лимита"
+                : "В пределах лимита " + quality.limitKbps + " kbps",
+            })
+          : null,
         dom.el("span", {
           class: "health-dot",
           "data-health": healthState,
@@ -92,6 +118,69 @@
     });
 
     sourcesBox.appendChild(list);
+  }
+
+  /**
+   * Индикатор режима качества и текущего выбора (F2) в карточке
+   * «Источники и сеть». Показывает режим, лимит или выбранный источник
+   * и предупреждение, когда станции придётся выйти за лимит.
+   */
+  function renderQuality() {
+    const node = dom.$("#info-quality");
+    if (!node) return;
+
+    const quality = store.state.ui.quality;
+    const station = store.getCurrentStation();
+
+    if (quality.mode === "auto") {
+      node.textContent = "Лучшее (без ограничений)";
+      node.title = "Источники пробуются по убыванию битрейта.";
+      return;
+    }
+
+    if (quality.mode === "limit") {
+      let text = "Лимит " + quality.limitKbps + " kbps";
+      if (station) {
+        const plan = store.getQualityPlan ? store.getQualityPlan(station) : null;
+        if (plan && plan.mode === "limit") {
+          if (plan.overLimitOnly) {
+            const best = plan.overLimit.length
+              ? Math.min.apply(null, plan.overLimit.map(function (source) { return source.bitrate || 0; }))
+              : 0;
+            text = "Лимит " + quality.limitKbps + " kbps · выше лимита (" + (best ? best + " kbps" : "нет данных") + ")";
+            node.title = "У станции нет источников в пределах лимита — при запуске прозвучит предупреждение, поток будет выше лимита.";
+          } else if (plan.inLimit.length) {
+            text = "Лимит " + quality.limitKbps + " kbps";
+            node.title = "В пределах лимита доступно источников: " + plan.inLimit.length + ".";
+          }
+        }
+      }
+      node.textContent = text;
+      return;
+    }
+
+    // Ручной режим.
+    if (!station) {
+      node.textContent = "Ручной (станция не выбрана)";
+      node.title = "Включите станцию — её источник можно закрепить в настройках «Качество».";
+      return;
+    }
+    if (!quality.manualUrl) {
+      node.textContent = "Ручной (источник не выбран)";
+      node.title = "Выберите источник станции в настройках «Качество».";
+      return;
+    }
+    const sources = store.getStationSources(station);
+    const known = sources.some(function (source) { return source.url === quality.manualUrl; });
+    if (!known) {
+      node.textContent = "Ручной (источник сброшен)";
+      node.title = "Выбранный источник больше не принадлежит станции — действует обычный порядок.";
+      return;
+    }
+    const source = sources.find(function (item) { return item.url === quality.manualUrl; });
+    const bitrate = utils.formatBitrate(source.bitrate);
+    node.textContent = "Ручной · " + bitrate;
+    node.title = "Воспроизведение идёт с выбранного источника, пока он доступен: " + quality.manualUrl;
   }
 
   function renderPlayback() {
@@ -125,6 +214,7 @@
     const errorNote = playback.error ? " · " + playback.error : "";
     dom.setText("#info-playback", status + sourceNote + errorNote);
 
+    renderQuality();
     renderSources();
   }
 
@@ -182,6 +272,10 @@
     store.on("network", renderNetwork);
     store.on("playback", renderPlayback);
     store.on("stations", renderPlayback);
+    store.on("ui", function () {
+      renderPlayback();
+      renderBusy();
+    });
     store.on("health", function () {
       renderHealth();
       renderSources();

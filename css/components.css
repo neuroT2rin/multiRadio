@@ -1874,6 +1874,34 @@ body.modal-open {
   color: var(--text-dim);
 }
 
+/* Источник выше лимита качества (F2): приглушаем и подкрашиваем. */
+.info-source.is-over-limit {
+  opacity: 0.65;
+}
+
+.info-source.is-over-limit .info-source__bitrate {
+  color: var(--warning);
+}
+
+.info-source__mark {
+  justify-self: end;
+  padding: 1px 7px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: var(--surface-3);
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.info-source.is-over-limit .info-source__mark {
+  color: var(--warning);
+  border-color: rgba(252, 211, 77, 0.35);
+}
+
 /* --------------------------------------------------------------------------
    Настройки
    -------------------------------------------------------------------------- */
@@ -1934,6 +1962,82 @@ body.modal-open {
   margin-top: 10px;
   font-size: 0.72rem;
   line-height: 1.55;
+  color: var(--text-dim);
+}
+
+/* Строка настроек без интерактивности: контейнер вложенных контролов. */
+.settings-row--plain {
+  cursor: default;
+}
+
+.settings-row--plain:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Ручной выбор источника (F2): радио-кнопки источников станции. */
+.quality-manual {
+  margin-top: 6px;
+}
+
+.quality-manual__hint {
+  margin: 0 0 8px;
+  font-size: 0.72rem;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+
+.quality-manual__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quality-manual__empty {
+  margin: 4px 0 0;
+  font-size: 0.74rem;
+  color: var(--text-dim);
+}
+
+.quality-source {
+  display: grid;
+  grid-template-columns: 16px 76px minmax(0, 1fr) 10px;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 10px;
+  font-size: 0.74rem;
+  border-left: 2px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.quality-source:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.quality-source.is-selected {
+  background: var(--accent-softer);
+  border-left-color: var(--accent);
+}
+
+.quality-source input[type="radio"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.quality-source__bitrate {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.quality-source.is-selected .quality-source__bitrate {
+  color: var(--accent);
+}
+
+.quality-source__url {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text-dim);
 }
 
@@ -2626,6 +2730,15 @@ html[data-theme="light"] .stats-summary__station-btn:focus-visible {
 
 html[data-theme="light"] .settings-row:hover {
   background: rgba(20, 40, 70, 0.04);
+}
+
+/* Качество (F2): светлые пары для ручного списка источников. */
+html[data-theme="light"] .quality-source:hover {
+  background: rgba(20, 40, 70, 0.04);
+}
+
+html[data-theme="light"] .info-source.is-over-limit {
+  opacity: 0.75;
 }
 
 html[data-theme="light"] .import-drop {

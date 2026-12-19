@@ -602,6 +602,73 @@ async function test(name, fn) {
     assert.strictEqual(MR.audio.cancelPendingStart(), true, "после stop отмена безопасна");
   });
 
+  await test("лимит качества: 128 первым, 320 — только после отказа 64 (F2)", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const savedRetry = MR.config.audio.retryDelayMs;
+    MR.config.audio.retryDelayMs = 20;
+    try {
+      const result = store.addStation({
+        name: "Лимит качества",
+        genre: "Test",
+        emoji: "📻",
+        sources: [
+          { url: "https://example.com/ql-320.mp3", bitrate: 320 },
+          { url: "https://example.com/ql-128.mp3", bitrate: 128 },
+          { url: "https://example.com/ql-64.mp3", bitrate: 64 },
+        ],
+      });
+      assert.strictEqual(result.ok, true);
+      const station = result.station;
+
+      store.setQuality({ mode: "limit", limitKbps: 160 });
+
+      MR.audio.playStation(station.id);
+      let audio = lastAudio();
+      assert.strictEqual(audio.src, "https://example.com/ql-128.mp3", "в лимите первым — 128");
+      assert.strictEqual(store.state.playback.bitrate, 128);
+      assert.ok(
+        /лучший источник/.test(store.state.playback.sourceLabel),
+        "подпись в лимите: " + store.state.playback.sourceLabel
+      );
+
+      // 128 не отвечает — следующий в лимите: 64, не 320.
+      audio.emit("error");
+      await sleep(60);
+      assert.strictEqual(store.state.playback.status, "connecting");
+      audio = lastAudio();
+      assert.strictEqual(audio.src, "https://example.com/ql-64.mp3", "вторым — 64, не 320");
+
+      // 64 не отвечает — вынужденный выход за лимит: 320 + warning-тост.
+      const notices = [];
+      const off = store.on("notice", (notice) => notices.push(notice));
+      try {
+        audio.emit("error");
+        await sleep(60);
+        audio = lastAudio();
+        assert.strictEqual(audio.src, "https://example.com/ql-320.mp3", "последним — 320");
+        const warning = notices.find(
+          (notice) => notice.level === "warning" && /выше лимита/.test(notice.message)
+        );
+        assert.ok(warning, "предупреждение о выходе за лимит");
+        assert.ok(
+          /выше лимита/.test(store.state.playback.sourceLabel),
+          "подпись источника: " + store.state.playback.sourceLabel
+        );
+      } finally {
+        off();
+      }
+
+      // «Авто» возвращает прежний порядок: 320 первым.
+      store.setQuality({ mode: "auto" });
+      MR.audio.playStation(station.id, { urlIndex: 0 });
+      assert.strictEqual(lastAudio().src, "https://example.com/ql-320.mp3", "«Авто»: 320 первым");
+      MR.audio.stop();
+    } finally {
+      MR.config.audio.retryDelayMs = savedRetry;
+    }
+  });
+
   store.saveNow();
   console.log("\n" + passed + " passed, " + failures.length + " failed\n");
   if (failures.length) {

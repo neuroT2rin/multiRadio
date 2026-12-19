@@ -1003,6 +1003,107 @@ test("getPanelStations: избранные в разделе «Избранны�
   assert.deepStrictEqual(store.getPanelStations().map((s) => s.id), ["dfm"]);
 });
 
+console.log("\nКачество (F2)");
+
+test("качество по умолчанию — «Лучшее», station.sources не меняется", () => {
+  reset();
+  assert.deepStrictEqual(store.state.ui.quality, {
+    mode: "auto",
+    limitKbps: 0,
+    manualUrl: null,
+  });
+  const station = store.findStation("fip");
+  const before = station.sources.map((source) => ({ url: source.url, bitrate: source.bitrate }));
+
+  const ordered = store.getPlaybackSources(station);
+  const max = Math.max.apply(null, station.sources.map((source) => source.bitrate || 0));
+  assert.strictEqual(ordered[0].bitrate, max);
+
+  assert.deepStrictEqual(
+    station.sources.map((source) => ({ url: source.url, bitrate: source.bitrate })),
+    before,
+    "порядок ввода station.sources сохранён"
+  );
+});
+
+test("setQuality: лимит меняет порядок, «Авто» возвращает прежний", () => {
+  reset();
+  const station = store.findStation("fip");
+  const auto = store.getPlaybackSources(station).map((source) => source.bitrate);
+
+  const applied = store.setQuality({ mode: "limit", limitKbps: 128 });
+  assert.deepStrictEqual(applied, { mode: "limit", limitKbps: 128, manualUrl: null });
+  const limited = store.getPlaybackSources(station).map((source) => source.bitrate);
+
+  // Источники в пределах лимита идут первыми (по убыванию битрейта),
+  // выше-лимитные — только после них.
+  const inLimit = limited.filter((bitrate) => bitrate <= 128);
+  const overLimit = limited.filter((bitrate) => bitrate > 128);
+  assert.deepStrictEqual(limited.slice(0, inLimit.length), inLimit, "в лимите — первыми");
+  assert.deepStrictEqual(limited.slice(inLimit.length), overLimit, "выше лимита — в конце");
+  assert.strictEqual(inLimit.length, 1);
+  assert.deepStrictEqual(overLimit, [192]);
+  assert.deepStrictEqual(limited, [128, 192]);
+
+  store.setQuality({ mode: "auto" });
+  assert.deepStrictEqual(
+    store.getPlaybackSources(station).map((source) => source.bitrate),
+    auto,
+    "«Авто» возвращает прежний порядок"
+  );
+});
+
+test("setQuality: ручной URL — первым, снимок переживает hydrate", () => {
+  reset();
+  const station = store.findStation("fip");
+  const last = station.sources[station.sources.length - 1];
+
+  const applied = store.setQuality({ mode: "manual", manualUrl: last.url });
+  assert.strictEqual(applied.manualUrl, last.url);
+  assert.strictEqual(store.getPlaybackSources(station)[0].url, last.url);
+
+  const snapshot = store.serialize();
+  assert.strictEqual(snapshot.ui.quality.mode, "manual");
+  assert.strictEqual(snapshot.ui.quality.manualUrl, last.url);
+
+  store.hydrate(snapshot);
+  assert.strictEqual(store.state.ui.quality.manualUrl, last.url);
+  assert.strictEqual(store.getPlaybackSources(station)[0].url, last.url);
+
+  // Сброс в «Авто» очищает ручной URL.
+  store.setQuality({ mode: "auto" });
+  assert.strictEqual(store.state.ui.quality.manualUrl, null);
+});
+
+test("hydrate валидирует качество из снимка", () => {
+  reset();
+  const stations = store.serialize().stations;
+
+  store.hydrate({
+    app: "MultiRadio",
+    version: 2,
+    stations: stations,
+    ui: { quality: { mode: "limit", limitKbps: 96, manualUrl: "https://example.com/x.mp3" } },
+  });
+  assert.deepStrictEqual(store.state.ui.quality, {
+    mode: "limit",
+    limitKbps: 96,
+    manualUrl: null,
+  });
+
+  store.hydrate({
+    app: "MultiRadio",
+    version: 2,
+    stations: stations,
+    ui: { quality: { mode: "warp", limitKbps: -1, manualUrl: 42 } },
+  });
+  assert.deepStrictEqual(store.state.ui.quality, {
+    mode: "auto",
+    limitKbps: 0,
+    manualUrl: null,
+  });
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 
 if (failures.length > 0) {
