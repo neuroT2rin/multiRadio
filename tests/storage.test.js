@@ -3,6 +3,7 @@
  * Запуск: node tests/storage.test.js
  *
  * Проверяется: запись поверх квоты уходит в память и сразу читается оттуда;
+ * set() честно различает «принято» (ok) и «записано на диск» (persisted);
  * удаление чистит оба слоя; статус хранилища показывает вынужденную память.
  */
 "use strict";
@@ -53,7 +54,9 @@ function test(name, fn) {
 console.log("\nStorage");
 
 test("обычная запись, чтение, размер и удаление", () => {
-  assert.strictEqual(storage.set("a", { x: 1 }), true);
+  const written = storage.set("a", { x: 1 });
+  assert.strictEqual(written.ok, true);
+  assert.strictEqual(written.persisted, true);
   assert.deepStrictEqual(storage.get("a"), { x: 1 });
   assert.ok(storage.size("a") > 0);
   storage.remove("a");
@@ -65,7 +68,10 @@ test("обычная запись, чтение, размер и удалени�
 test("переполнение квоты: новое значение читается из памяти, а не старое", () => {
   storage.set("k", "old");
   failWrites = true;
-  assert.strictEqual(storage.set("k", "new"), false);
+  const fallen = storage.set("k", "new");
+  assert.strictEqual(fallen.ok, true, "значение принято, пусть и в память");
+  assert.strictEqual(fallen.persisted, false, "но localStorage не тронуто");
+  assert.ok(fallen.error, "есть описание ошибки записи");
   assert.strictEqual(storage.get("k"), "new");
   const status = storage.status();
   assert.strictEqual(status.supported, true);
@@ -76,7 +82,9 @@ test("переполнение квоты: новое значение чита�
 
 test("после успешной записи память синхронизируется с localStorage", () => {
   failWrites = false;
-  assert.strictEqual(storage.set("k", "final"), true);
+  const saved = storage.set("k", "final");
+  assert.strictEqual(saved.ok, true);
+  assert.strictEqual(saved.persisted, true);
   assert.strictEqual(storage.get("k"), "final");
   assert.strictEqual(storage.status().memoryKeys, 0);
   assert.strictEqual(storage.status().persistent, true);
@@ -96,12 +104,12 @@ test("takeMemoryNotice: один раз сообщает о данных, ост
   assert.strictEqual(storage.takeMemoryNotice(), null);
   storage.set("notice", "x");
   failWrites = true;
-  assert.strictEqual(storage.set("notice", "y"), false);
+  assert.strictEqual(storage.set("notice", "y").persisted, false);
   const notice = storage.takeMemoryNotice();
   assert.ok(notice && /памят/.test(notice), "текст уведомления о памяти");
   assert.strictEqual(storage.takeMemoryNotice(), null, "повторно не показывается");
   failWrites = false;
-  assert.strictEqual(storage.set("notice", "z"), true);
+  assert.strictEqual(storage.set("notice", "z").persisted, true);
   assert.strictEqual(storage.takeMemoryNotice(), null);
 });
 

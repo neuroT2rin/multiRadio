@@ -4,6 +4,8 @@
  * В file:// или приватном режиме localStorage может быть недоступен.
  * В этом случае данные живут в памяти: приложение продолжает работать,
  * просто не переживает перезагрузку.
+ * `set()` возвращает `{ ok, persisted, error? }`: ok — значение принято
+ * (пусть даже в память), persisted — оно реально записано в localStorage.
  */
 (function (global) {
   "use strict";
@@ -39,23 +41,24 @@
     return null;
   }
 
+  /** Внутренний итог записи: { persisted, error? } для честного ответа set(). */
   function writeRaw(key, raw) {
     if (available) {
       try {
         global.localStorage.setItem(key, raw);
         memory.delete(key);
         lastError = null;
-        return true;
+        return { persisted: true };
       } catch (error) {
         // Переполнение квоты или запрет записи — уходим в память.
         lastError = error;
         memory.set(key, raw);
         console.warn("[MultiRadio] localStorage недоступен для записи:", error);
-        return false;
+        return { persisted: false, error: String((error && error.message) || error) };
       }
     }
     memory.set(key, raw);
-    return true;
+    return { persisted: false };
   }
 
   function get(key, fallback) {
@@ -70,12 +73,21 @@
     }
   }
 
+  /**
+   * Результат записи для вызывающих, которым важно, где лежат данные:
+   * ok — значение принято (пусть даже только в память), persisted — оно
+   * реально записано в localStorage и переживёт перезагрузку.
+   * Объект всегда truthy — старые вызовы, проверявшие truthiness, не ломаются.
+   */
   function set(key, value) {
     try {
-      return writeRaw(key, JSON.stringify(value));
+      const written = writeRaw(key, JSON.stringify(value));
+      const result = { ok: true, persisted: Boolean(written && written.persisted) };
+      if (written && written.error) result.error = written.error;
+      return result;
     } catch (error) {
       console.warn("[MultiRadio] Не удалось сохранить данные:", error);
-      return false;
+      return { ok: false, persisted: false, error: String((error && error.message) || error) };
     }
   }
 

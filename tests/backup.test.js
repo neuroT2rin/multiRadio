@@ -41,6 +41,13 @@ const MR = global.MR;
 const store = MR.store;
 store.init();
 
+/* Управляемое время: savedAt копий и id станций берутся из Date.now().
+   Фиксация часов делает сравнение меток в тестах детерминированным
+   (реальный флак: два createBackup внутри resetAll расходились на 1 мс). */
+const realNow = Date.now;
+let fakeNow = 1700000000000;
+Date.now = function () { return fakeNow; };
+
 let passed = 0;
 const failures = [];
 
@@ -53,6 +60,11 @@ function test(name, fn) {
     failures.push({ name, error });
     console.log("  ✗ " + name + " — " + error.message);
   }
+}
+
+/** Продвинуть фиксированные часы (например, чтобы метки копий различались). */
+function tick(ms) {
+  fakeNow += (typeof ms === "number" ? ms : 1);
 }
 
 function addCustom(name) {
@@ -189,6 +201,180 @@ test("без копии восстановление отказывает, би�
   assert.strictEqual(store.hasBackup(), false);
 });
 
+/* ---- D2: операции не обещают копию, которой нет на диске ---- */
+
+/**
+ * Стаб записи: localStorage отказывает только для выбранных ключей
+ * (как при переполнении квоты). Возвращает функцию восстановления.
+ */
+function failSetItemFor(shouldFail) {
+  const realSetItem = global.localStorage.setItem;
+  const realWarn = console.warn;
+  console.warn = function () {};
+  global.localStorage.setItem = function (key, value) {
+    if (shouldFail(key)) {
+      const error = new Error("QuotaExceededError");
+      error.name = "QuotaExceededError";
+      throw error;
+    }
+    return realSetItem(key, value);
+  };
+  return function () {
+    global.localStorage.setItem = realSetItem;
+    console.warn = realWarn;
+  };
+}
+
+test("запись только в память: createBackup честно сообщает ok:false/unpersisted", () => {
+  store.resetAll();
+  addCustom("Честная копия");
+  const restoreSetItem = failSetItemFor((key) => key === MR.config.backupKey);
+  try {
+    const created = store.createBackup();
+    assert.strictEqual(created.ok, false, JSON.stringify(created));
+    assert.strictEqual(created.reason, "unpersisted");
+    assert.ok(created.savedAt > 0, "метка времени сохраняется для отчёта");
+    assert.strictEqual(created.stationCount, store.state.stations.length);
+    // Значение принято в память — приложение продолжает видеть копию.
+    assert.ok(store.hasBackup(), "копия в памяти видна");
+  } finally {
+    restoreSetItem();
+  }
+});
+
+test("гейт сброса: копия не записалась на диск — сброс отменяется", () => {
+  store.resetAll();
+  const station = addCustom("Гейт-сброс");
+  store.toggleFavorite(station.id);
+  const stationsBefore = store.state.stations.length;
+  const beforeDiskMain = global.localStorage.getItem(MR.config.storageKey);
+  const beforeDiskBackup = global.localStorage.getItem(MR.config.backupKey);
+
+  const restoreSetItem = failSetItemFor((key) => key === MR.config.backupKey);
+  let result;
+  try {
+    result = store.resetAll();
+  } finally {
+    restoreSetItem();
+  }
+
+  assert.strictEqual(result.ok, false, JSON.stringify(result));
+  assert.strictEqual(result.reason, "backup-unpersisted");
+  // Состояние не менялось: станция, ★ и состав коллекции на месте.
+  assert.strictEqual(store.state.stations.length, stationsBefore);
+  assert.ok(store.findStation(station.id), "своя станция не удалена");
+  assert.strictEqual(store.state.favorites.has(station.id), true);
+  // На диске ничего не тронуто: прежняя копия и прежняя коллекция.
+  assert.strictEqual(global.localStorage.getItem(MR.config.backupKey), beforeDiskBackup);
+  assert.strictEqual(global.localStorage.getItem(MR.config.storageKey), beforeDiskMain);
+  const diskBackup = JSON.parse(beforeDiskBackup);
+  const diskNames = diskBackup.data.stations.map(function (item) { return item.name; });
+  assert.ok(diskNames.indexOf("Честная копия") !== -1, "на диске копия, снятая до этого теста");
+  assert.ok(diskNames.indexOf("Гейт-сброс") === -1, "копия не перезаписана сбросом");
+
+  // После восстановления записи сброс проходит как раньше.
+  const retried = store.resetAll();
+  assert.strictEqual(retried.ok, true);
+  assert.strictEqual(store.findStation(station.id), null);
+});
+
+test("гейт возврата стандартных станций и замены импортом", () => {
+  store.resetAll();
+  const station = addCustom("Гейт-станции");
+  const beforeDiskMain = global.localStorage.getItem(MR.config.storageKey);
+  const incoming = store.exportData();
+  incoming.stations = incoming.stations.filter(function (item) { return item.id === "fip"; });
+
+  const restoreSetItem = failSetItemFor((key) => key === MR.config.backupKey);
+  let resetStations;
+  let replaced;
+  try {
+    resetStations = store.restoreDefaultStations();
+    replaced = store.importData(incoming, { mode: "replace" });
+  } finally {
+    restoreSetItem();
+  }
+
+  assert.strictEqual(resetStations.ok, false, JSON.stringify(resetStations));
+  assert.strictEqual(resetStations.reason, "backup-unpersisted");
+  assert.ok(store.findStation(station.id), "своя станция пережила отказ");
+  assert.strictEqual(replaced.ok, false, JSON.stringify(replaced));
+  assert.strictEqual(replaced.reason, "backup-unpersisted");
+  assert.strictEqual(store.state.stations.length, 9, "замена не применилась");
+  assert.strictEqual(global.localStorage.getItem(MR.config.storageKey), beforeDiskMain, "диск не тронут");
+
+  // Merge не гейтится копией (она при merge не пишется), основной ключ пишется.
+  const merged = store.importData(incoming, { mode: "merge" });
+  assert.strictEqual(merged.ok, true, JSON.stringify(merged));
+  assert.strictEqual(merged.persisted, true);
+});
+
+/* ---- D6: импорт в память отличается от записи на диск ---- */
+
+test("replace-импорт при отказе основного ключа: ok:true, persisted:false, правки в памяти", () => {
+  store.resetAll();
+  const incoming = store.exportData();
+  incoming.stations = [{
+    id: "persisted-test", name: "Импорт-в-память", genre: "Test", emoji: "🎵",
+    sources: [{ url: "https://example.com/persisted.mp3", bitrate: 96 }],
+  }];
+  incoming.groups = [];
+  incoming.favorites = [];
+  incoming.recent = [];
+
+  const beforeDiskMain = global.localStorage.getItem(MR.config.storageKey);
+  const restoreSetItem = failSetItemFor((key) => key === MR.config.storageKey);
+  let result;
+  try {
+    result = store.importData(incoming, { mode: "replace" });
+  } finally {
+    restoreSetItem();
+  }
+
+  assert.strictEqual(result.ok, true, JSON.stringify(result));
+  assert.strictEqual(result.mode, "replace");
+  assert.strictEqual(result.persisted, false, "основной ключ не записан на диск");
+  assert.strictEqual(result.counts.stations, 1);
+  // Правки в состоянии: serialize/экспорт их отдаёт.
+  assert.ok(store.findStation("persisted-test"), "станция из файла в состоянии");
+  const exported = store.serialize();
+  assert.ok(exported.stations.some(function (item) { return item.name === "Импорт-в-память"; }), "экспорт содержит правки");
+  // Диск с основным ключом не изменился; копия ДО замены записана на диск.
+  assert.strictEqual(global.localStorage.getItem(MR.config.storageKey), beforeDiskMain);
+  assert.strictEqual(store.getBackupInfo().stationCount, 8, "копия перед заменой (8 стандартных) записана на диск");
+});
+
+test("merge-импорт при отказе основного ключа: ok:true, persisted:false", () => {
+  store.resetAll();
+  const beforeDiskMain = global.localStorage.getItem(MR.config.storageKey);
+  const incoming = store.exportData();
+  incoming.stations = [{
+    id: "merge-memory", name: "Слияние-в-память", genre: "Test", emoji: "🎵",
+    sources: [{ url: "https://example.com/merge-memory.mp3", bitrate: 96 }],
+  }];
+
+  const restoreSetItem = failSetItemFor((key) => key === MR.config.storageKey);
+  let result;
+  try {
+    result = store.importData(incoming, { mode: "merge" });
+  } finally {
+    restoreSetItem();
+  }
+
+  assert.strictEqual(result.ok, true, JSON.stringify(result));
+  assert.strictEqual(result.mode, "merge");
+  assert.strictEqual(result.persisted, false);
+  assert.strictEqual(result.counts.stations, 1);
+  const addedNames = store.state.stations.map(function (item) { return item.name; });
+  assert.ok(addedNames.indexOf("Слияние-в-память") !== -1, "станция добавлена в память");
+  assert.strictEqual(global.localStorage.getItem(MR.config.storageKey), beforeDiskMain, "прежняя коллекция на диске не тронута");
+
+  // После восстановления записи основной ключ снова сохраняется на диск.
+  const saved = store.saveNow();
+  assert.strictEqual(saved.persisted, true);
+});
+
+Date.now = realNow;
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));

@@ -703,7 +703,9 @@
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = null;
-    return storage.set(config.storageKey, serialize());
+    const result = storage.set(config.storageKey, serialize());
+    // Совместимость: старые вызовы ждут truthy (объект {ok, persisted} — truthy).
+    return { ok: Boolean(result && result.ok), persisted: Boolean(result && result.persisted) };
   }
 
   function save() {
@@ -2234,7 +2236,7 @@
       if (result.ok && !result.duplicate) backgroundsAdded += 1;
     });
 
-    saveNow();
+    const saved = saveNow();
     emitAll();
 
     return {
@@ -2250,6 +2252,7 @@
         backgrounds: backgroundsAdded,
         skipped: stationsSkipped,
       },
+      persisted: saved.persisted,
     };
   }
 
@@ -2364,6 +2367,10 @@
    * Резервная копия текущих данных в отдельном слоте. Создаётся перед
    * разрушительными операциями (замена импортом, полный сброс, возврат
    * стандартных станций), чтобы их можно было отменить кнопкой восстановления.
+   * `ok` означает «копия снята и сохранена на диск»: если localStorage
+   * недоступен и запись осела в памяти (или не удалась вовсе), возвращается
+   * `{ ok:false, reason:"unpersisted" }` — операциям нельзя обещать копию,
+   * которой не будет после перезагрузки.
    */
   function createBackup() {
     const snapshot = serialize();
@@ -2376,8 +2383,18 @@
       favoritesCount: state.favorites.size,
       data: snapshot,
     };
-    const ok = MR.storage.set(config.backupKey, record);
-    return { ok: Boolean(ok), savedAt: record.savedAt, stationCount: record.stationCount };
+    const write = MR.storage.set(config.backupKey, record);
+    const persisted = Boolean(write && write.ok && write.persisted);
+    if (!persisted) {
+      return {
+        ok: false,
+        reason: "unpersisted",
+        savedAt: record.savedAt,
+        stationCount: record.stationCount,
+        error: write && write.error ? write.error : "Резервная копия записана только в память",
+      };
+    }
+    return { ok: true, savedAt: record.savedAt, stationCount: record.stationCount };
   }
 
   /** Сведения о резервной копии без её применения (null — копии нет/повреждена). */
@@ -2436,18 +2453,36 @@
     }
 
     // Замена текущих данных: сохраняем копию, если это не восстановление из неё.
-    if (!(options && options.skipBackup)) createBackup();
+    // Без копии НА ДИСКЕ замена не начинается: текущие данные было бы не вернуть.
+    let backup = null;
+    if (!(options && options.skipBackup)) {
+      backup = createBackup();
+      if (!backup.ok) {
+        return { ok: false, mode: "replace", reason: "backup-unpersisted", error: backup.error };
+      }
+    }
 
     const counts = hydrate(data);
-    saveNow();
+    const saved = saveNow();
     emitAll();
 
-    return { ok: true, mode: "replace", counts: counts };
+    // persisted — запись основного ключа; правки могли остаться только в памяти.
+    return {
+      ok: true,
+      mode: "replace",
+      counts: counts,
+      persisted: saved.persisted,
+    };
   }
 
   function resetAll() {
     // Перед сбросом — резервная копия, чтобы сброс можно было отменить.
-    createBackup();
+    // Если копия не легла на диск, сброс отменяется: иначе после перезагрузки
+    // нечего было бы восстановить.
+    const backup = createBackup();
+    if (!backup.ok) {
+      return { ok: false, reason: "backup-unpersisted", error: backup.error };
+    }
     storage.remove(config.storageKey);
     hydrate({});
     state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
@@ -2458,11 +2493,16 @@
     };
     emitAll();
     saveNow();
+    return { ok: true };
   }
 
   function restoreDefaultStations() {
-    // Перед заменой списка — резервная копия текущих данных.
-    createBackup();
+    // Перед заменой списка — резервная копия текущих данных; без записи
+    // на диск операция отменяется.
+    const backup = createBackup();
+    if (!backup.ok) {
+      return { ok: false, reason: "backup-unpersisted", error: backup.error };
+    }
     const stations = cloneDefaultStations();
     const ids = new Set(stations.map(function (station) { return station.id; }));
 
@@ -2489,6 +2529,7 @@
 
     emitAll();
     save();
+    return { ok: true };
   }
 
   /* ------------------------------------------------------------------------

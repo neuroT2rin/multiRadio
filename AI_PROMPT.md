@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.43.0** · обновлено: 2026-12-19
+> Версия проекта: **2.44.0** · обновлено: 2026-12-19
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -115,9 +115,12 @@ MultiRadio — одностраничное интернет-радио **без
   выводится одноразовый info-тост (`MR.storage.takeMemoryNotice`).
 - Резервная копия: перед заменой импортом, `resetAll` и возвратом стандартных
   станций текущие данные пишутся в слот `multiradio:backup:v1`
-  (`createBackup`), а кнопка «↩ Восстановить резервную копию»
+  (`createBackup`); если копия не записалась на диск (memory-fallback),
+  операция отменяется до изменения данных — UI предлагает «Скачать текущий
+  JSON». Кнопка «↩ Восстановить резервную копию»
   (`settings:restore-backup` → `restoreBackup`) возвращает их одной заменой
-  без перезаписи самой копии (`skipBackup`). `merge`-импорт копию не меняет.
+  без перезаписи самой копии (`skipBackup`). `merge`-импорт копию не меняет,
+  а результат импорта честно различает «в памяти» и «на диске» (`persisted`).
 - Предпросмотр импорта: `previewImport(data)` ничего не меняет и считает новые
   станции, совпадения по имени/потоку (включая совпадения внутри файла), битые
   записи, превышение лимита, новые/сливаемые группы и избранное/недавние/свои
@@ -456,7 +459,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 
 | Группа | Сигнатуры |
 |---|---|
-| Жизненный цикл | `init()`, `on(event, fn) → off`, `emit(event, detail)`, `save()`, `saveNow()`, `serialize()`, `hydrate(data)` |
+| Жизненный цикл | `init()`, `on(event, fn) → off`, `emit(event, detail)`, `save()`, `saveNow() → {ok, persisted}`, `serialize()`, `hydrate(data)` |
 | Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `getPanelStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getRecentStations()`, `getHealth(id)`, `getHealthSummary()`, `listBackgrounds()`, `findBackground(id)` |
 | Станции | `addStation(input) → {ok, station?, errors}`, `updateStation(id, input) → {ok, station, errors, streamChanged}`, `removeStation(id)`, `createStationSnapshot(id) → snapshot\|null`, `restoreStation(snapshot) → {ok, station?, errors}`, `validateStationInput(input, excludeId?)` |
 | Избранное | `toggleFavorite(id)`, `clearFavorites()`, `moveFavorite(stationId, targetId\|null, place)` |
@@ -467,7 +470,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
 | Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)` |
-| Данные | `exportData() → v2-объект`, `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts\|error}`, `resetAll()`, `restoreDefaultStations()`, `createBackup() → {ok, savedAt, stationCount}`, `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null`, `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
+| Данные | `exportData() → v2-объект`, `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null`, `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
 ### 5.3 Входные данные
 
@@ -533,7 +536,22 @@ payload**. Обработчик обязан делать `payload = payload || 
 Ключ: `multiradio:state:v2`. Слот резервной копии — `multiradio:backup:v1`:
 `{ app: "MultiRadio", backup: 1, savedAt, stationCount, groupCount, favoritesCount, data: <v2-снимок> }`;
 `restoreBackup()` применяет `data` как `replace` с `skipBackup: true`; битая
-копия/неизвестная версия считаются отсутствием копии (`getBackupInfo() → null`). Схема:
+копия/неизвестная версия считаются отсутствием копии (`getBackupInfo() → null`).
+`MR.storage.set()` возвращает `{ ok, persisted, error? }`: `ok` — значение
+принято (пусть даже только в память), `persisted` — оно реально записано в
+localStorage и переживёт перезагрузку (объект truthy — старые проверки не
+ломаются). `saveNow()` отдаёт `{ ok, persisted }` записи основного ключа.
+`createBackup()` требует `persisted`: копия, осевшая в memory-fallback,
+возвращает `{ ok:false, reason:"unpersisted" }`, а `resetAll()`,
+`restoreDefaultStations()` и replace-импорт при этом **отменяются**
+(`{ ok:false, reason:"backup-unpersisted" }`) — состояние, звук и диск не
+меняются, UI предлагает «Скачать текущий JSON» (`settings.js::notifyBackupUnpersisted`).
+`importData` (merge и replace) всегда сообщает `persisted` записи основного
+ключа; при `ok:true, persisted:false` настройки вместо тоста об успехе
+объясняют, что правки живут только до перезагрузки, и предлагают
+«Скачать итоговый JSON» (`settings.js::notifyImportInMemory`). Запись копии
+merge-импорту и импорту не запрещена — гейтится только отказ копии перед
+replace. Схема:
 
 ```js
 {
@@ -1431,6 +1449,17 @@ VPN точно определить нельзя — не обещать это�
   память синхронизируется. `MR.storage.status()` показывает диагностику
   (`supported`, `persistent`, `memoryKeys`, `lastError`) — её использует панель
   «Настройки → Хранилище».
+- **Не обещай несохранённую копию.** `MR.storage.set()` отдаёт
+  `{ ok, persisted, error? }`, а не boolean: «принято» (`ok`) и «записано на
+  диск» (`persisted`) — разные вещи. `createBackup()` считает успехом только
+  `persisted`; копия в памяти — `{ok:false, reason:"unpersisted"}`, и гейт
+  отменяет `resetAll`/`restoreDefaultStations`/replace-импорт с
+  `reason:"backup-unpersisted"` до изменения состояния, остановки звука и
+  записи основного ключа. Merge-импорт копию не пишет и не гейтится, но его
+  `persisted` (как и у replace) обязан доходить до UI: при `persisted:false` —
+  не «успех», а предупреждение «правки только до перезагрузки» с
+  «Скачать итоговый JSON» (экспорт формируется после импорта). Не «чинить»
+  это автоповтором записи: сбой записи ключа бэкапа — штатный отказ операции.
 - Не обещай определение VPN: это эвристика.
 - Голосовой поиск не должен зависеть от внешних API: распознавание — Web Speech
   API, понимание — встроенная модель Chrome (если `LanguageModel.availability()`
@@ -1696,12 +1725,14 @@ node tests/audio.test.js                # 11 passed
 node tests/sleep-timer.test.js          # 6 passed
 node tests/playlist.test.js             # 14 passed — M3U/PLS/XSPF, импорт/экспорт и round-trip
 node tests/undo.test.js                 # 4 passed
-node tests/backup.test.js               # 5 passed — копия перед сбросом/заменой/стандартными
-                                        #   (известный флак: savedAt двух createBackup в resetAll
-                                        #    расходится на 1 мс — редкий сбой, не связанный с фичами)
+node tests/backup.test.js               # 10 passed — копия перед сбросом/заменой/стандартными,
+                                        #   гейт «копия записана на диск» (unpersisted → отмена),
+                                        #   persisted импорта при отказе основного ключа;
+                                        #   время фиксировано (Date.now) — флак savedAt исключён
 node tests/import-preview.test.js       # 7 passed — предпросмотр импорта, перенос связей дубликата (имя → id, конфликт), merge
 node tests/eq-presets.test.js           # 4 passed
-node tests/storage.test.js              # 5 passed — квота/память, status() и takeMemoryNotice()
+node tests/storage.test.js              # 5 passed — квота/память, ok/persisted записи,
+                                        #   status() и takeMemoryNotice()
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -1864,11 +1895,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   `{"version":2}` и `stations:null` отклоняются до записи бэкапа и остановки
   звука; отличать их от корректного экспорта пустой коллекции. Проверить
   v1/v2, пустой массив и повреждённую копию в `tests/{import-preview,backup}.test.js`.
-- [ ] **D2. Не обещать несохранённую копию.** `core/state.js`, `core/storage.js`,
-  `ui/settings.js`: проверять результат `createBackup()` перед `replace`,
-  `resetAll` и `restoreDefaultStations`. Если копия только в памяти, остановиться,
-  предложить скачать текущий JSON или отменить. Тест: отказ записи именно ключа
-  бэкапа → отмена → после reload исходная коллекция и предыдущая копия на месте.
 - [ ] **D3. Не терять архив при переполнении.** `services/recordings.js`,
   `ui/recordings.js`: вместо последовательного удаления старых записей без
   согласия предложить скачать новый фрагмент или выбрать, что удалить.
@@ -1994,17 +2020,7 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### Дополнение к §17 — по результатам чтения кода 2.39.0
 
-Сценарии ниже —
-критерии приёмки, а не результаты уже выполненных тестов.
-
-#### P0 — целостность коллекции
-
-- [ ] **D6. Отличать импорт в память от записи на диск.** `core/state.js`,
-  `ui/settings.js`: вернуть результат `saveNow()` отдельно от результата разбора.
-  В отличие от D2, запись копии разрешена, отказывает **основной** ключ.
-  Для `merge` и `replace` вместо обычного сообщения об успехе объяснить, что
-  переживёт перезагрузку, и предложить скачать итоговый JSON. Проверить, что
-  скачанный файл содержит правки, а после reload читается прежняя коллекция.
+Сценарии ниже — критерии приёмки, а не результаты уже выполненных тестов.
 
 #### P1 — поведение, которое стоит исправить
 

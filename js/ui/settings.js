@@ -551,6 +551,53 @@
     if (resolve) resolve(mode);
   }
 
+  /**
+   * Операция отменена: резервную копию не удалось записать на диск.
+   * Вместо тихого провала объясняем причину и предлагаем скачать текущий JSON.
+   */
+  function notifyBackupUnpersisted() {
+    syncBackupButton();
+    MR.toast.show(
+      "Операция отменена: резервную копию не удалось записать на диск " +
+      "(localStorage недоступен или переполнен), поэтому данные не тронуты. " +
+      "Скачайте текущий JSON, чтобы сохранить их вручную.",
+      {
+        type: "warning",
+        timeout: 12000,
+        action: {
+          label: "Скачать текущий JSON",
+          onClick: function () { exportSettings(); },
+        },
+      }
+    );
+  }
+
+  /**
+   * Импорт применён, но основной ключ остался в памяти: правки переживут
+   * только текущую сессию. Предлагаем скачать итоговый JSON (после импорта).
+   */
+  function notifyImportInMemory(result) {
+    const summary = result.mode === "merge"
+      ? "Объединено: +" + result.counts.stations + " " +
+        utils.pluralRu(result.counts.stations, "station") +
+        ", групп: " + result.counts.groups + "."
+      : "Заменено: " + result.counts.stations + " " +
+        utils.pluralRu(result.counts.stations, "station") +
+        ", " + result.counts.groups + " " + utils.pluralRu(result.counts.groups, "group") + ".";
+    MR.toast.show(
+      summary + " Записать результат на диск не удалось (localStorage недоступен или " +
+      "переполнен): правки живут только до перезагрузки страницы.",
+      {
+        type: "warning",
+        timeout: 12000,
+        action: {
+          label: "Скачать итоговый JSON",
+          onClick: function () { exportSettings(); },
+        },
+      }
+    );
+  }
+
   function importJsonData(data) {
     const version = Number(data && data.version);
     if (version !== 1 && version !== 2) {
@@ -569,12 +616,22 @@
 
       const result = store.importData(data, { mode });
       if (!result.ok) {
+        if (result.reason === "backup-unpersisted") {
+          notifyBackupUnpersisted();
+          return;
+        }
         MR.toast.error("Импорт не выполнен: " + result.error);
         return;
       }
 
       renderStorage();
       syncBackupButton();
+
+      // Запись прошла, но только в память: не притворяемся, что всё сохранено.
+      if (result.persisted === false) {
+        notifyImportInMemory(result);
+        return;
+      }
 
       if (mode === "merge") {
         MR.toast.success(
@@ -733,8 +790,11 @@
 
     if (!confirmed) return;
 
-    if (store.state.playback.stationId) MR.audio.stop();
-    store.resetAll();
+    const result = store.resetAll();
+    if (!result || !result.ok) {
+      notifyBackupUnpersisted();
+      return;
+    }
     syncControls();
     syncBackupButton();
     MR.toast.success("Настройки сброшены к стандартным.");
@@ -751,8 +811,11 @@
 
     if (!confirmed) return;
 
-    if (store.state.playback.stationId) MR.audio.stop();
-    store.restoreDefaultStations();
+    const result = store.restoreDefaultStations();
+    if (!result || !result.ok) {
+      notifyBackupUnpersisted();
+      return;
+    }
     renderStorage();
     syncBackupButton();
     MR.toast.success("Стандартный список восстановлен.");
