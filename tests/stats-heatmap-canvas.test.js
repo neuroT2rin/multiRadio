@@ -1,0 +1,564 @@
+/**
+ * tests/stats-heatmap-canvas.test.js — S2 «Тепловая карта на Canvas».
+ * Запуск: node tests/stats-heatmap-canvas.test.js
+ *
+ * Проверяется модуль js/ui/stats-heatmap.js (MR.statsHeat):
+ *  - геометрия computeLayout: клетка от ширины (зажата 7–14px), высота
+ *    вычислена, вся карта без прокрутки (высота ≤ высота панели);
+ *  - уровень цвета клетки по секундам дня (модель → пиксели);
+ *  - hit-test: координаты → клетка → dateKey, зазоры и мимо сетки;
+ *  - выбор дня: onSelect передаётся, Esc зовёт onEscape;
+ *  - resize: пересчёт раскладки (ResizeObserver/resize-обработчик);
+ *  - canvas 2d-контекст — заглушка, рисование по событию, без rAF.
+ */
+"use strict";
+
+const path = require("path");
+const assert = require("assert");
+
+/* --- Минимальный window/document + стаб canvas 2d-контекста --- */
+const storageMap = new Map();
+global.window = global;
+global.localStorage = {
+  getItem: (key) => (storageMap.has(key) ? storageMap.get(key) : null),
+  setItem: (key, value) => { storageMap.set(key, String(value)); },
+  removeItem: (key) => { storageMap.delete(key); },
+  clear: () => storageMap.clear(),
+};
+global.Audio = function () {};
+global.addEventListener = function () {};
+global.removeEventListener = function () {};
+global.devicePixelRatio = 1;
+
+/* Счётчик вызовов методов контекста: проверяем, что рисование шло. */
+let ctxCalls = { fillRect: 0, fill: 0, stroke: 0, clearRect: 0, fillText: 0 };
+
+function makeCtx() {
+  return {
+    canvas: null,
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    font: "",
+    textAlign: "left",
+    textBaseline: "alphabetic",
+    setTransform() {},
+    setLineDash() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    closePath() {},
+    clearRect() { ctxCalls.clearRect += 1; },
+    fillRect() { ctxCalls.fillRect += 1; },
+    fill() { ctxCalls.fill += 1; },
+    stroke() { ctxCalls.stroke += 1; },
+    fillText() { ctxCalls.fillText += 1; },
+    createLinearGradient() {
+      return { addColorStop() {} };
+    },
+  };
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag || "").toUpperCase();
+    this.id = "";
+    this.className = "";
+    this.children = [];
+    this.parentNode = null;
+    this.attributes = {};
+    this.dataset = {};
+    this.style = {};
+    this.listeners = {};
+    this.hidden = false;
+    this.disabled = false;
+    this._text = "";
+    this.clientWidth = 600;
+    this.clientWidth = 600;
+    this.getBoundingClientRect = () => ({ width: this.clientWidth, height: 100, left: 0, top: 0 });
+  }
+  addEventListener(type, handler) {
+    (this.listeners[type] = this.listeners[type] || []).push(handler);
+  }
+  removeEventListener(type, handler) {
+    const list = this.listeners[type] || [];
+    const index = list.indexOf(handler);
+    if (index !== -1) list.splice(index, 1);
+  }
+  dispatch(type, extra) {
+    const event = Object.assign({
+      type: type,
+      target: this,
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; },
+    }, extra || {});
+    (this.listeners[type] || []).slice().forEach((handler) => handler(event));
+    return event;
+  }
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+    if (name === "id") this.id = String(value);
+    if (name === "class") this.className = String(value);
+  }
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attributes, name)
+      ? this.attributes[name]
+      : null;
+  }
+  removeAttribute(name) {
+    delete this.attributes[name];
+  }
+  focus() {}
+  appendChild(child) {
+    if (!child) return child;
+    if (child.parentNode) {
+      const index = child.parentNode.children.indexOf(child);
+      if (index !== -1) child.parentNode.children.splice(index, 1);
+    }
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+}
+
+global.Node = FakeNode;
+
+const canvasNode = new FakeNode("canvas");
+canvasNode.width = 590;
+canvasNode.height = 180;
+const ctx = makeCtx();
+canvasNode.getContext = function () { return ctx; };
+
+const wrapNode = new FakeNode("div");
+wrapNode.appendChild(canvasNode);
+
+const fakeDocument = {
+  body: new FakeNode("body"),
+  activeElement: null,
+  visibilityState: "visible",
+  documentElement: {
+    getAttribute: () => null,
+    style: {},
+  },
+  defaultView: {
+    getComputedStyle: () => ({
+      getPropertyValue: (name) => {
+        if (name === "--accent-3") return "#22d3ee";
+        if (name === "--accent") return "#38bdf8";
+        if (name === "--text-dim") return "#6b7f9e";
+        return "";
+      },
+    }),
+  },
+  querySelector: (selector) => {
+    if (selector === "#stats-heat-canvas-wrap") return wrapNode;
+    if (selector === "#stats-heat-canvas") return canvasNode;
+    return null;
+  },
+  createElement: (tag) => new FakeNode(tag),
+  createTextNode: (text) => {
+    const node = new FakeNode("#text");
+    node._text = String(text);
+    return node;
+  },
+  addEventListener() {},
+  removeEventListener() {},
+};
+global.document = fakeDocument;
+
+const root = path.join(__dirname, "..");
+[
+  "js/core/utils.js",
+  "js/config/app.js",
+  "js/config/stations.js",
+  "js/config/equalizer.js",
+  "js/core/storage.js",
+  "js/core/state.js",
+  "js/core/dom.js",
+  "js/services/stats.js",
+].forEach((file) => require(path.join(root, file)));
+
+const MR = global.MR;
+MR.store.init();
+MR.stats.init();
+
+require(path.join(root, "js/ui/stats-heatmap.js"));
+const heat = MR.statsHeat;
+
+/* Урезанная модель года: строим прямо по контракту buildHeatmapModel. */
+function buildModel(days, todayMs) {
+  // Достаточно полей, которые читает statsHeat: weeks/cells/months/todayKey.
+  const pad = (v) => String(v).padStart(2, "0");
+  const keyOf = (ms) => {
+    const d = new Date(ms);
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  };
+  const startOfDay = (ms) => {
+    const d = new Date(ms);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  const addDays = (ms, n) => {
+    const d = new Date(ms);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime();
+  };
+  const mondayOf = (ms) => {
+    const d = new Date(ms);
+    return addDays(ms, -((d.getDay() + 6) % 7));
+  };
+  const today = startOfDay(todayMs);
+  const lastMonday = mondayOf(today);
+  const firstMonday = addDays(lastMonday, -7 * 52);
+  const levelOf = (s) => {
+    const v = Number(s) || 0;
+    if (v <= 0) return 0;
+    if (v < 900) return 1;
+    if (v < 3600) return 2;
+    if (v < 10800) return 3;
+    return 4;
+  };
+  const keys = Object.keys(days).sort();
+  const firstDay = keys.length ? startOfDay(new Date(keys[0] + "T00:00:00").getTime()) : null;
+  const weeks = [];
+  for (let w = 0; w < 53; w += 1) {
+    const monday = addDays(firstMonday, w * 7);
+    const cells = [];
+    for (let d = 0; d < 7; d += 1) {
+      const ms = addDays(monday, d);
+      const key = keyOf(ms);
+      const kind = ms > today ? "future" : (firstDay === null || ms < firstDay ? "before" : "tracked");
+      const seconds = kind === "tracked" ? (Number(days[key]) || 0) : 0;
+      cells.push({
+        ms: ms, key: key, seconds: seconds,
+        level: levelOf(seconds), kind: kind,
+        isToday: key === keyOf(today),
+      });
+    }
+    weeks.push({ index: w, monday: monday, cells: cells });
+  }
+  return { weeks: weeks, months: [], todayKey: keyOf(today), today: today };
+}
+
+let passed = 0;
+const failures = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log("  ✓ " + name);
+  } catch (error) {
+    failures.push({ name, error });
+    console.log("  ✗ " + name + " — " + error.message);
+  }
+}
+
+try {
+  console.log("\nS2 heatmap canvas: геометрия");
+
+  test("layout: клетка зажата 7–14px и растёт с шириной", () => {
+    const narrow = heat.computeLayout(300);
+    const wide = heat.computeLayout(800);
+    assert.ok(narrow.cell >= heat.CELL_MIN, "узкий: минимум 7px, есть " + narrow.cell.toFixed(2));
+    assert.ok(wide.cell <= heat.CELL_MAX, "широкий: максимум 14px, есть " + wide.cell.toFixed(2));
+    assert.ok(wide.cell > narrow.cell, "клетка растёт с шириной");
+    // Зазор — доля клетки, радиус — 3–4px при клетке 11–13px.
+    assert.ok(narrow.gap > 0 && narrow.gap < narrow.cell, "зазор положителен и меньше клетки");
+    const mid = heat.computeLayout(600);
+    assert.ok(mid.radius >= 2.5 && mid.radius <= 4.5,
+      "радиус скругления ~3–4px: " + mid.radius.toFixed(2));
+  });
+
+  test("layout: высота вычислена, 53 недели и 7 строк влезают", () => {
+    const layout = heat.computeLayout(600);
+    const columns = 53 * layout.cell + 52 * layout.gap;
+    assert.ok(layout.gridWidth <= 600 + 0.5, "сетка по ширине: " + layout.gridWidth.toFixed(1));
+    const rows = 7 * layout.cell + 6 * layout.gap;
+    assert.ok(Math.abs(layout.gridHeight - rows) < 0.01, "высота сетки по строкам");
+    // Вся карта (подписи + сетка) — высота canvas.
+    assert.ok(layout.height > layout.gridHeight, "высота включает подписи сверху");
+    assert.ok(layout.width >= LEFT_LABEL(), "ширина включает подписи слева");
+    function LEFT_LABEL() { return 22; }
+    // 53 колонки фактических клеток.
+    assert.ok(Math.abs(columns - layout.gridWidth) < 0.01, "53 колонки клеток");
+  });
+
+  test("layout: без скролла — высота карты ≤ высоты панели (год влезает)", () => {
+    // Панель статистики: высота modal-body ~ 700px; карта с подписями
+    // обязана быть заметно меньше (клетка ≤14px, 7 строк + подписи).
+    [300, 600, 900].forEach((available) => {
+      const layout = heat.computeLayout(available);
+      assert.ok(layout.height <= 200,
+        "высота " + layout.height + " при ширине " + available + " — без прокрутки");
+    });
+  });
+
+  test("layout: DPR учитывается в canvas.width", () => {
+    heat.init();
+    global.devicePixelRatio = 2;
+    wrapNode.clientWidth = 620;
+    const before = canvasNode.width;
+    // measure вызывается через render.
+    heat.render(buildModel({}, Date.now()), {});
+    assert.ok(canvasNode.width >= before, "canvas.width не уменьшился при DPR 2");
+    assert.ok(canvasNode.width === Math.round(heat.getLayout().width * 2),
+      "canvas.width = width * DPR");
+    global.devicePixelRatio = 1;
+  });
+
+  console.log("\nS2 heatmap canvas: модель → пиксели");
+
+  test("цвет клетки: уровни по секундам дня через readThemeColors", () => {
+    // Пороги уровней: 0 / <900 / <3600 / <10800 / ≥10800.
+    const today = new Date(2026, 2, 19).getTime();
+    const days = {
+      "2026-03-06": 899,
+      "2026-03-07": 900,
+      "2026-03-09": 3600,
+      "2026-03-11": 10800,
+    };
+    const model = buildModel(days, today);
+    heat.render(model, {});
+    // Отрисовка прошла: клетки + подписи.
+    assert.ok(ctxCalls.clearRect > 0, "canvas очищен");
+    assert.ok(ctxCalls.fill > 0, "клетки залиты");
+    assert.ok(ctxCalls.fillText > 0, "подписи нарисованы");
+    // fillStyle последней подписи — цвет текста из темы.
+    const colors = heat.readThemeColors();
+    assert.strictEqual(colors.accent3, "#22d3ee", "акцент из CSS-переменной");
+    assert.strictEqual(colors.accent, "#38bdf8", "акцент выделения");
+  });
+
+  test("off-дни: рамка вместо заливки", () => {
+    const today = new Date(2026, 2, 19).getTime();
+    const model = buildModel({ "2026-03-10": 60 }, today);
+    const before = ctxCalls.stroke;
+    heat.render(model, {});
+    assert.ok(ctxCalls.stroke > before, "off-дни обведены рамкой");
+  });
+
+  console.log("\nS2 heatmap canvas: hit-test");
+
+  test("hit-test: координаты → клетка → dateKey", () => {
+    const today = new Date(2026, 2, 19).getTime();
+    const model = buildModel({ "2026-03-07": 3600 }, today);
+    heat.render(model, {});
+    const layout = heat.getLayout();
+    assert.ok(layout, "раскладка посчитана");
+
+    // Центр первой клетки (неделя 0, Пн).
+    const first = heat.cellCenter(0, 0);
+    assert.ok(first, "центр клетки есть");
+    assert.strictEqual(heat.hitTest(first.x, first.y), model.weeks[0].cells[0].key,
+      "центр первой недели → её dateKey");
+
+    // Клетка последней недели (52), Вс.
+    const last = heat.cellCenter(52, 6);
+    assert.strictEqual(heat.hitTest(last.x, last.y), model.weeks[52].cells[6].key,
+      "последняя клетка → её dateKey");
+
+    // Клетка внутри года: неделя 50, Сб.
+    const saturday = heat.cellCenter(50, 5);
+    assert.strictEqual(heat.hitTest(saturday.x, saturday.y), model.weeks[50].cells[5].key,
+      "суббота недели 50");
+  });
+
+  test("hit-test: зазор между клетками и мимо сетки — null", () => {
+    const today = new Date(2026, 2, 19).getTime();
+    const model = buildModel({}, today);
+    heat.render(model, {});
+    const layout = heat.getLayout();
+
+    // Мимо слева (подписи дней недели).
+    assert.strictEqual(heat.hitTest(2, layout.gridY + 5), null, "подписи — не клетка");
+    // Мимо сверху (подписи месяцев).
+    assert.strictEqual(heat.hitTest(layout.gridX + 5, 2), null, "над сеткой — не клетка");
+    // Точно в зазор между колонками (если зазор ≥1px).
+    const step = layout.cell + layout.gap;
+    if (layout.gap >= 1) {
+      const gapX = layout.gridX + layout.cell + layout.gap / 2;
+      const y = layout.gridY + layout.cell / 2;
+      assert.strictEqual(heat.hitTest(gapX, y), null, "зазор — не клетка");
+    }
+    // За правым краем.
+    assert.strictEqual(heat.hitTest(layout.gridX + step * 53 + 1, layout.gridY + 5), null,
+      "за сеткой справа");
+  });
+
+  console.log("\nS2 heatmap canvas: выбор и клавиатура");
+
+  test("выбор: клик по клетке зовёт onSelect с dateKey", () => {
+    const today = new Date(2026, 2, 19).getTime();
+    const model = buildModel({ "2026-03-07": 3600 }, today);
+    const selected = [];
+    heat.render(model, {
+      selected: null,
+      onSelect: (dateKey) => selected.push(dateKey),
+      onEscape: () => {},
+    });
+
+    const center = heat.cellCenter(50, 5); // суббота 2026-03-07
+    const dateKey = heat.hitTest(center.x, center.y);
+    assert.strictEqual(dateKey, "2026-03-07", "клетка субботы");
+    heat.onKeydown({ key: "Enter", preventDefault() {}, defaultPrevented: false });
+    // Enter выбирает стартовую клетку (сегодня), клик — конкретную:
+    const clickEvent = {
+      type: "click",
+      clientX: center.x,
+      clientY: center.y,
+      target: canvasNode,
+    };
+    canvasNode.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 100 });
+    canvasNode.dispatch("click", clickEvent);
+    assert.ok(selected.indexOf("2026-03-07") !== -1, "клик выбрал субботу: " + selected.join(","));
+  });
+
+  test("клавиатура: стрелки двигают выделение, за краем — стоим", () => {
+    const today = new Date(2026, 2, 19).getTime();
+    const model = buildModel({}, today);
+    const selected = [];
+
+    // ↓ от четверга 03-19 → пятница 03-20.
+    heat.render(model, {
+      selected: "2026-03-19",
+      onSelect: (dateKey) => selected.push(dateKey),
+      onEscape: () => {},
+    });
+    heat.moveSelection(1);
+    assert.ok(selected.indexOf("2026-03-20") !== -1, "↓ на день: " + selected.join(","));
+
+    // → от пятницы 02-13 → 02-20 (внутри годового окна).
+    heat.render(model, {
+      selected: "2026-02-13",
+      onSelect: (dateKey) => selected.push(dateKey),
+      onEscape: () => {},
+    });
+    selected.length = 0;
+    heat.moveSelection(7);
+    assert.ok(selected.indexOf("2026-02-20") !== -1, "→ на неделю: " + selected.join(","));
+
+    // ↑ от 02-20 → 02-13.
+    heat.render(model, {
+      selected: "2026-02-20",
+      onSelect: (dateKey) => selected.push(dateKey),
+      onEscape: () => {},
+    });
+    selected.length = 0;
+    heat.moveSelection(-1);
+    assert.ok(selected.indexOf("2026-02-19") !== -1, "↑ на день: " + selected.join(","));
+
+    // ← от первой клетки решётки — выделение не уходит.
+    heat.render(model, {
+      selected: model.weeks[0].cells[0].key,
+      onSelect: (dateKey) => selected.push(dateKey),
+      onEscape: () => {},
+    });
+    selected.length = 0;
+    heat.moveSelection(-7);
+    assert.strictEqual(selected.length, 0, "за левым краем — без выбора");
+
+    // → от последней клетки — тоже стоим.
+    heat.render(model, {
+      selected: model.weeks[52].cells[6].key,
+      onSelect: (dateKey) => selected.push(dateKey),
+      onEscape: () => {},
+    });
+    selected.length = 0;
+    heat.moveSelection(7);
+    assert.strictEqual(selected.length, 0, "за правым краем — без выбора");
+  });
+
+  test("клавиатура: Enter выбирает стартовую клетку, Esc зовёт onEscape", () => {
+    const today = new Date(2026, 2, 19).getTime();
+    const model = buildModel({}, today);
+    const selected = [];
+    let escaped = 0;
+    heat.render(model, {
+      selected: null,
+      onSelect: (dateKey) => selected.push(dateKey),
+      onEscape: () => { escaped += 1; },
+    });
+
+    // Стартовая клетка без выбора — сегодня.
+    const event = {
+      key: "Enter",
+      defaultPrevented: false,
+      ctrlKey: false, altKey: false, metaKey: false, shiftKey: false,
+      preventDefault() { this.defaultPrevented = true; },
+    };
+    heat.onKeydown(event);
+    assert.ok(selected.indexOf(model.todayKey) !== -1,
+      "Enter выбрал сегодня (" + model.todayKey + "): " + selected.join(","));
+
+    const esc = {
+      key: "Escape",
+      defaultPrevented: false,
+      ctrlKey: false, altKey: false, metaKey: false, shiftKey: false,
+      preventDefault() { this.defaultPrevented = true; },
+    };
+    heat.onKeydown(esc);
+    assert.strictEqual(escaped, 1, "Esc позвал onEscape");
+  });
+
+  test("клавиатура: модификаторы не перехватываются", () => {
+    const today = new Date(2026, 2, 19).getTime();
+    const model = buildModel({}, today);
+    const selected = [];
+    heat.render(model, {
+      selected: null,
+      onSelect: (dateKey) => selected.push(dateKey),
+      onEscape: () => {},
+    });
+    const event = {
+      key: "ArrowDown",
+      defaultPrevented: false,
+      ctrlKey: true,
+      altKey: false, metaKey: false, shiftKey: false,
+      preventDefault() { this.defaultPrevented = true; },
+    };
+    heat.onKeydown(event);
+    assert.strictEqual(event.defaultPrevented, false, "Ctrl+стрелка не тронута");
+    assert.strictEqual(selected.length, 0, "выбора нет");
+  });
+
+  console.log("\nS2 heatmap canvas: resize и жизненный цикл");
+
+  test("resize: ширина контейнера меняет клетку и canvas", () => {
+    const today = new Date(2026, 2, 19).getTime();
+    const model = buildModel({}, today);
+    wrapNode.clientWidth = 600;
+    heat.render(model, {});
+    const cellBefore = heat.getLayout().cell;
+    const widthBefore = canvasNode.width;
+
+    wrapNode.clientWidth = 300;
+    heat.render(model, {});
+    assert.ok(heat.getLayout().cell <= cellBefore + 0.01, "клетка не выросла при сужении");
+    assert.ok(canvasNode.width <= widthBefore, "canvas не шире после сужения");
+
+    wrapNode.clientWidth = 600;
+    heat.render(model, {});
+  });
+
+  test("dispose: слушатели сняты, повторный init работает", () => {
+    const today = new Date(2026, 2, 19).getTime();
+    const model = buildModel({}, today);
+    heat.dispose();
+    // render без canvas — тихий no-op.
+    heat.render(model, {});
+    heat.init();
+    heat.render(model, {});
+    assert.ok(heat.getLayout(), "раскладка восстановлена");
+    assert.strictEqual(canvasNode.getAttribute("tabindex"), "0", "tabindex точки Tab");
+    assert.strictEqual(canvasNode.getAttribute("role"), "grid", "role=grid");
+  });
+} finally {
+  heat.dispose();
+  MR.stats.dispose();
+}
+
+console.log("\n" + passed + " passed, " + failures.length + " failed\n");
+if (failures.length) {
+  failures.forEach((item) => console.error(item.error));
+  process.exitCode = 1;
+}

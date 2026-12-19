@@ -1,0 +1,596 @@
+/**
+ * ui/stats-heatmap.js — календарная тепловая карта прослушивания на Canvas.
+ *
+ * Рисует ту же годовую решётку, что строит buildHeatmapModel() из
+ * ui/stats.js (53 недели × 7 дней, столбец — неделя с понедельника):
+ * клетки — скруглённые квадраты с уровнями акцента, off-дни (до начала
+ * учёта и будущее) — тонкая рамка. Подписи месяцев сверху и дней недели
+ * слева (Пн/Ср/Пт) рисуются в самом canvas.
+ *
+ * Геометрия без скролла: клетка считается от ширины контейнера
+ * ((width − подписи) / 53 недели, минимум ~7px, максимум ~14px), высота
+ * canvas вычисляется — вся карта видна целиком. Пересчёт по resize
+ * (ResizeObserver с fallback на window resize).
+ *
+ * Интерактивность: клик по клетке выбирает день (колбэк в stats.js),
+ * canvas — единственная точка Tab (tabindex="0", role="grid"), стрелки
+ * двигают выделение, Enter — детали, Esc — снять выбор. Выбранная клетка
+ * рисуется с рамкой.
+ *
+ * Рисование по событию (render/resize/selection), без rAF-цикла.
+ * DPR ≤2, setTransform после изменения размеров.
+ */
+(function (global) {
+  "use strict";
+
+  const MR = (global.MR = global.MR || {});
+  const utils = MR.utils;
+
+  /** Число недель в окне карты (год, как в GitHub). */
+  const WEEKS = 53;
+  /** Дней в колонке-неделе. */
+  const DAYS = 7;
+  /** Дни недели для подписей слева: Пн, Ср, Пт. */
+  const WEEKDAY_LABELS = { 0: "Пн", 2: "Ср", 4: "Пт" };
+  /** Отступ слева под подписи дней недели. */
+  const LEFT_LABEL = 22;
+  /** Отступ сверху под подписи месяцев. */
+  const TOP_LABEL = 16;
+  /** Зазор между подписями и сеткой. */
+  const LABEL_GAP = 4;
+  /** Зазор между клетками в долях клетки (совпадает с CSS --heat-gap). */
+  const GAP_RATIO = 0.22;
+  /** Минимальный/максимальный размер клетки: год обязан влезать целиком. */
+  const CELL_MIN = 7;
+  const CELL_MAX = 14;
+  /** Радиус скругления клетки в долях клетки (3–4px при клетке 11–13px). */
+  const RADIUS_RATIO = 0.28;
+  /** Уровни акцента: альфа заливки var(--accent-3) по уровню дня. */
+  const LEVEL_ALPHA = [0.06, 0.38, 0.58, 0.8, 1];
+  /** Тонкая рамка off-дня. */
+  const OFF_BORDER_ALPHA_DARK = 0.16;
+  const OFF_BORDER_ALPHA_LIGHT = 0.16;
+  /** Прозрачность фона нулевой клетки. */
+  const EMPTY_FILL_DARK = "rgba(255, 255, 255, 0.06)";
+  const EMPTY_FILL_LIGHT = "rgba(20, 40, 70, 0.08)";
+
+  let container = null;
+  let canvas = null;
+  let ctx = null;
+  let resizeObserver = null;
+  let resizeHandler = null;
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+  let layout = null;
+  let model = null;
+  let options = null;
+  let disposed = true;
+
+  /* --- Утилиты --- */
+
+  function clamp(value, min, max) {
+    return utils && typeof utils.clamp === "function"
+      ? utils.clamp(value, min, max)
+      : Math.min(max, Math.max(min, value));
+  }
+
+  function isLightTheme() {
+    const doc = global.document;
+    if (!doc || !doc.documentElement) return false;
+    return doc.documentElement.getAttribute("data-theme") === "light";
+  }
+
+  /**
+   * Читает токены темы через getComputedStyle: --accent-3, --accent
+   * (рамка выделения) и --text-dim (подписи). Возвращается к базовым
+   * значениям, если CSS недоступен (тесты, ранний запуск).
+   */
+  function readThemeColors() {
+    const light = isLightTheme();
+    const fallback = light
+      ? { accent3: "#0e93a6", accent: "#0b78a8", textDim: "#6b7c94" }
+      : { accent3: "#22d3ee", accent: "#38bdf8", textDim: "#6b7f9e" };
+    try {
+      const doc = global.document;
+      if (!doc || !doc.defaultView || !doc.documentElement) return fallback;
+      const computed = doc.defaultView.getComputedStyle(doc.documentElement);
+      if (!computed || typeof computed.getPropertyValue !== "function") {
+        return fallback;
+      }
+      const accent3 = computed.getPropertyValue("--accent-3").trim();
+      const accent = computed.getPropertyValue("--accent").trim();
+      const textDim = computed.getPropertyValue("--text-dim").trim();
+      return {
+        accent3: accent3 || fallback.accent3,
+        accent: accent || fallback.accent,
+        textDim: textDim || fallback.textDim,
+      };
+    } catch (error) {
+      return fallback;
+    }
+  }
+
+  /** Разбирает «#rgb»/«#rrggbb» в [r, g, b]; кривой цвет — null. */
+  function parseHexColor(hex) {
+    if (typeof hex !== "string") return null;
+    const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+    if (!match) return null;
+    let body = match[1];
+    if (body.length === 3) {
+      body = body[0] + body[0] + body[1] + body[1] + body[2] + body[2];
+    }
+    return [
+      parseInt(body.slice(0, 2), 16),
+      parseInt(body.slice(2, 4), 16),
+      parseInt(body.slice(4, 6), 16),
+    ];
+  }
+
+  /** Цвет с альфой: parseHexColor → rgba(). */
+  function withAlpha(hex, alpha) {
+    const rgb = parseHexColor(hex);
+    if (!rgb) return "rgba(56, 189, 248, " + alpha + ")";
+    return "rgba(" + rgb[0] + ", " + rgb[1] + ", " + rgb[2] + ", " + alpha + ")";
+  }
+
+  /* --- Геометрия --- */
+
+  /**
+   * Вычисляет раскладку по ширине контейнера: клетка, зазор, высота.
+   * Чистая функция — тестируется напрямую (без DOM).
+   *
+   * @param {number} availableWidth ширина под сетку (контейнер минус подписи)
+   * @returns {{cell:number, gap:number, gridWidth:number, gridHeight:number,
+   *            width:number, height:number, radius:number,
+   *            gridX:number, gridY:number}}
+   */
+  function computeLayout(availableWidth) {
+    const inner = Math.max(1, Number(availableWidth) || 0);
+    // Клетка и зазор: зазор фиксирован в долях клетки, 53 колонки.
+    const raw = inner / (WEEKS + (WEEKS - 1) * GAP_RATIO);
+    const cell = clamp(raw, CELL_MIN, CELL_MAX);
+    const gap = cell * GAP_RATIO;
+    const radius = Math.max(1, cell * RADIUS_RATIO);
+    const gridWidth = WEEKS * cell + (WEEKS - 1) * gap;
+    const gridHeight = DAYS * cell + (DAYS - 1) * gap;
+    return {
+      cell: cell,
+      gap: gap,
+      radius: radius,
+      gridWidth: gridWidth,
+      gridHeight: gridHeight,
+      gridX: LEFT_LABEL + LABEL_GAP,
+      gridY: TOP_LABEL + LABEL_GAP,
+      width: Math.ceil(LEFT_LABEL + LABEL_GAP + gridWidth),
+      height: Math.ceil(TOP_LABEL + LABEL_GAP + gridHeight),
+    };
+  }
+
+  /** Актуальная раскладка (после measure). */
+  function getLayout() {
+    return layout;
+  }
+
+  /** Пересчитывает размеры canvas по контейнеру; true при изменении. */
+  function measure() {
+    if (!canvas || !container) return false;
+    const rect = container.getBoundingClientRect();
+    const available = Math.max(1, Math.round(rect.width)) - LEFT_LABEL - LABEL_GAP;
+    const nextLayout = computeLayout(available);
+    const nextWidth = nextLayout.width;
+    const nextHeight = nextLayout.height;
+    const nextDpr = Math.min(global.devicePixelRatio || 1, 2);
+
+    if (nextWidth === width && nextHeight === height && nextDpr === dpr && layout) {
+      return false;
+    }
+
+    width = nextWidth;
+    height = nextHeight;
+    dpr = nextDpr;
+    layout = nextLayout;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    if (canvas.style) {
+      canvas.style.width = width + "px";
+      canvas.style.height = height + "px";
+    }
+    if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return true;
+  }
+
+  /**
+   * Хит-тест: координаты внутри canvas (CSS-пиксели от левого верхнего
+   * угла) → дата выбранной клетки, null — мимо сетки.
+   */
+  function hitTest(x, y) {
+    if (!layout || !model) return null;
+    const grid = hitCell(x, y);
+    if (!grid) return null;
+    return cellDateKey(grid.weekIndex, grid.dayIndex);
+  }
+
+  /** Координаты → {weekIndex, dayIndex}; null — вне клеток. */
+  function hitCell(x, y) {
+    if (!layout) return null;
+    const innerX = x - layout.gridX;
+    const innerY = y - layout.gridY;
+    if (innerX < 0 || innerY < 0) return null;
+    const stepX = layout.cell + layout.gap;
+    const stepY = layout.cell + layout.gap;
+    const weekIndex = Math.floor(innerX / stepX);
+    const dayIndex = Math.floor(innerY / stepY);
+    if (weekIndex < 0 || weekIndex >= WEEKS || dayIndex < 0 || dayIndex >= DAYS) {
+      return null;
+    }
+    const inX = innerX - weekIndex * stepX;
+    const inY = innerY - dayIndex * stepY;
+    if (inX > layout.cell || inY > layout.cell) return null; // зазор
+    return { weekIndex: weekIndex, dayIndex: dayIndex };
+  }
+
+  /** Клетка решётки по индексам (границы проверяет модель). */
+  function cellAt(weekIndex, dayIndex) {
+    if (!model) return null;
+    const week = model.weeks && model.weeks[weekIndex];
+    if (!week) return null;
+    return week.cells && week.cells[dayIndex] ? week.cells[dayIndex] : null;
+  }
+
+  function cellDateKey(weekIndex, dayIndex) {
+    const cell = cellAt(weekIndex, dayIndex);
+    return cell ? cell.key : null;
+  }
+
+  /** Центр клетки в CSS-пикселях (для hover/подсказки). */
+  function cellCenter(weekIndex, dayIndex) {
+    if (!layout) return null;
+    const stepX = layout.cell + layout.gap;
+    const stepY = layout.cell + layout.gap;
+    return {
+      x: layout.gridX + weekIndex * stepX + layout.cell / 2,
+      y: layout.gridY + dayIndex * stepY + layout.cell / 2,
+    };
+  }
+
+  /* --- Отрисовка --- */
+
+  function roundRect(c, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + radius, y);
+    c.lineTo(x + w - radius, y);
+    c.quadraticCurveTo(x + w, y, x + w, y + radius);
+    c.lineTo(x + w, y + h - radius);
+    c.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    c.lineTo(x + radius, y + h);
+    c.quadraticCurveTo(x, y + h, x, y + h - radius);
+    c.lineTo(x, y + radius);
+    c.quadraticCurveTo(x, y, x + radius, y);
+    c.closePath();
+  }
+
+  /** Заливка клетки по уровню и виду дня. */
+  function cellFill(cell, colors) {
+    if (cell.kind !== "tracked") return "transparent";
+    if (cell.level <= 0) {
+      return isLightTheme() ? EMPTY_FILL_LIGHT : EMPTY_FILL_DARK;
+    }
+    return withAlpha(colors.accent3, LEVEL_ALPHA[clamp(cell.level, 1, 4)]);
+  }
+
+  /** Отрисовка подписей: месяцы сверху, дни недели слева. */
+  function drawLabels(c, colors) {
+    c.fillStyle = colors.textDim;
+
+    // Дни недели слева (Пн/Ср/Пт на своих строках сетки).
+    c.font = "9px " + fontStack();
+    c.textAlign = "right";
+    c.textBaseline = "middle";
+    Object.keys(WEEKDAY_LABELS).forEach(function (dayIndex) {
+      const index = Number(dayIndex);
+      const y = layout.gridY + index * (layout.cell + layout.gap) + layout.cell / 2;
+      c.fillText(WEEKDAY_LABELS[index], LEFT_LABEL - 4, y);
+    });
+
+    // Месяцы сверху: метка на колонке, содержащей 1-е число (span уже
+    // посчитан моделью), текст прижат к левому краю колонки.
+    c.textAlign = "left";
+    c.textBaseline = "alphabetic";
+    c.font = "9px " + fontStack();
+    (model && model.months ? model.months : []).forEach(function (mark) {
+      if (!mark || typeof mark.weekIndex !== "number") return;
+      const x = layout.gridX + mark.weekIndex * (layout.cell + layout.gap);
+      if (mark.label) c.fillText(mark.label, x, TOP_LABEL - 4);
+    });
+  }
+
+  function fontStack() {
+    return '"Inter", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif';
+  }
+
+  /** Рисует карту: клетки, подписи, выделение, сегодня. */
+  function draw() {
+    if (!ctx || !layout || !model) return;
+    const colors = readThemeColors();
+    const selectedKey = options && options.selected ? options.selected : null;
+    const todayKey = model.todayKey || null;
+    const stepX = layout.cell + layout.gap;
+    const stepY = layout.cell + layout.gap;
+
+    ctx.clearRect(0, 0, width, height);
+
+    // Клетки.
+    model.weeks.forEach(function (week) {
+      week.cells.forEach(function (cell) {
+        const x = layout.gridX + week.index * stepX;
+        const y = layout.gridY + cellRow(cell) * stepY;
+        const isOff = cell.kind !== "tracked";
+        const fill = cellFill(cell, colors);
+
+        if (isOff) {
+          // off-день: тонкая рамка без заливки.
+          ctx.strokeStyle = withAlpha(colors.accent3, isLightTheme()
+            ? OFF_BORDER_ALPHA_LIGHT
+            : OFF_BORDER_ALPHA_DARK);
+          ctx.lineWidth = 1;
+          roundRect(ctx, x + 0.5, y + 0.5, layout.cell - 1, layout.cell - 1, layout.radius);
+          ctx.stroke();
+          return;
+        }
+
+        ctx.fillStyle = fill;
+        roundRect(ctx, x, y, layout.cell, layout.cell, layout.radius);
+        ctx.fill();
+      });
+    });
+
+    // Сегодня: пунктирная рамка поверх клетки.
+    if (todayKey) {
+      const todayCell = findCellByKey(todayKey);
+      if (todayCell) {
+        ctx.strokeStyle = colors.textDim;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 2]);
+        roundRect(ctx, todayCell.x - 1.5, todayCell.y - 1.5,
+          layout.cell + 3, layout.cell + 3, layout.radius);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    // Выбранный день: сплошная рамка акцента.
+    if (selectedKey) {
+      const selected = findCellByKey(selectedKey);
+      if (selected) {
+        ctx.strokeStyle = colors.accent;
+        ctx.lineWidth = 2;
+        roundRect(ctx, selected.x - 2, selected.y - 2,
+          layout.cell + 4, layout.cell + 4, layout.radius);
+        ctx.stroke();
+      }
+    }
+
+    drawLabels(ctx, colors);
+  }
+
+  /** Строка клетки: индекс дня в неделе (0 = Пн). */
+  function cellRow(cell) {
+    const date = new Date(cell.ms);
+    return (date.getDay() + 6) % 7;
+  }
+
+  /** Позиция клетки по dateKey (для выделения). */
+  function findCellByKey(dateKey) {
+    if (!layout || !model) return null;
+    let found = null;
+    model.weeks.forEach(function (week) {
+      if (found) return;
+      week.cells.forEach(function (cell) {
+        if (found) return;
+        if (cell.key === dateKey) {
+          found = {
+            x: layout.gridX + week.index * (layout.cell + layout.gap),
+            y: layout.gridY + cellRow(cell) * (layout.cell + layout.gap),
+            weekIndex: week.index,
+            dayIndex: cellRow(cell),
+          };
+        }
+      });
+    });
+    return found;
+  }
+
+  /* --- Взаимодействие --- */
+
+  /** Данные для отрисовки: {model, selected, onSelect}. */
+  function render(nextModel, opts) {
+    model = nextModel || null;
+    options = opts || {};
+    if (!canvas) return;
+    measure();
+    draw();
+  }
+
+  function onSelect(dateKey) {
+    const handler = options && typeof options.onSelect === "function"
+      ? options.onSelect
+      : null;
+    if (handler) handler(dateKey);
+  }
+
+  /** События мыши/клавиатуры: клик и стрелки работают через canvas. */
+  function onPointer(event) {
+    if (!event || event.type !== "click") return;
+    const rect = canvas.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const dateKey = hitTest(x, y);
+    if (dateKey) onSelect(dateKey);
+  }
+
+  /** Стартовая клетка роуминга: выбранный день, сегодня или последняя. */
+  function startCell() {
+    if (!model) return null;
+    const selected = options && options.selected ? options.selected : null;
+    if (selected) {
+      const found = findCellByKey(selected);
+      if (found) return found;
+    }
+    if (model.todayKey) {
+      const found = findCellByKey(model.todayKey);
+      if (found) return found;
+    }
+    const lastWeek = model.weeks[model.weeks.length - 1];
+    if (lastWeek) return { weekIndex: lastWeek.index, dayIndex: 6 };
+    return null;
+  }
+
+  function onKeydown(event) {
+    if (!event || event.defaultPrevented) return;
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+
+    const arrow = ARROW_STEPS[event.key];
+    if (arrow) {
+      event.preventDefault();
+      moveSelection(arrow);
+      return;
+    }
+
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      const cell = startCell();
+      if (cell) {
+        const dateKey = cellDateKey(cell.weekIndex, cell.dayIndex);
+        if (dateKey) onSelect(dateKey);
+      }
+      return;
+    }
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (options && typeof options.onEscape === "function") options.onEscape();
+    }
+  }
+
+  const ARROW_STEPS = {
+    ArrowLeft: -7,
+    ArrowRight: 7,
+    ArrowUp: -1,
+    ArrowDown: 1,
+  };
+
+  /** Роуминг стрелками: двигаем выделение, клик края — остаёмся. */
+  function moveSelection(step) {
+    const from = startCell();
+    if (!from || !model) return;
+    const fromCell = cellAt(from.weekIndex, from.dayIndex);
+    if (!fromCell) return;
+    const targetMs = fromCell.ms + step * 86400000;
+    let target = null;
+    model.weeks.forEach(function (week) {
+      if (target) return;
+      week.cells.forEach(function (cell) {
+        if (target) return;
+        if (cell.ms === targetMs) target = cell;
+      });
+    });
+    if (!target) return; // за краем сетки — остаёмся
+    onSelect(target.key);
+  }
+
+  /* --- Жизненный цикл --- */
+
+  function attachResize() {
+    detachResize();
+    if (container && typeof global.ResizeObserver === "function") {
+      resizeObserver = new global.ResizeObserver(function () {
+        if (measure()) draw();
+      });
+      resizeObserver.observe(container);
+      return;
+    }
+    resizeHandler = function () {
+      if (measure()) draw();
+    };
+    global.addEventListener("resize", resizeHandler);
+  }
+
+  function detachResize() {
+    if (resizeObserver) {
+      if (typeof resizeObserver.disconnect === "function") resizeObserver.disconnect();
+      resizeObserver = null;
+    }
+    if (resizeHandler) {
+      global.removeEventListener("resize", resizeHandler);
+      resizeHandler = null;
+    }
+  }
+
+  function init() {
+    const doc = global.document;
+    if (!doc || typeof doc.querySelector !== "function") return;
+    container = doc.querySelector("#stats-heat-canvas-wrap");
+    canvas = doc.querySelector("#stats-heat-canvas");
+    if (!container || !canvas) return;
+    ctx = canvas.getContext && canvas.getContext("2d") ? canvas.getContext("2d") : null;
+    if (!ctx) {
+      container = null;
+      canvas = null;
+      return;
+    }
+
+    canvas.setAttribute("tabindex", "0");
+    canvas.setAttribute("role", "grid");
+    canvas.setAttribute("aria-label", "Календарь прослушивания за год по неделям");
+
+    canvas.addEventListener("click", onPointer);
+    canvas.addEventListener("keydown", onKeydown);
+
+    attachResize();
+    disposed = false;
+    measure();
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    if (canvas) {
+      canvas.removeEventListener("click", onPointer);
+      canvas.removeEventListener("keydown", onKeydown);
+    }
+    detachResize();
+    container = null;
+    canvas = null;
+    ctx = null;
+    layout = null;
+    model = null;
+    options = null;
+    width = 0;
+    height = 0;
+    dpr = 1;
+  }
+
+  MR.statsHeat = {
+    init: init,
+    dispose: dispose,
+    render: render,
+    computeLayout: computeLayout,
+    getLayout: getLayout,
+    hitTest: hitTest,
+    hitCell: hitCell,
+    cellCenter: cellCenter,
+    cellDateKey: cellDateKey,
+    findCellByKey: findCellByKey,
+    moveSelection: moveSelection,
+    onKeydown: onKeydown,
+    onPointer: onPointer,
+    readThemeColors: readThemeColors,
+    isLightTheme: isLightTheme,
+    WEEKS: WEEKS,
+    DAYS: DAYS,
+    CELL_MIN: CELL_MIN,
+    CELL_MAX: CELL_MAX,
+  };
+})(window);

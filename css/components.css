@@ -1326,13 +1326,12 @@ body.modal-open {
 }
 
 /* --------------------------------------------------------------------------
-   Тепловая карта прослушивания (S2): столбец — неделя, строка — день
+   Тепловая карта прослушивания (S2): год на canvas, столбец — неделя,
+   строка — день. Клетки и подписи рисует js/ui/stats-heatmap.js; тут
+   только контейнер и легенда.
    -------------------------------------------------------------------------- */
 
 .stats-heatmap {
-  --heat-cell: 14px;
-  --heat-gap: 3px;
-
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1357,148 +1356,27 @@ body.modal-open {
   color: var(--text-dim);
 }
 
+/* Контейнер карты: canvas занимает всю ширину панели, высота задаётся
+   JS по числу строк — вся карта (включая подписи) видна целиком без
+   прокрутки. */
 .stats-heat__wrap {
   display: flex;
-  gap: 6px;
-}
-
-/* Колонка подписей дней недели слева от сетки (та же сетка строк). */
-.stats-heat__weekdays {
-  display: grid;
-  grid-template-rows: repeat(7, var(--heat-cell));
-  row-gap: var(--heat-gap);
-  flex: none;
-  width: 20px;
-  /* Высота строки месяцев над сеткой (12px + отступ 4px). */
-  padding-top: 16px;
-}
-
-.stats-heat__weekdays span {
-  font-size: 0.58rem;
-  line-height: var(--heat-cell);
-  color: var(--text-dim);
-  text-align: right;
-  white-space: nowrap;
-}
-
-/* Год умещается целиком: колонки-недели растягиваются по ширине панели
-   (как в GitHub), скролл — только запас на очень узких экранах. */
-.stats-heat__scroller {
+  width: 100%;
   min-width: 0;
-  flex: 1 1 auto;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  padding: 2px;
-  margin: -2px;
+  overflow: hidden;
   border-radius: var(--radius-sm);
 }
 
-.stats-heat__scroller:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-/* Сетка месяцев: те же 53 колонки-недели, метка растягивается на span. */
-.stats-heat__months {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-rows: 12px;
-  grid-template-rows: 12px;
-  grid-auto-columns: minmax(8px, 1fr);
-  column-gap: var(--heat-gap);
-  height: 12px;
-  margin-bottom: 4px;
-  overflow: hidden;
-  align-items: center;
-}
-
-.stats-heat__month {
-  overflow: hidden;
-  font-size: 0.6rem;
-  line-height: 12px;
-  color: var(--text-dim);
-  white-space: nowrap;
-}
-
-.stats-heat__month-gap {
-  height: 1px;
-}
-
-/* Сетка дней: 7 строк × 53 колонки, клетки заполняют колонку по высоте
-   и растягиваются по ширине — год всегда вмещается без прокрутки. */
-.stats-heat__weeks {
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(7, var(--heat-cell));
-  grid-auto-columns: minmax(8px, 1fr);
-  column-gap: var(--heat-gap);
-  row-gap: var(--heat-gap);
-}
-
-.stats-heat__cell {
-  width: auto;
-  min-width: 0;
-  height: auto;
-  min-height: var(--heat-cell);
+.stats-heat__canvas {
+  display: block;
   flex: none;
-  padding: 0;
-  border: none;
-  border-radius: 3px;
   cursor: pointer;
-  background: transparent;
-  transition: transform 0.12s var(--ease);
+  /* Геометрию (width/height) выставляет JS после measure(). */
 }
 
-.stats-heat__cell:hover {
-  transform: scale(1.25);
-}
-
-.stats-heat__cell:focus-visible {
+.stats-heat__canvas:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-/* Уровни: яркость одного акцента растёт с активностью дня (как в GitHub);
-   подписи уровней — текстом в легенде, цвет не единственный носитель. */
-.stats-heat__cell--l0 {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.stats-heat__cell--l1 {
-  background: var(--accent-3);
-  opacity: 0.38;
-}
-
-.stats-heat__cell--l2 {
-  background: var(--accent-3);
-  opacity: 0.58;
-}
-
-.stats-heat__cell--l3 {
-  background: var(--accent-3);
-  opacity: 0.8;
-}
-
-.stats-heat__cell--l4 {
-  background: var(--accent-3);
-  opacity: 1;
-  box-shadow: 0 0 10px var(--glow-accent);
-}
-
-/* Дни до начала учёта и будущее — пустые клетки, не нулевые. */
-.stats-heat__cell--off {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border-soft);
-}
-
-.stats-heat__cell.is-today {
-  outline: 1px dashed var(--text-dim);
-  outline-offset: 1px;
-}
-
-.stats-heat__cell.is-selected {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 3px;
 }
 
 .stats-heat__empty {
@@ -2160,16 +2038,7 @@ body.modal-open {
     max-height: 220px;
   }
 
-  /* Тепловая карта: крупнее клетки под палец, прокрутка назад — свайпом. */
-  .stats-heatmap {
-    --heat-cell: 16px;
-    --heat-gap: 4px;
-  }
-
-  .stats-heat__weekdays {
-    width: 24px;
-  }
-
+  /* Тепловая карта: canvas считается от ширины панели, клетка ~7–14px. */
   .stats-heat__detail-row {
     flex-direction: column;
     gap: 0;
@@ -2713,13 +2582,12 @@ html[data-theme="light"] .stats-bar {
   background: rgba(20, 40, 70, 0.1);
 }
 
-/* Тепловая карта (S2): нулевые и пустые клетки — тёмная пара уровней. */
-html[data-theme="light"] .stats-heat__cell--l0,
+/* Тепловая карта (S2): нулевые и пустые клетки — тёмная пара уровней
+   (клетки рисует canvas по тем же значениям). */
 html[data-theme="light"] .stats-heat__legend-swatch--l0 {
   background: rgba(20, 40, 70, 0.08);
 }
 
-html[data-theme="light"] .stats-heat__cell--off,
 html[data-theme="light"] .stats-heat__legend-swatch--off {
   box-shadow: inset 0 0 0 1px rgba(24, 42, 70, 0.16);
 }

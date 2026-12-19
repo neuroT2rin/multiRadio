@@ -285,11 +285,10 @@
   /** Открывает панель со свежими данными. */
   function open() {
     render();
-    // Модалка ещё закрыта — пересобираем календарь принудительно,
-    // затем открываем окно и прокручиваем карту к свежим неделям.
-    renderHeatmap(true);
+    // Модалка ещё закрыта — открываем окно и пересобираем календарь
+    // принудительно (canvas меряет контейнер уже видимым).
     MR.modal.open("#modal-stats");
-    scrollHeatToLatest();
+    renderHeatmap(true);
   }
 
   async function reset() {
@@ -341,21 +340,18 @@
     ArrowDown: 1,
   };
 
-  let heatScroller = null;
-  let heatMonths = null;
-  let heatWeeks = null;
-  let heatWeekdays = null;
+  let heatWrap = null;
   let heatEmpty = null;
   let heatLegend = null;
   let heatDetail = null;
-  let heatTodayBtn = null;
-  /** dateKey → кнопка-ячейка текущей сборки. */
-  let heatCells = new Map();
+  /** Выбранный день карты (dateKey) или null. */
   let heatSelectedKey = null;
   /** Подпись дневных итогов: не менялась — сетку не трогаем. */
   let heatDaysSignature = "";
   /** Последний снимок экспорта статистики (дни, станции, жанры). */
   let heatSnapshot = { days: {}, stations: {}, genres: {} };
+  /** Модель текущей сборки карты (для hit-test и подписей). */
+  let heatModel = null;
 
   /* --- Чистая модель (без DOM): недели, ячейки, метки месяцев --- */
 
@@ -574,7 +570,7 @@
     });
   }
 
-  /* --- DOM: сборка и обновление карты --- */
+  /* --- Canvas: отрисовка карты через MR.statsHeat --- */
 
   /** Свежий снимок days/stations/genres из экспорта статистики. */
   function readStatsSnapshot() {
@@ -592,12 +588,13 @@
     }
   }
 
-  function buildHeatWeekdays() {
-    if (!heatWeekdays) return;
-    heatWeekdays.textContent = "";
-    HEAT_WEEKDAYS.forEach(function (label) {
-      heatWeekdays.appendChild(dom.el("span", { text: label }));
-    });
+  /** Опции отрисовки карты (колбэки для canvas-модуля). */
+  function heatRenderOptions() {
+    return {
+      selected: heatSelectedKey,
+      onSelect: selectHeatmapDay,
+      onEscape: clearHeatSelection,
+    };
   }
 
   function buildHeatLegend() {
@@ -623,84 +620,22 @@
   }
 
   function renderHeatMonths(model) {
-    if (!heatMonths) return;
-    heatMonths.textContent = "";
-    // Месяцы живут в отдельной сетке с теми же колонками-неделями:
-    // метка растягивается на span колонок, выравнивание совпадает с днями.
-    model.months.forEach(function (mark, markIndex) {
-      if (markIndex === 0 && mark.weekIndex > 0) {
-        // Сдвиг до первой метки: над колонками до 1-го числа месяца.
-        const gap = dom.el("span", {
-          class: "stats-heat__month-gap",
-          attrs: { "aria-hidden": "true" },
-        });
-        gap.style.gridColumn = "1 / span " + mark.weekIndex;
-        heatMonths.appendChild(gap);
-      }
-      const labelNode = dom.el("span", {
-        class: "stats-heat__month",
-        text: mark.label,
-        attrs: { "aria-hidden": "true" },
-      });
-      labelNode.style.gridColumn = "span " + mark.span;
-      heatMonths.appendChild(labelNode);
-    });
+    // Подписи месяцев рисует canvas (MR.statsHeat.drawLabels).
   }
 
   function renderHeatWeeks(model) {
-    model.weeks.forEach(function (week) {
-      week.cells.forEach(function (cell) {
-        const label = heatCellLabel(cell, model);
-        const classes = ["stats-heat__cell", "stats-heat__cell--l" + cell.level];
-        if (cell.kind !== "tracked") classes.push("stats-heat__cell--off");
-        if (cell.isToday) classes.push("is-today");
-        if (cell.key === heatSelectedKey) classes.push("is-selected");
-        const button = dom.el("button", {
-          type: "button",
-          class: classes.join(" "),
-          attrs: {
-            "data-date": cell.key,
-            "aria-label": label,
-            "tabindex": "-1",
-            "title": label,
-          },
-          onClick: function () { selectHeatmapDay(cell.key); },
-        });
-        if (cell.key === heatSelectedKey) {
-          button.setAttribute("aria-current", "date");
-        }
-        heatCells.set(cell.key, button);
-        heatWeeks.appendChild(button);
-      });
-    });
+    // Клетки рисует canvas (MR.statsHeat.draw).
   }
 
-  /** Дата сфокусированной ячейки до пересборки (null — фокуса нет). */
-  function heatFocusedDate() {
-    const active = document.activeElement;
-    if (!active || typeof active.getAttribute !== "function") return null;
-    const key = active.getAttribute("data-date");
-    return heatCells.has(key) ? key : null;
-  }
-
-  /** Стартовая ячейка роуминга: выбранный день, сегодня или последняя. */
+  /** Стартовая клетка роуминга: выбранный день, сегодня или последняя. */
   function heatStartKey() {
-    if (heatSelectedKey && heatCells.has(heatSelectedKey)) return heatSelectedKey;
-    const todayKey = heatDateKey(Date.now());
-    if (heatCells.has(todayKey)) return todayKey;
-    let last = null;
-    heatCells.forEach(function (button, key) { last = key; });
-    return last;
+    return heatSelectedKey || heatDateKey(Date.now());
   }
 
   function applyHeatSelection(dateKey) {
-    heatCells.forEach(function (button, key) {
-      const selected = key === dateKey;
-      if (button.classList && typeof button.classList.toggle === "function") {
-        button.classList.toggle("is-selected", selected);
-      }
-      button.setAttribute("aria-current", selected ? "date" : "false");
-    });
+    // Выделение рисует canvas при следующем render.
+    if (!MR.statsHeat) return;
+    MR.statsHeat.render(heatModel, heatRenderOptions());
   }
 
   function renderHeatmapDetail(dateKey) {
@@ -746,12 +681,13 @@
   }
 
   /**
-   * Пересборка карты. Перестраивает DOM только при изменившихся дневных
-   * итогах (подпись) и открытой панели; при закрытой пропускает работу,
-   * а open() вызывает с force. Фокус и позиция прокрутки сохраняются.
+   * Пересборка карты: модель + отрисовка на canvas через MR.statsHeat.
+   * Клетки, подписи и выделение рисует canvas; при закрытой панели
+   * тяжёлая работа пропускается (данные читает readStatsSnapshot),
+   * open() вызывает с force.
    */
   function renderHeatmap(force) {
-    if (!heatScroller || !heatWeeks) return;
+    if (!heatWrap) return;
     const modalOpen = MR.modal && typeof MR.modal.isOpen === "function" &&
       MR.modal.isOpen("#modal-stats");
     if (!force && !modalOpen) return;
@@ -761,63 +697,69 @@
     if (!force && signature === heatDaysSignature) return;
     heatDaysSignature = signature;
 
-    const focusedDate = heatFocusedDate();
-    const savedScrollLeft = heatScroller.scrollLeft || 0;
-
-    heatCells = new Map();
-    heatWeeks.textContent = "";
-    heatMonths.textContent = "";
-
-    const model = buildHeatmapModel(heatSnapshot.days, Date.now());
+    heatModel = buildHeatmapModel(heatSnapshot.days, Date.now());
     // Решётка выводится полностью даже без данных (как в GitHub): меняется
     // только подпись о том, что дневных итогов пока нет.
     if (heatEmpty) {
-      heatEmpty.textContent = model.hasDays
+      heatEmpty.textContent = heatModel.hasDays
         ? ""
         : "Дневных итогов пока нет: включите радио, и календарь начнёт заполняться.";
-      heatEmpty.hidden = model.hasDays;
+      heatEmpty.hidden = heatModel.hasDays;
     }
     if (heatLegend) heatLegend.hidden = false;
-    if (heatWeekdays) heatWeekdays.hidden = false;
 
-    renderHeatMonths(model);
-    renderHeatWeeks(model);
+    if (MR.statsHeat) {
+      MR.statsHeat.render(heatModel, heatRenderOptions());
+    }
 
-    if (heatSelectedKey && heatCells.has(heatSelectedKey)) {
-      applyHeatSelection(heatSelectedKey);
+    if (heatSelectedKey && heatParseKey(heatSelectedKey) !== null) {
       renderHeatmapDetail(heatSelectedKey);
     } else if (heatDetail) {
       heatDetail.hidden = true;
     }
-
-    if (focusedDate && heatCells.has(focusedDate)) {
-      const cellNode = heatCells.get(focusedDate);
-      if (typeof cellNode.focus === "function") cellNode.focus();
-    }
-    heatScroller.scrollLeft = savedScrollLeft;
-    updateHeatTodayButton();
   }
 
-  /** Клик или Enter по дню: детали + выделение ячейки. */
+  /** Клик или Enter по дню: детали + выделение клетки. */
   function selectHeatmapDay(dateKey) {
-    if (!heatCells.has(dateKey)) return;
+    if (!heatModel) return;
+    let exists = false;
+    heatModel.weeks.forEach(function (week) {
+      week.cells.forEach(function (cell) {
+        if (cell.key === dateKey) exists = true;
+      });
+    });
+    if (!exists) return;
     heatSelectedKey = dateKey;
     applyHeatSelection(dateKey);
     renderHeatmapDetail(dateKey);
   }
 
+  /** Esc: снять выделение и спрятать детали. */
+  function clearHeatSelection() {
+    heatSelectedKey = null;
+    if (heatDetail) heatDetail.hidden = true;
+    if (MR.statsHeat) {
+      MR.statsHeat.render(heatModel, heatRenderOptions());
+    }
+  }
+
   /** Роуминг стрелками: ← → — неделя, ↑ ↓ — день. */
   function moveHeatFocus(step, from) {
-    const fromKey = from && typeof from.getAttribute === "function"
-      ? from.getAttribute("data-date")
-      : null;
-    const startKey = fromKey || heatStartKey();
+    const startKey = heatStartKey();
     if (!startKey) return;
     const fromMs = heatParseKey(startKey);
     if (fromMs === null) return;
-    const target = heatCells.get(heatDateKey(heatAddDays(fromMs, step)));
-    if (!target) return; // за краем сетки — остаёмся на месте
-    if (typeof target.focus === "function") target.focus();
+    const targetKey = heatDateKey(heatAddDays(fromMs, step));
+    let exists = false;
+    if (heatModel) {
+      heatModel.weeks.forEach(function (week) {
+        week.cells.forEach(function (cell) {
+          if (cell.key === targetKey) exists = true;
+        });
+      });
+    }
+    if (!exists) return; // за краем сетки — остаёмся на месте
+    selectHeatmapDay(targetKey);
   }
 
   function onHeatKeydown(event) {
@@ -832,28 +774,15 @@
     }
 
     if (event.key === "Enter" || event.key === " ") {
-      // Enter/Space на кнопке-ячейке даёт штатный click; обрабатываем
-      // только фокус на контейнере (единственная точка Tab карты).
-      if (event.target === heatScroller) {
-        event.preventDefault();
-        const key = heatStartKey();
-        if (key) selectHeatmapDay(key);
-      }
+      event.preventDefault();
+      const key = heatStartKey();
+      if (key) selectHeatmapDay(key);
     }
-  }
 
-  /** Свежие недели — справа: прокрутка к концу (мобильный сценарий). */
-  function scrollHeatToLatest() {
-    if (!heatScroller) return;
-    heatScroller.scrollLeft = heatScroller.scrollWidth;
-    updateHeatTodayButton();
-  }
-
-  function updateHeatTodayButton() {
-    if (!heatTodayBtn || !heatScroller) return;
-    const scrollable = (Number(heatScroller.scrollWidth) || 0) >
-      (Number(heatScroller.clientWidth) || 0);
-    heatTodayBtn.hidden = !scrollable;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      clearHeatSelection();
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -1096,20 +1025,16 @@
     emptyLabel = dom.$("#stats-empty");
     if (!totalLabel) return;
 
-    heatScroller = dom.$("#stats-heatmap-scroll");
-    heatMonths = dom.$("#stats-heatmap-months");
-    heatWeeks = dom.$("#stats-heatmap-weeks");
-    heatWeekdays = dom.$("#stats-heatmap-weekdays");
+    heatWrap = dom.$("#stats-heat-canvas-wrap");
     heatEmpty = dom.$("#stats-heatmap-empty");
     heatLegend = dom.$("#stats-heatmap-legend");
     heatDetail = dom.$("#stats-heatmap-detail");
-    heatTodayBtn = dom.$("#stats-heatmap-today");
-    if (heatScroller && heatWeeks) {
-      buildHeatWeekdays();
+    if (heatWrap && heatLegend) {
       buildHeatLegend();
-      heatScroller.addEventListener("keydown", onHeatKeydown);
-      if (heatTodayBtn) {
-        heatTodayBtn.addEventListener("click", scrollHeatToLatest);
+      // Клавиатура карты живёт на canvas (MR.statsHeat), своя точка
+      // Tab — tabindex="0" в разметке.
+      if (MR.statsHeat && typeof MR.statsHeat.init === "function") {
+        MR.statsHeat.init();
       }
     }
 

@@ -320,9 +320,9 @@ js/
   ui/         toast.js · modal.js · commands.js · views.js · nav.js · header.js
               player.js · stations.js · groups.js · reorder.js · equalizer.js
               station-form.js · station-search.js · station-repair.js · settings.js
-              info.js · stats.js · sleep-timer.js · voice-search.js · recorder.js
-              recordings.js · timemachine.js · theme.js · panels.js · wallpaper.js
-              performance.js · command-palette.js · shortcuts.js
+              info.js · stats-heatmap.js · stats.js · sleep-timer.js · voice-search.js
+              recorder.js · recordings.js · timemachine.js · theme.js · panels.js
+              wallpaper.js · performance.js · command-palette.js · shortcuts.js
   visualizer/ mini.js · background.js · index.js
   main.js
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
@@ -335,11 +335,11 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
         auto-theme.test.js · ui-drawer-css.test.js · boot-t6.test.js
-        stats-undo.test.js · stats-import.test.js · ui-drawer-inert.test.js
-        focus-preserve.test.js · ui-fixes.test.js · timemachine-clip.test.js
-        canvas-quality.test.js · perf-drag.test.js
-        run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
-        drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
+        stats-undo.test.js · stats-import.test.js · stats-heatmap.test.js
+        stats-heatmap-canvas.test.js · stats-summary.test.js · ui-drawer-inert.test.js
+        focus-preserve.test.js · run-all.js · browser-smoke.js
+        background-smoke.js · shortcuts-smoke.js · drag-visual.js
+        recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
 ```
 
@@ -352,9 +352,9 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → now-playing → timemachine → share → qr
 → toast → modal → commands → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
-→ info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
-→ theme → panels → wallpaper → performance → command-palette → shortcuts
-→ visualizer/mini → visualizer/background → visualizer/index → main
+→ info → stats-heatmap → stats → sleep-timer → voice-search → recorder → recordings
+→ timemachine → theme → panels → wallpaper → performance → command-palette
+→ shortcuts → visualizer/mini → visualizer/background → visualizer/index → main
 ```
 
 **Порядок `<link>`:** `base → layout → components → palette → player → visualizer →
@@ -420,8 +420,9 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
-| `js/ui/stats.js` | Панель статистики (модалка «Статистика»), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*`; календарная тепловая карта прослушивания (S2): полная годовая решётка из 53 недель всегда выводится целиком (как год активности GitHub), столбец-неделя с понедельника, подписи месяцев, 4 уровня акцента (0 / до 15 мин / 15–59 мин / 1–3 ч / от 3 ч), дни до начала учёта и будущее — off-клетки с тонкой рамкой, детали дня по клику/Enter (итог `days`, станции по `lastAt`, жанры станций дня), роуминг стрелками при единственной точке Tab, пересборка по подписи `days` только при открытой панели; сводка за период (S3): сегмент «7/30/всё время», показатели, сравнение при полной базе, неполный охват помечен, жанры только за «всё время» (поминутной разбивки нет), клик по живой строке рейтинга включает станцию (`playStation`/`toggle`), удалённые — без ссылки | `init`, `render`, `open`, `exportJson`, `exportCsv`, `buildHeatmapModel(days, todayMs)`, `heatLevelOf`, `renderHeatmap(force?)`, `selectHeatmapDay(dateKey)`, `renderSummary()`, `setSummaryPeriod()`, `playPeriodStation()` |
-| `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
+| `js/ui/stats-heatmap.js` | Календарная тепловая карта прослушивания на Canvas (S2): рисует годовую решётку 53 недели × 7 дней из модели `statsUI.buildHeatmapModel` — клетки-скруглённые квадраты (radius ~3–4px при клетке 11–13px), уровни акцента через `--accent-3` + прозрачность (0.38/0.58/0.8/1), off-дни — тонкая рамка; подписи месяцев сверху и дней недели слева (Пн/Ср/Пт) рисуются в canvas; геометрия без скролла: клетка = (ширина − подписи) / 53 недели, зажата 7–14px, высота canvas вычислена — вся карта видна целиком; DPR ≤2, `setTransform` после resize (ResizeObserver с fallback на window resize); интерактивность: клик по клетке → hit-test (координаты → клетка → dateKey) → `onSelect(dateKey)`, canvas — единственная точка Tab (`tabindex="0"`, `role="grid"`), стрелки двигают выделение, Enter — детали, Esc — `onEscape`; выбранная клетка рисуется с рамкой акцента, сегодня — пунктиром; цвета читаются из CSS-переменных через `getComputedStyle` (светлая тема по `html[data-theme]`); рисование по событию, без rAF-цикла | `init`, `dispose`, `render(model, {selected, onSelect, onEscape})`, `computeLayout(availableWidth)`, `getLayout`, `hitTest(x, y)`, `hitCell`, `cellCenter`, `cellDateKey`, `findCellByKey`, `moveSelection(step)`, `onKeydown`, `onPointer`, `readThemeColors`, `isLightTheme`, `WEEKS`, `DAYS`, `CELL_MIN`, `CELL_MAX` |
+| `js/ui/stats.js` | Панель статистики (модалка «Статистика»), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*`; календарная тепловая карта прослушивания (S2): модель `buildHeatmapModel(days, todayMs)` строит полную годовую решётку из 53 недель (как год активности GitHub, столбец-неделя с понедельника), рисование делегирует в `MR.statsHeat.render(model, {selected, onSelect, onEscape})` — клетки, подписи и выделение на canvas, клик мапится в dateKey hit-test'ом модуля; детали дня по клику/Enter (итог `days`, станции по `lastAt`, жанры станций дня) в `#stats-heatmap-detail` (aria-live); 4 уровня акцента (0 / до 15 мин / 15–59 мин / 1–3 ч / от 3 ч), дни до начала учёта и будущее — off-клетки с тонкой рамкой; клавиатура (стрелки/Enter/Esc) обслуживает canvas через колбэки `onSelect`/`onEscape`; пересборка по подписи `days` только при открытой панели; сводка за период (S3): сегмент «7/30/всё время», показатели, сравнение при полной базе, неполный охват помечен, жанры только за «всё время» (поминутной разбивки нет), клик по живой строке рейтинга включает станцию (`playStation`/`toggle`), удалённые — без ссылки | `init`, `render`, `open`, `exportJson`, `exportCsv`, `buildHeatmapModel(days, todayMs)`, `heatLevelOf`, `renderHeatmap(force?)`, `selectHeatmapDay(dateKey)`, `renderSummary()`, `setSummaryPeriod()`, `playPeriodStation()` |
+| `js/ui/theme.js` | Тема: тёмная/светлая/«как в системе» (`auto` из `prefers-color-scheme`); фактическая тема — атрибут `data-theme` на `<html>`, слушатель `matchMedia` переключает на лету (и пересчитывает акценты фона через `MR.wallpaper.apply`), кнопка в шапке циклит dark → light → auto; `colorScheme` и `meta theme-color` следуют фактической теме | `init`, `apply`, `dispose`, `mode()`, `effectiveTheme()`, `systemTheme()` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
 | `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка `#rec-sort` по дате/размеру, счётчик «Найдено: N … · X МБ» в `#rec-found`; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено») | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound` |
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера; режим выбора фрагмента (F3): кнопка `#timemachine-clip` (`timemachine:clip`) поднимает слой `#timemachine-clip-layer` с ручками начала/конца и подсветкой диапазона, границы — отступы от живого края (`clipStart` ≥ `clipEnd` + 1), тянуть/кликать по шкале (два клика)/стрелки/Esc; экспорт диапазона — `exportClip(clipEnd, duration)`, вытесненное начало → warning без скачивания, позиция прослушивания не меняется | `init`, `render`, `exportClip`, `dispose`, `toggleClipMode(force)`, `isClipMode`, `setClipBounds(start, end)`, `getClipBounds`, `clipStartDisplaced`, `exportClipRange` |
@@ -847,10 +848,11 @@ document.querySelector("#stations-list").appendChild(row);
           search-recheck, search-clear, search-error, search-results, search-empty
 Статистика: modal-stats, stats-modal-title, stats-total, stats-export-json,
           stats-export-csv, stats-stations, stats-genres, stats-empty,
-          stats-heatmap, stats-heatmap-title, stats-heatmap-today,
-          stats-heatmap-scroll (tabindex="0", role="group"), stats-heatmap-months,
-          stats-heatmap-weeks, stats-heatmap-weekdays, stats-heatmap-empty,
-          stats-heatmap-legend, stats-heatmap-detail (aria-live="polite")
+          stats-heatmap, stats-heatmap-title, stats-heat-canvas-wrap,
+          stats-heat-canvas (tabindex="0", role="grid"), stats-heatmap-empty,
+          stats-heatmap-legend, stats-heatmap-detail (aria-live="polite"),
+          stats-summary, stats-period-7/30/all, stats-summary-metrics/compare/
+          coverage/genres/genres-empty/stations/stations-empty
 Настройки: modal-settings, setting-bg, setting-mode, setting-panel-opacity,
           setting-perf-mode, setting-compat,
           setting-buffer, setting-buffer-minutes, setting-auto-health, import-file,
@@ -902,7 +904,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Формы | `.form`, `.form-grid`, `.field`, `.field--span2`, `.field__error`, `.input`, `.checklist`, `.check-item` |
 | Источники | `.sources-list`, `.source-row`, `.source-row__url/__rate/__bitrate/__check/__remove/__error/__probe`, `#st-add-source`, `.info-sources`, `.info-sources__title/__list`, `.info-source`, `.is-best`, `.is-current` |
 | Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-recheck[.is-busy]` (`.search-recheck__icon/__label`), `.search-error`, `.search-results`, `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__preview/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
-| Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty`, `.stats-heatmap`, `.stats-heat__*` (head, wrap, weekdays, scroller, months, month, weeks, week, cell, legend, detail), `.stats-heat__cell--l0..l4` (уровни через `var(--accent-3)` и прозрачность), `.stats-heat__cell--off` (до учёта/будущее), `.is-today`, `.is-selected` |
+| Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty`, `.stats-heatmap`, `.stats-heat__*` (head, hint, wrap, canvas, empty, legend, legend-item, legend-swatch, legend-text, detail, detail-title, detail-row, detail-label, detail-value), `.stats-heat__legend-swatch--l0..l4` (уровни через `var(--accent-3)` и прозрачность), `.stats-heat__legend-swatch--off` (до учёта/будущее), `.stats-summary__*` (head, switch, period, metrics, metric, compare, coverage, genres, genres-empty, stations, station, station-btn, station-name, station-value) |
 | Записи | `.recordings-*` (карточка, плеер, range, действия), `.recordings-toolbar` (панель поиска F12: `.rec-search`, `.rec-sort`, `#rec-found`), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …») |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`, `.share-qr-canvas` — QR на белом фоне, `hidden` вне показа) |
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
@@ -1370,7 +1372,7 @@ VPN точно определить нельзя — не обещать это�
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layout.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
 | Таймер сна | `ui/sleep-timer.js`, меню в шапке, `services/audio.js` (`fadeOut`/`cancelFade`) | `sleep-timer.js`, `index.html`, `audio.js`, `main.js` | `tests/sleep-timer.test.js`, `tests/audio.test.js`, запуск/отмена, затухание 12 с, `Затухание…` |
 | Голосовой подбор станции | `ui/voice-search.js`, `index.html` (toolbar) | те же | `MR.voiceSearch.match()`, микрофон, fallback |
-| Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс, экспорт JSON/CSV (`tests/stats.test.js`) |
+| Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `ui/stats-heatmap.js` (canvas карты), `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс, экспорт JSON/CSV (`tests/stats.test.js`); тепловая карта (`tests/stats-heatmap.test.js`, `tests/stats-heatmap-canvas.test.js`) — клик/Enter/стрелки/Esc, hit-test, геометрия без скролла |
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
 | Передача станции/группы | `services/share.js`, `services/qr.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубль → предложение «Добавить источники» (по имени и по URL, лимит 6, группа/★ сохраняются, отказ без изменений при конфликте), QR-код кнопкой, длинная ссылка → warning-тост, группа, битая ссылка → тост, `clearLocation()` сохраняет остальной query (`tests/share.test.js`) |
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
@@ -2008,7 +2010,8 @@ node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 14 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается; срезы удалённой станции (D8)
 node tests/stats-undo.test.js           # 4 passed — отмена удаления возвращает счётчик станции без удвоения, сброс стирает срез (D8)
 node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)
-node tests/stats-heatmap.test.js        # 18 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, стрелки, светлая пара
+node tests/stats-heatmap.test.js        # 16 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, Esc/стрелки, светлая пара
+node tests/stats-heatmap-canvas.test.js # 14 passed — S2 canvas: геометрия (клетка 7–14px, высота без скролла, DPR), модель → пиксели (уровни по секундам, off-рамки), hit-test (координаты → dateKey, зазоры), выбор/Esc/стрелки, resize, dispose
 node tests/stats-summary.test.js        # 14 passed — S3: сводка 7/30/всё (30+90 мин → 2 ч/2 дня/1 ч), база сравнения/без базы, охват, жанры только «всё время», клик по станции рейтинга
 node tests/timemachine.test.js          # 19/19 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
 node tests/timemachine-clip.test.js     # 12/12 — F3: выбор диапазона клампится в окно, длительность,
@@ -2268,7 +2271,18 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 #### Статистика — когда, сколько и что я слушал
 
-- [ ] **Свой легкий Canvas с кнопками для календарной тепловой карты прослушивания**. Все кнопки скругленный квадратики, вся тепловая карта помещается на панеле без скролбаров
+- [x] **Свой лёгкий Canvas с кнопками для календарной тепловой карты прослушивания**.
+  Все клетки — скруглённые квадратики, вся тепловая карта помещается на панели
+  без скролбаров. Реализовано: `js/ui/stats-heatmap.js` (`MR.statsHeat`) рисует
+  годовую решётку 53×7 из модели `statsUI.buildHeatmapModel` на canvas — клетки
+  со скруглением ~3–4px, уровни `--accent-3` + прозрачность, off-дни тонкой
+  рамкой, подписи месяцев/дней недели в canvas; клетка = (ширина − подписи)/53
+  недели (7–14px), высота canvas вычислена, ResizeObserver пересчитывает;
+  клик по клетке → hit-test → `selectHeatmapDay`, клавиатура (стрелки/Enter/Esc)
+  на canvas (`tabindex="0"`, `role="grid"`), выбранная клетка — рамка акцента,
+  сегодня — пунктир; рисование по событию, без rAF; DPR ≤2. Тесты:
+  `tests/stats-heatmap-canvas.test.js` (геометрия/пиксели/hit-test/выбор/resize),
+  обновлён `tests/stats-heatmap.test.js` (модель + детали через canvas-модуль).
 
 #### UX-баги интерфейса (от владельца)
 

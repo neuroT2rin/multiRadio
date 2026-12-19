@@ -231,11 +231,7 @@ const nodes = {
   "#stats-summary-stations-empty": makeNode("p", "stats-summary-stations-empty"),
   "#stats-heatmap": makeNode("section", "stats-heatmap"),
   "#stats-heatmap-title": makeNode("p", "stats-heatmap-title"),
-  "#stats-heatmap-today": makeNode("button", "stats-heatmap-today"),
-  "#stats-heatmap-scroll": makeNode("div", "stats-heatmap-scroll"),
-  "#stats-heatmap-months": makeNode("div", "stats-heatmap-months"),
-  "#stats-heatmap-weeks": makeNode("div", "stats-heatmap-weeks"),
-  "#stats-heatmap-weekdays": makeNode("div", "stats-heatmap-weekdays"),
+  "#stats-heat-canvas-wrap": makeNode("div", "stats-heat-canvas-wrap"),
   "#stats-heatmap-empty": makeNode("p", "stats-heatmap-empty"),
   "#stats-heatmap-legend": makeNode("ul", "stats-heatmap-legend"),
   "#stats-heatmap-detail": makeNode("div", "stats-heatmap-detail"),
@@ -248,7 +244,14 @@ nodes["#stats-summary-coverage"].hidden = true;
 nodes["#stats-summary-genres-empty"].hidden = true;
 nodes["#stats-summary-stations-empty"].hidden = true;
 nodes["#stats-heatmap-empty"].hidden = true;
-nodes["#stats-heatmap-today"].hidden = true;
+
+/* Стаб canvas-модуля карты: рисование не проверяем. */
+MR.statsHeat = {
+  init: function () {},
+  dispose: function () {},
+  render: function () {},
+  hitTest: function () { return null; },
+};
 
 MR.dom = {
   $: (selector) => (Object.prototype.hasOwnProperty.call(nodes, selector) ? nodes[selector] : null),

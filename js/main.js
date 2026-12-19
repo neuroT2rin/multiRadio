@@ -130,6 +130,7 @@
     MR.health.dispose();
     MR.network.dispose();
     MR.stationSearch.dispose();
+    if (MR.statsHeat) MR.statsHeat.dispose();
     MR.stats.dispose();
     MR.recorder.dispose();
     MR.recorderUI.dispose();
@@ -182,7 +183,7 @@
     MR.radioSearch.init();
     MR.nowPlaying.init();
     MR.stats.init();
-
+    if (MR.statsHeat) MR.statsHeat.init();
     // 3. Интерфейс: сначала шина команд и разделы, затем всё остальное.
     MR.views.init();
     MR.navUI.init();

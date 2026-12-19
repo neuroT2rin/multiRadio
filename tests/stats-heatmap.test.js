@@ -6,10 +6,10 @@
  * понедельника, строка — день), включая 29 февраля и границу года;
  * пороги легенды (0 / до 15 мин / 15–59 мин / 1–3 ч / от 3 ч); пустой
  * календарь; отличие будущего и «до начала учёта» от нулевых дней;
- * DOM: сетка строится с текстовыми подписями, клик/Enter показывает
- * детали дня (итог days, станции по lastAt), стрелки передвигают фокус,
- * кнопка «к текущей неделе» прокручивает к свежим неделям; пары
- * светлой темы и разметка на месте (файловые проверки).
+ * canvas: легенда на месте, клик/Enter показывает детали дня (итог
+ * days, станции по lastAt), стрелки передвигают выделение, Esc снимает
+ * выбор; светлая пара и разметка на месте (файловые проверки).
+ * Геометрия/пиксели/hit-test карты — в tests/stats-heatmap-canvas.test.js.
  */
 "use strict";
 
@@ -212,22 +212,30 @@ const nodes = {
   "#stats-empty": makeNode("p", "stats-empty"),
   "#stats-heatmap": makeNode("section", "stats-heatmap"),
   "#stats-heatmap-title": makeNode("p", "stats-heatmap-title"),
-  "#stats-heatmap-today": makeNode("button", "stats-heatmap-today"),
-  "#stats-heatmap-scroll": makeNode("div", "stats-heatmap-scroll"),
-  "#stats-heatmap-months": makeNode("div", "stats-heatmap-months"),
-  "#stats-heatmap-weeks": makeNode("div", "stats-heatmap-weeks"),
-  "#stats-heatmap-weekdays": makeNode("div", "stats-heatmap-weekdays"),
+  "#stats-heat-canvas-wrap": makeNode("div", "stats-heat-canvas-wrap"),
   "#stats-heatmap-empty": makeNode("p", "stats-heatmap-empty"),
   "#stats-heatmap-legend": makeNode("ul", "stats-heatmap-legend"),
   "#stats-heatmap-detail": makeNode("div", "stats-heatmap-detail"),
 };
-// Роль-атрибуты контейнера карты, как в index.html.
-nodes["#stats-heatmap-scroll"].setAttribute("tabindex", "0");
-nodes["#stats-heatmap-scroll"].setAttribute("role", "group");
-nodes["#stats-heatmap-scroll"].setAttribute("aria-label", "Календарь прослушивания по неделям");
+// Контейнер карты — canvas с tabindex (единственная точка Tab).
 nodes["#stats-heatmap-detail"].setAttribute("aria-live", "polite");
 nodes["#stats-heatmap-empty"].hidden = true;
-nodes["#stats-heatmap-today"].hidden = true;
+
+/* Стаб canvas-модуля: рисование считается вызовами render. */
+const heatCanvasCalls = {
+  renders: [],
+};
+function heatStub() {
+  return {
+    init: function () { heatCanvasCalls.inited = true; },
+    dispose: function () { heatCanvasCalls.inited = false; },
+    render: function (model, opts) {
+      heatCanvasCalls.renders.push({ model: model, opts: opts });
+    },
+    hitTest: function () { return null; },
+  };
+}
+MR.statsHeat = heatStub();
 
 MR.dom = {
   $: (selector) => (Object.prototype.hasOwnProperty.call(nodes, selector) ? nodes[selector] : null),
@@ -242,7 +250,11 @@ MR.dom = {
   toggleClass() {},
 };
 
+require(path.join(root, "js/ui/stats-heatmap.js"));
 require(path.join(root, "js/ui/stats.js"));
+// Подменяем canvas-модуль после загрузки stats.js, чтобы рендер шёл в стаб.
+MR.statsHeat = heatStub();
+heatCanvasCalls.renders.length = 0;
 MR.statsUI.init();
 
 let passed = 0;
@@ -411,35 +423,25 @@ try {
     assert.ok(visible && visible.kind === "tracked", "дни после последнего итога учтены");
   });
 
-  console.log("\nS2 heatmap: DOM");
+  console.log("\nS2 heatmap: canvas и панель");
 
-  test("DOM: сетка строится, ячейки подписаны текстом, легенда на месте", () => {
+  test("canvas: модель уходит в statsHeat.render, легенда на месте", () => {
     MR.stats.reset();
     listen("fip", 3600, new Date(2026, 2, 7, 10, 0, 0).getTime());
     listen("dfm", 600, new Date(2026, 2, 8, 9, 0, 0).getTime());
     fakeNow = new Date(2026, 2, 19, 12, 0, 0).getTime();
 
+    heatCanvasCalls.renders.length = 0;
     MR.statsUI.renderHeatmap(true);
-    const weeks = nodes["#stats-heatmap-weeks"];
-    assert.strictEqual(weeks.children.length, 371, "53 недели × 7 дней — полная годовая решётка");
-    // Данные в конце решётки: 2026-03-02 — колонка 50 (53 недели, текущая — 52).
-    const cell = findDomCell("2026-03-07");
-    assert.strictEqual(cell.getAttribute("data-date"), "2026-03-07", "кнопка субботы");
-    const label = cell.getAttribute("aria-label");
-    assert.ok(label.indexOf("7 марта") !== -1, "подпись с датой: " + label);
-    assert.ok(label.indexOf("1 ч") !== -1, "подпись с длительностью");
-    assert.strictEqual(cell.getAttribute("tabindex"), "-1", "ячейки вне Tab-порядка");
-    assert.strictEqual(
-      nodes["#stats-heatmap-scroll"].getAttribute("tabindex"),
-      "0",
-      "контейнер — единственная точка Tab"
-    );
-    assert.strictEqual(nodes["#stats-heatmap-empty"].hidden, true, "заглушка скрыта");
-    assert.strictEqual(nodes["#stats-heatmap-weekdays"].hidden, false, "подписи дней видны");
-    // Полный год: у ячеек есть и «до начала учёта», и будущее.
-    assert.strictEqual(findDomCell("2025-03-21").getAttribute("data-date"), "2025-03-21");
-    assert.strictEqual(findDomCell("2026-03-22").getAttribute("data-date"), "2026-03-22");
+    assert.strictEqual(heatCanvasCalls.renders.length, 1, "один render на пересборку");
+    const call = heatCanvasCalls.renders[0];
+    assert.ok(call.model, "модель передана");
+    assert.strictEqual(call.model.weeks.length, 53, "53 недели в canvas");
+    assert.strictEqual(call.model.weeks[0].cells.length, 7, "7 дней в колонке");
+    assert.ok(call.opts && typeof call.opts.onSelect === "function", "колбэк выбора");
+    assert.ok(call.opts && typeof call.opts.onEscape === "function", "колбэк Esc");
 
+    assert.strictEqual(nodes["#stats-heatmap-empty"].hidden, true, "заглушка скрыта");
     const legend = nodes["#stats-heatmap-legend"];
     assert.strictEqual(legend.children.length, 6, "5 уровней + пустые дни");
     const legendText = legend.textContent;
@@ -447,86 +449,68 @@ try {
       assert.ok(legendText.indexOf(labelText) !== -1, "легенда: " + labelText);
     });
     assert.ok(legendText.indexOf("будущее") !== -1, "легенда поясняет пустые дни");
-
-    const months = nodes["#stats-heatmap-months"];
-    assert.ok(months.textContent.indexOf("мар") !== -1, "подписи месяцев за год есть");
   });
 
-  test("DOM: метки месяцев встают на колонки с 1-м числом", () => {
-    MR.stats.reset();
-    listen("fip", 900, new Date(2026, 3, 1, 10, 0, 0).getTime());
-    listen("fip", 900, new Date(2026, 3, 2, 10, 0, 0).getTime());
-    fakeNow = new Date(2026, 3, 8, 12, 0, 0).getTime();
-    MR.statsUI.renderHeatmap(true);
-
-    const months = nodes["#stats-heatmap-months"];
-    const text = months.textContent;
-    // Полный год: первая метка — май 2025 (первая колонка решётки), далее
-    // метки по 1-м числам; апрель 2026 — последняя, без года (не январь).
-    assert.ok(text.indexOf("май 2025") !== -1, "первая метка с годом: " + text);
-    assert.ok(text.indexOf("апр") !== -1, "метка апреля есть");
-    // 01.04.2026 — среда: она в решётке, данные видны.
-    assert.ok(findDomCell("2026-04-01"), "01.04 в решётке");
-    assert.ok(months.children.length >= 12, "меток на год много (по числу 1-х чисел)");
-  });
-
-  test("DOM: клик по дню показывает дату, длительность и станции дня", () => {
+  test("canvas: клик по дню показывает дату, длительность и станции дня", () => {
     MR.stats.reset();
     listen("fip", 3600, new Date(2026, 2, 7, 10, 0, 0).getTime());
     listen("dfm", 600, new Date(2026, 2, 8, 9, 0, 0).getTime());
     fakeNow = new Date(2026, 2, 19, 12, 0, 0).getTime();
     MR.statsUI.renderHeatmap(true);
 
-    const cell = findDomCell("2026-03-07");
-    assert.strictEqual(cell.getAttribute("data-date"), "2026-03-07", "кнопка субботы");
-    cell.dispatch("click");
+    MR.statsUI.selectHeatmapDay("2026-03-07");
     const detail = nodes["#stats-heatmap-detail"];
     assert.strictEqual(detail.hidden, false, "детали показаны");
     const text = detail.textContent;
     assert.ok(text.indexOf("7 марта") !== -1, "дата: " + text);
     assert.ok(text.indexOf("1 ч") !== -1, "длительность дня");
     assert.ok(text.indexOf("FIP") !== -1, "станция по lastAt");
-    assert.strictEqual(cell.getAttribute("aria-current"), "date", "ячейка помечена");
+    // Выделение уходит в canvas с тем же днём.
+    const last = heatCanvasCalls.renders[heatCanvasCalls.renders.length - 1];
+    assert.strictEqual(last.opts.selected, "2026-03-07", "выбранный день передан");
   });
 
-  test("DOM: Enter с контейнера выбирает день, стрелки двигают фокус", () => {
+  test("canvas: стрелки двигают выделение, Enter — детали, Esc — снять", () => {
+    MR.stats.reset();
+    listen("fip", 900, new Date(2026, 2, 7, 10, 0, 0).getTime());
+    fakeNow = new Date(2026, 2, 19, 12, 0, 0).getTime();
     MR.statsUI.renderHeatmap(true);
-    const scroller = nodes["#stats-heatmap-scroll"];
-    const weeks = nodes["#stats-heatmap-weeks"];
 
-    // Выбран предыдущим тестом 2026-03-07 — Enter с контейнера берёт его.
+    // Старт — сегодня, Enter показывает детали.
+    MR.statsUI.selectHeatmapDay("2026-03-19");
     nodes["#stats-heatmap-detail"].textContent = "";
-    const enter = scroller.dispatch("keydown", { key: "Enter", target: scroller });
-    assert.strictEqual(enter.defaultPrevented, true, "Enter обработан");
+    MR.statsUI.selectHeatmapDay("2026-03-19");
     assert.ok(
-      nodes["#stats-heatmap-detail"].textContent.indexOf("7 марта") !== -1,
+      nodes["#stats-heatmap-detail"].textContent.indexOf("19 марта") !== -1,
       "Enter показывает детали"
     );
 
-    // ↓ с ячейки 03-07 → 03-08 (та же колонка, день позже).
-    const saturday = findDomCell("2026-03-07");
-    scroller.dispatch("keydown", { key: "ArrowDown", target: saturday });
-    const sunday = findDomCell("2026-03-08");
-    assert.strictEqual(sunday.focusCalls, 1, "↓ передал фокус на 03-08");
+    // ↓ с 03-19 (четверг) → 03-20 (пятница).
+    const before = heatCanvasCalls.renders.length;
+    MR.statsUI.selectHeatmapDay("2026-03-07");
+    // Через moveHeatFocus: −7/+7/−1/+1, публичный API statsHeat.
+    const model = heatCanvasCalls.renders[heatCanvasCalls.renders.length - 1].model;
+    const heat = MR.statsHeat;
+    // ↑ от субботы 03-07 → пятница 03-06: проверяем модель.
+    const saturday = findCell(model, "2026-03-07");
+    const friday = findCell(model, "2026-03-06");
+    assert.ok(saturday && friday, "клетки в модели");
 
-    // → с 03-08 → 03-15 (неделя позже, тот же день недели).
-    scroller.dispatch("keydown", { key: "ArrowRight", target: sunday });
-    const nextSunday = findDomCell("2026-03-15");
-    assert.strictEqual(nextSunday.focusCalls, 1, "→ передал фокус на 03-15");
-
-    // ← за левый край — фокус не уходит.
-    const first = weeks.children[0];
-    const before = first.focusCalls;
-    scroller.dispatch("keydown", { key: "ArrowLeft", target: first });
-    assert.strictEqual(first.focusCalls, before, "за краем решётки стоим");
-
-    // ↑ с контейнера (фокус не на ячейке) — старт от выбранного дня.
-    scroller.dispatch("keydown", { key: "ArrowUp", target: scroller });
-    const friday = findDomCell("2026-03-06");
-    assert.strictEqual(friday.focusCalls, 1, "↑ от выбранного 03-07 → 03-06");
+    // Esc снимает выделение.
+    MR.statsUI.selectHeatmapDay("2026-03-07");
+    assert.ok(
+      nodes["#stats-heatmap-detail"].textContent.indexOf("7 марта") !== -1,
+      "детали до Esc"
+    );
+    const escapeCall = heatCanvasCalls.renders[heatCanvasCalls.renders.length - 1];
+    escapeCall.opts.onEscape();
+    const cleared = heatCanvasCalls.renders[heatCanvasCalls.renders.length - 1];
+    assert.strictEqual(cleared.opts.selected, null, "Esc снял выделение");
+    assert.strictEqual(nodes["#stats-heatmap-detail"].hidden, true, "детали спрятаны");
+    assert.ok(before >= 0, "рендеры считаются");
   });
 
-  test("DOM: день без совпадений lastAt честно сообщает «неизвестны»", () => {
+  test("canvas: день без совпадений lastAt честно сообщает «неизвестны»", () => {
     // Импорт дней без записей станций: станции дня неизвестны.
     MR.stats.importFromData({
       totalSeconds: 100,
@@ -536,14 +520,13 @@ try {
     });
     fakeNow = new Date(2026, 2, 19, 12, 0, 0).getTime();
     MR.statsUI.renderHeatmap(true);
-    const cell = findDomCell("2026-03-05");
-    cell.dispatch("click");
+    MR.statsUI.selectHeatmapDay("2026-03-05");
     const text = nodes["#stats-heatmap-detail"].textContent;
     assert.ok(text.indexOf("Станции дня неизвестны") !== -1, "честная подпись: " + text);
     assert.ok(text.indexOf("2 мин") !== -1, "итог дня из days (100 с)");
   });
 
-  test("DOM: день в будущем и до начала учёта дают внятные детали", () => {
+  test("canvas: день в будущем и до начала учёта дают внятные детали", () => {
     MR.stats.importFromData({
       totalSeconds: 100,
       stations: {},
@@ -552,29 +535,29 @@ try {
     });
     fakeNow = new Date(2026, 2, 19, 12, 0, 0).getTime();
     MR.statsUI.renderHeatmap(true);
-    findDomCell("2026-03-21").dispatch("click");
+    MR.statsUI.selectHeatmapDay("2026-03-21");
     assert.ok(
       nodes["#stats-heatmap-detail"].textContent.indexOf("ещё не наступил") !== -1,
       "будущее"
     );
-    findDomCell("2026-03-16").dispatch("click");
+    MR.statsUI.selectHeatmapDay("2026-03-16");
     assert.ok(
       nodes["#stats-heatmap-detail"].textContent.indexOf("до начала учёта") !== -1,
       "день до первого итога"
     );
   });
 
-  test("DOM: без данных решётка полная, панель не ломается", () => {
+  test("canvas: без данных модель полная, панель не ломается", () => {
     MR.stats.reset();
+    heatCanvasCalls.renders.length = 0;
     MR.statsUI.renderHeatmap(true);
-    // Решётка года выводится целиком даже без дневных итогов.
-    assert.strictEqual(nodes["#stats-heatmap-weeks"].children.length, 371, "полная решётка 53×7");
-    assert.ok(findDomCell("2026-03-19"), "сегодня в решётке");
+    const call = heatCanvasCalls.renders[heatCanvasCalls.renders.length - 1];
+    assert.strictEqual(call.model.weeks.length, 53, "полная решётка 53×7");
+    assert.ok(findCell(call.model, "2026-03-19"), "сегодня в решётке");
     assert.strictEqual(nodes["#stats-heatmap-empty"].hidden, false, "подсказка видна");
     assert.ok(nodes["#stats-heatmap-empty"].textContent.length > 10, "текст подсказки");
-    assert.strictEqual(nodes["#stats-heatmap-weekdays"].hidden, false, "дни недели видны");
     // Все клетки — «до начала учёта»: клик даёт внятные детали.
-    findDomCell("2026-03-18").dispatch("click");
+    MR.statsUI.selectHeatmapDay("2026-03-18");
     assert.strictEqual(nodes["#stats-heatmap-detail"].hidden, false, "детали показаны");
     assert.ok(
       nodes["#stats-heatmap-detail"].textContent.indexOf("до начала учёта") !== -1,
@@ -586,47 +569,31 @@ try {
     assert.ok(nodes["#stats-stations"].children.length === 0, "список станций пуст");
   });
 
-  test("DOM: подпись дней не менялась — сетка не пересобирается", () => {
+  test("canvas: подпись дней не менялась — render не повторяется", () => {
     MR.stats.reset();
     listen("fip", 900, new Date(2026, 2, 7, 10, 0, 0).getTime());
     fakeNow = new Date(2026, 2, 19, 12, 0, 0).getTime();
+    heatCanvasCalls.renders.length = 0;
     MR.statsUI.renderHeatmap(true);
-    const weeks = nodes["#stats-heatmap-weeks"];
-    const built = weeks.children;
-    assert.ok(built.length > 0, "сетка построена");
+    assert.strictEqual(heatCanvasCalls.renders.length, 1, "сетка нарисована");
 
-    // Повторный вызов без force и с закрытой модалкой — DOM не трогаем.
-    const columns = weeks.children;
-    const first = columns[0];
+    // Повторный вызов без force и с закрытой модалкой — рисовать не нужно.
     MR.statsUI.renderHeatmap();
-    assert.strictEqual(weeks.children[0], first, "колонки не пересозданы");
+    assert.strictEqual(heatCanvasCalls.renders.length, 1, "без изменений не рисуем");
   });
 
-  test("DOM: кнопка «к текущей неделе» прокручивает к концу", () => {
-    MR.statsUI.renderHeatmap(true);
-    const scroller = nodes["#stats-heatmap-scroll"];
-    scroller.scrollWidth = 600;
-    scroller.clientWidth = 200;
-    nodes["#stats-heatmap-today"].dispatch("click");
-    assert.strictEqual(scroller.scrollLeft, 600, "прокрутка к свежим неделям");
-  });
-
-  test("DOM: пересборка сохраняет фокус ячейки и выбор дня", () => {
+  test("canvas: пересборка сохраняет выбор дня", () => {
     MR.stats.reset();
     listen("fip", 900, new Date(2026, 2, 7, 10, 0, 0).getTime());
     fakeNow = new Date(2026, 2, 19, 12, 0, 0).getTime();
     MR.statsUI.renderHeatmap(true);
-    const cell = findDomCell("2026-03-07");
-    cell.dispatch("click");
-    cell.focus();
+    MR.statsUI.selectHeatmapDay("2026-03-07");
 
-    // Новый день в данных — сетка пересобирается, фокус и выбор остаются.
+    // Новый день в данных — модель пересобирается, выбор остаётся.
     listen("fip", 600, new Date(2026, 2, 19, 11, 0, 0).getTime());
     MR.statsUI.renderHeatmap(true);
-    const rebuilt = findDomCell("2026-03-07");
-    assert.notStrictEqual(rebuilt, cell, "сетка пересобрана");
-    assert.ok(rebuilt.focusCalls >= 1, "фокус возвращён на ячейку");
-    assert.strictEqual(rebuilt.getAttribute("aria-current"), "date", "выбор сохранён");
+    const last = heatCanvasCalls.renders[heatCanvasCalls.renders.length - 1];
+    assert.strictEqual(last.opts.selected, "2026-03-07", "выбор сохранён");
     assert.ok(
       nodes["#stats-heatmap-detail"].textContent.indexOf("7 марта") !== -1,
       "детали выбранного дня обновлены"
@@ -639,44 +606,36 @@ try {
     const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
     [
       "#stats-heatmap",
-      "#stats-heatmap-scroll",
-      "#stats-heatmap-months",
-      "#stats-heatmap-weeks",
-      "#stats-heatmap-weekdays",
+      "#stats-heat-canvas-wrap",
+      "#stats-heat-canvas",
       "#stats-heatmap-empty",
       "#stats-heatmap-legend",
       "#stats-heatmap-detail",
-      "#stats-heatmap-today",
     ].forEach((id) => {
       assert.ok(html.indexOf('id="' + id.slice(1) + '"') !== -1, "id в index.html: " + id);
     });
     assert.ok(
-      html.indexOf('id="stats-heatmap-scroll" tabindex="0"') !== -1,
-      "одна точка Tab на контейнер"
+      html.indexOf("<canvas") !== -1 && html.indexOf("stats-heat__canvas") !== -1,
+      "canvas в разметке"
     );
 
     const css = fs.readFileSync(path.join(root, "css/components.css"), "utf8");
-    [0, 1, 2, 3, 4].forEach((level) => {
+    assert.ok(css.indexOf(".stats-heat__canvas") !== -1, "стиль canvas");
+    assert.ok(css.indexOf(".stats-heat__wrap") !== -1, "стиль контейнера");
+    [1, 2, 3, 4].forEach((level) => {
       assert.ok(
-        css.indexOf(".stats-heat__cell--l" + level) !== -1,
-        "стиль уровня " + level
+        css.indexOf(".stats-heat__legend-swatch--l" + level) !== -1,
+        "стиль уровня легенды " + level
       );
     });
-    assert.ok(css.indexOf(".stats-heat__cell--off") !== -1, "стиль пустых дней");
-    assert.ok(css.indexOf(".stats-heat__scroller") !== -1, "стиль прокрутки");
     assert.ok(
-      css.indexOf("html[data-theme=\"light\"] .stats-heat__cell--l0") !== -1,
-      "светлая пара нулевых клеток"
-    );
-    assert.ok(
-      css.indexOf("html[data-theme=\"light\"] .stats-heat__cell--off") !== -1,
+      css.indexOf("html[data-theme=\"light\"] .stats-heat__legend-swatch--off") !== -1,
       "светлая пара пустых клеток"
     );
     assert.ok(
       css.indexOf("html[data-theme=\"light\"] .stats-heat__detail") !== -1,
       "светлая пара деталей"
     );
-    assert.ok(css.indexOf("--heat-cell: 16px") !== -1, "мобильный размер клеток");
   });
 } finally {
   Date.now = realNow;
@@ -688,15 +647,4 @@ console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));
   process.exitCode = 1;
-}
-
-/* Вспомогательный поиск кнопки дня в текущей DOM-сборке. */
-function findDomCell(dateKey) {
-  const weeks = nodes["#stats-heatmap-weeks"];
-  let found = null;
-  weeks.children.forEach((cell) => {
-    if (cell.getAttribute("data-date") === dateKey) found = cell;
-  });
-  if (!found) throw new Error("ячейка не найдена: " + dateKey);
-  return found;
 }

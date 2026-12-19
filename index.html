@@ -953,15 +953,10 @@
         <section class="stats-block stats-heatmap" id="stats-heatmap" aria-labelledby="stats-heatmap-title">
           <div class="stats-heat__head">
             <p class="stats-block__title" id="stats-heatmap-title">Календарь прослушивания</p>
-            <button class="btn btn-outline btn-sm" type="button" id="stats-heatmap-today" hidden>К текущей неделе</button>
           </div>
-          <p class="stats-heat__hint">Столбец — неделя с понедельника, строка — день. Клик или Enter по дню показывает детали; ← → и ↑ ↓ передвигают выделение.</p>
-          <div class="stats-heat__wrap">
-            <div class="stats-heat__weekdays" id="stats-heatmap-weekdays" aria-hidden="true"></div>
-            <div class="stats-heat__scroller" id="stats-heatmap-scroll" tabindex="0" role="group" aria-label="Календарь прослушивания за год по неделям">
-              <div class="stats-heat__months" id="stats-heatmap-months" aria-hidden="true"></div>
-              <div class="stats-heat__weeks" id="stats-heatmap-weeks"></div>
-            </div>
+          <p class="stats-heat__hint">Столбец — неделя с понедельника, строка — день. Клик или Enter по дню показывает детали; ← → и ↑ ↓ передвигают выделение, Esc снимает выбор.</p>
+          <div class="stats-heat__wrap" id="stats-heat-canvas-wrap">
+            <canvas class="stats-heat__canvas" id="stats-heat-canvas" width="590" height="180" aria-label="Календарь прослушивания за год по неделям"></canvas>
           </div>
           <p class="stats-heat__empty" id="stats-heatmap-empty" hidden>Дневных итогов пока нет: включите радио, и календарь начнёт заполняться.</p>
           <ul class="stats-heat__legend" id="stats-heatmap-legend" aria-label="Обозначения уровней прослушивания"></ul>
@@ -1249,6 +1244,7 @@
   <script src="js/ui/station-repair.js"></script>
   <script src="js/ui/settings.js"></script>
   <script src="js/ui/info.js"></script>
+  <script src="js/ui/stats-heatmap.js"></script>
   <script src="js/ui/stats.js"></script>
   <script src="js/ui/sleep-timer.js"></script>
   <script src="js/ui/voice-search.js"></script>
