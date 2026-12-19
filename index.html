@@ -644,10 +644,6 @@
       </header>
       <div class="modal__body">
         <p class="repair-hint" id="repair-hint"></p>
-        <div class="repair-replace" id="repair-replace" hidden>
-          <p class="repair-replace__label" id="repair-replace-label">Заменить источник</p>
-          <div class="repair-old" id="repair-old" role="group" aria-labelledby="repair-replace-label"></div>
-        </div>
         <p class="repair-status" id="repair-status" role="status" hidden></p>
         <div class="checklist repair-list" id="repair-list" role="group" aria-label="Найденные потоки"></div>
       </div>
@@ -882,6 +878,23 @@
             <ul class="stats-list" id="stats-genres"></ul>
           </div>
         </div>
+        <section class="stats-block stats-heatmap" id="stats-heatmap" aria-labelledby="stats-heatmap-title">
+          <div class="stats-heat__head">
+            <p class="stats-block__title" id="stats-heatmap-title">Календарь прослушивания</p>
+            <button class="btn btn-outline btn-sm" type="button" id="stats-heatmap-today" hidden>К текущей неделе</button>
+          </div>
+          <p class="stats-heat__hint">Столбец — неделя с понедельника, строка — день. Клик или Enter по дню показывает детали; ← → и ↑ ↓ передвигают выделение.</p>
+          <div class="stats-heat__wrap">
+            <div class="stats-heat__weekdays" id="stats-heatmap-weekdays" aria-hidden="true"></div>
+            <div class="stats-heat__scroller" id="stats-heatmap-scroll" tabindex="0" role="group" aria-label="Календарь прослушивания по неделям">
+              <div class="stats-heat__months" id="stats-heatmap-months" aria-hidden="true"></div>
+              <div class="stats-heat__weeks" id="stats-heatmap-weeks"></div>
+              <p class="stats-heat__empty" id="stats-heatmap-empty" hidden>Дневных итогов пока нет: включите радио, и календарь начнёт заполняться.</p>
+            </div>
+          </div>
+          <ul class="stats-heat__legend" id="stats-heatmap-legend" aria-label="Обозначения уровней прослушивания"></ul>
+          <div class="stats-heat__detail" id="stats-heatmap-detail" aria-live="polite" hidden></div>
+        </section>
         <p class="stats-empty" id="stats-empty" hidden>Пока нет данных — включите радио, и время начнёт копиться.</p>
       </div>
     </div>
@@ -948,6 +961,7 @@
             <h3 class="shortcuts-group__title" id="shortcuts-view">Вид и навигация</h3>
             <dl class="shortcuts-list">
               <div class="shortcut-row"><dt><kbd class="kbd">/</kbd></dt><dd>Перейти к поиску по станциям</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">1</kbd>–<kbd class="kbd">9</kbd></dt><dd>Радиокнопки: включить назначенную станцию (назначение — кнопка ⌗ в строке станции)</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">K</kbd></dt><dd>Открыть командную палитру (⌘ на Mac)</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">V</kbd></dt><dd>Включить / выключить режим визуализации</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">Esc</kbd></dt><dd>Закрыть окно, меню или выйти из визуализации</dd></div>

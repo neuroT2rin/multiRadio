@@ -1326,6 +1326,266 @@ body.modal-open {
 }
 
 /* --------------------------------------------------------------------------
+   Тепловая карта прослушивания (S2): столбец — неделя, строка — день
+   -------------------------------------------------------------------------- */
+
+.stats-heatmap {
+  --heat-cell: 14px;
+  --heat-gap: 3px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stats-heat__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.stats-heat__head .stats-block__title {
+  margin-bottom: 0;
+}
+
+.stats-heat__hint {
+  margin: 0;
+  font-size: 0.68rem;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.stats-heat__wrap {
+  display: flex;
+  gap: 6px;
+}
+
+/* Колонка подписей дней недели слева от сетки. */
+.stats-heat__weekdays {
+  display: flex;
+  flex-direction: column;
+  gap: var(--heat-gap);
+  flex: none;
+  width: 22px;
+  /* Высота строки месяцев над сеткой (12px + отступ 4px). */
+  padding-top: 16px;
+}
+
+.stats-heat__weekdays span {
+  height: var(--heat-cell);
+  font-size: 0.58rem;
+  line-height: var(--heat-cell);
+  color: var(--text-dim);
+  text-align: right;
+}
+
+/* Горизонтальная прокрутка к прошлым неделям: свежие — справа. */
+.stats-heat__scroller {
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 2px;
+  margin: -2px;
+  border-radius: var(--radius-sm);
+}
+
+.stats-heat__scroller:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.stats-heat__months {
+  display: flex;
+  gap: var(--heat-gap);
+  height: 12px;
+  margin-bottom: 4px;
+  align-items: center;
+}
+
+.stats-heat__month {
+  flex: none;
+  overflow: hidden;
+  font-size: 0.6rem;
+  line-height: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.stats-heat__month-gap {
+  flex: none;
+  height: 1px;
+}
+
+.stats-heat__weeks {
+  display: flex;
+  gap: var(--heat-gap);
+}
+
+.stats-heat__week {
+  display: flex;
+  flex-direction: column;
+  gap: var(--heat-gap);
+}
+
+.stats-heat__cell {
+  width: var(--heat-cell);
+  height: var(--heat-cell);
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  background: transparent;
+  transition: transform 0.12s var(--ease);
+}
+
+.stats-heat__cell:hover {
+  transform: scale(1.25);
+}
+
+.stats-heat__cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Уровни: яркость одного акцента, подписи — текстом в легенде. */
+.stats-heat__cell--l0 {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.stats-heat__cell--l1 {
+  background: var(--accent-3);
+  opacity: 0.3;
+}
+
+.stats-heat__cell--l2 {
+  background: var(--accent-3);
+  opacity: 0.5;
+}
+
+.stats-heat__cell--l3 {
+  background: var(--accent-3);
+  opacity: 0.72;
+}
+
+.stats-heat__cell--l4 {
+  background: var(--accent-3);
+  opacity: 0.95;
+  box-shadow: 0 0 10px var(--glow-accent);
+}
+
+/* Дни до начала учёта и будущее — пустые клетки, не нулевые. */
+.stats-heat__cell--off {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-soft);
+}
+
+.stats-heat__cell.is-today {
+  outline: 1px dashed var(--text-dim);
+  outline-offset: 1px;
+}
+
+.stats-heat__cell.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.stats-heat__empty {
+  margin: 4px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.stats-heat__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stats-heat__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.68rem;
+  color: var(--text-dim);
+}
+
+.stats-heat__legend-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.stats-heat__legend-swatch--l0 {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.stats-heat__legend-swatch--l1 {
+  background: var(--accent-3);
+  opacity: 0.3;
+}
+
+.stats-heat__legend-swatch--l2 {
+  background: var(--accent-3);
+  opacity: 0.5;
+}
+
+.stats-heat__legend-swatch--l3 {
+  background: var(--accent-3);
+  opacity: 0.72;
+}
+
+.stats-heat__legend-swatch--l4 {
+  background: var(--accent-3);
+  opacity: 0.95;
+}
+
+.stats-heat__legend-swatch--off {
+  box-shadow: inset 0 0 0 1px var(--border-soft);
+}
+
+.stats-heat__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.76rem;
+}
+
+.stats-heat__detail-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.stats-heat__detail-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.stats-heat__detail-label {
+  flex: none;
+  color: var(--text-dim);
+}
+
+.stats-heat__detail-value {
+  min-width: 0;
+}
+
+/* --------------------------------------------------------------------------
    Информация о сети
    -------------------------------------------------------------------------- */
 
@@ -1590,6 +1850,21 @@ body.modal-open {
 
   .stats-panel .stats-list {
     max-height: 220px;
+  }
+
+  /* Тепловая карта: крупнее клетки под палец, прокрутка назад — свайпом. */
+  .stats-heatmap {
+    --heat-cell: 16px;
+    --heat-gap: 4px;
+  }
+
+  .stats-heat__weekdays {
+    width: 24px;
+  }
+
+  .stats-heat__detail-row {
+    flex-direction: column;
+    gap: 0;
   }
 
   .info-row {
@@ -2123,6 +2398,21 @@ html[data-theme="light"] .stats-bar {
 
 html[data-theme="light"] .stats-bar {
   background: rgba(20, 40, 70, 0.1);
+}
+
+/* Тепловая карта (S2): нулевые и пустые клетки — тёмная пара уровней. */
+html[data-theme="light"] .stats-heat__cell--l0,
+html[data-theme="light"] .stats-heat__legend-swatch--l0 {
+  background: rgba(20, 40, 70, 0.08);
+}
+
+html[data-theme="light"] .stats-heat__cell--off,
+html[data-theme="light"] .stats-heat__legend-swatch--off {
+  box-shadow: inset 0 0 0 1px rgba(24, 42, 70, 0.16);
+}
+
+html[data-theme="light"] .stats-heat__detail {
+  background: rgba(255, 255, 255, 0.62);
 }
 
 html[data-theme="light"] .settings-row:hover {
