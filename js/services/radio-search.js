@@ -43,10 +43,19 @@
   };
 
   const probeCache = new Map();
+  /** url → запись пробы: { id, url, epoch, started, subscribers, promise, resolve }. */
   const probePending = new Map();
+  /** Очередь ещё не запущенных проб — те же записи, что лежат в probePending. */
   const probeQueue = [];
   let activeProbes = 0;
+  /** Сессия сервиса: dispose() и init() делают пробы прошлой сессии устаревшими. */
+  let probeEpoch = 0;
+  let probeSeq = 0;
   let disposed = false;
+
+  function cancelledProbe() {
+    return { state: "unknown", title: "Проверка отменена", aborted: true };
+  }
 
   /* ------------------------------------------------------------------------
      Нормализация
@@ -679,52 +688,131 @@
     });
   }
 
+  /**
+   * Запускает пробы из очереди, пока есть свободные слоты.
+   * Проба без подписчиков снимается с очереди без запуска (A12): отмена
+   * последнего поиска не тратит слот на URL, который больше никому не нужен.
+   */
   function pumpProbes() {
     while (activeProbes < PROBE_CONCURRENCY && probeQueue.length) {
       const entry = probeQueue.shift();
 
       if (disposed) {
-        entry.resolve({ state: "unknown", title: "Проверка отменена", aborted: true });
+        if (probePending.get(entry.url) === entry) probePending.delete(entry.url);
+        settleProbe(entry, cancelledProbe());
+        continue;
+      }
+
+      if (!hasSubscribers(entry)) {
+        // Отменённая ещё не запущенная проба уходит из очереди молча:
+        // её вызывающие уже получили «отменено».
+        if (probePending.get(entry.url) === entry) probePending.delete(entry.url);
         continue;
       }
 
       activeProbes += 1;
+      entry.started = true;
       // Общая проба URL идёт без сигнала одного вызывающего: отмена его
       // поиска не должна обрывать проверку для остальных карточек.
-      probeUrl(entry.url, entry.signal).then(function (result) {
-        if (!result.aborted) probeCache.set(entry.url, { result: result, at: Date.now() });
+      probeUrl(entry.url, null).then(function (result) {
+        if (!result.aborted) {
+          probeCache.set(cacheKey(entry), { result: result, at: Date.now(), epoch: entry.epoch });
+        }
         return result;
       }, function () {
         return { state: "unknown", title: "Не удалось проверить поток" };
       }).then(function (result) {
         activeProbes = Math.max(0, activeProbes - 1);
-        probePending.delete(entry.url);
-        entry.resolve(result);
+        finishProbe(entry, result);
+        // Слот освободился: пробуем запустить следующую пробу из очереди.
         pumpProbes();
       });
     }
   }
 
+  /** Ключ кеша: URL внутри одной сессии сервиса (A13). */
+  function cacheKey(entry) {
+    return entry.epoch + "\u0000" + entry.url;
+  }
+
+  /** Живые подписчики пробы: у каждого свой сигнал и своя судьба отмены. */
+  function hasSubscribers(entry) {
+    return entry.subscribers.some(function (subscriber) { return !subscriber.aborted; });
+  }
+
+  /**
+   * Разрешает завершённую пробу (A13). Из probePending запись удаляется,
+   * только если карта всё ещё указывает на неё: после dispose/init та же
+   * позиция может быть занята новой пробой URL, и старая не должна её
+   * затирать. Своих подписчиков старая проба при этом доводит до ответа —
+   * «все ожидающие получают ответ или отмену».
+   */
+  function finishProbe(entry, result) {
+    if (probePending.get(entry.url) === entry) probePending.delete(entry.url);
+    settleProbe(entry, result);
+  }
+
+  function settleProbe(entry, result) {
+    entry.promise = null;
+    if (entry.resolve) {
+      const resolve = entry.resolve;
+      entry.resolve = null;
+      resolve(result);
+    }
+    entry.subscribers.slice().forEach(function (subscriber) {
+      if (subscriber.aborted) return;
+      subscriber.aborted = true;
+      subscriber.done(result);
+    });
+    entry.subscribers.length = 0;
+  }
+
   function runProbe(url, signal, options) {
     return new Promise(function (resolve) {
       if (signal && signal.aborted) {
-        resolve({ state: "unknown", title: "Проверка отменена", aborted: true });
+        resolve(cancelledProbe());
         return;
       }
 
       const fresh = Boolean(options && options.fresh);
-      const cached = probeCache.get(url);
+      const cached = probeCache.get(probeEpoch + "\u0000" + url);
       if (!fresh && cached && Date.now() - cached.at < PROBE_TTL) {
         resolve(cached.result);
         return;
       }
 
-      let pending = probePending.get(url);
-      if (!pending) {
-        pending = new Promise(function (resolvePending) {
-          probeQueue.push({ url: url, signal: null, resolve: resolvePending });
+      const subscriber = { done: resolve, aborted: false };
+
+      let entry = probePending.get(url);
+      let created = false;
+      if (!entry || entry.epoch !== probeEpoch) {
+        // Остаток прошлой сессии не переиспользуем (A13): после перезапуска
+        // сервиса новая проба создаётся с нуля, а старая запись завершится
+        // сама и не тронет новую.
+        probeSeq += 1;
+        entry = {
+          id: probeSeq,
+          url: url,
+          epoch: probeEpoch,
+          started: false,
+          subscribers: [],
+          promise: null,
+          resolve: null,
+        };
+        entry.promise = new Promise(function (resolvePending) {
+          entry.resolve = resolvePending;
         });
-        probePending.set(url, pending);
+        entry.subscribers.push(subscriber);
+        probePending.set(url, entry);
+        created = true;
+      } else {
+        entry.subscribers.push(subscriber);
+      }
+      // Локальная ссылка: settleProbe обнуляет entry.promise, а подписчику
+      // нужен именно промис этой пробы (запись могла разрешиться синхронно).
+      const pendingPromise = entry.promise;
+      if (created) {
+        probeQueue.push(entry);
         pumpProbes();
       }
 
@@ -734,22 +822,38 @@
         settled = true;
         resolve(result);
       }
+      subscriber.done = done;
 
-      if (!signal) {
-        pending.then(done);
-        return;
-      }
+      if (!signal) return;
 
       // Отмена конкретного вызывающего (новый поиск/закрытие панели) отдаёт
       // ему «отменено», но не мешает общей пробе завершиться и закешироваться.
       const onAbort = function () {
-        done({ state: "unknown", title: "Проверка отменена", aborted: true });
+        subscriber.aborted = true;
+        const index = entry.subscribers.indexOf(subscriber);
+        if (index !== -1) entry.subscribers.splice(index, 1);
+        done(cancelledProbe());
+        // Последний подписчик отвалился: не запущенную пробу снимаем с
+        // очереди (A12), запущенную оставляем досчитывать — результат
+        // закешируется для будущих проверок.
+        if (!hasSubscribers(entry) && !entry.started && !disposed) {
+          const queueIndex = probeQueue.indexOf(entry);
+          if (queueIndex !== -1) {
+            probeQueue.splice(queueIndex, 1);
+            if (probePending.get(entry.url) === entry) probePending.delete(entry.url);
+          }
+        }
       };
       signal.addEventListener("abort", onAbort, { once: true });
-      pending.then(function (result) {
+      pendingPromise.then(function (result) {
         if (signal.aborted) {
-          done({ state: "unknown", title: "Проверка отменена", aborted: true });
-        } else {
+          if (!subscriber.aborted) {
+            subscriber.aborted = true;
+            const index = entry.subscribers.indexOf(subscriber);
+            if (index !== -1) entry.subscribers.splice(index, 1);
+          }
+          done(cancelledProbe());
+        } else if (!subscriber.aborted) {
           done(result);
         }
       });
@@ -850,16 +954,21 @@
 
   function init() {
     disposed = false;
+    // Новая сессия: кеш и незавершённые пробы прошлой сессии не переиспользуются.
+    probeEpoch += 1;
+    probeCache.clear();
   }
 
   function dispose() {
     disposed = true;
+    probeEpoch += 1;
     // Висящие в очереди пробы получают «отменено», иначе их промисы никогда
-    // не разрешатся; текущие пробы досчитают сами и не обнулят activeProbes.
+    // не разрешатся; текущие пробы досчитают сами: их результат уходит
+    // подписчикам прошлой сессии и не попадёт в кеш новой (ключ по эпохе).
     const queued = probeQueue.splice(0, probeQueue.length);
     queued.forEach(function (entry) {
-      probePending.delete(entry.url);
-      entry.resolve({ state: "unknown", title: "Проверка отменена", aborted: true });
+      if (probePending.get(entry.url) === entry) probePending.delete(entry.url);
+      settleProbe(entry, cancelledProbe());
     });
     probeCache.clear();
   }

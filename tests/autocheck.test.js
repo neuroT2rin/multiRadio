@@ -56,7 +56,12 @@ FakeAudio.prototype.load = function () {
     return;
   }
   const audio = this;
-  probeQueue.push(function () { audio.emit("error"); });
+  const entry = {
+    url: audio.src,
+    audio: audio,
+    fire: function () { audio.emit("error"); },
+  };
+  probeQueue.push(entry);
 };
 FakeAudio.prototype.pause = function () {};
 FakeAudio.prototype.removeAttribute = function () {};
@@ -64,7 +69,37 @@ FakeAudio.prototype.removeAttribute = function () {};
 function releaseProbes() {
   const queue = probeQueue;
   probeQueue = [];
-  queue.forEach((fn) => fn());
+  queue.forEach((entry) => entry.fire());
+}
+
+/** Отпускает все удерживаемые пробы, кроме перечисленных URL (для A5). */
+function releaseExcept(keepUrls) {
+  const kept = [];
+  const rest = [];
+  probeQueue.forEach((entry) => {
+    if (keepUrls.indexOf(entry.url) === -1) rest.push(entry);
+    else kept.push(entry);
+  });
+  probeQueue = kept;
+  rest.forEach((entry) => entry.fire());
+}
+
+/** Аудио-элемент удерживаемой пробы URL: тест решает, чем она завершится. */
+function heldAudioFor(url) {
+  const entry = probeQueue.filter((item) => item.url === url)[0];
+  return entry ? entry.audio : null;
+}
+
+/**
+ * Полный дрен удержанных проб: пул health вмещает 10 источников, после
+ * релиза партии стартует следующая — повторяем, пока проб не осталось.
+ */
+async function drainAllProbes() {
+  for (let round = 0; round < 20 && probeQueue.length; round += 1) {
+    releaseProbes();
+    await drain();
+    await drain();
+  }
 }
 
 global.window = global;
@@ -603,6 +638,115 @@ test("run({stationIds}) ограничивает проверку списком
   assert.strictEqual(result.ok, true);
   assert.deepStrictEqual(probed.slice().sort(), store.getStationUrls(station).sort());
   assert.strictEqual(Object.keys(store.state.health).length, 1, "остальные станции не тронуты");
+});
+
+/* --- A5: результат проверки старого URL не показывается --- */
+
+test("A5: замена URL во время пробы — старый ответ не меняет «Только рабочие», новый URL проверяется", async () => {
+  resetEnvironment({ hold: true });
+  bootHealth();
+
+  const station = store.state.stations[0];
+  const oldUrl = store.getStationUrls(station)[0];
+  const newUrl = "https://example.com/a5-replaced.mp3";
+
+  // Стартовая автопроверка пошла: старый URL удерживается «в воздухе».
+  await tick(250);
+  assert.strictEqual(health.isRunning, true, "проба старого URL идёт");
+  assert.ok(probed.indexOf(oldUrl) !== -1, "старый URL в работе");
+
+  // Пользователь заменяет источник станции во время пробы.
+  const newSources = [{ url: newUrl, bitrate: 128 }];
+  const updated = store.updateStation(station.id, inputFor(station, newSources));
+  assert.strictEqual(updated.ok, true, "URL заменён во время пробы");
+
+  // Фильтр «Только рабочие» пока ничего не показывает: ответа нет.
+  store.setFilters({ workingOnly: true });
+  assert.deepStrictEqual(
+    store.getVisibleStations().map((item) => item.id),
+    [],
+    "без результата проверки список пуст"
+  );
+
+  // Дрен старого прогона: старая проба завершается успехом первой.
+  const oldAudio = heldAudioFor(oldUrl);
+  assert.ok(oldAudio, "старая проба удерживается");
+  oldAudio.emit("loadedmetadata");
+  await drainAllProbes();
+  await drain();
+
+  assert.strictEqual(store.state.health[station.id], undefined,
+    "устаревший ответ не записан в health");
+  assert.deepStrictEqual(store.getVisibleStations().map((item) => item.id), [],
+    "старый ответ не попал в «Только рабочие»");
+
+  // Отметки не сохранены: прогон не завершён (или запись устаревшая).
+  const marksAfterOld = readMarks();
+  assert.strictEqual(
+    marksAfterOld && marksAfterOld.stations[station.id], undefined,
+    "станция с заменённым URL не отмечена проверенной"
+  );
+
+  // Новый URL проверяется отложенным прогоном после debounce.
+  await tick(600);
+  assert.ok(probed.indexOf(newUrl) !== -1, "новый URL проверен");
+  assert.strictEqual(health.isRunning, true, "новая проба ещё удерживается");
+
+  // Новый URL отвечает — прогресс завершается, результат записан.
+  heldAudioFor(newUrl).emit("loadedmetadata");
+  await drainAllProbes();
+  await drain();
+  await drain();
+
+  assert.strictEqual(health.isRunning, false, "прогон завершён");
+  const healthEntry = store.state.health[station.id];
+  assert.ok(healthEntry, "результат новой пробы записан");
+  assert.strictEqual(healthEntry.sources[0].ok, true, "новый URL жив");
+  assert.deepStrictEqual(store.getVisibleStations().map((item) => item.id), [station.id],
+    "«Только рабочие» показывает станцию по результату нового URL");
+  assert.strictEqual(readMarks().stations[station.id].sig, signature(stationById(station.id)),
+    "отметка поставлена по актуальной подписи");
+});
+
+test("A5: правка во время прогона не мешает завершению остальных станций", async () => {
+  resetEnvironment({ hold: true });
+  bootHealth();
+
+  await tick(250);
+  assert.strictEqual(health.isRunning, true);
+
+  const edited = store.state.stations[0];
+  const untouched = store.state.stations[1];
+  const newUrl = "https://example.com/a5-only-" + edited.id + ".mp3";
+  store.updateStation(edited.id, inputFor(edited, [{ url: newUrl, bitrate: 128 }]));
+
+  // Debounce правки: прогон по новой станции запланирован на время прогона.
+  await tick(600);
+
+  // Дрен старого прогона, кроме нового URL: правленая станция не получает
+  // устаревший результат, остальные — получают.
+  releaseExcept([newUrl]);
+  await drain();
+  await drain();
+  await drain();
+
+  assert.ok(store.state.health[untouched.id], "нетронутая станция получила результат");
+  assert.strictEqual(store.state.health[edited.id], undefined,
+    "правленная станция осталась без устаревшего результата");
+  assert.strictEqual(health.isRunning, true, "отложенный прогон проверяет новый URL");
+
+  // Отложенный прогон завершается: новый URL даёт валидный результат.
+  await drainAllProbes();
+  await drain();
+  await drain();
+
+  assert.strictEqual(health.isRunning, false, "прогон завершается без зависаний");
+  const editedHealth = store.state.health[edited.id];
+  assert.ok(editedHealth, "новый URL проверен отложенным прогоном");
+  assert.strictEqual(editedHealth.sources.length, 1, "результат ровно по новому источнику");
+  assert.strictEqual(readMarks().stations[edited.id].sig, signature(stationById(edited.id)),
+    "отметка по актуальной подписи");
+  assert.strictEqual(store.state.healthProgress.running, false, "прогресс закрыт");
 });
 
 /* --- Запуск --- */

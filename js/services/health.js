@@ -44,6 +44,17 @@
       .join("\n");
   }
 
+  /**
+   * A5: сверка подписи источников с зафиксированной на старте прогона.
+   * false — станцию удалили или изменили её источники во время прогона:
+   * результат устарел и не должен описывать текущую станцию.
+   */
+  function liveSig(stationId, fixed) {
+    const station = store.findStation(stationId);
+    if (!station) return false;
+    return sourcesSignature(station) === fixed;
+  }
+
   function snapshotSigs() {
     const map = new Map();
     store.state.stations.forEach(function (station) {
@@ -350,12 +361,15 @@
 
       if (entry.remaining === 0 && urls.length > 0) {
         stationsDone += 1;
-        store.setHealth(station.id, {
-          sources: entry.results.map(function (result) {
-            return result || { ok: false, reason: "no-url" };
-          }),
-          checkedAt: Date.now(),
-        });
+        // A5: подпись сверена перед записью — источники не менялись.
+        if (liveSig(station.id, signatures.get(station.id))) {
+          store.setHealth(station.id, {
+            sources: entry.results.map(function (result) {
+              return result || { ok: false, reason: "no-url" };
+            }),
+            checkedAt: Date.now(),
+          });
+        }
       }
     });
 
@@ -374,6 +388,8 @@
     // Станции без адресов завершаем сразу — их нечем проверять.
     perStation.forEach(function (entry, stationId) {
       if (entry.urls.length > 0) return;
+      // A5: станцию правили во время прогона — её «пустой» результат не пишем.
+      if (!liveSig(stationId, signatures.get(stationId))) return;
       stationsDone += 1;
       store.setHealth(stationId, {
         sources: [],
@@ -401,7 +417,10 @@
           if (!matched) return;
 
           if (entry.remaining === 0) {
+            // A5: станцию правили во время прогона — старый ответ не пишем,
+            // заменённый URL попадёт в отложенный прогон после debounce.
             stationsDone += 1;
+            if (!liveSig(stationId, signatures.get(stationId))) return;
             store.setHealth(stationId, {
               sources: entry.results.map(function (result) {
                 return result || { ok: false, reason: "no-url" };
@@ -425,6 +444,9 @@
 
     const results = {};
     perStation.forEach(function (entry, stationId) {
+      // A5: устаревшая станция не попадает в батч — старый ответ не затирает
+      // текущее состояние; заменённый URL проверит отложенный прогон.
+      if (!liveSig(stationId, signatures.get(stationId))) return;
       results[stationId] = {
         sources: entry.results.map(function (result) {
           return result || { ok: false, reason: "no-url" };
@@ -447,6 +469,10 @@
     // Ручная проверка — тоже проверка: отметки ставим для всех проверенных станций.
     markVerified(stations.map(function (station) {
       return { id: station.id, sig: signatures.get(station.id) };
+    }).filter(function (entry) {
+      // A5: правленную во время прогона станцию не отмечаем — она остаётся
+      // непроверенной и попадёт в следующий отложенный прогон.
+      return Boolean(liveSig(entry.id, entry.sig));
     }));
 
     const summary = store.getHealthSummary();

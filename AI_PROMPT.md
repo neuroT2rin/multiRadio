@@ -1117,6 +1117,11 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
 - `runGeneration` растёт в `dispose()`: текущий прогон перестаёт писать
   `health`/`health:progress` и не сбрасывает `running`/очередь нового прогона.
   `store.setHealth` игнорирует удалённую станцию (как и `setHealthBatch`).
+- перед каждой записью `setHealth`/`setHealthBatch` и перед `markVerified`
+  сервис сверяет подпись источников (`url|bitrate`) с зафиксированной на
+  старте прогона (`liveSig`): правленную во время прогона станцию старый
+  ответ не записывает и не отмечает (A5) — новый URL проверит отложенный
+  прогон после debounce.
 
 **Network** (`services/network.js`): `navigator.onLine`, `navigator.connection`,
 проверка двух control-хостов через `fetch(..., {mode:'no-cors'})` (в
@@ -1384,7 +1389,10 @@ VPN точно определить нельзя — не обещать это�
   живого; общая проба URL идёт без сигнала одного вызывающего, поэтому отмена
   старого поиска отдаёт `aborted` только ему и не ломает карточку нового
   поиска; `dispose` разрешает ожидающие пробы как `aborted`, идущие
-  досчитывают сами. Отметка health в карточке живёт 60 с (`HEALTH_TTL`) и
+  досчитывают сами; ещё не запущенная проба без подписчиков снимается с
+  очереди и слот не тратит (A12), а после `dispose`/`init` кеш и ожидающие
+  пробы прошлой сессии не переиспользуются — записи проб сверяют эпоху
+  сессии (A13). Отметка health в карточке живёт 60 с (`HEALTH_TTL`) и
   перепроверяется с `refresh: true` (мимо кеша проб); новый поиск и закрытие
   панели чистят `state.health`; результат устаревшего поиска сверяется по
   `state.seq` и не затирает новый. Кнопка «↻ Проверить видимые» (`#search-recheck`)
@@ -1731,9 +1739,10 @@ node tests/run-all.js
 **Логика (обязательно при изменении store/config/сервисов):**
 ```bash
 node tests/store.test.js        # 48 passed
-node tests/autocheck.test.js    # 20 passed
+node tests/autocheck.test.js    # 22 passed — плюс A5: старый ответ при замене URL во время пробы не пишется, новый URL проверяется отложенным прогоном
 node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 10 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode)
+node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 7 passed — палитра, фильтр, MR.modal, клавиши
 node tests/recordings.test.js   # 10/10
