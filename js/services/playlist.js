@@ -26,6 +26,18 @@
   /** Наше расширение XSPF: источники, группа и избранное. */
   const MR_XSPF_NS = "https://multiradio.app/ns/xspf/1";
 
+  /**
+   * Теги манифеста HLS. Манифест (master с вариантами качества или media со
+   * списком сегментов) — это описание потока, а не список радиостанций:
+   * по расширению `.m3u8` его не отличить от обычного плейлиста M3U8.
+   */
+  const HLS_TAGS = /^[ \t]*#EXT-X-(?:STREAM-INF|MEDIA-SEQUENCE|TARGETDURATION|ENDLIST|PLAYLIST-TYPE|VERSION|KEY|MAP|BYTERANGE|DISCONTINUITY(?:-SEQUENCE)?|I-FRAME-STREAM-INF|SESSION-DATA|SESSION-KEY|PART|PART-INF|SERVER-CONTROL|GAP|SKIPPED-SEGMENTS|PRELOAD-HINT|RENDITION-REPORT|DEFINE|X-VERSION|X-TARGETDURATION|X-ENDLIST|X-MEDIA|X-STREAM-INF|X-PLAYLIST-TYPE|X-ALLOW-CACHE)\b/im;
+
+  /** Есть ли в тексте строка с тегом HLS-манифеста (BOM не мешает первой строке). */
+  function hasHlsTag(text) {
+    return HLS_TAGS.test(String(text == null ? "" : text).replace(/^\uFEFF/, ""));
+  }
+
   function cleanName(value) {
     return String(value == null ? "" : value)
       .replace(/\s+/g, " ")
@@ -480,6 +492,11 @@
    * Разбирает текст плейлиста. Возвращает
    * `{ ok:true, format, entries:[{name,url}], skipped }` или
    * `{ ok:false, error }`. Ничего не меняет в сторе.
+   *
+   * Манифесты HLS (master с вариантами качества и media со списком сегментов)
+   * распознаются по тегам `#EXT-X-…`, а не по расширению: `.m3u8` может быть
+   * и обычным списком станций. Варианты и сегменты не становятся станциями —
+   * пользователь получает понятную причину отказа.
    */
   function parse(text, filename) {
     const source = String(text == null ? "" : text);
@@ -491,6 +508,18 @@
     }
 
     const format = detectFormat(source, filename);
+
+    // HLS-манифест пишется в формате M3U, поэтому проверяем теги перед
+    // разбором: master и media-манифесты станциями не становятся. В PLS или
+    // XSPF такой тег не делает файл манифестом.
+    if (format === "m3u" && hasHlsTag(source)) {
+      return {
+        ok: false,
+        error: "Это манифест HLS (поток одного вещателя), а не список радиостанций. " +
+          "Добавьте в MultiRadio ссылку на сам поток, а не на его манифест.",
+      };
+    }
+
     const parsed = format === "xspf"
       ? parseXspf(source)
       : (format === "pls" ? parsePls(source) : parseM3u(source));

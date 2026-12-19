@@ -450,6 +450,102 @@ test("XSPF: лимит станций, дубли URL и уникальные и
   assert.ok(stationByName("Same XSPF") && stationByName("Same XSPF 2"));
 });
 
+console.log("\nHLS-манифесты");
+
+test("master-манифест HLS распознаётся по тегам, варианты качества не становятся станциями", () => {
+  reset();
+  const text = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    '#EXT-X-STREAM-INF:BANDWIDTH=1280000,CODECS="mp4a.40.2",RESOLUTION=640x360',
+    "https://cdn.example.com/live/360/playlist.m3u8",
+    '#EXT-X-STREAM-INF:BANDWIDTH=2560000,CODECS="mp4a.40.2",RESOLUTION=1280x720',
+    "https://cdn.example.com/live/720/playlist.m3u8",
+    '#EXT-X-STREAM-INF:BANDWIDTH=5120000,CODECS="mp4a.40.2"',
+    "https://cdn.example.com/live/1080/playlist.m3u8",
+  ].join("\n");
+
+  const parsed = playlist.parse(text, "live.m3u8");
+  assert.strictEqual(parsed.ok, false, "master-манифест не импортируется");
+  assert.ok(/HLS/i.test(parsed.error), "пользователь видит причину: " + parsed.error);
+  assert.ok(/список радиостанций/i.test(parsed.error));
+  assert.strictEqual(store.state.stations.length, 8, "коллекция не изменилась");
+
+  const imported = playlist.importText(text, "live.m3u8");
+  assert.strictEqual(imported.ok, false);
+  assert.ok(/HLS/i.test(imported.error));
+  assert.strictEqual(store.state.stations.length, 8);
+});
+
+test("media-манифест HLS со сегментами тоже не становится станциями", () => {
+  reset();
+  const text = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    "#EXT-X-TARGETDURATION:10",
+    "#EXT-X-MEDIA-SEQUENCE:340",
+    "#EXTINF:9.009,",
+    "https://cdn.example.com/live/720/segment-340.ts",
+    "#EXTINF:9.009,",
+    "https://cdn.example.com/live/720/segment-341.ts",
+    "#EXT-X-ENDLIST",
+  ].join("\n");
+
+  const parsed = playlist.parse(text, "media.m3u8");
+  assert.strictEqual(parsed.ok, false, "media-манифест не импортируется");
+  assert.ok(/HLS/i.test(parsed.error));
+  assert.strictEqual(store.state.stations.length, 8);
+});
+
+test("манифест узнаётся по содержимому даже без расширения .m3u8", () => {
+  const master = [
+    "#EXTM3U",
+    "#EXT-X-STREAM-INF:BANDWIDTH=1280000",
+    "https://cdn.example.com/live/low.m3u8",
+  ].join("\n");
+
+  // Расширение файла не влияет: решают теги HLS.
+  assert.strictEqual(playlist.parse(master, "radio.m3u").ok, false);
+  assert.strictEqual(playlist.parse(master, "radio.txt").ok, false);
+  assert.strictEqual(playlist.parse(master, "").ok, false);
+});
+
+test("обычный M3U8 со ссылкой на .m3u8 как на один поток по-прежнему импортируется", () => {
+  reset();
+  const text = [
+    "#EXTM3U",
+    "#EXTINF:-1,Поток-плейлист",
+    "https://cdn.example.com/live/stream.m3u8",
+    "#EXTINF:-1,Ещё эфир",
+    "https://cdn.example.com/live/other.m3u8?quality=high",
+  ].join("\n");
+
+  const parsed = playlist.parse(text, "stations.m3u8");
+  assert.strictEqual(parsed.ok, true, "без тегов HLS это список станций");
+  assert.strictEqual(parsed.format, "m3u");
+  assert.deepStrictEqual(parsed.entries, [
+    { name: "Поток-плейлист", url: "https://cdn.example.com/live/stream.m3u8" },
+    { name: "Ещё эфир", url: "https://cdn.example.com/live/other.m3u8?quality=high" },
+  ]);
+
+  const imported = playlist.importText(text, "stations.m3u8");
+  assert.strictEqual(imported.added, 2);
+  const first = stationByName("Поток-плейлист");
+  assert.ok(first, "станция с .m3u8-ссылкой добавлена");
+  assert.strictEqual(first.sources[0].url, "https://cdn.example.com/live/stream.m3u8");
+});
+
+test("HLS-теги в PLS и XSPF не делают файл манифестом (проверка только для m3u-формата)", () => {
+  const pls = [
+    "[playlist]",
+    "File1=https://example.com/named.m3u8",
+    "Title1=#EXT-X-STREAM-INF в названии",
+  ].join("\n");
+  const parsed = playlist.parse(pls, "named.pls");
+  assert.strictEqual(parsed.ok, true);
+  assert.strictEqual(parsed.format, "pls");
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));
