@@ -1,4 +1,4 @@
-/**
+﻿/**
  * config/app.js — общие константы приложения.
  * Никакой логики: только значения, которые используют другие модули.
  */
@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "2.41.0",
+    version: "2.42.0",
     storageKey: "multiradio:state:v2",
     /** Слот резервной копии перед «Заменить», «Сбросить всё» и возвратом станций. */
     backupKey: "multiradio:backup:v1",
