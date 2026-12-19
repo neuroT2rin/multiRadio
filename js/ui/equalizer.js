@@ -1,6 +1,6 @@
 /**
- * ui/equalizer.js — 10 полос, пресеты и живые индикаторы энергии.
- * Индикаторы обновляет общий цикл визуализации (visualizer/index.js),
+ * ui/equalizer.js — 10 полос, предусиление (P0), пресеты и живые индикаторы
+ * энергии. Индикаторы обновляет общий цикл визуализации (visualizer/index.js),
  * чтобы не запускать второй requestAnimationFrame.
  */
 (function (global) {
@@ -23,6 +23,9 @@
   let valueLabels = [];
   let presetButtons = [];
   let presetsSignature = "";
+  /** Ползунок предусиления (P0): #eq-preamp и его подпись значения. */
+  let preampSlider = null;
+  let preampValue = null;
 
   function appendPresetButton(key, label, custom) {
     const button = dom.el("button", {
@@ -139,6 +142,48 @@
     update();
   }
 
+  /** «−3.0 дБ» / «0.0 дБ»: типографский минус, один знак после запятой. */
+  function formatPreamp(value) {
+    const numeric = Number(value) || 0;
+    const text = Math.abs(numeric).toFixed(1);
+    return (numeric < 0 ? "−" : "") + text + " дБ";
+  }
+
+  /**
+   * Ползунок предусиления (P0): применяется через store.setEqPreamp
+   * тем же способом, что и полосы, — стор дедуплицирует повторные значения
+   * и сохраняет снимок со встроенным debounce 300 мс.
+   */
+  function onPreampInput(event) {
+    if (preampSlider && preampSlider.disabled) return;
+    store.setEqPreamp(Number(event.target.value));
+  }
+
+  /** Двойной клик по предусилению возвращает 0 дБ. */
+  function onPreampDblClick() {
+    if (preampSlider.disabled) return;
+    if ((Number(store.state.eqPreamp) || 0) === 0) return;
+    if (store.setEqPreamp(0) === 0) {
+      MR.toast.info("Предусиление сброшено в 0 дБ.", { timeout: 2000 });
+    }
+  }
+
+  function updatePreamp() {
+    if (!preampSlider) return;
+    const value = Number(store.state.eqPreamp) || 0;
+    const disabled = Boolean(store.state.ui.compatMode);
+    const limits = defaults.eqPreamp;
+
+    preampSlider.value = String(value);
+    preampSlider.disabled = disabled;
+    preampSlider.setAttribute("aria-valuetext", formatPreamp(value));
+    // Заливка трека (как у ползунка громкости): −12 дБ → 0%, 0 дБ → 100%.
+    const span = limits.max - limits.min;
+    const percent = Math.round(((value - limits.min) / span) * 100);
+    preampSlider.style.setProperty("--range-progress", percent + "%");
+    if (preampValue) preampValue.textContent = formatPreamp(value);
+  }
+
   function showSaveRow() {
     if (!saveRow || !nameInput) return;
     saveRow.hidden = false;
@@ -194,6 +239,8 @@
       if (valueLabels[index]) valueLabels[index].textContent = String(gain);
     });
 
+    updatePreamp();
+
     const signature = presetsKey();
     if (signature !== presetsSignature) {
       presetsSignature = signature;
@@ -232,7 +279,14 @@
     nameInput = dom.$("#eq-preset-name");
     saveError = dom.$("#eq-preset-error");
     saveButton = dom.$("#eq-save-preset");
+    preampSlider = dom.$("#eq-preamp");
+    preampValue = dom.$("#eq-preamp-value");
     if (!presetsBar || !controls) return;
+
+    if (preampSlider) {
+      preampSlider.addEventListener("input", onPreampInput);
+      preampSlider.addEventListener("dblclick", onPreampDblClick);
+    }
 
     MR.commands.registerMany({
       "eq:reset": function () {

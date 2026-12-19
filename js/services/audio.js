@@ -2,10 +2,12 @@
  * services/audio.js — движок воспроизведения.
  *
  * Отвечает за:
- *  • цепочку Web Audio: элемент → громкость → 10 полос EQ → анализатор → выход;
+ *  • цепочку Web Audio: элемент → громкость → предусиление EQ (P0, отдельный
+ *    GainNode перед полосами) → 10 полос EQ → анализатор → выход;
  *  • перебор источников станции (primary → fallbacks) при ошибке или таймауте;
  *  • режим совместимости: если поток не отдаёт CORS, Web Audio даёт тишину.
- *    Тогда звук идёт напрямую через <audio>, а эквалайзер/спектр отключаются.
+ *    Тогда звук идёт напрямую через <audio>, а эквалайзер/спектр (включая
+ *    предусиление) отключаются.
  *
  * Модуль не работает с DOM интерфейса — только публикует состояние в store.
  */
@@ -22,6 +24,8 @@
   let ctx = null;
   let sourceNode = null;
   let gainNode = null;
+  /** Предусиление EQ: ослабляющий GainNode ПЕРЕД цепочкой полос (P0). */
+  let preampNode = null;
   let analyserNode = null;
   let filters = [];
 
@@ -118,9 +122,21 @@
         return filter;
       });
 
+      // Предусиление EQ (P0): отдельный GainNode строго ПЕРЕД полосами.
+      // Архитектурный выбор: preamp как отдельный узел в графе, а не умножение
+      // в общий gainNode громкости — громкость (и затухание таймера сна)
+      // остаются в своей точке графа, а preamp применяется к сигналу до
+      // полос, где усиленные полосы могли бы клиппировать. Диапазон −12…0 дБ
+      // задаёт линейное ослабление (10^(dB/20)), 0 дБ = gain 1.
+      preampNode = ctx.createGain();
+      preampNode.gain.value = preampGainValue();
+
+      // Цепочка: элемент → громкость → ПРЕДУСИЛЕНИЕ → полосы → анализатор → выход.
       let node = sourceNode;
       node.connect(gainNode);
       node = gainNode;
+      node.connect(preampNode);
+      node = preampNode;
       filters.forEach(function (filter) {
         node.connect(filter);
         node = filter;
@@ -166,6 +182,7 @@
     try {
       if (sourceNode) sourceNode.disconnect();
       if (gainNode) gainNode.disconnect();
+      if (preampNode) preampNode.disconnect();
       if (analyserNode) analyserNode.disconnect();
       if (bufferBus) bufferBus.gain.disconnect();
       filters.forEach(function (filter) { filter.disconnect(); });
@@ -175,6 +192,7 @@
     filters = [];
     sourceNode = null;
     gainNode = null;
+    preampNode = null;
     analyserNode = null;
     captureDestination = null;
     bufferBus = null;
@@ -407,8 +425,24 @@
     }
   }
 
+  /** Линейное значение предусиления (дБ → множитель): 0 дБ = 1. */
+  function preampGainValue() {
+    const db = Number(store.state.eqPreamp) || 0;
+    return Math.pow(10, db / 20);
+  }
+
   function applyEq() {
     if (!graphReady || !ctx) return;
+    // Предусиление (P0): применяется в графе, в compat-режиме не действует
+    // (как и сами полосы — Web Audio недоступен).
+    if (preampNode) {
+      const preamp = preampGainValue();
+      try {
+        preampNode.gain.setTargetAtTime(preamp, ctx.currentTime, 0.03);
+      } catch (error) {
+        preampNode.gain.value = preamp;
+      }
+    }
     filters.forEach(function (filter, index) {
       const target = store.state.eqGains[index] || 0;
       try {

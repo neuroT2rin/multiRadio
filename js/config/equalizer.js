@@ -11,6 +11,17 @@
 
   MR.defaults = MR.defaults || {};
 
+  /**
+   * Предусилитель EQ: общий ослабляющий gain перед цепочкой полос.
+   * Только отрицательные значения (−12…0 дБ, шаг 0.5) — «запас вниз»
+   * для защиты от клиппинга усиленных полос. +0 дБ = без изменения.
+   */
+  MR.defaults.eqPreamp = {
+    min: -12,
+    max: 0,
+    step: 0.5,
+  };
+
   /** @typedef {{freq:number, type:BiquadFilterType, label:string}} EqBand */
 
   MR.defaults.eqBands = [
@@ -67,5 +78,16 @@
         return Math.abs(value - gains[index]) < 0.01;
       });
     }) || null;
+  };
+
+  /**
+   * Валидация предусиления из внешних данных (снимок, импорт).
+   * Нечисловое или вне диапазона → 0 (без ослабления).
+   */
+  MR.defaults.normalizeEqPreamp = function normalizeEqPreamp(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return 0;
+    const limits = MR.defaults.eqPreamp;
+    return Math.min(limits.max, Math.max(limits.min, numeric));
   };
 })(window);

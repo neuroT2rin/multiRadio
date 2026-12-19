@@ -55,7 +55,12 @@
 
       eqGains: defaults.eqBands.map(function () { return 0; }),
       eqPreset: "flat",
-      /** Свои пресеты эквалайзера: [{ id, name, gains }]. */
+      /**
+       * Предусиление EQ (дБ, −12…0): общий ослабляющий gain перед полосами,
+       * защита от клиппинга усиленных полос. 0 — без изменения.
+       */
+      eqPreamp: 0,
+      /** Свои пресеты эквалайзера: [{ id, name, gains, preamp }]. */
       eqCustomPresets: [],
 
       /** id → { sources:[{ok, reason}], checkedAt } */
@@ -565,6 +570,10 @@
     const bandCount = defaults.eqBands.length;
     let gains = new Array(bandCount).fill(0);
     let preset = "flat";
+    // Предусиление: нечисловое/вне диапазона (−12…0) → 0.
+    const preamp = payload.eq
+      ? defaults.normalizeEqPreamp(payload.eq.preamp)
+      : 0;
 
     if (payload.eq && Array.isArray(payload.eq.gains)) {
       gains = payload.eq.gains.slice(0, bandCount).map(function (value) {
@@ -608,6 +617,8 @@
         const numeric = Number(raw.gains[index]);
         return Number.isFinite(numeric) ? utils.clamp(numeric, -20, 20) : 0;
       });
+      // Старые пресеты без preamp получают 0 (без ослабления).
+      const presetPreamp = defaults.normalizeEqPreamp(raw.preamp);
 
       const rawId = typeof raw.id === "string" ? raw.id : "";
       const id = rawId && isValidId(rawId) && !usedEqIds.has(rawId)
@@ -615,7 +626,7 @@
         : uniqueId("my-" + (utils.slugify(name) || "preset"), usedEqIds);
       usedEqIds.add(id);
       usedEqNames.add(lowerName);
-      eqCustomPresets.push({ id: id, name: name, gains: presetGains });
+      eqCustomPresets.push({ id: id, name: name, gains: presetGains, preamp: presetPreamp });
     });
 
     const requestedPreset = payload.eq && typeof payload.eq.preset === "string"
@@ -680,6 +691,7 @@
     state.muted = Boolean(payload.muted);
     state.eqGains = gains;
     state.eqPreset = preset;
+    state.eqPreamp = preamp;
     state.eqCustomPresets = eqCustomPresets;
     state.view = view;
     state.ui = {
@@ -774,8 +786,14 @@
       eq: {
         gains: state.eqGains.slice(),
         preset: state.eqPreset,
+        preamp: state.eqPreamp,
         customPresets: state.eqCustomPresets.map(function (preset) {
-          return { id: preset.id, name: preset.name, gains: preset.gains.slice() };
+          return {
+            id: preset.id,
+            name: preset.name,
+            gains: preset.gains.slice(),
+            preamp: preset.preamp,
+          };
         }),
       },
       view: state.view,
@@ -1923,6 +1941,20 @@
     return state.eqGains;
   }
 
+  /**
+   * Предусиление EQ (−12…0 дБ): общий ослабляющий gain перед полосами.
+   * Клампит вход, публикаует событие eq и возвращает фактическое значение.
+   */
+  function setEqPreamp(value) {
+    const clamped = defaults.normalizeEqPreamp(value);
+    if (state.eqPreamp === clamped) return state.eqPreamp;
+
+    state.eqPreamp = clamped;
+    emit("eq");
+    save();
+    return state.eqPreamp;
+  }
+
   function findCustomEqPreset(id) {
     return state.eqCustomPresets.find(function (preset) { return preset.id === id; }) || null;
   }
@@ -1933,6 +1965,11 @@
 
     state.eqGains = preset.gains.slice();
     state.eqPreset = key;
+    // Встроенные пресеты не хранят предусиление — оно остаётся текущим;
+    // свой пресет восстанавливает сохранённое значение.
+    if (preset.preamp !== undefined) {
+      state.eqPreamp = defaults.normalizeEqPreamp(preset.preamp);
+    }
     emit("eq");
     save();
     return true;
@@ -1952,6 +1989,7 @@
   }
 
   function resetEq() {
+    state.eqPreamp = 0;
     return applyEqPreset("flat");
   }
 
@@ -1986,7 +2024,12 @@
     if (existing) {
       state.eqCustomPresets = state.eqCustomPresets.map(function (preset) {
         return preset.id === existing.id
-          ? { id: preset.id, name: preset.name, gains: state.eqGains.slice() }
+          ? {
+            id: preset.id,
+            name: preset.name,
+            gains: state.eqGains.slice(),
+            preamp: state.eqPreamp,
+          }
           : preset;
       });
       state.eqPreset = existing.id;
@@ -2004,7 +2047,7 @@
     const used = new Set(Object.keys(defaults.eqPresets));
     state.eqCustomPresets.forEach(function (preset) { used.add(preset.id); });
     const id = uniqueId("my-" + (utils.slugify(cleaned) || "preset"), used);
-    const preset = { id: id, name: cleaned, gains: state.eqGains.slice() };
+    const preset = { id: id, name: cleaned, gains: state.eqGains.slice(), preamp: state.eqPreamp };
 
     state.eqCustomPresets = state.eqCustomPresets.concat([preset]);
     state.eqPreset = id;
@@ -2195,11 +2238,6 @@
     return view;
   }
 
-  /**
-   * Режим темы: dark | light | auto. `auto` сам не выбирает фактическую
-   * тему — UI (`ui/theme.js`) вычисляет её из `prefers-color-scheme`.
-   * Неизвестное значение молча отклоняется, фактическое не меняется.
-   */
   function setTheme(theme) {
     if (config.themes.indexOf(theme) === -1) return state.ui.theme;
     state.ui = Object.assign({}, state.ui, { theme: theme });
@@ -3032,6 +3070,7 @@
     toggleMute: toggleMute,
     setEqGain: setEqGain,
     setEqGains: setEqGains,
+    setEqPreamp: setEqPreamp,
     applyEqPreset: applyEqPreset,
     resetEq: resetEq,
     saveEqPreset: saveEqPreset,

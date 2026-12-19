@@ -1153,6 +1153,47 @@ input[type="range"].range:focus-visible {
   border-radius: 14px;
 }
 
+/* Предусиление EQ (P0): горизонтальная строка над полосами.
+   Отдельная компоновка вне .eq-controls — сетка вертикальных полос
+   не затрагивается. */
+.eq-preamp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  background: rgba(4, 8, 16, 0.3);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.eq-preamp-row__label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.eq-preamp-row__slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  max-width: 320px;
+}
+
+.eq-preamp-row__slider:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.eq-preamp-row__value {
+  min-width: 52px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .eq-band {
   display: flex;
   flex: 1 1 0;
@@ -1461,6 +1502,10 @@ html[data-theme="light"] .eq-preset {
 }
 
 html[data-theme="light"] .eq-controls {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+html[data-theme="light"] .eq-preamp-row {
   background: rgba(255, 255, 255, 0.55);
 }
 
