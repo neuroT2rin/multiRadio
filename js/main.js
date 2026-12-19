@@ -1,6 +1,18 @@
 /**
  * main.js — точка входа. Инициализирует модули в правильном порядке
- * и освобождает ресурсы при закрытии страницы.
+ * и освобождает ресурсы при окончательном закрытии страницы.
+ *
+ * Жизненный цикл с учётом кеша страниц браузера (bfcache, T6):
+ *  - pagehide с persisted=true — страница лишь уходит в кеш: JS-состояние и
+ *    слушатели сохраняются, поэтому финальный cleanup НЕ выполняется.
+ *    Останавливается только uptime-интервал (лёгкое действие), сам отсчёт
+ *    продолжится с прежней точки после возврата.
+ *  - pageshow с persisted=true — возврат по «Назад/Вперёд» из кеша: boot НЕ
+ *    повторяется (второй boot надушил бы дубли слушателей: N переключал бы
+ *    станции дважды, Ctrl/⌘+K открывал бы палитру поверх), uptime возобновляется.
+ *  - Окончательный уход (pagehide/beforeunload с persisted=false) — прежний
+ *    полный cleanup.
+ *  - Повторный вызов boot() в том же исполнении JS игнорируется по флагу booted.
  */
 (function (global) {
   "use strict";
@@ -12,6 +24,44 @@
   let uptimeTimer = null;
   let startedAt = 0;
   let cleanedUp = false;
+  let booted = false;
+
+  /** Осталась ли запись (или её сохранение), которую нельзя терять при уходе. */
+  function isRecordBusy() {
+    try {
+      if (MR.recorder && typeof MR.recorder.isRecording === "function" && MR.recorder.isRecording()) {
+        return true;
+      }
+    } catch (error) { /* сервис недоступен — не мешаем уходу */ }
+    try {
+      if (MR.recorderUI && typeof MR.recorderUI.isBusy === "function" && MR.recorderUI.isBusy()) {
+        return true;
+      }
+    } catch (error) { /* сервис недоступен — не мешаем уходу */ }
+    return false;
+  }
+
+  /**
+   * D10: пока идёт запись или её сохранение, просим у браузера штатное
+   * предупреждение перед уходом (через beforeunload returnValue). Состояние
+   * перепроверяется в момент события: предупреждение снято сразу после
+   * успешного сохранения, а повторный stop() при уже неактивном рекордере
+   * безопасен сам по себе.
+   */
+  function handleBeforeUnload(event) {
+    // bfcache-вход не уход со страницы: предупреждение и cleanup не нужны.
+    if (event && event.persisted) return;
+    if (!booted) return;
+
+    if (isRecordBusy()) {
+      // Хром съедает строку диалога, важен сам факт установки returnValue.
+      event.preventDefault();
+      event.returnValue = "";
+      return;
+    }
+    // Предупреждение не нужно: завершаем приложение как обычный уход.
+    cleanup();
+  }
 
   function startUptime() {
     const label = dom.$("#uptime");
@@ -27,12 +77,36 @@
     uptimeTimer = setInterval(tick, 1000);
   }
 
+  /**
+   * Уход в кеш страниц: clearInterval снимает только счётчик времени.
+   * Слушатели модулей, store-подписки и аудио остаются жить — их сохраняет
+   * bfcache вместе с JS-состоянием.
+   */
+  function suspendUptime() {
+    if (uptimeTimer) clearInterval(uptimeTimer);
+    uptimeTimer = null;
+  }
+
+  /**
+   * Возврат из кеша страниц: интервал продолжается с прежней точки (startedAt
+   * не сбрасывался), время за период в кеше не пропадает со счётчика.
+   */
+  function resumeUptime() {
+    if (!booted || cleanedUp || uptimeTimer) return;
+    const label = dom.$("#uptime");
+    if (!label) return;
+    uptimeTimer = setInterval(function () {
+      label.textContent = "Время работы: " + MR.utils.formatDuration(Date.now() - startedAt);
+    }, 1000);
+  }
+
+  /** Финальный cleanup — только при настоящем уходе со страницы. */
   function cleanup() {
     if (cleanedUp) return;
     cleanedUp = true;
+    booted = false;
 
-    if (uptimeTimer) clearInterval(uptimeTimer);
-    uptimeTimer = null;
+    suspendUptime();
 
     try { store.saveNow(); } catch (error) { console.warn(error); }
 
@@ -55,7 +129,31 @@
     MR.infoUI.dispose();
   }
 
+  /** pagehide: различаем уход в кеш (persisted) и окончательный выход. */
+  function handlePageHide(event) {
+    if (!booted) return;
+    if (event && event.persisted) {
+      // T6: страница попадает в bfcache — это не окончательный выход.
+      suspendUptime();
+      return;
+    }
+    cleanup();
+  }
+
+  /** pageshow: возврат по «Назад» из кеша — управление продолжает жить. */
+  function handlePageShow(event) {
+    if (event && event.persisted) {
+      resumeUptime();
+    }
+  }
+
   function boot() {
+    // Защита от повторного boot: слушатели модулей уже живы, второй
+    // init удвоил бы горячие клавиши, палитру и команды (T6).
+    if (booted) return;
+    booted = true;
+    cleanedUp = false;
+
     // 1. Данные и сервисы уведомлений/окон.
     store.init();
 
@@ -107,8 +205,12 @@
 
     startUptime();
 
-    global.addEventListener("beforeunload", cleanup);
-    global.addEventListener("pagehide", cleanup, { once: true });
+    // Окончательный уход: beforeunload (обычные переходы/закрытие) и
+    // pagehide без persisted. pagehide с persisted — только suspendUptime.
+    global.addEventListener("beforeunload", handleBeforeUnload);
+    global.addEventListener("pagehide", handlePageHide);
+    // Возврат по «Назад» из кеша страниц: boot не повторяем, uptime продолжается.
+    global.addEventListener("pageshow", handlePageShow);
 
     console.info(
       "[MultiRadio] Готово. Версия " + MR.config.version +

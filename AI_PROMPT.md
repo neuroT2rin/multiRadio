@@ -300,7 +300,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
-        ui-drawer-css.test.js
+        ui-drawer-css.test.js · boot-t6.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js
@@ -1781,6 +1781,7 @@ node tests/storage.test.js              # 5 passed — квота/память, 
                                         #   status() и takeMemoryNotice()
 node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
+node tests/boot-t6.test.js              # 10 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -2111,11 +2112,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   Задержать успех URL → `dispose` → `init` → новая проба того же URL неудачна →
   завершить старую. В кеше остаётся новый результат; старый обработчик не может
   удалить новую активную пробу. Все ожидающие получают ответ или отмену.
-- [ ] **T6. Восстанавливать управление после «Назад» в браузере.** Согласовать
-  с D10 в `main.js`: не считать `pagehide` с `persisted` окончательным выходом.
-  Проверить два цикла ухода и `pageshow.persisted` из кеша страниц браузера:
-  Ctrl/⌘+K открывает палитру, N переключает ровно один раз, счётчик времени
-  обновляется. Не запускать второй `boot` поверх сохранившихся обработчиков.
 
 #### P2 — управление с клавиатуры
 
