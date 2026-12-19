@@ -3,6 +3,13 @@
  * в модальном окне #modal-stats, плюс календарная тепловая карта
  * прослушивания (S2): столбец — неделя с понедельника, строка — день,
  * подписи месяцев над колонками, детали дня по клику/Enter.
+ *
+ * Сводка за период (S3): сегмент «7 дней / 30 дней / всё время» —
+ * общее время, активные дни, среднее за активный день, сравнение с
+ * предыдущим равным периодом (только при полной базе) и доли жанров
+ * (только за «всё время»: жанры нельзя разбить по дням). Рейтинг
+ * станций периода включает живую станцию кликом; удалённые учитываются
+ * в итоге, но без ссылки.
  */
 (function (global) {
   "use strict";
@@ -269,6 +276,10 @@
     // Календарная карта сама решает, нужна ли пересборка: при закрытой
     // панели тяжёлая работа пропускается (данные читает renderHeatmap).
     renderHeatmap();
+
+    // Сводка за период (S3): лёгкие подписи — обновляем всегда,
+    // тяжёлой пересборки DOM рейтинга здесь нет (список маленький).
+    renderSummary();
   }
 
   /** Открывает панель со свежими данными. */
@@ -849,6 +860,239 @@
     heatTodayBtn.hidden = !scrollable;
   }
 
+  /* ------------------------------------------------------------------------
+     S3: сводка за период — 7 / 30 дней или всё время.
+     Данные: getPeriodSummary / getPeriodStationRating из services/stats.js.
+     Жанры честно только за «всё время»: поминутной разбивки жанров по дням
+     нет, для 7/30 дней показываем вразумительную подпись, а не выдумку.
+     ------------------------------------------------------------------------ */
+
+  /** Подписи периодов для текстов и подписи ячеек. */
+  const SUMMARY_PERIODS = [
+    { key: 7, label: "7 дней", genLabel: "последние 7 дней" },
+    { key: 30, label: "30 дней", genLabel: "последние 30 дней" },
+    { key: "all", label: "Всё время", genLabel: "всё время" },
+  ];
+
+  /** Порядок period-ключей для сопоставления кнопок и данных. */
+  function periodOfKey(key) {
+    if (key === "all") return "all";
+    const value = Number(key);
+    return value === 7 ? 7 : (value === 30 ? 30 : "all");
+  }
+
+  let summarySection = null;
+  let summaryMetrics = null;
+  let summaryCompare = null;
+  let summaryCoverage = null;
+  let summaryGenres = null;
+  let summaryGenresEmpty = null;
+  let summaryStations = null;
+  let summaryStationsEmpty = null;
+  /** Кнопки периодов: key → кнопка. */
+  let summaryPeriodButtons = new Map();
+  /** Выбранный период: 7, 30 или "all". */
+  let summaryPeriod = 7;
+
+  /** «1 день / 2 дня / 5 дней» — локальная форма. */
+  function summaryPluralDays(count) {
+    return pluralDays(count);
+  }
+
+  /** Подпись «на 12% больше / на 5% меньше / как раньше». */
+  function formatDelta(percent) {
+    if (percent === null || percent === undefined) return "";
+    if (percent === 0) return "как в предыдущем периоде";
+    if (percent > 0) return "на " + percent + "% больше";
+    return "на " + Math.abs(percent) + "% меньше";
+  }
+
+  /**
+   * Клик по строке рейтинга: живая станция включается эфиром (toggle для
+   * текущей — как клик по строке списка), удалённая станции не даёт
+   * битую ссылку — строки просто нет среди кликабельных.
+   */
+  function playPeriodStation(stationId) {
+    const station = store.findStation(stationId);
+    if (!station) return; // станция удалена — без битой ссылки
+    const playback = store.state.playback;
+    if (playback.stationId === stationId) {
+      MR.audio.toggle();
+    } else {
+      MR.audio.playStation(stationId);
+    }
+  }
+
+  /** Рейтинг станций периода: кликабельные живые, удалённые — текстом. */
+  function renderSummaryStations(rating) {
+    if (!summaryStations) return;
+    summaryStations.textContent = "";
+    rating.forEach(function (item) {
+      const station = item.station;
+      const rowClass = station
+        ? "stats-summary__station"
+        : "stats-summary__station stats-summary__station--deleted";
+      const row = dom.el("li", { class: rowClass });
+      if (station) {
+        const button = dom.el("button", {
+          type: "button",
+          class: "stats-summary__station-btn",
+          attrs: {
+            "data-station-id": station.id,
+            "title": "Включить «" + station.name + "»",
+            "aria-label": "Включить «" + station.name + "»",
+          },
+          onClick: function () { playPeriodStation(station.id); },
+        },
+          dom.el("span", { class: "stats-summary__station-name", text: (station.emoji ? station.emoji + " " : "") + station.name })
+        );
+        row.appendChild(button);
+      } else {
+        row.appendChild(dom.el("span", {
+          class: "stats-summary__station-name stats-summary__station-name--deleted",
+          text: "Удалённая станция",
+        }));
+      }
+      row.appendChild(dom.el("span", {
+        class: "stats-summary__station-value",
+        text: formatMinutes(item.seconds),
+      }));
+      summaryStations.appendChild(row);
+    });
+    if (summaryStationsEmpty) {
+      summaryStationsEmpty.hidden = rating.length > 0;
+    }
+  }
+
+  /** Доли жанров (только «всё время»): полоса и процент. */
+  function renderSummaryGenres(genres) {
+    if (!summaryGenres || !summaryGenresEmpty) return;
+    summaryGenres.textContent = "";
+    genres.forEach(function (item) {
+      const percent = Math.max(4, Math.min(100, item.percent));
+      const bar = dom.el("span", { class: "stats-bar", "aria-hidden": "true" },
+        dom.el("span", { class: "stats-bar__fill", style: { width: percent + "%" } })
+      );
+      summaryGenres.appendChild(dom.el("li", { class: "stats-row stats-row--genre" },
+        dom.el("span", { class: "stats-row__name", text: item.name }),
+        dom.el("span", { class: "stats-row__value", text: formatMinutes(item.seconds) + " · " + item.percent + "%" }),
+        bar
+      ));
+    });
+    summaryGenresEmpty.hidden = genres.length > 0;
+    summaryGenresEmpty.textContent = "Данные по жанрам за период не сохранились: жанры считаются только за всё время.";
+  }
+
+  /** Показатели: время, активные дни, среднее за активный день. */
+  function renderSummaryMetrics(info, period) {
+    if (!summaryMetrics) return;
+    summaryMetrics.textContent = "";
+
+    const metrics = [
+      ["Время", info.seconds > 0 ? formatMinutes(info.seconds) : "Нет прослушивания"],
+    ];
+    if (period === "all") {
+      metrics.push(["Активные дни", info.activeDays
+        ? info.activeDays + " " + summaryPluralDays(info.activeDays)
+        : "Нет дней"]);
+      metrics.push(["Среднее за день", info.activeDays > 0
+        ? formatMinutes(info.seconds / info.activeDays)
+        : "—"]);
+    } else {
+      metrics.push(["Активные дни", info.activeDays
+        ? info.activeDays + " " + summaryPluralDays(info.activeDays) +
+          " из " + info.windowDays
+        : "0 из " + info.windowDays]);
+      metrics.push(["Среднее за активный день", info.activeDays > 0
+        ? formatMinutes(info.averageSecondsPerActiveDay)
+        : "—"]);
+    }
+
+    metrics.forEach(function (pair) {
+      summaryMetrics.appendChild(dom.el("li", { class: "stats-summary__metric" },
+        dom.el("span", { class: "stats-summary__metric-label", text: pair[0] }),
+        dom.el("span", { class: "stats-summary__metric-value", text: pair[1] })
+      ));
+    });
+  }
+
+  /** Сравнение с предыдущим периодом — только при полной базе. */
+  function renderSummaryCompare(info, period) {
+    if (!summaryCompare) return;
+    if (period === "all" || !info.hasBase || info.deltaPercent === null) {
+      summaryCompare.hidden = true;
+      summaryCompare.textContent = "";
+      return;
+    }
+    summaryCompare.hidden = false;
+    summaryCompare.textContent = "К предыдущим " + (period === 7 ? 7 : 30) + " дням: " +
+      formatDelta(info.deltaPercent) + " (" +
+      formatMinutes(info.seconds) + " против " + formatMinutes(info.previousSeconds) + ").";
+  }
+
+  /** Неполный охват: период ещё не закончился, дни ещё будут. */
+  function renderSummaryCoverage(info, period) {
+    if (!summaryCoverage) return;
+    if (period === "all" || info.complete) {
+      summaryCoverage.hidden = true;
+      summaryCoverage.textContent = "";
+      return;
+    }
+    summaryCoverage.hidden = false;
+    summaryCoverage.textContent = "Неполный охват: статистика покрывает " +
+      info.coveredDays + " " + summaryPluralDays(info.coveredDays) +
+      " из " + info.windowDays + " — период ещё не закончился, дни ещё будут.";
+  }
+
+  /** Перерисовка сводки по выбранному периоду. */
+  function renderSummary() {
+    if (!summarySection) return;
+    const period = summaryPeriod;
+    const info = MR.stats.getPeriodSummary(period, Date.now());
+    const rating = MR.stats.getPeriodStationRating(period, Date.now());
+
+    renderSummaryMetrics(info, period);
+    renderSummaryCompare(info, period);
+    renderSummaryCoverage(info, period);
+    renderSummaryGenres(period === "all" ? info.genres : []);
+    renderSummaryStations(rating);
+  }
+
+  /** Переключение периода: обновляем кнопки и сводку. */
+  function setSummaryPeriod(next) {
+    summaryPeriod = periodOfKey(next);
+    summaryPeriodButtons.forEach(function (button, key) {
+      button.setAttribute("aria-pressed", String(periodOfKey(key) === summaryPeriod));
+    });
+    renderSummary();
+  }
+
+  /** Инициализация DOM сводки: кнопки периодов и контейнеры. */
+  function initSummary() {
+    summarySection = dom.$("#stats-summary");
+    summaryMetrics = dom.$("#stats-summary-metrics");
+    summaryCompare = dom.$("#stats-summary-compare");
+    summaryCoverage = dom.$("#stats-summary-coverage");
+    summaryGenres = dom.$("#stats-summary-genres");
+    summaryGenresEmpty = dom.$("#stats-summary-genres-empty");
+    summaryStations = dom.$("#stats-summary-stations");
+    summaryStationsEmpty = dom.$("#stats-summary-stations-empty");
+    if (!summarySection || !summaryMetrics) return;
+
+    summaryPeriodButtons = new Map();
+    SUMMARY_PERIODS.forEach(function (item) {
+      const button = dom.$("#stats-period-" + (item.key === "all" ? "all" : item.key));
+      if (!button) return;
+      summaryPeriodButtons.set(String(item.key), button);
+      button.addEventListener("click", function () {
+        setSummaryPeriod(item.key);
+      });
+    });
+
+    setSummaryPeriod(summaryPeriod);
+  }
+
+
   function init() {
     totalLabel = dom.$("#stats-total");
     stationsList = dom.$("#stats-stations");
@@ -872,6 +1116,9 @@
         heatTodayBtn.addEventListener("click", scrollHeatToLatest);
       }
     }
+
+    // Сводка за период (S3): кнопки и первичная отрисовка.
+    initSummary();
 
     MR.commands.registerMany({
       "stats:open": open,
@@ -901,5 +1148,10 @@
     heatLevelOf: heatLevelOf,
     renderHeatmap: renderHeatmap,
     selectHeatmapDay: selectHeatmapDay,
+    // Сводка за период (S3) — для тестов и точечного обновления.
+    renderSummary: renderSummary,
+    setSummaryPeriod: setSummaryPeriod,
+    getSummaryPeriod: function () { return summaryPeriod; },
+    playPeriodStation: playPeriodStation,
   };
 })(window);

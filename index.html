@@ -878,6 +878,23 @@
             <ul class="stats-list" id="stats-genres"></ul>
           </div>
         </div>
+        <section class="stats-block stats-summary" id="stats-summary" aria-labelledby="stats-summary-title">
+          <div class="stats-summary__head">
+            <p class="stats-block__title" id="stats-summary-title">Сводка за период</p>
+            <div class="stats-summary__switch" role="tablist" aria-label="Период сводки">
+              <button class="btn btn-outline btn-sm stats-summary__period" type="button" data-period="7" id="stats-period-7" aria-pressed="true">7 дней</button>
+              <button class="btn btn-outline btn-sm stats-summary__period" type="button" data-period="30" id="stats-period-30" aria-pressed="false">30 дней</button>
+              <button class="btn btn-outline btn-sm stats-summary__period" type="button" data-period="all" id="stats-period-all" aria-pressed="false">Всё время</button>
+            </div>
+          </div>
+          <ul class="stats-summary__metrics" id="stats-summary-metrics"></ul>
+          <p class="stats-summary__compare" id="stats-summary-compare" hidden></p>
+          <p class="stats-summary__coverage" id="stats-summary-coverage" hidden></p>
+          <ul class="stats-summary__genres" id="stats-summary-genres"></ul>
+          <p class="stats-summary__genres-empty" id="stats-summary-genres-empty" hidden>Данные по жанрам за период не сохранились: жанры считаются только за всё время.</p>
+          <ul class="stats-summary__stations" id="stats-summary-stations"></ul>
+          <p class="stats-summary__stations-empty" id="stats-summary-stations-empty" hidden>Станций с прослушиванием в этом периоде нет.</p>
+        </section>
         <section class="stats-block stats-heatmap" id="stats-heatmap" aria-labelledby="stats-heatmap-title">
           <div class="stats-heat__head">
             <p class="stats-block__title" id="stats-heatmap-title">Календарь прослушивания</p>

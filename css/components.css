@@ -1587,6 +1587,190 @@ body.modal-open {
 }
 
 /* --------------------------------------------------------------------------
+   Сводка за период (S3): сегмент периодов, показатели, сравнение, жанры
+   -------------------------------------------------------------------------- */
+
+.stats-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stats-summary__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.stats-summary__head .stats-block__title {
+  margin-bottom: 0;
+}
+
+.stats-summary__switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stats-summary__switch .stats-summary__period[aria-pressed="true"] {
+  color: var(--accent-ink, var(--text));
+  border-color: var(--accent);
+}
+
+.stats-summary__metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stats-summary__metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.stats-summary__metric-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.stats-summary__metric-value {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-summary__compare {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Неполный охват периода — предупреждающий, но спокойный тон. */
+.stats-summary__coverage {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.stats-summary__genres {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stats-summary__genres .stats-row {
+  font-size: 0.76rem;
+}
+
+.stats-summary__genres-empty {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.stats-summary__stations {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.stats-summary__station {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stats-summary__station-btn {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stats-summary__station-btn:hover,
+.stats-summary__station-btn:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.stats-summary__station-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.stats-summary__station-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Удалённая станция: в итоге, но без ссылки и приглушённой подписью. */
+.stats-summary__station--deleted {
+  padding: 5px 8px;
+}
+
+.stats-summary__station-name--deleted {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.stats-summary__station-value {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-summary__stations-empty {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+
+/* --------------------------------------------------------------------------
    Информация о сети
    -------------------------------------------------------------------------- */
 
@@ -1866,6 +2050,11 @@ body.modal-open {
   .stats-heat__detail-row {
     flex-direction: column;
     gap: 0;
+  }
+
+  /* Сводка за период: показатели — одна колонка на узком экране. */
+  .stats-summary__metrics {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .info-row {
@@ -2415,6 +2604,17 @@ html[data-theme="light"] .stats-heat__legend-swatch--off {
 html[data-theme="light"] .stats-heat__detail {
   background: rgba(255, 255, 255, 0.62);
 }
+
+/* Сводка за период (S3): светлая пара плиток и кнопок рейтинга. */
+html[data-theme="light"] .stats-summary__metric {
+  background: rgba(255, 255, 255, 0.62);
+}
+
+html[data-theme="light"] .stats-summary__station-btn:hover,
+html[data-theme="light"] .stats-summary__station-btn:focus-visible {
+  background: rgba(20, 40, 70, 0.04);
+}
+
 
 html[data-theme="light"] .settings-row:hover {
   background: rgba(20, 40, 70, 0.04);

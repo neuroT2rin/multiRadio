@@ -67,6 +67,30 @@
     return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
   }
 
+  /** Начало локального дня (полночь) для дневных окон. */
+  function startOfLocalDay(ms) {
+    const date = new Date(ms);
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  }
+
+  /** Локальный день через N дней (DST и 29 февраля решает Date). */
+  function addLocalDays(ms, count) {
+    const date = new Date(ms);
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + count).getTime();
+  }
+
+  /** «YYYY-MM-DD» → локальная полночь; кривая дата даёт null. */
+  function parseDateKeyToMs(dateKey) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return null;
+    const year = Number(dateKey.slice(0, 4));
+    const month = Number(dateKey.slice(5, 7));
+    const day = Number(dateKey.slice(8, 10));
+    const date = new Date(year, month - 1, day);
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 ||
+        date.getDate() !== day) return null;
+    return date.getTime();
+  }
+
   function normalize(raw) {
     const result = fresh();
     if (!raw || typeof raw !== "object") return result;
@@ -246,6 +270,196 @@
       genres: genres.slice(0, 5),
       stationsTracked: stations.length,
     };
+  }
+
+  /**
+   * Сводка за период (S3). Период — окно в N дней, заканчивающееся
+   * сегодняшним днём включительно (последние 7 или 30 дней), либо
+   * «всё время» (period = 0 / "all").
+   *
+   * Границы периода считаются по локальным датам дневных итогов:
+   * текущий и предыдущий периоды равной длины не пересекаются.
+   * todayMs в тестах подменяет Date.now().
+   *
+   * Честность данных:
+   *  - seconds учитывает только days (общий totalSeconds может быть
+   *    больше: старые счётчики без дневных итогов в окно не попадают);
+   *  - activeDays — дни с накопленными секундами (value > 0);
+   *  - покрытие полного окна не гарантировано: если первый день учёта
+   *    позже начала окна, complete = false («период ещё не полный»),
+   *    а coveredDays — сколько дней окна реально покрыто учётом;
+   *  - сравнение с предыдущим равным периодом не выводится, пока
+   *    предыдущее окно не покрыто учётом полностью (hasBase = false);
+   *  - жанры возвращает ТОЛЬКО для «всё время»: genres нельзя разбить
+   *    по дням, поэтому для 7/30 дней поле genres пустое — UI честно
+   *    показывает «данные по жанрам за период не сохранились».
+   */
+  function periodWindow(period, todayMs) {
+    if (!period) {
+      return { currentFrom: null, currentTo: null, previousFrom: null, previousTo: null };
+    }
+    const today = startOfLocalDay(todayMs);
+    const currentTo = addLocalDays(today, 1); // конец периода — конец сегодняшнего дня
+    const currentFrom = addLocalDays(today, -(period - 1));
+    const previousTo = currentFrom;
+    const previousFrom = addLocalDays(currentFrom, -period);
+    return { currentFrom: currentFrom, currentTo: currentTo, previousFrom: previousFrom, previousTo: previousTo };
+  }
+
+  function daySecondsInWindow(days, fromMs, toMs) {
+    let seconds = 0;
+    const keys = Object.keys(days);
+    for (let index = 0; index < keys.length; index += 1) {
+      const key = keys[index];
+      const ms = parseDateKeyToMs(key);
+      if (ms === null) continue;
+      if (ms < fromMs || ms >= toMs) continue;
+      const value = Number(days[key]);
+      if (Number.isFinite(value) && value > 0) seconds += value;
+    }
+    return seconds;
+  }
+
+  function activeDayKeys(days, fromMs, toMs) {
+    return Object.keys(days).filter(function (key) {
+      const ms = parseDateKeyToMs(key);
+      if (ms === null || ms < fromMs || ms >= toMs) return false;
+      return Number(days[key]) > 0;
+    });
+  }
+
+  /** Первый день с накоплениями (по календарю, не по ключам мусора). */
+  function firstTrackedDayMs(days) {
+    let first = null;
+    Object.keys(days).forEach(function (key) {
+      const ms = parseDateKeyToMs(key);
+      if (ms === null) return;
+      if (first === null || ms < first) first = ms;
+    });
+    return first;
+  }
+
+  function getPeriodSummary(period, todayMs) {
+    const now = Number.isFinite(Number(todayMs)) ? todayMs : Date.now();
+    const periodDays = period === 7 ? 7 : (period === 30 ? 30 : 0);
+    const days = data.days;
+
+    // «Всё время»: общий итог без окна и без жанровых ограничений.
+    if (!periodDays) {
+      const allActiveDays = activeDayKeys(days, 0, Infinity).length;
+      return {
+        period: 0,
+        seconds: data.totalSeconds,
+        activeDays: allActiveDays,
+        averageSecondsPerActiveDay: allActiveDays ? data.totalSeconds / allActiveDays : 0,
+        hasBase: false,
+        deltaPercent: null,
+        previousSeconds: null,
+        complete: true,
+        coveredDays: null,
+        windowDays: null,
+        genres: genreShares(data.genres),
+      };
+    }
+
+    const window = periodWindow(periodDays, now);
+    const seconds = daySecondsInWindow(days, window.currentFrom, window.currentTo);
+    const active = activeDayKeys(days, window.currentFrom, window.currentTo);
+    const average = active.length ? seconds / active.length : 0;
+
+    // Покрытие окна учётом: окно полное, если дни есть раньше его начала.
+    const firstTracked = firstTrackedDayMs(days);
+    const coveredFrom = Math.max(window.currentFrom, firstTracked || window.currentFrom);
+    const coveredDays = Math.round((window.currentTo - coveredFrom) / 86400000);
+    const complete = firstTracked === null ? false : firstTracked <= window.currentFrom;
+
+    // База сравнения: предыдущее окно должно быть полностью покрыто учётом
+    // (не путём «пустых дней», а реальным началом учёта до него).
+    const baseComplete = firstTracked !== null && firstTracked <= window.previousFrom;
+    const previousSeconds = baseComplete
+      ? daySecondsInWindow(days, window.previousFrom, window.previousTo)
+      : null;
+
+    let deltaPercent = null;
+    if (baseComplete && previousSeconds !== null && previousSeconds > 0) {
+      deltaPercent = Math.round(((seconds - previousSeconds) / previousSeconds) * 100);
+    }
+
+    return {
+      period: periodDays,
+      seconds: seconds,
+      activeDays: active.length,
+      averageSecondsPerActiveDay: average,
+      hasBase: baseComplete,
+      deltaPercent: deltaPercent,
+      previousSeconds: previousSeconds,
+      complete: complete,
+      coveredDays: Math.max(0, coveredDays),
+      windowDays: periodDays,
+      genres: [],
+    };
+  }
+
+  /**
+   * Доли жанров для «всё время»: жанр → секунды и процент от суммы.
+   * Жанры нельзя разбить по дням, поэтому только общий счётчик.
+   */
+  function genreShares(genres) {
+    const total = Object.keys(genres).reduce(function (sum, name) {
+      return sum + (Number(genres[name]) || 0);
+    }, 0);
+    return Object.keys(genres)
+      .map(function (name) {
+        const seconds = Number(genres[name]) || 0;
+        return {
+          name: name,
+          seconds: seconds,
+          percent: total > 0 ? Math.round((seconds / total) * 100) : 0,
+        };
+      })
+      .filter(function (item) { return item.seconds > 0; })
+      .sort(function (a, b) { return b.seconds - a.seconds; });
+  }
+
+  /**
+   * Топ станций периода: станция входит в период, если её последняя
+   * прослушка (lastAt) попала в окно; удалённые станции учитываются
+   * в итоге (данные live), но имеют station: null — UI не даёт клик.
+   * todayMs в тестах подменяет Date.now().
+   */
+  function getPeriodStationRating(period, todayMs) {
+    const now = Number.isFinite(Number(todayMs)) ? todayMs : Date.now();
+    const periodDays = period === 7 ? 7 : (period === 30 ? 30 : 0);
+    const result = [];
+    Object.keys(data.stations).forEach(function (id) {
+      const entry = data.stations[id];
+      if (!entry || typeof entry !== "object") return;
+      const seconds = Number(entry.seconds) || 0;
+      const lastAt = Number(entry.lastAt) || 0;
+      if (!periodDays) {
+        if (seconds <= 0) return;
+        result.push({
+          id: id,
+          station: store.findStation(id) || null,
+          seconds: seconds,
+          lastAt: lastAt,
+        });
+        return;
+      }
+      if (seconds <= 0 || !lastAt) return;
+      const lastDay = startOfLocalDay(lastAt);
+      const window = periodWindow(periodDays, now);
+      if (lastDay >= window.currentFrom && lastDay < window.currentTo) {
+        result.push({
+          id: id,
+          station: store.findStation(id) || null,
+          seconds: seconds,
+          lastAt: lastAt,
+        });
+      }
+    });
+    result.sort(function (a, b) { return b.seconds - a.seconds; });
+    return result;
   }
 
   /**
@@ -657,6 +871,8 @@
     init: init,
     dispose: dispose,
     getSummary: getSummary,
+    getPeriodSummary: getPeriodSummary,
+    getPeriodStationRating: getPeriodStationRating,
     toJson: toJson,
     exportJson: toJson,
     toCsv: toCsv,
