@@ -5,9 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.49.0** · обновлено: 2026-12-20
-> (в `js/config/app.js` сейчас 2.46.0 — подпись футера берётся из
-> `MR.config.version` и обновится вместе с ней)
+> Версия проекта: **2.49.0** · обновлено: 2026-12-19 (U4: плавающий мини-плеер)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -97,11 +95,7 @@ MultiRadio — одностраничное интернет-радио **без
   а «Сохранить» меняет ровно один источник без перестановки остальных.
 - Проверка станций без таймера: автоматически проверяются только станции,
   которые ещё не проверялись (и новые/изменённые — сразу), прогресс —
-  fixed-полоса внизу экрана (не двигает интерфейс, B1); при активной
-  проверке подвал получает нижний отступ (`body.is-checking`, B4), чтобы
-  его контент оставался читаемым над полосой.
-- Подвал: версия приложения `v…` (`#footer-version`, из `MR.config.version`,
-  подписывается один раз при boot, B4) рядом с контентом `.footer-meta`.
+  fixed-полоса внизу экрана (не двигает интерфейс, B1).
 - Автоповтор после возвращения сети: если все источники станции не загрузились
   (`playback.status === "error"`), событие `online` через 0.4 с пробует включить
   ту же станцию заново и сообщает об этом; пауза, стоп и удаление станции
@@ -113,9 +107,11 @@ MultiRadio — одностраничное интернет-радио **без
   `onPlaying`, ручной `playStation`, `pause`, `stop`, `dispose` сбрасывают
   серию; `fromReconnect: true` в `playStation` не сбрасывает счётчик попыток.
   Отложенный таймер сверяет `currentToken` и статус `error` той же станции.
-- Сторож зависшего потока: если звук пропал уже после старта (`waiting`/
-  `stalled`), через 15 с плеер переходит к следующему источнику; вернувшийся
-  звук отменяет переключение.
+- Сторож зависшего потока с гейтом живости (B6): сигналы `waiting`/`stalled`/
+  `error` при звучащем эфире сначала проверяются по продвижению позиции
+  элемента (окно 3 с): `currentTime` идёт — звук жив, ложный сигнал
+  подавляется (поток не трогаем); позиция стоит — через 15 с переход к
+  следующему источнику, вернувшийся звук отменяет переключение.
 - Три уровня прозрачности панелей (плотные / полупрозрачные / стекло),
   компактное меню «Вид» с плиткой режимов.
 - Фоны (только URL, файлов в проекте нет): галерея готовых фонов и свои ссылки,
@@ -230,9 +226,7 @@ MultiRadio — одностраничное интернет-радио **без
   кнопка ⌗ в строке списка (цифра закрепляется за станцией, повторное
   назначение перезаписывает слот, тост называет прежнее имя; Esc снимает
   номер), вызов — цифрой или пунктом `«N · Имя»` в командной палитре.
-  Номер виден в бейдже строки `.station-row__hotkey`: слот фиксированного
-  размера рисуется у всех станций (B5), у неназначенных он пустой —
-  назначение/снятие цифры не двигает имя и кнопки строки; назначения
+  Номер виден только у назначенных станций (бейдж в строке), назначения
   переживают reload и не зависят от порядка списка.
   В полях ввода, при открытом окне или меню клавиши не срабатывают.
   Перестановка клавиатурой зовёт `onDragStart`/`onDragEnd`, а новую позицию
@@ -244,6 +238,18 @@ MultiRadio — одностраничное интернет-радио **без
   режиме из станций остаются только видимые (избранные). Открытие идёт через
   `MR.modal` (focus trap и возврат фокуса), поэтому в полях ввода и при уже
   открытом окне `Ctrl/⌘+K` не срабатывает.
+- **Плавающий мини-плеер (Document PiP, U4)**: «Вид → Плавающий мини-плеер»
+  и команда `ui:pip` (меню и палитра) открывают Document Picture-in-Picture
+  окно 320×160 с пультом того же `MR.audio` — станция, жанр, ▶/пауза, ⏭
+  следующая, громкость и mute. Второго потока нет: кнопки зовут те же
+  публичные методы (`MR.audio.toggle/next`, `store.setVolume/toggleMute`),
+  а PiP слушает события стора (`playback`/`volume`/`stations`) и обновляет
+  подписи/иконку/слайдер в обе стороны. Тема фиксируется при открытии,
+  стили — инлайн-строкой `<style>` в PiP-документе. Закрытие окна чистит
+  слушатели, повторное открытие пересоздаёт его без двойных команд. Без API
+  пункт скрыт, `toggle()` — no-op с info-тостом «Плавающее окно не
+  поддерживается браузером»; обычный запуск `file://` от поддержки плавающих
+  окон не зависит.
 - Таймер сна: 5/10/15/30/60/90/120 минут; в шапке виден отсчёт, а перед
   остановкой звук плавно затихает 12 секунд («Затухание…»). Отмена во время
   затухания возвращает громкость, не останавливая радио; сохранённая
@@ -334,25 +340,25 @@ js/
   ui/         toast.js · modal.js · commands.js · views.js · nav.js · header.js
               player.js · stations.js · groups.js · reorder.js · equalizer.js
               station-form.js · station-search.js · station-repair.js · settings.js
-              info.js · stats-heatmap.js · stats.js · sleep-timer.js · voice-search.js
-              recorder.js · recordings.js · timemachine.js · theme.js · panels.js
-              wallpaper.js · performance.js · command-palette.js · shortcuts.js
+              info.js · stats.js · sleep-timer.js · voice-search.js · recorder.js
+              recordings.js · timemachine.js · theme.js · panels.js · wallpaper.js
+              performance.js · pip.js · command-palette.js · shortcuts.js
   visualizer/ mini.js · background.js · index.js
   main.js
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · rec-search-filter.test.js · background-catalog.test.js
         backgrounds.test.js · stats.test.js · media-session.test.js
         shortcuts.test.js · palette.test.js · recent.test.js · audio.test.js
-        sleep-timer.test.js · playlist.test.js · undo.test.js · timemachine.test.js
-        t3-worklet.test.js · eq-presets.test.js · storage.test.js · network.test.js
-        probe.test.js · recorder.test.js · backup.test.js · import-preview.test.js
-        recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
-        auto-theme.test.js · ui-drawer-css.test.js · boot-t6.test.js
-        stats-undo.test.js · stats-import.test.js · ui-drawer-inert.test.js
-        focus-preserve.test.js · tab-conflict.test.js · run-all.js
-        browser-smoke.js
-        background-smoke.js · shortcuts-smoke.js · drag-visual.js
-        recent-smoke.js · playlist-smoke.js · undo-smoke.js
+        audio-watchdog.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
+        timemachine.test.js · t3-worklet.test.js · eq-presets.test.js · storage.test.js
+        network.test.js · probe.test.js · recorder.test.js · backup.test.js
+        import-preview.test.js · recordings-idb.test.js · station-form.test.js
+        ui-space-modal.test.js · auto-theme.test.js · ui-drawer-css.test.js
+        boot-t6.test.js · stats-undo.test.js · stats-import.test.js · ui-drawer-inert.test.js
+        focus-preserve.test.js · ui-fixes.test.js · timemachine-clip.test.js
+        canvas-quality.test.js · perf-drag.test.js · pip.test.js
+        run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
+        drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
 ```
 
@@ -365,9 +371,9 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → now-playing → timemachine → share → qr
 → toast → modal → commands → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
-→ info → stats-heatmap → stats → sleep-timer → voice-search → recorder → recordings
-→ timemachine → theme → panels → wallpaper → performance → command-palette
-→ shortcuts → visualizer/mini → visualizer/background → visualizer/index → main
+→ info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
+→ theme → panels → wallpaper → performance → pip → command-palette → shortcuts
+→ visualizer/mini → visualizer/background → visualizer/index → main
 ```
 
 **Порядок `<link>`:** `base → layout → components → palette → player → visualizer →
@@ -387,7 +393,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 
 | Файл | Отвечает за | Ключевые функции / экспорт |
 |---|---|---|
-| `js/config/app.js` | Версия, ключи хранилища, интервалы, лимиты (источники/битрейт, недавние, свои EQ-пресеты, станции/группы/фоны), 4 раздела, 6 режимов фона, окно тайм-машины, уровни прозрачности, подписи статусов | `MR.config` (`views`, `visualizerModes`, `audio.maxSources`, `panelOpacities`, `autocheckKey`, `health.autocheckDebounceMs`, `limits.recent`, `limits.eqCustomPresets`, `limits.eqPresetNameLength`), `MR.config.playbackLabels`, `panelOpacityLabels` |
+| `js/config/app.js` | Версия, ключи хранилища, интервалы, лимиты (источники/битрейт, недавние, свои EQ-пресеты, станции/группы/фоны), 4 раздела, 6 режимов фона, окно тайм-машины, уровни прозрачности, подписи статусов | `MR.config` (`views`, `visualizerModes`, `audio.maxSources`, `audio.livenessGraceMs`, `audio.livenessMinAdvanceSec`, `panelOpacities`, `autocheckKey`, `health.autocheckDebounceMs`, `limits.recent`, `limits.eqCustomPresets`, `limits.eqPresetNameLength`), `MR.config.playbackLabels`, `panelOpacityLabels` |
 | `js/config/stations.js` | 8 стартовых станций с источниками и битрейтами | `MR.defaults.stations` |
 | `js/config/equalizer.js` | 10 полос EQ, пределы предусиления (P0: −12…0 дБ, шаг 0.5), 7 встроенных пресетов (без preamp); свои пресеты живут в `state.eqCustomPresets` | `MR.defaults.eqBands`, `eqPresets`, `eqPreamp` (`{min, max, step}`), `findPreset(gains)`, `normalizeEqPreamp(value)` |
 | `js/config/search-providers.js` | Реестр 6 каталогов для поиска станций, страны/языки, резервный каталог | `MR.searchProviders` (`providers`, `countries`, `languages`, `fallbackStations`) |
@@ -397,7 +403,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт; ревизии снимка `rev` и разрешение конфликтов двух вкладок (T2): `storage`-событие обновляет knownRev, debounce-`save()` сверяет rev диска, merge настроек тихий, расхождение данных — выбор пользователя (одна запись, без циклов) | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
-| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание; PCM-tap для «машины времени» (T3): при доступном `ctx.audioWorklet` модуль `mr-pcm-tap` грузится Blob-URL (`addModule` с тайм-аутом 3 с, `URL.revokeObjectURL` в `teardownGraph`/отказе), данные идут через `port.onmessage` узла (`Float32Array`-копия, transfer `[data.buffer]`); отказ `addModule` (SecurityError на `file://`), тайм-аут или отсутствие `audioWorklet` — возврат к прежнему пути: `ScriptProcessorNode` (4096×1×1, `onaudioprocess`) дословно; арбитраж слышимых источников (A1): `beginAudibleSession(owner)`/`endAudibleSession(owner)` — один слышимый источник (эфир/превью/запись), последний выбор выигрывает, `playStation`/`stop` вытесняют владельца (`supersedeAudibleOwner`), эфир не возобновляется сам после `endAudibleSession` | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `beginAudibleSession`, `endAudibleSession`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor`, `createPCMTap(onSamples) → {disconnect} \| null` |
+| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание; PCM-tap для «машины времени» (T3): при доступном `ctx.audioWorklet` модуль `mr-pcm-tap` грузится Blob-URL (`addModule` с тайм-аутом 3 с, `URL.revokeObjectURL` в `teardownGraph`/отказе), данные идут через `port.onmessage` узла (`Float32Array`-копия, transfer `[data.buffer]`); отказ `addModule` (SecurityError на `file://`), тайм-аут или отсутствие `audioWorklet` — возврат к прежнему пути: `ScriptProcessorNode` (4096×1×1, `onaudioprocess`) дословно; арбитраж слышимых источников (A1): `beginAudibleSession(owner)`/`endAudibleSession(owner)` — один слышимый источник (эфир/превью/запись), последний выбор выигрывает, `playStation`/`stop` вытесняют владельца (`supersedeAudibleOwner`), эфир не возобновляется сам после `endAudibleSession`; гейт живости (B6): `waiting`/`stalled`/`error` при звучавшем эфире откладываются на `livenessGraceMs` (3 с) и сверяются с продвижением `audioEl.currentTime` — движущаяся позиция подавляет ложный сигнал, стоячая даёт штатную обработку (см. §8) | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `beginAudibleSession`, `endAudibleSession`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor`, `createPCMTap(onSamples) → {disconnect} \| null` |
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи; F1: при известном треке текущей станции (`MR.nowPlaying.get()`) ОС получает `title` = трек и `artist` = исполнитель, иначе имя станции; событие `nowplaying` тоже обновляет метаданные | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс; автопроверка — единый планировщик H1 с двумя очередями задач (первичная всех непроверенных + повторная видимых по `recheckIntervalMs`), одна фоновая проба за раз с паузой, чередование, паузы при hidden/офлайне/connecting/buffering, A5-сверка подписи перед записью; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning`, `setObservableStations(ids)`, `noteStationVisible(id)`, `noteStationHidden(id)`, `schedulerStats()` |
@@ -415,14 +421,15 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи» | `init`, `apply`, `set(view)` |
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
-| `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки (fixed-полоса внизу экрана, B1; класс `body.is-checking` на время прогона и отступ футера — B4), версия приложения в подвале `#footer-version` (B4), `document.title` | `init` |
+| `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки (fixed-полоса внизу экрана, B1), `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space`; строка «Исполнитель — Трек» (`#station-track`, F1) по событию `nowplaying` — только для той же станции, пустая скрывается | `init`, `render` |
-| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры `.station-row__hotkey` — фиксированный слот у всех строк, `.is-assigned` у назначенных (B5), `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
+| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры у назначенных, `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп; T1: сохранение фокуса при перерисовке — по `data-group-id`+command, соседняя карточка при исчезновении | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
 | `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
-| `js/ui/command-palette.js` | Командная палитра `Ctrl/⌘+K`: статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15) | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
+| `js/ui/pip.js` | Мини-плеер поверх других окон (Document Picture-in-Picture API, U4): пульт того же `MR.audio` (▶/пауза, ⏭, громкость, mute) в отдельном PiP-окне 320×160; кнопки зовут те же публичные методы (`MR.audio.toggle/next`, `store.setVolume/toggleMute`), второй поток не создаётся; двустороннее обновление по событиям стора (`playback`/`volume`/`stations`); тема фиксируется при открытии (тёмная/светлая), стили — инлайн-строкой `<style>` внутри PiP-документа (окно чужое, внешние css не подключаются); закрытие (pagehide/unload) чистит слушатели, повторное открытие пересоздаёт окно без дублей (счётчик сессии отбрасывает устаревший resolve `requestWindow`); без API пункт меню/палитры скрыт, `toggle()` — no-op с info-тостом | `init`, `dispose`, `isOpen`, `toggle`, `open`, `close`, getter `supported` |
+| `js/ui/command-palette.js` | Командная палитра `Ctrl/⌘+K`: статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported` | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
 | `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ctrl/⌘+K` для палитры; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций; радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit` (запуск назначенной станции, назначение при открытом меню, perfMode-гейт) | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия; при заполненной станции (maxSources) — режим замены: выбор заменяемой строки (радиокнопки `#repair-old`, сломанный по health предвыбран) и одного найденного потока, замена — через `MR.stationForm.replaceSource` (черновик) | `init`, `open`, `isOpen` |
@@ -442,16 +449,16 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима); адаптивное качество: DPR-лимит и число искр от профиля (`qualityProfile`) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
-| `js/main.js` | Инициализация, uptime, cleanup | — |
+| `js/main.js` | Инициализация (в т.ч. `MR.pip.init()` после performance, до command-palette — палитра при построении пунктов читает `MR.pip.supported`), uptime, cleanup (`MR.pip.dispose()` закрывает PiP-окно) | — |
 | `css/base.css` | Сброс, токены, типографика, утилиты | `:root` переменные, `.sr-only`, `.skip-link` |
-| `css/layout.css` | Шапка, меню, прогресс (fixed-полоса внизу, B1; отступ футера при полосе `body.is-checking` и `.footer-version` — B4), сетка, футер, адаптив | `.app-header`, `.main-nav`, `.health-progress`, `.app-container`, `.app-footer` |
+| `css/layout.css` | Шапка, меню, прогресс (fixed-полоса внизу, B1), сетка, футер, адаптив | `.app-header`, `.main-nav`, `.health-progress`, `.app-container` |
 | `css/components.css` | Кнопки, бейджи, формы, модалки, тосты, группы, настройки | `.btn`, `.badge`, `.modal`, `.toast`, `.group-card` |
 | `css/palette.css` | Командная палитра: размер панели, поле поиска, список результатов, активная строка, пустой результат; светлая пара для иконок | `.modal__panel--palette`, `.palette__input`, `.palette__list`, `.palette__empty`, `.palette-item`, `.palette-item__*` |
-| `css/player.css` | Плеер, вкладки, станции, EQ, мини-визуализатор, подсказка громкости; бейдж радиокнопки 1–9 — фиксированный слот `.station-row__hotkey` 20×20 (B5) | `.player-card`, `.station-row`, `.eq-band`, `.volume-wheel-hint`, `.station-row__hotkey` |
+| `css/player.css` | Плеер, вкладки, станции, EQ, мини-визуализатор, подсказка громкости | `.player-card`, `.station-row`, `.eq-band`, `.volume-wheel-hint` |
 | `css/visualizer.css` | Фоновая визуализация и режим визуализации | `.bg-visualizer`, `body.is-viz-mode` |
 | `css/wallpaper.css` | Слой фонового изображения, скрим, совместимость с canvas, галерея фонов в настройках | `.bg-wallpaper`, `html.has-wallpaper`, `.bg-gallery`, `.bg-tile` |
 | `css/panels.css` | Три уровня прозрачности панелей и общая кромка (карточки, модалки, меню, тосты); меню и модалки берут уровень на шаг плотнее режима | `html[data-panels]`, `--lvl-<уровень>-*` → `--panel-*`/`--sheet-*`/`--menu-*`, `--edge`, `--rim` |
-| `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle` |
+| `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели (в т.ч. `view-pip-toggle` — U4; сами стили PiP-окна инлайном в `js/ui/pip.js`) | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle`, `.view-pip-toggle` |
 | `css/repair.css` | Окно «Корректировка станции»: чек-лист найденных потоков и секция замены при заполненной станции | `.repair-list`, `.repair-item`, `.repair-status`, `.repair-replace`, `.repair-old`, `.repair-old__item` |
 | `css/reorder.css` | Призрак перетаскивания (карточка/папка), щель и подсветка группы-цели | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering`, `.group-card.is-reorder-target` |
 | `css/performance.css` | Производительный режим: скрытие тяжёлого UI, бейдж, пункт меню, заголовок «Избранные» вместо вкладок | `body.is-perf-mode`, `.perf-badge`, `.perf-favorites-label` |
@@ -797,6 +804,7 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 | `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` |
 | `ui:panel-opacity` | `ui/panels.js` |
 | `ui:perf-mode` | `ui/performance.js` |
+| `ui:pip` | `ui/pip.js` (плавающий мини-плеер поверх других окон, Document PiP; также пункт «Плавающий мини-плеер» в меню «Вид»; без API скрыт, `toggle()` — no-op с info-тостом) |
 | `ui:command-palette` | `ui/command-palette.js` (палитра команд и станций; также `Ctrl/⌘+K` и «Данные → Командная палитра») |
 | `shortcuts:open` | `ui/shortcuts.js` (окно «Горячие клавиши»; также `?`/`F1`) |
 
@@ -850,14 +858,18 @@ document.querySelector("#stations-list").appendChild(row);
           network-badge-text, stream-status
 Прогресс: health-progress (в конце body, fixed внизу экрана), health-progress-fill,
           health-progress-label
-Плеер:    station-name, station-genre, station-track, station-bitrate-chip,
-          station-source-chip, player-favorite-btn, player-favorite-icon,
-          player-favorite-label, record-chip, player-art-emoji, play-pause-btn,
-          play-pause-icon, stop-btn, prev-btn, next-btn, record-btn, volume,
-          volume-value, mute-btn, mute-icon, mini-canvas, mini-hint, timemachine,
-          timemachine-live, timemachine-lag, timemachine-export, timemachine-clip,
-          timemachine-clip-layer, timemachine-clip-range, timemachine-clip-start,
-          timemachine-clip-end, timemachine-clip-label
+PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер» в меню «Вид»; в PiP-окне —
+          свои id: pip-station, pip-genre, pip-emoji, pip-status, pip-play,
+          pip-play-icon, pip-next, pip-mute, pip-mute-icon, pip-volume,
+          pip-volume-value — живут в чужом документе, не ищутся из main-окна)
+Плеер:    station-name, station-genre, station-bitrate-chip, station-source-chip,
+          player-favorite-btn, player-favorite-icon, player-favorite-label,
+          record-chip, player-art-emoji, play-pause-btn, play-pause-icon, stop-btn,
+          prev-btn, next-btn, record-btn, volume, volume-value, mute-btn, mute-icon,
+          mini-canvas, mini-hint, timemachine, timemachine-live, timemachine-lag,
+          timemachine-export, timemachine-clip, timemachine-clip-layer,
+          timemachine-clip-range, timemachine-clip-start, timemachine-clip-end,
+          timemachine-clip-label
 Вкладки:  tab-stations, tab-favorites, tab-equalizer, tab-recordings,
           panel-stations, panel-favorites, panel-equalizer, panel-recordings,
           stations-search, voice-search-btn, voice-live, filter-working,
@@ -882,16 +894,13 @@ document.querySelector("#stations-list").appendChild(row);
 Поиск:    modal-search, search-modal-title, search-query, search-country,
           search-genre, search-language, search-count, search-status,
           search-recheck, search-clear, search-error, search-results, search-empty
-Статистика: modal-stats, stats-modal-title, stats-heatmap, stats-heatmap-title,
-          stats-heat-canvas-wrap, stats-heat-canvas (tabindex="0", role="grid"),
-          stats-heatmap-empty, stats-heatmap-legend,
-          stats-heatmap-detail (aria-live="polite"), stats-total, stats-export-json,
+Статистика: modal-stats, stats-modal-title, stats-total, stats-export-json,
           stats-export-csv, stats-stations, stats-genres, stats-empty,
+          stats-heatmap, stats-heatmap-title, stats-heat-canvas-wrap,
+          stats-heat-canvas (tabindex="0", role="grid"), stats-heatmap-empty,
+          stats-heatmap-legend, stats-heatmap-detail (aria-live="polite"),
           stats-summary, stats-period-7/30/all, stats-summary-metrics/compare/
           coverage/genres/genres-empty/stations/stations-empty
-          (B7: тепловая карта — ПЕРВАЯ секция тела модалки: до итога,
-          станций, жанров и сводки; рендер ищет узлы по id и от порядка
-          DOM не зависит, canvas меряет контейнер уже открытой модалки)
 Настройки: modal-settings, setting-bg, setting-mode, setting-panel-opacity,
           setting-perf-mode, setting-compat,
           setting-buffer, setting-buffer-minutes, setting-auto-health, import-file,
@@ -905,8 +914,7 @@ document.querySelector("#stations-list").appendChild(row);
           import-cancel, import-drop, info-connection, info-connection-state,
           info-source, info-bitrate, info-sources,
           info-playback, info-health, recheck-btn, recheck-label,
-          bg-visualizer, bg-canvas, bg-wallpaper, uptime, footer-version,
-          toast-region,
+          bg-visualizer, bg-canvas, bg-wallpaper, uptime, toast-region,
           modal-palette, palette-title, palette-input, palette-list,
           palette-empty, palette-close,
           modal-shortcuts, shortcuts-title, shortcuts-close
@@ -923,18 +931,9 @@ document.querySelector("#stations-list").appendChild(row);
 1) строка-переключатель «Фоновая визуализация» (`ui:toggle-bg`) — первая,
    без заголовка «Фон»; 2) плитка 3×2 «Режим визуализации» (`ui:mode`);
 3) ряд «Полоса потока» (`ui:mini-mode`); 4) ряд «Панели» (`ui:panel-opacity`);
-5) после разделителя — «Производительный режим» (`ui:perf-mode`).
-
-**Sticky-footer (B8):** `body` — flex-колонка `min-height: 100vh` + `100dvh`
-(dvh ниже vh — фолбэк старых браузеров), `.app-container` — `flex: 1 0 auto`
-(контент растёт на свободную высоту и подталкивает подвал), `.app-footer` —
-`flex: none`, последний flex-ребёнок body в потоке (не fixed). При коротком
-контенте (пустые состояния, «Эквалайзер» без пресетов) подвал прижат к низу
-окна; при длинном — стоит после контента при прокрутке. Не делать подвал
-`fixed` — иначе его прячет длинный контент. Временно добавляемые в body
-элементы (призрак reorder, textarea копирования, ссылки скачивания) не
-растягиваются: они fixed/скрыты. Safe-area-отступы подвала (`env()` с
-px-фолбэком) не трогать. Контракт проверяет `tests/ui-fixes.test.js` (B8).
+5) после разделителя — «Производительный режим» (`ui:perf-mode`);
+6) после второго разделителя — «Плавающий мини-плеер» (`ui:pip`, Document PiP,
+   скрыт без API).
 
 **Состояния бейджей:** `[data-state]` на `.badge`: `pending|online|restricted|offline`
 (сеть), `idle|connecting|buffering|playing|paused|error|blocked` (плеер).
@@ -944,13 +943,11 @@ px-фолбэком) не трогать. Контракт проверяет `t
 | Блок | Классы |
 |---|---|
 | Каркас | `.app-header`, `.header-inner`, `.brand`, `.main-nav`, `.nav-group`, `.nav-btn`, `.nav-menu`, `.nav-item`, `.header-meta`, `.nav-toggle` |
-| Прогресс | `.health-progress` (fixed внизу экрана, см. §1 B1), `.is-active`, `.health-progress__track`, `__fill`, `__label`, `body.is-checking` (B4: нижний отступ `.app-footer`, пока полоса активна) |
 | Прогресс | `.health-progress` (fixed внизу экрана, см. §1 B1), `.is-active`, `.health-progress__track`, `__fill`, `__label` |
-| Sticky-footer | `body` (flex-колонка, `min-height: 100vh/100dvh`, см. §7 B8), `.app-container` (`flex: 1 0 auto`), `.app-footer` (последний flex-ребёнок, `flex: none`, в потоке) |
 | Карточки | `.card`, `.content-grid`, `.content-main`, `.content-side`, `.section-head`, `.section-title` |
 | Кнопки | `.btn`, `.btn-primary`, `.btn-outline`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.icon-btn`, `.icon-btn--sm` |
 | Тайм-машина | `.timemachine` (ползунок, `--clipping` — режим фрагмента), `.timemachine-live`, `.timemachine-lag`, `.timemachine-export`, `.timemachine-clip[aria-pressed]`, `.timemachine-clip-layer` (слой выбора поверх шкалы), `.timemachine-clip-range` (подсветка диапазона), `.timemachine-clip-handle--start/--end` (ручки), `.timemachine-clip-label` (подпись «Фрагмент: −1:20 … −0:45 (35 с)») |
-| Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `.station-row__hotkey` (бейдж радиокнопки 1–9, F15: фиксированный слот 20×20 рисуется у всех строк, `.is-assigned` — у назначенных; B5), `.hotkey-btn` (кнопка ⌗ — `station:assign-hotkey`), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
+| Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `.station-row__hotkey` (бейдж цифры, виден только у назначенных; F15), `.hotkey-btn` (кнопка ⌗ — `station:assign-hotkey`), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
 | EQ | `.eq-controls`, `.eq-band`, `.eq-band__slider`, `.eq-meter__fill`, `.eq-preamp-row` (P0: `__label/__slider/__value`, горизонтальная строка над полосами, не в `.eq-controls`), `.eq-preset[aria-pressed]`, `.eq-head__actions`, `.eq-save-row`, `.eq-preset-wrap`, `.eq-preset--custom`, `.eq-preset__remove` |
 | Группы | `.group-card`, `.is-filtered`, `.is-expanded`, `.group-card__head/__toggle/__chev/__stations/__actions`, `.group-station`, `.groups-search`, `.groups-list.is-scrollable` |
 | Модалки | `.modal`, `.modal__backdrop/__panel/__header/__body/__footer` |
@@ -960,13 +957,12 @@ px-фолбэком) не трогать. Контракт проверяет `t
 | Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty`, `.stats-heatmap`, `.stats-heat__*` (head, hint, wrap, canvas, empty, legend, legend-item, legend-swatch, legend-text, detail, detail-title, detail-row, detail-label, detail-value), `.stats-heat__legend-swatch--l0..l4` (уровни через `var(--accent-3)` и прозрачность), `.stats-heat__legend-swatch--off` (до учёта/будущее), `.stats-summary__*` (head, switch, period, metrics, metric, compare, coverage, genres, genres-empty, stations, station, station-btn, station-name, station-value) |
 | Записи | `.recordings-*` (карточка, плеер, range, действия), `.recordings-toolbar` (панель поиска F12: `.rec-search`, `.rec-sort`, `#rec-found`), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …») |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`, `.share-qr-canvas` — QR на белом фоне, `hidden` вне показа) |
-| Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-version` (`#footer-version` — `v…` из `MR.config.version`, B4), `.footer-link` |
-| Подвал | `.app-footer` (sticky-footer B8: `flex: none`, в потоке, safe-area `env()`), `.footer-inner`, `.footer-meta`, `.footer-link` |
+| Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
 | Импорт | `.import-drop`, `.is-dragover` |
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]` |
 | Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default`, `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
-| Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]` |
+| Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API) |
 | Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--lvl-<уровень>-*` → `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-filter`, `--sheet-*`, `--menu-*`, `--edge`/`--rim` |
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]`, `.repair-replace`, `.repair-old`, `.repair-old__item[.is-selected]`, `.repair-old__input/__body/__url/__bitrate` |
@@ -1060,6 +1056,28 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
   `tryNext()`, `playStation()`, `pause()`, `stop()`, `onEnded()`, `dispose()`
   и удаление станции снимают таймер; не запускай его для `connecting` — там
   уже работает `connectTimer`.
+- **Гейт живости (B6) — проверка «currentTime-гейт перед остановкой».**
+  Сигналы `waiting`/`stalled`/`error` при звучавшем эфире (`playing`/
+  `buffering`) обрабатываются НЕ немедленно: `gateLiveness()` взводит
+  `livenessTimer` на `config.audio.livenessGraceMs` (3 с) и снимает базу
+  `audioEl.currentTime`. Когда окно истекло, позиция сверяется с базой:
+  продвинулась ≥ `livenessMinAdvanceSec` (0.1 с) — данные идут, звук жив,
+  сигнал подавлен (статус остаётся `playing`, сторож не взводится,
+  `tryNext` не вызывается); не продвинулась — штатная обработка (`buffering` +
+  сторож / `tryNext`), как до B6. Прослушиватель `timeupdate`
+  (`onTimeUpdate`) помнит последнюю позицию (`lastKnownTime`) и, если
+  позиция пошла при статусе `buffering`, возвращает `playing` без события
+  `playing` от браузера (снимает `stallTimer`/`livenessTimer`). Колбэк
+  `stallTimer` повторно проверяет позицию с момента взвода — транзиентные
+  `waiting`→`playing` на живом буфере не выбивают резерв. Позиция гейта
+  сбрасывается в `clearLivenessTimer()` (`playStation`/`tryNext`/`pause`/
+  `stop`/`onEnded`/`cancelPendingStart`/`onPlaying`/`dispose`/
+  `destroyElement`/idle-сброс) и защищена сверкой `currentToken`/`stationId`
+  от позднего решения после смены источника. Гейт НЕ применяется к
+  connect-фазе (`connecting`/`blocked`/`paused`): там звука ещё не было,
+  работает `connectTimer`; `error` при живом статусе гейтится так же —
+  браузер мог бросить error по сетевому сбою сегмента, а звук продолжает
+  идти из буфера.
 - Если все адреса не загрузились и Web Audio включён — включается
   `ui.compatMode`: прямой звук без анализа, EQ/спектр отключаются.
   Повтор с первого URL; если и там ошибка — `playback.status='error'`.
@@ -1163,6 +1181,14 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
 Сторож зависания не должен переключать источник, пока статус `playing` или
 звук вернулся; его таймер снимается при паузе/стопе/смене станции/ошибке,
 иначе фоновый таймер дёрнет резерв после ручной остановки.
+**Правило B6:** любое «умное» переключение источника, остановка или переход
+в `error` при статусе `playing`/`buffering` требует доказательства, что
+звука реально нет — позиция элемента не продвигалась 3 с (движущийся
+`currentTime` = данные идут = звук есть). Событие `playing` от браузера —
+не единственный признак: `timeupdate` с продвижением позиции тоже
+возвращает `playing` из `buffering`. Не добавляй опросы чаще гейта и не
+убирай сверку `currentToken`/`stationId` в отложенном решении — поздний
+колбэк не должен трогать новый запуск (см. «Гейт живости (B6)» выше).
 Автоповтор по `online` (`onOnlineRetry`) работает только со статусом `error`
 и той же станцией; не запускай его из `init()` и не снимай проверку
 `navigator.onLine`/`status`, иначе радио само включится после ручного стопа.
@@ -1376,13 +1402,7 @@ VPN точно определить нельзя — не обещать это�
 `position: fixed` внизу экрана (B1): появление не сдвигает интерфейс, при
 прокрутке всегда видна, `pointer-events: none` (клики проходят к подвалу),
 `z-index` выше контента и ниже модалок; элемент живёт в конце `body`
-(не в шапке), роль `status` + `aria-live="polite"`. Пока полоса активна,
-`renderProgress` ставит `body.is-checking` (B4), и подвал получает нижний
-отступ с запасом на полосу (`body.is-checking .app-footer` в
-`css/layout.css`, `calc(база + safe-area + 46px)`, на ≤720px — 44px);
-скрытие полосы класс снимает. `init()` там же подписывает версию
-приложения в футере: `#footer-version` = `"v" + MR.config.version`
-(один раз при boot).
+(не в шапке), роль `status` + `aria-live="polite"`.
 
 ### 10.1 Производительный режим (`ui.perfMode`)
 
@@ -1438,7 +1458,7 @@ VPN точно определить нельзя — не обещать это�
 | Командная палитра | `ui/command-palette.js`, `ui/shortcuts.js`, `index.html` (`#modal-palette`, меню «Данные»), `css/palette.css` | те же + `main.js`, `ui/modal.js` | `tests/palette.test.js`, `tests/hotkeys-palette.test.js`, `tests/palette-smoke.js` (`ok: true`), `tests/shortcuts.test.js`, `Ctrl/⌘+K`, фильтр, стрелки/Enter/Esc, клик, perfMode, 390/1440 |
 | Радиокнопки станций 1–9 (F15) | `state.js` (`stationHotkeys`, `setStationHotkey`, `getStationHotkeys`), `ui/shortcuts.js` (`runHotkeyDigit`), `ui/command-palette.js`, `ui/stations.js` (кнопка ⌗, бейдж) | те же | `tests/hotkeys-store.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/hotkeys-palette.test.js`, назначение/замена/удаление, reload, perfMode |
 | Новая кнопка/действие | `ui/commands.js` + модуль-владелец | `index.html`, `init()` модуля | `commands.has(name)`, клик |
-| Список станций, поиск, фильтры, избранное | `ui/stations.js`, `store.getVisibleStations` | `ui/stations.js` | список/empty state/фильтр; слот бейджа радиокнопки не прыгает (B5, `tests/ui-fixes.test.js`) |
+| Список станций, поиск, фильтры, избранное | `ui/stations.js`, `store.getVisibleStations` | `ui/stations.js` | список/empty state/фильтр |
 | Недавние станции | `state.js` (`recent`, `markStationPlayed`, `clearRecent`, `getRecentStations`, `getVisibleStations`), `ui/stations.js`, `config/app.js` (`limits.recent`), `index.html` (чипы) | те же | `tests/recent.test.js`, `tests/recent-smoke.js` (`ok: true`), reload, perfMode, 390px |
 | Валидация или добавление станции | `core/state.js` (`validateStationInput`, `addStation`), `ui/station-form.js` | оба + `index.html` (modal) | `tests/store.test.js` |
 | Конфликты двух вкладок (T2) | `core/state.js` (rev, `checkForeignWrite`, `resolveTabConflict`, `applyDiskData`, storage-событие), `core/storage.js` (`peek`), `ui/settings.js` (тосты «Перечитать»/«Скачать мою копию JSON») | те же | `tests/tab-conflict.test.js` (9 проверок: ревизии, merge настроек, конфликт данных, reload/keep/export — одна запись, подавление спама), `tests/storage.test.js`, `tests/backup.test.js`, `tests/store.test.js`; ручной чек: две вкладки браузера, A добавляет станцию, B меняет громкость → после перезагрузки B станция A жива |
@@ -1450,7 +1470,7 @@ VPN точно определить нельзя — не обещать это�
 | Случайная станция | `services/audio.js` (`random`, `playbackOrder`), `ui/player.js` (`playback:random`), `index.html` (меню «Радио») | те же | `tests/audio.test.js`, выбор из видимого списка, текущая не повторяется, perfMode — только избранное |
 | Фолбэки, CORS, compat | `services/audio.js`, `state.js::getPlaybackSources` | `audio.js` (+ `ui/settings.js`, если настройка) | аудио-тест/локальный WAV |
 | Возврат сети после ошибки потока | `services/audio.js` (`onOnlineRetry`, `clearOnlineRetry`, `init`/`dispose`), `tests/audio.test.js` | `audio.js` | `tests/audio.test.js`, `online` при error, офлайн, стоп/пауза, dispose |
-| Зависший поток (watchdog) | `services/audio.js` (`startStallTimer`, `clearStallTimer`, `onWaiting`, `onPlaying`), `config/app.js` (`audio.stallTimeoutMs`) | те же | `tests/audio.test.js`, `waiting` → резерв, возврат `playing` отменяет |
+| Зависший поток (watchdog) | `services/audio.js` (`startStallTimer`, `clearStallTimer`, `onWaiting`, `onPlaying`), `config/app.js` (`audio.stallTimeoutMs`) | те же | `tests/audio.test.js`, `tests/audio-watchdog.test.js`, `waiting` → резерв, возврат `playing` отменяет; B6: спуриозные сигналы при живой позиции подавляются |
 | Эквалайзер, пресеты, полосы, предусиление | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq` (preamp-узел), `state.js` (`saveEqPreset`, `removeEqPreset`, `applyEqPreset`, `setEqPreamp`) | те же + `index.html` (`#eq-save-row`, `#eq-preamp`), `player.css` | 10 полос, пресет, предусиление (P0: `tests/eq-preamp.test.js`), свои пресеты (`eq-presets.test.js`, `browser-smoke` `eqCustom`), метры |
 | Визуализатор, режимы, canvas | `visualizer/*`, `analyser.js` | те же + `visualizer.css` | скриншот, `level>0`, нет ошибок, 6 режимов |
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layout.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
@@ -1465,7 +1485,7 @@ VPN точно определить нельзя — не обещать это�
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
 | Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap` — AudioWorklet с fallback, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`), worklet-захват PCM и fallback (`tests/t3-worklet.test.js`) |
 | Режимы визуализации потока (мини) | `visualizer/mini.js`, `config/app.js`, `state.js` (`miniMode`), `index.html` (меню «Вид») | те же | переключение, отрисовка в каждом режиме, reload |
-| Прогресс/статусы проверки | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса; `tests/ui-fixes.test.js` (B1, B4) |
+| Прогресс/статусы проверки | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса; `tests/ui-fixes.test.js` (B1) |
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
 | Медиа-клавиши и метаданные ОС | `services/media-session.js`, `main.js`, `index.html` (порядок script) | те же | `tests/media-session.test.js`, кнопки play/pause/next/prev, `navigator.mediaSession.metadata` |
 | Текущий трек «в эфире» (F1) | `services/now-playing.js`, `ui/player.js` (`#station-track`), `services/media-session.js`, `main.js`, `index.html` (script + строка трека), `css/player.css` (`.station-track`) | те же | `tests/now-playing.test.js`, `tests/media-session.test.js`: смена станции сбрасывает, поздний ответ игнорируется, отмотка не обновляет, пауза останавливает опрос, dispose чистит таймеры; вручную — SomaFM-станция играет, трек появляется, при отмотке исчезает |
@@ -1476,12 +1496,12 @@ VPN точно определить нельзя — не обещать это�
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
 | Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` | те же | плитка 3×2, сегменты, клавиатура, 390px drawer |
 | Производительный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное (порядок перетаскивается), вкладки заменены заголовком «Избранные», reload |
+| Плавающий мини-плеер (PiP, U4) | `ui/pip.js`, `index.html` (меню «Вид», порядок script), `ui/command-palette.js` (пункт `ui:pip`), `main.js` | те же | `tests/pip.test.js` (12): скрытие пункта/тост без API, открытие и пульт, кнопки зовут toggle/next/setVolume/toggleMute, события стора обновляют PiP, закрытие чистит слушатели, повторное открытие без дублей, dispose, warning при NotAllowedError, тема light/dark, команда из шины |
 | «Только рабочие» | `state.js` (`isStationWorking`, `getVisibleStations`), `ui/stations.js` | те же | живая станция видна, мёртвая/непроверенная скрыта, обновление во время проверки |
 | Перетаскивание порядка | `js/ui/reorder.js`, `css/reorder.css`, `state.js` (`moveFavorite`/`moveGroupStation`/`moveGroup`/`assignStationToGroup`), `ui/stations.js`, `ui/groups.js` | те же | `tests/drag-visual.js` (`ok: true`): якорь, компактность, лаг/возврат, группы; touch; reload; `tests/perf-drag.test.js` — drag избранного в perf-режиме |
 | Станция → группа (drop) | `ui/reorder.js` (`allowGroupDrop`/`onGroupDrop`, `groupTargets`), `ui/stations.js`, `state.js` (`assignStationToGroup`) | `ui/stations.js` (+ `ui/reorder.js` только если меняется хит-тест) | `tests/drag-visual.js` (пункты про подсветку и перенос), `tests/store.test.js` |
 | Громкость колесом | `ui/player.js`, `css/player.css` | те же | колесо над `.volume-control`, шаг 5%, preventDefault, подсказка, mute |
-| Подвал / ссылки проекта | `index.html` (footer), `css/layout.css`, `ui/header.js` (`#footer-version`, `body.is-checking`) | те же | ссылка, `rel`, версия `v…` в футере, отступ при полосе проверки, 390/1440, светлая тема |
-| Подвал / ссылки проекта | `index.html` (footer), `css/layout.css` | те же | ссылка, `rel`, 390/1440, светлая тема, sticky-footer B8 (`tests/ui-fixes.test.js`), прижатие при коротком контенте |
+| Подвал / ссылки проекта | `index.html` (footer), `css/layout.css` | те же | ссылка, `rel`, 390/1440, светлая тема |
 | Тема, цвета, отступы | `css/base.css` + конкретный css | css | визуальный просмотр |
 | Адаптив | `css/layout.css`, `css/player.css`, `css/components.css` | css | 390/768/1440 |
 | Тесты логики | `tests/store.test.js` + `tests/{autocheck,search,share,recordings}.test.js` | тест + код | 48/48, 20/20, 23/23, 41/41, 10/10 (store, autocheck, search, share, recordings) |
@@ -1534,9 +1554,12 @@ VPN точно определить нельзя — не обещать это�
 
 ### F. Разобрать проблему со звуком
 1. `state.playback.status/error` → какой этап: connecting, error, blocked.
-2. `audio.js`: `onError`, `tryNext`, `applyCompatMode`, `ensureGraph`.
+2. `audio.js`: `onError`, `tryNext`, `applyCompatMode`, `ensureGraph`, а для
+   внезапных остановок — гейт живости (`gateLiveness`/`onTimeUpdate`).
 3. Проверить, не сработал ли ранее compat (`state.ui.compatMode`).
-4. Локальный тест: WAV data URL через `MR.audio.playStation` (см. `tests/browser-smoke.js`).
+4. Локальный тест: WAV data URL через `MR.audio.playStation` (см. `tests/browser-smoke.js`);
+   для «глушит живой поток» — `tests/audio-watchdog.test.js` (заглушка с
+   управляемым `currentTime`: спуриозный waiting/error при движущейся позиции).
 5. Не добавлять второй `AudioContext`/rAF.
 
 ### G. Добавить новый модуль
@@ -1624,6 +1647,16 @@ VPN точно определить нельзя — не обещать это�
   в тестах после действия нужно подождать кадр.
 - `audio.js` вызывает `crossOrigin` только при создании графа; не ставь его
   в `createElement` — это ломает compat-режим.
+- **B6: события `waiting`/`stalled`/`error` при играющем эфире — не факт.**
+  Браузер шлёт их при моргнувшей сети сегмента или полном буфере, при этом
+  звук продолжается (`currentTime` движется). Не переключай источник и не
+  ставь `error` без гейта живости (`gateLiveness`): сначала окно
+  `livenessGraceMs`, потом сверка позиции с базой. Обратная сторона:
+  настоящий зависший поток теперь переживает окно гейта — суммарная
+  задержка до резерва = `livenessGraceMs` + `stallTimeoutMs`; не убирай
+  эту сверку ради «быстрого отклика», иначе вернётся ложное глушение живых
+  станций. Паузу нельзя переводить в `buffering` через гейт: пользователь
+  сам остановил звук, возобновление — только `toggle()` (см. §8).
 - Не включай второй `requestAnimationFrame` для визуализации.
 - Не меняй `canvas.width` каждый кадр — только в `resize()`.
 - `.main-nav` в мобильном режиме — `absolute` внутри `header` (у шапки
@@ -1965,6 +1998,22 @@ VPN точно определить нельзя — не обещать это�
   (F15) получает заголовок `«N · Имя»` и ключевое слово-цифру для поиска;
   выполняется той же командой `station:play`. Пользовательские названия — только
   `textContent`/`dom.el`, без `innerHTML`.
+- **Плавающий мини-плеер** (`ui/pip.js`, U4): это пульт того же `MR.audio`,
+  не второй поток — кнопки PiP обязаны звать только публичные методы
+  (`MR.audio.toggle()`, `MR.audio.next()`, `store.setVolume()`,
+  `store.toggleMute()`), никакого второго `Audio`/`AudioContext`. Окно чужое:
+  DOM строится через `dom.el` в его документе (`win.document`), стили —
+  инлайн-строкой в `<style>`, внешние css и палитра главного окна туда не
+  попадают (новый css-файл в проект не заводить). Тема фиксируется при
+  открытии (`data-pip-theme` на `documentElement` PiP-окна), слежение за
+  `ui`-событиями не нужно. `requestWindow` требует user gesture — вызов
+  только из клика/команды; ошибка (`NotAllowedError` и т.п.) — warning-тост,
+  состояние не ломается. Закрытие чистится через `pagehide`/`unload`
+  (плюс promise `closed`, если браузер его отдаёт); повторное открытие
+  пересоздаёт окно — счётчик сессии отбрасывает устаревший resolve, чтобы
+  не повесить второй набор слушателей. `dispose()` главного окна закрывает
+  PiP. Без API (`'documentPictureInPicture' in window === false`) пункт
+  меню и палитры скрыт, `toggle()` — no-op с info-тостом.
 - **Клик по строке станции** (`station:play`): если `playback.stationId`
   совпадает, вызывается `MR.audio.toggle()` — для текущей станции в любом
   статусе (играет → пауза, пауза → продолжение, ошибка → повтор с первого
@@ -2099,6 +2148,11 @@ node tests/health-queue.test.js # 11 passed — H1: планировщик (од
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 8 passed
+node tests/pip.test.js           # 12 passed — U4: Document PiP (стаб requestWindow): скрытие
+                                  #   пункта/тост без API, пульт 320×160, кнопки зовут те же
+                                  #   методы, события стора обновляют PiP, закрытие чистит
+                                  #   подписки, повторное открытие без дублей, dispose,
+                                  #   NotAllowedError → warning, тема light/dark
 node tests/hotkeys-store.test.js     # 12 passed — F15: назначение/замена/снятие цифры,
                                      #   удаление станции, снимок, hydrate-валидация,
                                      #   событие ui, независимость от порядка списка
@@ -2130,7 +2184,7 @@ node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 14 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается; срезы удалённой станции (D8)
 node tests/stats-undo.test.js           # 4 passed — отмена удаления возвращает счётчик станции без удвоения, сброс стирает срез (D8)
 node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)
-node tests/stats-heatmap.test.js        # 16 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, Esc/стрелки, светлая пара + B7: порядок блоков (карта первая)
+node tests/stats-heatmap.test.js        # 16 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, Esc/стрелки, светлая пара
 node tests/stats-heatmap-canvas.test.js # 14 passed — S2 canvas: геометрия (клетка 7–14px, высота без скролла, DPR), модель → пиксели (уровни по секундам, off-рамки), hit-test (координаты → dateKey, зазоры), выбор/Esc/стрелки, resize, dispose
 node tests/stats-summary.test.js        # 14 passed — S3: сводка 7/30/всё (30+90 мин → 2 ч/2 дня/1 ч), база сравнения/без базы, охват, жанры только «всё время», клик по станции рейтинга
 node tests/timemachine.test.js          # 15/15 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
@@ -2148,6 +2202,7 @@ node tests/now-playing.test.js          # 13 passed — F1: трек тольк�
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
 node tests/audio.test.js                # 21 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут; A1 арбитраж, A4 порядок панели
+node tests/audio-watchdog.test.js       # 10 passed — B6: спуриозные waiting/stalled/error при живом currentTime не глушат эфир; настоящая тишина/ошибка, сторож и автоповтор работают
 node tests/playback-search-preview.test.js   # 5 passed — A3: превью переживает догрузку каталога и смену вида, другой URL гасит прежний звук, закрытие панели гасит
 node tests/playback-recorder-voice.test.js   # 8 passed — A10: смена станции завершает запись до звука B, резерв/пауза не делят; A11: поздние ответы голосового поиска не меняют звук
 node tests/sleep-timer.test.js          # 8 passed — плюс истечение таймера в connecting/error отменяет запуск без тоста
@@ -2172,25 +2227,11 @@ node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) 
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
 node tests/boot-t6.test.js              # 10 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
 node tests/ui-drawer-inert.test.js      # 6 passed — inert/focus-trap drawer, fallback, возврат фокуса на #nav-toggle
-node tests/ui-fixes.test.js             # 24 passed — B1–B5 (CSS-контракт): fixed-полоса прогресса
+node tests/ui-fixes.test.js             # 12 passed — B1–B3 (CSS-контракт): fixed-полоса прогресса
                                         #   (z-index, pointer-events, safe-area, отсутствие height-анимации,
                                         #   разметка вне шапки с role=status), стабильная ячейка счётчика
                                         #   станций (min-width/высота/выравнивание), фон активной кнопки
-                                        #   периода статистики (accent + accent-ink, hover), отступ подвала
-                                        #   при активной полосе + версия #footer-version (B4: класс
-                                        #   body.is-checking, слот в .footer-meta, подпись из
-                                        #   MR.config.version), фиксированный слот бейджа радиокнопки
-                                        #   1–9 (B5: слот у всех строк, is-assigned без геометрии,
-                                        #   светлая пара, grid-вид)
-node tests/ui-fixes.test.js             # 17 passed — B1–B3, B8 (CSS-контракт):
-                                        #   fixed-полоса прогресса
-                                        #   (z-index, pointer-events, safe-area, отсутствие height-анимации,
-                                        #   разметка вне шапки с role=status), стабильная ячейка счётчика
-                                        #   станций (min-width/высота/выравнивание), фон активной кнопки
-                                        #   периода статистики (accent + accent-ink, hover),
-                                        #   sticky-footer B8 (body flex-колонка vh+dvh, .app-container
-                                        #   flex: 1 0 auto, .app-footer в потоке flex: none, разметка
-                                        #   footer после main, viz-скрытие живо)
+                                        #   периода статистики (accent + accent-ink, hover)
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -2278,12 +2319,6 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
   подтверждение → тост «Вернуть» → восстановление id, группы, ★, `ok: true`);
 - «Вид»: меню-поповер, плитка 3×2, сегменты панели/полосы, `html[data-panels]`,
   computed `backdrop-filter` для `solid/soft/glass`, светлая тема;
-- sticky-footer (B8): `tests/b8-footer-sticky-check.js` (CDP, при правках
-  каркаса/подвала): прижатие при коротком контенте («Эквалайзер»,
-  пустые «Избранные»), футер после контента при прокрутке («Станции»),
-  390×844 и высокий мобильный вьюпорт, viz-скрытие, светлая тема,
-  чистая консоль, скриншоты `footer-eq.png`, `footer-scroll.png`,
-  `footer-mobile.png`;
 - перетаскивание: `tests/drag-visual.js` (якорь, компактность, лаг/возврат,
   drop в группу, скриншоты); отдельно touch-удержание на 390px и порядок
   избранного/группы/групп после reload;
@@ -2308,7 +2343,12 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 - командная палитра открывается по `Ctrl/⌘+K` и из «Данные → Командная палитра»,
   фильтрует команды/станции, `Enter` запускает, `Esc` закрывает, в поле ввода и
   при открытом окне сочетание не перехватывается; на 390px и в светлой теме
-  список читаем, без горизонтального скролла.
+  список читаем, без горизонтального скролла;
+- плавающий мини-плеер (если браузер поддерживает Document PiP): «Вид →
+  Плавающий мини-плеер» открывает пульт поверх окон, ▶/⏭/громкость меняют
+  тот же эфир (проверить синхронность с главным окном), закрытие PiP не
+  глушит звук, повторное открытие работает; в браузере без API пункта в
+  меню и палитре нет.
 
 ---
 
@@ -2397,27 +2437,8 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   плеера и повторного `boot`. Оформить также меню, поиск, формы, диалоги, тосты
   и пустые состояния. Приёмка: сменить вид на ходу без обрыва звука, вернуть
   обратно, перезагрузить; проверить обе темы, узкий экран, Tab и масштаб 200%.
-- [ ] **U4. Мини-плеер поверх других окон.** `ui/player.js`, `ui/commands.js`:
-  из меню «Вид» или палитры по жесту пользователя открыть Document Picture-in-Picture
-  со станцией, ▶/паузой, следующей и громкостью. Это пульт того же `MR.audio`,
-  не второй поток. Проверить двустороннее обновление, закрытие и повторное открытие
-  без двойных команд. При отсутствии API не показывать нерабочий пункт; обычный
-  запуск `file://` не должен зависеть от поддержки плавающих окон.
 
 #### Статистика — когда, сколько и что я слушал
-
-- [x] **Поднять тепловую карту в верх статистики (B7).** Календарная шкала
-  (Canvas-карта `#stats-heat-canvas-wrap`, модуль `MR.statsHeat`) стоит
-  ПЕРВОЙ секцией панели «Статистика» — выше итога, станций и жанров
-  (`index.html` разметка модалки; рендер `js/ui/stats.js` не зависит от
-  порядка DOM, init ищет узлы по id, `open()` пересобирает карту после
-  открытия модалки — canvas меряет уже видимый контейнер, порядок блоков
-  на измерение не влияет; initialFocus у модалки не задан, фокус уходит
-  первому focusable-элементу, порядок его не ломает). Сводка за период
-  (S3) и остальные блоки следуют ниже. Проверка порядка — в
-  `tests/stats-heatmap.test.js` (файловая проверка: блок карты в
-  разметке раньше `#stats-total`/`#stats-stations`/`#stats-genres`/
-  `#stats-summary`).
 
 - [x] **Свой лёгкий Canvas с кнопками для календарной тепловой карты прослушивания**.
   Все клетки — скруглённые квадратики, вся тепловая карта помещается на панели
@@ -2436,41 +2457,26 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 Выполнены и описаны в §1/§7/§10: B1 — полоса прогресса fixed внизу;
 B2 — стабильная ячейка счётчика станций; B3 — фон активной кнопки периода
-статистики. Тесты контракта — `tests/ui-fixes.test.js` (12 проверок).
-B7 (порядок блоков статистики — карта первая) описан в §7/§17 и
-проверяется файловой проверкой в `tests/stats-heatmap.test.js`.
-статистики; B8 — sticky-footer (§7, подвал прижат к низу окна при коротком
-контенте). Тесты контракта — `tests/ui-fixes.test.js` (17 проверок).
+статистики; B6 — гейт живости перед остановками в `services/audio.js`
+(§8, `tests/audio-watchdog.test.js`). Тесты контракта —
+`tests/ui-fixes.test.js` (12 проверок); для B6 —
+`tests/audio-watchdog.test.js` (10 сценариев: спуриозные waiting/stalled/
+error при живой позиции, настоящая тишина/ошибка, возврат playing без
+события, пауза/таймер сна, connect-фаза).
 
-(x) **B4. Подвал скрыт полосой проверки + версия в подвале.** Fixed-полоса
-    прогресса (B1) перекрывала футер при прокрутке в самый низ. Решение:
-    `renderProgress` (`ui/header.js`) ставит `body.is-checking` на время
-    прогона и снимает при скрытии полосы; `body.is-checking .app-footer`
-    (`css/layout.css`) даёт футеру нижний отступ
-    `calc(база + safe-area + 46px)` (на ≤720px — 44px) — контент подвала
-    читаем над полосой, без полосы отступа нет. Версия приложения: слот
-    `#footer-version` (`.footer-meta`, `css/layout.css` `.footer-version`)
-    подписывается `"v" + MR.config.version` один раз в `init()` header.js.
-
-(x) **B5. Бейдж радиокнопки 1–9 сдвигает кнопки строки.** Появление/исчезание
-    бейджа `.station-row__hotkey` двигало элементы строки. Решение:
-    фиксированная ячейка 20×20px (`min-width`/`width`/`height`,
-    `flex: 0 0 auto`) в конце `.station-row__actions` рисуется у ВСЕХ строк
-    (`createRow` в `ui/stations.js` передаёт слот безусловно, пустой —
-    `aria-hidden="true"`), у назначенных цифра помечается классом
-    `.is-assigned` (вид: фон/рамка акцента, светлая пара есть), геометрия
-    слота не меняется. Работает в list- и grid-виде.
-- [ ] **B6. Умные остановки врут при живом звуке.** Станция звучит без
-  единого фьюза, но watchdog/переподключение внезапно глушит её («не можем
-  подключиться, повтор через 3/8 с»). Перепроверить механизмы остановки
-  (`services/audio.js`: сторож зависания `stallTimer`, `onError` →
-  `tryNext`, автоповтор `reconnectDelaysMs`): перед переключением
-  источника или переходом в error/переподключение УБЕДИТЬСЯ, что звук
-  реально отсутствует — `audioEl.currentTime` не продвигался более 3 с
-  (живой прогресс = звук есть). Если currentTime идёт — подавить ложный
-  `waiting`/`error`, не трогать играющий поток. Сначала воспроизвести
-  тестом (spurious waiting/error при продвигающемся currentTime),
-  затем чинить. `tests/audio.test.js` + новый сценарий.
+- [ ] **B4. Подвал скрыт полосой проверки + версия в подвале.** Fixed-полоса
+  прогресса (B1) перекрывает футер — при активной проверке станций подвал
+  не видно. Придумать решение: футер получает нижний отступ при активной
+  проверке, полоса поднимается над футером или иной вариант без перекрытия.
+  Здесь же: добавить номер версии приложения в подвал (брать из
+  `MR.config.version`, обновлять при загрузке) — маленькая подпись
+  «v2.49.0» рядом с существующим контентом футера
+  (`index.html` footer, `css/layout.css`, `js/main.js` или `ui/header.js`).
+- [ ] **B5. Бейдж радиокнопки 1–9 сдвигает кнопки строки.** При назначении
+  цифры станции бейдж `.station-row__hotkey` появляется/исчезает и двигает
+  левые элементы строки (название/кнопки). Зафиксировать место под бейдж
+  (зарезервированная ячейка в строке всегда, не только у назначенных) или
+  иное решение без layout shift (`js/ui/stations.js`, `css/player.css`).
 
 #### Сырые цели от главного лида:
 

@@ -183,6 +183,101 @@
   let audibleOwner = null;
 
   /* ------------------------------------------------------------------------
+     Гейт живости звука (B6): «умные остановки» не должны верить сигналам
+     waiting/stalled/error, пока позиция элемента реально продвигается.
+     Продвигающийся currentTime = данные идут = звук есть. Сигнал при живом
+     статусе (playing/buffering) не обрабатывается немедленно: через
+     livenessGraceMs позиция сверяется с базой, снятой в момент сигнала.
+     ------------------------------------------------------------------------ */
+
+  /** Таймер отложенной проверки живости (один на сигнал, без опроса). */
+  let livenessTimer = null;
+  /** Последняя известная позиция элемента (обновляется на timeupdate). */
+  let lastKnownTime = -1;
+
+  /** Снимает отложенную проверку живости (смена источника, пауза, стоп...). */
+  function clearLivenessTimer() {
+    if (livenessTimer) {
+      clearTimeout(livenessTimer);
+      livenessTimer = null;
+    }
+  }
+
+  /** Насколько позиция должна уйти вперёд, чтобы считать звук живым. */
+  function livenessMinAdvance() {
+    const value = Number(config.audio.livenessMinAdvanceSec);
+    return Number.isFinite(value) && value > 0 ? value : 0.1;
+  }
+
+  /** Двинулась ли позиция элемента с указанной точки (данные идут = звук есть). */
+  function timeProgressedSince(base) {
+    if (!audioEl) return false;
+    if (typeof base !== "number" || base < 0) return false;
+    const position = audioEl.currentTime;
+    if (typeof position !== "number") return false;
+    return position > base + livenessMinAdvance();
+  }
+
+  /**
+   * Гейт живости (B6) для waiting/stalled/error при уже звучавшем эфире:
+   * НЕ действуем немедленно — через livenessGraceMs сверяем currentTime с
+   * базой, снятой в момент сигнала. Продвинулся — звук жив, подавляем
+   * ложный сигнал (штатная обработка не вызывается, сторож не взводится);
+   * стоит — выполняем штатную обработку (fallback). Гейт не применяется к
+   * connect-фазе (connecting/blocked): звука ещё не было, там работает
+   * connectTimer со своим окном.
+   */
+  function gateLiveness(fallback) {
+    if (!intendedPlaying || !audioEl) {
+      fallback();
+      return;
+    }
+
+    const playback = store.state.playback;
+    if (playback.status !== "playing" && playback.status !== "buffering") {
+      fallback();
+      return;
+    }
+
+    clearLivenessTimer();
+
+    const token = currentToken;
+    const stationId = playback.stationId;
+    const base = typeof audioEl.currentTime === "number" ? audioEl.currentTime : -1;
+    const graceMs = Number(config.audio.livenessGraceMs) || 3000;
+
+    livenessTimer = setTimeout(function () {
+      livenessTimer = null;
+      // За окно гейта эфир могли отменить/перезапустить/сменить станцию —
+      // позднее решение не должно трогать новый запуск.
+      if (!intendedPlaying || token !== currentToken) return;
+      if (store.state.playback.stationId !== stationId) return;
+      // Позиция продвигалась — данные идут, звук жив: ложный сигнал подавлен.
+      if (timeProgressedSince(base)) return;
+      fallback();
+    }, graceMs);
+  }
+
+  /**
+   * timeupdate при живом запуске: позиция пошла, а статус buffering —
+   * звук вернулся без события playing. Возвращаем playing и снимаем сторож
+   * зависания, иначе фоновый таймер переключит резерв под живым звуком.
+   */
+  function onTimeUpdate() {
+    if (!audioEl) return;
+    const position = audioEl.currentTime;
+    if (typeof position !== "number") return;
+
+    if (intendedPlaying && store.state.playback.status === "buffering" &&
+        lastKnownTime >= 0 && position > lastKnownTime + livenessMinAdvance()) {
+      clearStallTimer();
+      clearLivenessTimer();
+      store.setPlayback({ status: "playing", isPlaying: true });
+    }
+    lastKnownTime = position;
+  }
+
+  /* ------------------------------------------------------------------------
      Элемент и Web Audio
      ------------------------------------------------------------------------ */
 
@@ -202,6 +297,8 @@
     audioEl.addEventListener("error", onError);
     audioEl.addEventListener("ended", onEnded);
     audioEl.addEventListener("canplay", onCanPlay);
+    // B6: продвижение позиции — единственный честный признак живого звука.
+    audioEl.addEventListener("timeupdate", onTimeUpdate);
 
     applyVolume();
   }
@@ -217,6 +314,9 @@
     }
     audioEl = null;
     activeUrl = "";
+    // B6: новый элемент начинает с нуля — прежняя позиция не применима.
+    clearLivenessTimer();
+    lastKnownTime = -1;
   }
 
   function ensureGraph() {
@@ -803,6 +903,10 @@
   /**
    * Поток завис уже после старта: если за stallTimeoutMs так и не зазвучал,
    * переходим к следующему источнику (tryNext), как при ошибке загрузки.
+   * B6: перед переключением убеждаемся, что звук реально отсутствует —
+   * позиция элемента не продвигалась с момента взвода (продвигающийся
+   * currentTime = данные идут = звук есть). Транзиентные waiting→playing
+   * на живом буфере не должны выбивать резерв.
    */
   function startStallTimer() {
     if (stallTimer) return;
@@ -814,6 +918,7 @@
     const stationId = station.id;
     const urlIndex = playback.urlIndex;
     const waitMs = Number(config.audio.stallTimeoutMs) || 15000;
+    const armTime = typeof audioEl.currentTime === "number" ? audioEl.currentTime : -1;
 
     stallTimer = setTimeout(function () {
       stallTimer = null;
@@ -821,6 +926,8 @@
       const current = store.state.playback;
       if (current.status === "playing") return;
       if (current.stationId !== stationId) return;
+      // Позиция продвинулась — поток жив, сторож сработал ложно: не глушим.
+      if (armTime >= 0 && audioEl && timeProgressedSince(armTime)) return;
       tryNext(station, urlIndex, "поток перестал отвечать");
     }, waitMs);
   }
@@ -873,6 +980,7 @@
     clearStallTimer();
     clearOnlineRetry();
     clearRetryTimer();
+    clearLivenessTimer();
     resetReconnect();
 
     if (playback.status !== "idle") {
@@ -976,6 +1084,8 @@
     clearOnlineRetry();
     clearRetryTimer();
     clearReconnectTimer();
+    clearLivenessTimer();
+    lastKnownTime = -1;
     // Новый ручной запуск начинает серию автоповторов заново.
     if (!(options && options.fromReconnect)) reconnectAttempt = 0;
     cancelFade();
@@ -1037,6 +1147,7 @@
     if (name === "NotAllowedError") {
       intendedPlaying = false;
       clearConnectTimer();
+      clearLivenessTimer();
       store.setPlayback({
         status: "blocked",
         isPlaying: false,
@@ -1053,6 +1164,7 @@
 
     clearConnectTimer();
     clearStallTimer();
+    clearLivenessTimer();
 
     const sources = store.getPlaybackSources(station);
     const nextIndex = fromIndex + 1;
@@ -1174,6 +1286,9 @@
     // Поток зазвучал — серия автоповторов завершена.
     clearReconnectTimer();
     reconnectAttempt = 0;
+    // B6: событие playing — надёжный признак живого звука, гейт не нужен.
+    clearLivenessTimer();
+    if (typeof audioEl.currentTime === "number") lastKnownTime = audioEl.currentTime;
     if (!intendedPlaying) return;
     store.setPlayback({
       status: "playing",
@@ -1190,12 +1305,26 @@
     }
   }
 
+  /**
+   * waiting/stalled (B6): при уже звучавшем эфире сигнал сначала проходит
+   * гейт живости — немедленно реагируем только на connect-фазу и паузу
+   * (там гейт не нужен: звука либо ещё не было, либо он уже остановлен).
+   * Если через окно гейта позиция не продвигалась — штатный переход в
+   * buffering и сторож зависания.
+   */
   function onWaiting() {
     if (!intendedPlaying) return;
     const status = store.state.playback.status;
-    if (status === "playing" || status === "connecting" || status === "paused") {
+    if (status === "connecting" || status === "paused") {
       store.setPlayback({ status: "buffering", isPlaying: true });
       startStallTimer();
+      return;
+    }
+    if (status === "playing" || status === "buffering") {
+      gateLiveness(function () {
+        store.setPlayback({ status: "buffering", isPlaying: true });
+        startStallTimer();
+      });
     }
   }
 
@@ -1211,6 +1340,7 @@
     clearStallTimer();
     clearRetryTimer();
     clearReconnectTimer();
+    clearLivenessTimer();
     reconnectAttempt = 0;
     cancelFade();
     intendedPlaying = false;
@@ -1229,7 +1359,16 @@
     if (!station) return;
 
     clearConnectTimer();
-    tryNext(station, store.state.playback.urlIndex, describeMediaError());
+
+    // B6: браузер мог бросить error по сетевому сбою одного сегмента, но
+    // звук продолжает идти из буфера (позиция продвигается). При живом
+    // статусе не глушим немедленно — гейт живости решает через окно:
+    // позиция движется (в т.ч. audioEl.error при живом currentTime —
+    // браузер уже восстановился) → сигнал подавлен; стоит → штатный
+    // tryNext, как раньше.
+    gateLiveness(function () {
+      tryNext(station, store.state.playback.urlIndex, describeMediaError());
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -1289,6 +1428,7 @@
     clearStallTimer();
     clearOnlineRetry();
     clearRetryTimer();
+    clearLivenessTimer();
     resetReconnect();
     cancelFade();
     if (audioEl) {
@@ -1315,6 +1455,7 @@
     clearStallTimer();
     clearOnlineRetry();
     clearRetryTimer();
+    clearLivenessTimer();
     resetReconnect();
     cancelFade();
 
@@ -1373,6 +1514,8 @@
       clearStallTimer();
       clearOnlineRetry();
       clearRetryTimer();
+      clearLivenessTimer();
+      lastKnownTime = -1;
       store.setPlayback({ status: "connecting", isPlaying: false, error: null });
       startConnectTimer(station, playback.urlIndex);
       resumeContext();
@@ -1475,6 +1618,7 @@
         clearStallTimer();
         clearOnlineRetry();
         clearRetryTimer();
+        clearLivenessTimer();
         resetReconnect();
         cancelFade();
         if (audioEl) {
@@ -1504,6 +1648,7 @@
     clearStallTimer();
     clearOnlineRetry();
     clearRetryTimer();
+    clearLivenessTimer();
     resetReconnect();
     cancelFade();
     if (typeof global.removeEventListener === "function") {

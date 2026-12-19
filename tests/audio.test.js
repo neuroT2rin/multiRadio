@@ -44,7 +44,9 @@ Object.defineProperty(global, "navigator", {
   writable: true,
 });
 
-/* Заглушка <audio>: play() успешен, currentSrc повторяет src. */
+/* Заглушка <audio>: play() успешен, currentSrc повторяет src. B6: позиция
+   currentTime управляется извне (advance) — «поток завис» означает, что
+   позиция стоит и timeupdate не приходит, как у реального элемента. */
 class FakeAudio {
   constructor() {
     this.handlers = {};
@@ -54,7 +56,17 @@ class FakeAudio {
     this.preload = "";
     this.error = null;
     this.playCount = 0;
+    this.pauseCount = 0;
+    this._currentTime = 0;
     FakeAudio.instances.push(this);
+  }
+
+  get currentTime() { return this._currentTime; }
+  set currentTime(value) { this._currentTime = Number(value) || 0; }
+
+  /** Сдвигает позицию (секунды) — «звук идёт» (для живых сценариев). */
+  advance(seconds) {
+    this._currentTime += Number(seconds) || 0;
   }
 
   addEventListener(type, handler) {
@@ -71,7 +83,7 @@ class FakeAudio {
   }
 
   pause() {
-    this.pauseCount = (this.pauseCount || 0) + 1;
+    this.pauseCount += 1;
   }
   load() {}
 
@@ -200,8 +212,15 @@ async function test(name, fn) {
     const config = MR.config;
     const savedStall = config.audio.stallTimeoutMs;
     const savedRetry = config.audio.retryDelayMs;
+    const savedGrace = config.audio.livenessGraceMs;
     config.audio.stallTimeoutMs = 60;
     config.audio.retryDelayMs = 20;
+    config.audio.livenessGraceMs = 20;
+    const resumeAudioConfig = () => {
+      config.audio.stallTimeoutMs = savedStall;
+      config.audio.retryDelayMs = savedRetry;
+      config.audio.livenessGraceMs = savedGrace;
+    };
 
     try {
       const result = store.addStation({
@@ -221,9 +240,13 @@ async function test(name, fn) {
       audio.emit("playing");
       assert.strictEqual(store.state.playback.urlIndex, 0);
 
+      // Настоящее зависание: позиция стоит, timeupdate не приходит —
+      // гейт живости пропускает сигнал, переводит в buffering и включает
+      // сторож зависания.
       audio.emit("waiting");
-      assert.strictEqual(store.state.playback.status, "buffering");
-      await sleep(160);
+      await sleep(60);
+      assert.strictEqual(store.state.playback.status, "buffering", "гейт пропустил настоящий waiting");
+      await sleep(100);
       assert.strictEqual(store.state.playback.urlIndex, 1, "перешли на резерв");
       assert.strictEqual(store.state.playback.status, "connecting");
 
@@ -231,15 +254,20 @@ async function test(name, fn) {
       MR.audio.playStation(station.id, { urlIndex: 0 });
       audio = lastAudio();
       audio.emit("playing");
+      // Спуриозный waiting при живом звуке: позиция движется — сторож не
+      // взводится, резерв не включается (B6).
+      audio.advance(0.5);
+      audio.emit("timeupdate");
       audio.emit("waiting");
       await sleep(20);
+      audio.advance(0.5);
+      audio.emit("timeupdate");
       audio.emit("playing");
       await sleep(120);
       assert.strictEqual(store.state.playback.urlIndex, 0);
       assert.strictEqual(store.state.playback.status, "playing");
     } finally {
-      config.audio.stallTimeoutMs = savedStall;
-      config.audio.retryDelayMs = savedRetry;
+      resumeAudioConfig();
       MR.audio.stop();
     }
   });
