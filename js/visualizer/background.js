@@ -13,6 +13,15 @@
  *
  * Canvas масштабируется под devicePixelRatio, размеры пересчитываются
  * только при реальном изменении окна (а не каждый кадр, как раньше).
+ *
+ * Адаптивное качество (P0, §17): на узких экранах (< 720 px) и при
+ * navigator.connection.saveData лимит DPR ниже (1.5 / 1.25 вместо 2), а набор
+ * сущностей (частицы, звёзды, кольца и рёбра туннеля, орбитеры, искры
+ * «Спирали», полосы спектра) уменьшается коэффициентом qualityScale при
+ * инициализации буферов — не в кадре. Градиенты не создаются в кадре:
+ * радиальные строятся в единичных координатах (позиция/радиус задаются
+ * трансформом), цветовые параметры квантуются и кешируются; след орбит —
+ * кольцевой буфер Float32Array без push/unshift.
  */
 (function (global) {
   "use strict";
@@ -23,6 +32,21 @@
   const MODES = ["spectrum", "aurora", "orbit", "tunnel", "spiral", "voice"];
   const PARTICLE_COUNT = 64;
   const STAR_COUNT = 90;
+
+  /* ---------------- Адаптивное качество (P0) ---------------- */
+
+  /** Порог «узкого» экрана — тот же, что у адаптива панелей в CSS (720 px). */
+  const NARROW_WIDTH = 720;
+  /** Лимит DPR на широком экране без saveData. */
+  const DPR_CAP_DEFAULT = 2;
+  /** Лимит DPR на узком экране или в saveData без усиления. */
+  const DPR_CAP_NARROW = 1.5;
+  /** Лимит DPR при saveData — трафик дороже пары пикселей. */
+  const DPR_CAP_SAVE_DATA = 1.25;
+  /** Число орбитеров не зависит от качества (масштаб сцены), см. buildOrbiters. */
+  const ORBITER_COUNT = 6;
+  /** Длина следа орбитера в точках (кольцевой буфер). */
+  const ORBITER_TRAIL = 14;
 
   /** Палитры «Туннеля»: музыка меняет цвет и скорость их переключения. */
   const TUNNEL_PALETTES = [
@@ -72,6 +96,71 @@
   const SPIRAL_HUE_LOW = 286;
   const SPIRAL_HUE_HIGH = 170;
 
+  /**
+   * Чистый расчёт профиля качества (адаптивный canvas, P0): лимит DPR и
+   * масштаб количества сущностей. Не читает DOM — только переданные входы,
+   * поэтому покрыт тестом `tests/canvas-quality.test.js`.
+   *
+   * Правила:
+   *  • saveData → dprCap 1.25, qualityScale 0.5 (сильнейшее снижение);
+   *  • иначе узкий viewport (width < 720) → 1.5 / 0.6;
+   *  • иначе → 2 / 1 (полное качество);
+   *  • при комбинациях побеждает более экономный вариант (min по обоим полям).
+   *
+   * @param {Object} input входные данные
+   * @param {number} input.width ширина viewport в CSS-пикселях
+   * @param {boolean} [input.saveData] navigator.connection.saveData
+   * @param {boolean} [input.narrow] true → считать экран узким, если width не задан
+   * @returns {{dprCap: number, qualityScale: number}}
+   */
+  function qualityProfile(input) {
+    const data = input || {};
+    const width = Number(data.width);
+    const narrow = typeof data.narrow === "boolean"
+      ? data.narrow
+      : (isFinite(width) && width > 0 ? width < NARROW_WIDTH : false);
+    const saveData = Boolean(data.saveData);
+
+    const dprCap = saveData
+      ? DPR_CAP_SAVE_DATA
+      : narrow
+        ? DPR_CAP_NARROW
+        : DPR_CAP_DEFAULT;
+    const qualityScale = saveData
+      ? 0.5
+      : narrow
+        ? 0.6
+        : 1;
+
+    return { dprCap: dprCap, qualityScale: qualityScale };
+  }
+
+  /**
+   * Фактическая ширина viewport (CSS-пиксели) или null, когда окно недоступно
+   * (ранний init, тесты). При window.innerWidth === 0 тоже null — такой
+   * «узкий» результат был бы ложным.
+   */
+  function viewportWidth() {
+    const w = global.innerWidth;
+    return typeof w === "number" && w > 0 ? w : null;
+  }
+
+  /** saveData из navigator.connection (нет API → false, экономить нечего). */
+  function isSaveData() {
+    const connection = global.navigator && global.navigator.connection;
+    return Boolean(connection && connection.saveData);
+  }
+
+  /** Текущий профиль качества: чистая функция над живым окружением. */
+  function currentQualityProfile() {
+    const width = viewportWidth();
+    return qualityProfile({
+      width: width === null ? 0 : width,
+      narrow: width === null ? false : undefined,
+      saveData: isSaveData(),
+    });
+  }
+
   let tunnelProgress = 0;
   let tunnelLastAt = 0;
   let tunnelCamera = 0;
@@ -82,29 +171,52 @@
   let tunnelViewScale = 1;
 
   /**
-   * Точки колец и рёбер создаются один раз: в кадре только перезаписываются
-   * координаты, без аллокаций массивов и объектов.
+   * Точки колец и рёбер пересоздаются только при смене качества (узкий экран
+   * /saveData/resize): в кадре координаты только перезаписываются, без
+   * аллокаций. Количество колец и рёбер масштабируется qualityScale,
+   * шаг сегментов кольца подбирается так, чтобы stride оставался целым.
    */
   const tunnelRings = [];
   const tunnelRibs = [];
+  let tunnelRingCount = TUNNEL_RINGS;
+  let tunnelRibCount = TUNNEL_RIBS;
+  let tunnelSegments = TUNNEL_SEGMENTS;
+  let tunnelRibStride = TUNNEL_RIB_STRIDE;
 
-  (function buildTunnelBuffers() {
-    for (let order = 0; order < TUNNEL_RINGS; order += 1) {
-      const points = new Array(TUNNEL_SEGMENTS);
-      for (let i = 0; i < TUNNEL_SEGMENTS; i += 1) {
+  function buildTunnelBuffers() {
+    tunnelRingCount = entityCount(TUNNEL_RINGS);
+    // Рёбра: делитель кольца, stride ≥ 1; при полном качестве 48/16 = 3.
+    tunnelRibCount = Math.max(4, Math.round(TUNNEL_RIBS * qualityScale));
+    tunnelSegments = Math.max(
+      tunnelRibCount * 3,
+      Math.round(TUNNEL_SEGMENTS * qualityScale)
+    );
+    tunnelRibStride = Math.max(1, Math.floor(tunnelSegments / tunnelRibCount));
+
+    tunnelRings.length = 0;
+    tunnelRibs.length = 0;
+
+    for (let order = 0; order < tunnelRingCount; order += 1) {
+      const points = new Array(tunnelSegments);
+      for (let i = 0; i < tunnelSegments; i += 1) {
         points[i] = { x: 0, y: 0 };
       }
       tunnelRings.push({ index: order, depth: 0, visible: true, points: points });
     }
 
-    for (let rib = 0; rib < TUNNEL_RIBS; rib += 1) {
-      const points = new Array(TUNNEL_RINGS);
-      for (let order = 0; order < TUNNEL_RINGS; order += 1) {
-        points[order] = tunnelRings[order].points[rib * TUNNEL_RIB_STRIDE];
+    for (let rib = 0; rib < tunnelRibCount; rib += 1) {
+      const points = new Array(tunnelRingCount);
+      for (let order = 0; order < tunnelRingCount; order += 1) {
+        points[order] = tunnelRings[order].points[
+          Math.min(tunnelSegments - 1, rib * tunnelRibStride)
+        ];
       }
       tunnelRibs.push(points);
     }
-  })();
+  }
+
+  // Начальный буфер строится с qualityScale по умолчанию (1); при init() и
+  // resize() буферы пересобираются под фактический профиль качества.
 
   /** Осевая линия туннеля: плавные изгибы, которые меняются во времени. */
   function tunnelPathX(z) {
@@ -141,6 +253,7 @@
   let dpr = 1;
   let mode = "spectrum";
 
+  let qualityScale = 1;
   let particles = [];
   let stars = [];
   let orbiters = [];
@@ -164,8 +277,13 @@
     return min + Math.random() * (max - min);
   }
 
+  /** Число сущностей типа при текущем качестве (инициализация, не кадр). */
+  function entityCount(base) {
+    return Math.max(1, Math.round(base * qualityScale));
+  }
+
   function buildParticles() {
-    particles = new Array(PARTICLE_COUNT).fill(null).map(function () {
+    particles = new Array(entityCount(PARTICLE_COUNT)).fill(null).map(function () {
       return {
         x: Math.random(),
         y: Math.random(),
@@ -180,7 +298,7 @@
   }
 
   function buildStars() {
-    stars = new Array(STAR_COUNT).fill(null).map(function () {
+    stars = new Array(entityCount(STAR_COUNT)).fill(null).map(function () {
       return {
         x: Math.random(),
         y: Math.random() * 0.9,
@@ -191,16 +309,23 @@
     });
   }
 
+  /**
+   * Орбитёры: след — кольцевой буфер Float32Array (x,y парами) с индексом
+   * головы, без push/unshift/pop и без аллокаций в кадре.
+   */
   function buildOrbiters() {
-    orbiters = new Array(6).fill(null).map(function (_, index) {
+    orbiters = new Array(ORBITER_COUNT).fill(null).map(function (_, index) {
+      const trail = new Float32Array(ORBITER_TRAIL * 2);
       return {
         radius: 0.16 + index * 0.055,
         speed: 0.00016 + index * 0.000045,
-        offset: (Math.PI * 2 * index) / 6,
+        offset: (Math.PI * 2 * index) / ORBITER_COUNT,
         tilt: 0.38 + (index % 3) * 0.08,
         size: 1.6 + (index % 3),
         hue: index * 38,
-        trail: [],
+        trail: trail,
+        trailHead: 0,
+        trailFill: 0,
       };
     });
   }
@@ -208,7 +333,8 @@
   /** Искры внешних витков создаются один раз: в кадре только координаты. */
   function buildSpiralSparks() {
     spiralSparks.length = 0;
-    for (let i = 0; i < SPIRAL_SPARKS; i += 1) {
+    const count = entityCount(SPIRAL_SPARKS);
+    for (let i = 0; i < count; i += 1) {
       spiralSparks.push({
         angle: randomBetween(0, Math.PI * 2),
         t: randomBetween(0.58, 1.06),
@@ -225,13 +351,31 @@
 
     const nextWidth = Math.max(1, global.innerWidth);
     const nextHeight = Math.max(1, global.innerHeight);
-    const nextDpr = Math.min(global.devicePixelRatio || 1, 2);
+    // DPR ограничен профилем качества: на узких экранах и в saveData — ниже 2.
+    const profile = currentQualityProfile();
+    const nextDpr = Math.min(global.devicePixelRatio || 1, profile.dprCap);
+    const nextScale = profile.qualityScale;
+    const scaleChanged = nextScale !== qualityScale;
 
-    if (nextWidth === width && nextHeight === height && nextDpr === dpr) return false;
+    if (nextWidth === width && nextHeight === height && nextDpr === dpr && !scaleChanged) {
+      return false;
+    }
 
     width = nextWidth;
     height = nextHeight;
     dpr = nextDpr;
+
+    if (scaleChanged) {
+      // Пересборка буферов сущностей — редкое событие (resize/смена сети),
+      // не в кадре. Кеш цветовых градиентов сбрасывается вместе с ними.
+      qualityScale = nextScale;
+      buildTunnelBuffers();
+      buildParticles();
+      buildStars();
+      buildOrbiters();
+      buildSpiralSparks();
+      colorGradientCache.clear();
+    }
 
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
@@ -268,16 +412,74 @@
     ctx.restore();
   }
 
-  function drawCoreGlow(cx, cy, radius, hue, energy) {
-    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 3.2);
-    glow.addColorStop(0, hsla(hue, 90, 62, 0.22 + energy * 0.24));
-    glow.addColorStop(0.4, hsla(hue + 24, 85, 55, 0.08 + energy * 0.08));
-    glow.addColorStop(1, hsla(hue + 40, 80, 50, 0));
+  /* ------------------------- Кеш градиентов ------------------------- */
 
-    ctx.fillStyle = glow;
+  /**
+   * Общий кеш радиальных градиентов (glow/oreol/ядро/туман): ключ — строка
+   * квантованных цветовых параметров (hue, energy, альфа-базис). Геометрия
+   * (позиция и радиус) в ключ не входит — градиент строится в единичных
+   * координатах (центр 0,0; внутренний радиус 0; внешний 1), а позиция и
+   * размер задаются save/translate/scale/restore в кадре. Инвалидация —
+   * при resize (размер canvas сам сбрасывает градиент) и смене качества.
+   */
+  const colorGradientCache = new Map();
+  /** Порог квантования energy: шаг в долях единицы. */
+  const ENERGY_STEP = 1 / 24;
+  /** Шаг квантования оттенка: hue в кадре плывёт от treble, без шага ключи растут каждый кадр. */
+  const HUE_STEP = 10;
+  /** Страховка от неограниченного роста кеша (hue×energy×формы). */
+  const GRADIENT_CACHE_LIMIT = 1024;
+
+  /** Квантует энергию в сетку шага ENERGY_STEP. */
+  function quantizeEnergy(value) {
+    return Math.round(utils.clamp(value, 0, 1) / ENERGY_STEP);
+  }
+
+  /** Квантует оттенок в сетку шага HUE_STEP — для ключей кеша градиентов. */
+  function quantizeHue(hue) {
+    return Math.round(hue / HUE_STEP) * HUE_STEP;
+  }
+
+  /**
+   * Возвращает кешированный единичный радиальный градиент. Строится один
+   * раз на комбинацию цветов; в кадре — только трансформ.
+   */
+  function unitRadial(stops) {
+    const key = stops.join("|");
+    let gradient = colorGradientCache.get(key);
+    if (!gradient) {
+      gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      for (let i = 0; i < stops.length; i += 2) {
+        gradient.addColorStop(stops[i], stops[i + 1]);
+      }
+      if (colorGradientCache.size > GRADIENT_CACHE_LIMIT) colorGradientCache.clear();
+      colorGradientCache.set(key, gradient);
+    }
+    return gradient;
+  }
+
+  /** Рисует единичный градиент в позицию (x, y) с радиусом radius. */
+  function paintUnitRadial(gradient, x, y, radius) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(radius, radius);
+    ctx.fillStyle = gradient;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 3.2, 0, Math.PI * 2);
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  function drawCoreGlow(cx, cy, radius, hue, energy) {
+    // hue квантуется: в кадре он плывёт от treble, без шага кеш рос бы каждый кадр.
+    const qhue = quantizeHue(hue);
+    const step = quantizeEnergy(energy);
+    const gradient = unitRadial([
+      0, hsla(qhue, 90, 62, 0.22 + (step * ENERGY_STEP) * 0.24),
+      0.4, hsla(qhue + 24, 85, 55, 0.08 + (step * ENERGY_STEP) * 0.08),
+      1, hsla(qhue + 40, 80, 50, 0),
+    ]);
+    paintUnitRadial(gradient, cx, cy, radius * 3.2);
   }
 
   function drawSpectrum(analysis, now, hue, energy, idle) {
@@ -289,15 +491,15 @@
 
     drawCoreGlow(cx, cy, baseRadius, hue, energy);
 
-    // Ядро.
-    const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, baseRadius);
-    core.addColorStop(0, hsla(hue, 95, 70, 0.38 + energy * 0.35));
-    core.addColorStop(0.6, hsla(hue + 20, 90, 58, 0.18 + energy * 0.2));
-    core.addColorStop(1, hsla(hue + 40, 90, 50, 0.02));
-    ctx.fillStyle = core;
-    ctx.beginPath();
-    ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
-    ctx.fill();
+    // Ядро — кешированный единичный градиент (энергия и оттенок квантуются).
+    const coreStep = quantizeEnergy(energy);
+    const coreQhue = quantizeHue(hue);
+    const core = unitRadial([
+      0, hsla(coreQhue, 95, 70, 0.38 + (coreStep * ENERGY_STEP) * 0.35),
+      0.6, hsla(coreQhue + 20, 90, 58, 0.18 + (coreStep * ENERGY_STEP) * 0.2),
+      1, hsla(coreQhue + 40, 90, 50, 0.02),
+    ]);
+    paintUnitRadial(core, cx, cy, baseRadius);
 
     // Кольца-дуги.
     ctx.save();
@@ -380,10 +582,36 @@
     }
   }
 
+  /**
+   * Кеш линейных градиентов «Авроры» по цветовой сигнатуре: геометрия
+   * (baseY, амплитуда) в ключ не входит — кеш хранит «нормализованный»
+   * градиент в единичной вертикали (0 → 1), а позиционирование делается
+   * трансформом: translate(0, baseY - amplitude*3) + scale(1, span).
+   * Вертикальная «вспышка» на удар и пятно света у горизонта тоже кешируются
+   * по цвету; форма одна — линейный градиент от 0 до 1.
+   */
+  function unitLinear(stops, horizontal) {
+    const key = (horizontal ? "h|" : "v|") + stops.join("|");
+    let gradient = colorGradientCache.get(key);
+    if (!gradient) {
+      gradient = horizontal
+        ? ctx.createLinearGradient(0, 0, 1, 0)
+        : ctx.createLinearGradient(0, 0, 0, 1);
+      for (let i = 0; i < stops.length; i += 2) {
+        gradient.addColorStop(stops[i], stops[i + 1]);
+      }
+      if (colorGradientCache.size > GRADIENT_CACHE_LIMIT) colorGradientCache.clear();
+      colorGradientCache.set(key, gradient);
+    }
+    return gradient;
+  }
+
   function drawAurora(analysis, now, hue, energy, idle) {
     const bass = idle ? 0 : utils.clamp(analysis.bass, 0, 1);
     const treble = idle ? 0 : utils.clamp(analysis.treble, 0, 1);
     const step = 26;
+    const energyStep = quantizeEnergy(energy);
+    const qhue = quantizeHue(hue);
 
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
@@ -394,25 +622,41 @@
       const phase = now * (0.00018 + layer * 0.00006) + layer * 2.1;
       const frequency = 0.0026 * (1 + treble * 0.9) * (1 + layer * 0.2);
 
-      const gradient = ctx.createLinearGradient(0, baseY - amplitude * 3, 0, height * 1.05);
-      gradient.addColorStop(0, hsla(hue + layer * 45, 90, 62, 0.16 + energy * 0.12));
-      gradient.addColorStop(0.45, hsla(hue + layer * 45 + 18, 90, 52, 0.08 + energy * 0.08));
-      gradient.addColorStop(1, hsla(hue + layer * 45, 90, 40, 0));
+      // Кешированный вертикальный градиент слоя: цвет зависит от hue и
+      // квантованной энергии, геометрия — трансформом при заливке.
+      const stops = [
+        0, hsla(qhue + layer * 45, 90, 62, 0.16 + (energyStep * ENERGY_STEP) * 0.12),
+        0.45, hsla(qhue + layer * 45 + 18, 90, 52, 0.08 + (energyStep * ENERGY_STEP) * 0.08),
+        1, hsla(qhue + layer * 45, 90, 40, 0),
+      ];
+      const gradient = unitLinear(stops);
+
+      // Путь строится в нормализованных координатах: x абсолютный (0..width),
+      // y — доля от вертикали слоя (0 — верх, 1 — дно холста). Трансформ
+      // translate(0, top) · scale(1, span) переводит его в экранные
+      // координаты и одновременно растягивает градиент 0→1.
+      const topY = baseY - amplitude * 3;
+      const spanY = height * 1.05 - topY;
+
+      ctx.save();
+      ctx.translate(0, topY);
+      ctx.scale(1, spanY);
 
       ctx.beginPath();
-      ctx.moveTo(0, height);
+      ctx.moveTo(0, 1);
 
       for (let x = 0; x <= width + step; x += step) {
         const y = baseY +
           Math.sin(x * frequency + phase) * amplitude +
           Math.sin(x * frequency * 0.37 + phase * 1.7) * amplitude * 0.55;
-        ctx.lineTo(x, y);
+        ctx.lineTo(x, (y - topY) / spanY);
       }
 
-      ctx.lineTo(width, height);
+      ctx.lineTo(width, 1);
       ctx.closePath();
       ctx.fillStyle = gradient;
       ctx.fill();
+      ctx.restore();
 
       // Светящаяся кромка.
       ctx.beginPath();
@@ -428,25 +672,30 @@
       ctx.stroke();
     }
 
-    // Мягкое пятно света у горизонта.
-    const glow = ctx.createRadialGradient(
-      width * 0.5, height * 0.72, 0,
-      width * 0.5, height * 0.72, Math.min(width, height) * 0.7
-    );
-    glow.addColorStop(0, hsla(hue + 20, 90, 58, 0.10 + energy * 0.10));
-    glow.addColorStop(1, hsla(hue + 20, 90, 58, 0));
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height);
+    // Мягкое пятно света у горизонта — единичный радиальный градиент.
+    const glow = unitRadial([
+      0, hsla(qhue + 20, 90, 58, 0.10 + (energyStep * ENERGY_STEP) * 0.10),
+      1, hsla(qhue + 20, 90, 58, 0),
+    ]);
+    paintUnitRadial(glow, width * 0.5, height * 0.72, Math.min(width, height) * 0.7);
 
     if (beatFlash > 0.02) {
       const bandHeight = height * 0.16;
       const bandY = height * 0.62 - bandHeight / 2;
-      const flash = ctx.createLinearGradient(0, bandY, 0, bandY + bandHeight);
-      flash.addColorStop(0, hsla(hue + 10, 95, 70, 0));
-      flash.addColorStop(0.5, hsla(hue + 30, 95, 70, beatFlash * 0.16));
-      flash.addColorStop(1, hsla(hue + 10, 95, 70, 0));
+      const flashStep = quantizeEnergy(beatFlash);
+      const flash = unitLinear([
+        0, hsla(qhue + 10, 95, 70, 0),
+        0.5, hsla(qhue + 30, 95, 70, (flashStep * ENERGY_STEP) * 0.16),
+        1, hsla(qhue + 10, 95, 70, 0),
+      ]);
+      // Прямоугольник рисуем в нормализованных координатах (высота 1),
+      // градиент (0→1) растягивается тем же трансформом.
+      ctx.save();
+      ctx.translate(0, bandY);
+      ctx.scale(1, bandHeight);
       ctx.fillStyle = flash;
-      ctx.fillRect(0, bandY, width, bandHeight);
+      ctx.fillRect(0, 0, width, 1);
+      ctx.restore();
     }
 
     ctx.restore();
@@ -459,6 +708,7 @@
     const level = idle ? 0 : utils.clamp(analysis.level, 0, 1);
     const bass = idle ? 0 : utils.clamp(analysis.bass, 0, 1);
     const treble = idle ? 0 : utils.clamp(analysis.treble, 0, 1);
+    const qhue = quantizeHue(hue);
 
     // Звёзды.
     stars.forEach(function (star) {
@@ -478,15 +728,16 @@
 
     drawCoreGlow(cx, cy, glowRadius, hue, energy);
 
-    // Двойной ореол вокруг ядра.
-    const halo = ctx.createRadialGradient(cx, cy, coreRadius * 0.35, cx, cy, coreRadius * 2.6);
-    halo.addColorStop(0, hsla(hue + 10, 95, 68, 0.16 + energy * 0.18));
-    halo.addColorStop(0.5, hsla(hue + 26, 92, 60, 0.06 + energy * 0.08));
-    halo.addColorStop(1, hsla(hue + 40, 90, 55, 0));
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreRadius * 2.6, 0, Math.PI * 2);
-    ctx.fill();
+    // Двойной ореол вокруг ядра — кешированный единичный градиент: стопы
+    // пересчитаны в доли радиуса 2.6 (0.35/2.6 ≈ 0.135). Квантуем энергию,
+    // геометрию задаёт трансформ.
+    const haloStep = quantizeEnergy(energy);
+    const halo = unitRadial([
+      0.135, hsla(qhue + 10, 95, 68, 0.16 + (haloStep * ENERGY_STEP) * 0.18),
+      0.5, hsla(qhue + 26, 92, 60, 0.06 + (haloStep * ENERGY_STEP) * 0.08),
+      1, hsla(qhue + 40, 90, 55, 0),
+    ]);
+    paintUnitRadial(halo, cx, cy, coreRadius * 2.6);
 
     // Эллиптические орбиты.
     for (let i = 0; i < 3; i += 1) {
@@ -498,14 +749,13 @@
       ctx.stroke();
     }
 
-    const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreRadius);
-    core.addColorStop(0, hsla(hue, 95, 78, Math.min(1, 0.72 + energy * 0.26)));
-    core.addColorStop(0.55, hsla(hue + 14, 92, 64, 0.22 + energy * 0.2));
-    core.addColorStop(1, hsla(hue + 20, 90, 55, 0));
-    ctx.fillStyle = core;
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
-    ctx.fill();
+    const coreStep = quantizeEnergy(energy);
+    const core = unitRadial([
+      0, hsla(qhue, 95, 78, Math.min(1, 0.72 + (coreStep * ENERGY_STEP) * 0.26)),
+      0.55, hsla(qhue + 14, 92, 64, 0.22 + (coreStep * ENERGY_STEP) * 0.2),
+      1, hsla(qhue + 20, 90, 55, 0),
+    ]);
+    paintUnitRadial(core, cx, cy, coreRadius);
 
     // Энергетическое кольцо — видимая амплитуда реакции на громкость.
     ctx.beginPath();
@@ -524,27 +774,36 @@
       const x = cx + Math.cos(angle) * radius;
       const y = cy + Math.sin(angle) * radius * orbiter.tilt;
 
-      orbiter.trail.unshift({ x: x, y: y });
-      if (orbiter.trail.length > 14) orbiter.trail.pop();
+      // След — кольцевой буфер: голова двигается вперёд, старые точки
+      // перезаписываются; порядок вывода — от свежей точки к старой.
+      const trail = orbiter.trail;
+      const head = orbiter.trailHead;
+      trail[head * 2] = x;
+      trail[head * 2 + 1] = y;
+      const filled = Math.min(ORBITER_TRAIL, orbiter.trailFill + 1);
+      orbiter.trailFill = filled;
+      orbiter.trailHead = (head + 1) % ORBITER_TRAIL;
 
-      for (let i = orbiter.trail.length - 1; i >= 0; i -= 1) {
-        const point = orbiter.trail[i];
-        const alpha = (1 - i / orbiter.trail.length) * 0.22;
+      for (let i = filled - 1; i >= 0; i -= 1) {
+        const pointIndex = (head - i + ORBITER_TRAIL * 2) % ORBITER_TRAIL;
+        const px = trail[pointIndex * 2];
+        const py = trail[pointIndex * 2 + 1];
+        const alpha = (1 - i / filled) * 0.22;
         ctx.beginPath();
-        ctx.arc(point.x, point.y, Math.max(0.4, orbiter.size * (1 - i / orbiter.trail.length)), 0, Math.PI * 2);
+        ctx.arc(px, py, Math.max(0.4, orbiter.size * (1 - i / filled)), 0, Math.PI * 2);
         ctx.fillStyle = hsla(hue + orbiter.hue, 85, 65, alpha);
         ctx.fill();
       }
 
       const size = orbiter.size * (1 + level * 0.9 + beatFlash * 0.4);
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, size * 6);
-      glow.addColorStop(0, hsla(hue + orbiter.hue, 90, 70, 0.7));
-      glow.addColorStop(0.35, hsla(hue + orbiter.hue, 90, 62, 0.22));
-      glow.addColorStop(1, hsla(hue + orbiter.hue, 90, 60, 0));
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(x, y, size * 6, 0, Math.PI * 2);
-      ctx.fill();
+      // Свечение планеты — кешированный единичный градиент (hue орбитёра
+      // фиксирован), позиция и радиус задаются трансформом.
+      const glow = unitRadial([
+        0, hsla(qhue + orbiter.hue, 90, 70, 0.7),
+        0.35, hsla(qhue + orbiter.hue, 90, 62, 0.22),
+        1, hsla(qhue + orbiter.hue, 90, 60, 0),
+      ]);
+      paintUnitRadial(glow, x, y, size * 6);
 
       ctx.beginPath();
       ctx.arc(x, y, size, 0, Math.PI * 2);
@@ -707,7 +966,8 @@
     const paletteA = TUNNEL_PALETTES[current];
     const paletteB = TUNNEL_PALETTES[next];
 
-    const totalDepth = TUNNEL_RINGS * TUNNEL_SPACING;
+    // Глубина туннеля определяется фактическим числом колец (qualityScale).
+    const totalDepth = tunnelRingCount * TUNNEL_SPACING;
     const offset = tunnelCamera % TUNNEL_SPACING;
     const camX = tunnelPathX(tunnelCamera);
     const camY = tunnelPathY(tunnelCamera);
@@ -719,8 +979,8 @@
     const firstIndex = offset > 0 ? 1 : 0;
 
     // 1) Точки всех колец (в порядке «ближнее → дальнее») и их bbox.
-    for (let order = 0; order < TUNNEL_RINGS; order += 1) {
-      const index = (firstIndex + order) % TUNNEL_RINGS;
+    for (let order = 0; order < tunnelRingCount; order += 1) {
+      const index = (firstIndex + order) % tunnelRingCount;
       const ring = tunnelRings[order];
       const depth = TUNNEL_NEAR +
         ((index * TUNNEL_SPACING - offset + totalDepth) % totalDepth);
@@ -735,8 +995,8 @@
       let minY = Infinity;
       let maxY = -Infinity;
 
-      for (let i = 0; i < TUNNEL_SEGMENTS; i += 1) {
-        const theta = (i / TUNNEL_SEGMENTS) * Math.PI * 2;
+      for (let i = 0; i < tunnelSegments; i += 1) {
+        const theta = (i / tunnelSegments) * Math.PI * 2;
         const wobble = tunnelWobble(theta, z, depth, totalDepth, tunnelTime);
         const rr = radius * wobble;
         const x = ringX + Math.cos(theta) * rr;
@@ -764,7 +1024,7 @@
     ctx.lineCap = "round";
 
     // 2) Продольные рёбра стен — плавные кривые по уже посчитанным точкам.
-    for (let rib = 0; rib < TUNNEL_RIBS; rib += 1) {
+    for (let rib = 0; rib < tunnelRibCount; rib += 1) {
       const points = tunnelRibs[rib];
 
       let minX = Infinity;
@@ -772,7 +1032,7 @@
       let minY = Infinity;
       let maxY = -Infinity;
 
-      for (let order = 0; order < TUNNEL_RINGS; order += 1) {
+      for (let order = 0; order < tunnelRingCount; order += 1) {
         const point = points[order];
         if (point.x < minX) minX = point.x;
         if (point.x > maxX) maxX = point.x;
@@ -796,7 +1056,7 @@
     }
 
     // 3) Замкнутые органические стены туннеля.
-    for (let order = 0; order < TUNNEL_RINGS; order += 1) {
+    for (let order = 0; order < tunnelRingCount; order += 1) {
       const ring = tunnelRings[order];
       if (!ring.visible) continue;
 
@@ -823,12 +1083,13 @@
     ctx.restore();
 
     // Дымка в глубине туннеля, привязанная к текущей палитре.
-    const fogHue = lerpHue(paletteA[0], paletteB[0], mix);
-    const fog = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(width, height) * 0.6);
-    fog.addColorStop(0, hsla(fogHue, 90, 58, 0.07 + energy * 0.07));
-    fog.addColorStop(1, hsla(fogHue, 90, 45, 0));
-    ctx.fillStyle = fog;
-    ctx.fillRect(0, 0, width, height);
+    const fogHue = quantizeHue(lerpHue(paletteA[0], paletteB[0], mix));
+    const fogStep = quantizeEnergy(energy);
+    const fog = unitRadial([
+      0, hsla(fogHue, 90, 58, 0.07 + (fogStep * ENERGY_STEP) * 0.07),
+      1, hsla(fogHue, 90, 45, 0),
+    ]);
+    paintUnitRadial(fog, cx, cy, Math.min(width, height) * 0.6);
   }
 
   /* ------------------------------------------------------------------ */
@@ -1110,7 +1371,9 @@
     const span = Math.PI * 2 * SPIRAL_TURNS;
     const count = spectrum ? spectrum.length : SPIRAL_BINS;
     const step = 1 / count;
-    const coreHue = lerpHue(SPIRAL_HUE_LOW, hue, 0.12);
+    // Оттенок ядра квантуется: hue плывёт по времени/treble, а кеш градиентов
+    // держит дискретные цветовые сигнатуры.
+    const coreHue = quantizeHue(lerpHue(SPIRAL_HUE_LOW, hue, 0.12));
 
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
@@ -1239,23 +1502,21 @@
 
     // 5) Ядро: низкие частоты пульсируют басом, громкостью и ударом.
     const coreRadius = base * (0.05 + bass * 0.05 + level * 0.02 + beatFlash * 0.025);
-    const coreGlow = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreRadius * 3.6);
-    coreGlow.addColorStop(0, hsla(coreHue, 95, 76, 0.3 + glow * 0.26));
-    coreGlow.addColorStop(0.38, hsla(coreHue - 8, 92, 62, 0.12 + glow * 0.12));
-    coreGlow.addColorStop(1, hsla(coreHue + 18, 90, 54, 0));
-    ctx.fillStyle = coreGlow;
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreRadius * 3.6, 0, Math.PI * 2);
-    ctx.fill();
+    const glowStep = quantizeEnergy(glow);
+    const coreGlow = unitRadial([
+      0, hsla(coreHue, 95, 76, 0.3 + (glowStep * ENERGY_STEP) * 0.26),
+      0.38, hsla(coreHue - 8, 92, 62, 0.12 + (glowStep * ENERGY_STEP) * 0.12),
+      1, hsla(coreHue + 18, 90, 54, 0),
+    ]);
+    paintUnitRadial(coreGlow, cx, cy, coreRadius * 3.6);
 
-    const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreRadius);
-    core.addColorStop(0, hsla(coreHue + 8, 100, 88, Math.min(1, 0.62 + glow * 0.3)));
-    core.addColorStop(0.6, hsla(coreHue, 95, 64, 0.22 + glow * 0.18));
-    core.addColorStop(1, hsla(coreHue - 14, 90, 52, 0));
-    ctx.fillStyle = core;
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
-    ctx.fill();
+    const coreStep = quantizeEnergy(glow);
+    const core = unitRadial([
+      0, hsla(coreHue + 8, 100, 88, Math.min(1, 0.62 + (coreStep * ENERGY_STEP) * 0.3)),
+      0.6, hsla(coreHue, 95, 64, 0.22 + (coreStep * ENERGY_STEP) * 0.18),
+      1, hsla(coreHue - 14, 90, 52, 0),
+    ]);
+    paintUnitRadial(core, cx, cy, coreRadius);
 
     // 6) Высокие частоты — искры на внешних витках.
     const sparkAlpha = 0.03 + treble * 0.62 + (spectrum ? 0 : 0.04);
@@ -1338,7 +1599,12 @@
     if (MODES.indexOf(nextMode) === -1) return;
     if (nextMode === mode) return;
     mode = nextMode;
-    orbiters.forEach(function (orbiter) { orbiter.trail.length = 0; });
+    // След орбит живёт кольцевым буфером — сброс через обнуление счётчика
+    // заполнения (массив не пересоздаётся).
+    orbiters.forEach(function (orbiter) {
+      orbiter.trailHead = 0;
+      orbiter.trailFill = 0;
+    });
     if (ctx) draw(lastAnalysis, 0, performance.now());
   }
 
@@ -1349,6 +1615,9 @@
     ctx = canvas.getContext("2d", { alpha: true });
     if (!ctx) return;
 
+    // resize() применит фактический профиль качества (DPR cap, qualityScale)
+    // и пересоберёт буферы сущностей, включая туннель.
+    buildTunnelBuffers();
     buildParticles();
     buildStars();
     buildOrbiters();
@@ -1375,6 +1644,7 @@
     draw: draw,
     resize: resize,
     setMode: setMode,
+    qualityProfile: qualityProfile,
     get mode() { return mode; },
   };
 })(window);

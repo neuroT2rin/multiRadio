@@ -328,7 +328,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
         ui-drawer-css.test.js · boot-t6.test.js · stats-undo.test.js
         stats-import.test.js · ui-drawer-inert.test.js · focus-preserve.test.js
-        ui-fixes.test.js
+        ui-fixes.test.js · timemachine-clip.test.js · canvas-quality.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
@@ -415,8 +415,8 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
 | `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка `#rec-sort` по дате/размеру, счётчик «Найдено: N … · X МБ» в `#rec-found`; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено») | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound` |
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера; режим выбора фрагмента (F3): кнопка `#timemachine-clip` (`timemachine:clip`) поднимает слой `#timemachine-clip-layer` с ручками начала/конца и подсветкой диапазона, границы — отступы от живого края (`clipStart` ≥ `clipEnd` + 1), тянуть/кликать по шкале (два клика)/стрелки/Esc; экспорт диапазона — `exportClip(clipEnd, duration)`, вытесненное начало → warning без скачивания, позиция прослушивания не меняется | `init`, `render`, `exportClip`, `dispose`, `toggleClipMode(force)`, `isClipMode`, `setClipBounds(start, end)`, `getClipBounds`, `clipStartDisplaced`, `exportClipRange` |
-| `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose` |
-| `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель) | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode` |
+| `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима); адаптивное качество: DPR-лимит и число искр от профиля (`qualityProfile`) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
+| `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
 | `js/main.js` | Инициализация, uptime, cleanup | — |
 | `css/base.css` | Сброс, токены, типографика, утилиты | `:root` переменные, `.sr-only`, `.skip-link` |
@@ -1157,6 +1157,27 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
   не возвращай их.
 - Canvas: DPR ≤2, `setTransform` после изменения размеров, `canvas.width`
   меняется только при реальном resize (иначе каждый кадр очищает canvas).
+  **Адаптивное качество (P0):** на узких экранах (viewport < 720 px) и при
+  `navigator.connection.saveData` лимит DPR снижается до 1.5 (узкий) и
+  1.25 (saveData) вместо 2, а объём сцены уменьшает один коэффициент
+  `qualityScale` (0.5–1): частицы, звёзды, кольца и рёбра туннеля, искры
+  «Спирали», лимит и частота искр мини. Профиль считает чистая функция
+  `MR.bg.qualityProfile({width, saveData, narrow?})` (в `MR.mini` — та же
+  логика; мини подключается в index.html раньше background.js, поэтому
+  держит собственную копию). Пересчёт — в `resize()`/`measure()` при
+  реальном изменении окна; буферы сущностей пересобираются там же, не в
+  кадре. Градиенты не создаются в кадре: радиальные и линейные
+  «авроры»/орбит/туннеля/спирали кешируются по квантованным цветам
+  (energy шаг 1/24, hue шаг 10) и рисуются в единичных координатах
+  (позиция/радиус задаются `save/translate/scale/restore`);
+  `voice`-градиенты пересоздаются только при resize (`ensureVoiceGradients`),
+  мини — в `measure()`, градиент «искр» — кеш по квантованным level/bass
+  (`sparkFloorCache`). След орбит — кольцевой буфер `Float32Array`
+  (индекс головы, без push/unshift/pop в кадре). Отдельный гейт
+  `document.hidden` для rAF не нужен: rAF не тикает в скрытой вкладке,
+  `frame()` дополнительно пропускает кадр при `document.hidden`, а
+  `visibilitychange`-обработчик уже сбрасывает таймеры (`lastTs`/`lastBgAt`)
+  для плавного возврата.
 - `prefers-reduced-motion` → статичный кадр, без цикла.
 - `analysis.silent` = играет, но данных нет (обычно CORS) — подсказка `#mini-hint`.
 - `ui.bgEnabled=false` → `.bg-visualizer.is-hidden`, фон не рисуется (кроме
@@ -1970,6 +1991,7 @@ node tests/eq-preamp.test.js            # 11 passed — P0: предусилен
 node tests/storage.test.js              # 5 passed — квота/память, ok/persisted записи,
                                         #   status() и takeMemoryNotice()
 node tests/quality.test.js      # 15 passed — F2: 320/128/64 при лимите 160 → 128 затем 64, fallback выше лимита с warning, manual первым, station.sources не изменён, reload, «Авто»
+node tests/canvas-quality.test.js # 9 passed — P0: профиль качества canvas (2 / 1.5 / 1.25 DPR, 1 / 0.6 / 0.5 масштаб), согласованность MR.bg и MR.mini
 node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
 node tests/boot-t6.test.js              # 10 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
@@ -2139,11 +2161,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 `services/` ниже считаются от `js/`. ID сохраняются, пропуски намеренны.
 
 ### P0 — сохранность данных
-
-- [ ] **Адаптивное качество canvas** — `visualizer/background.js`/`mini.js`:
-  DPR ≤1.5 на узких экранах/`saveData`, меньше частиц/колец, кеш градиентов
-  (не создавать в кадре), кольцевой буфер `orbiter.trail`, не рисовать при
-  `document.hidden`; CDP 390×844 + CPU throttle.
 
 ### P2 — новые возможности
 

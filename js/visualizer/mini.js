@@ -8,6 +8,13 @@
  *
  * Данные анализатора приходят из единственного rAF-цикла
  * `visualizer/index.js`; собственного цикла отрисовки здесь нет.
+ *
+ * Адаптивное качество (P0, §17): на узких экранах (< 720 px) и при
+ * navigator.connection.saveData лимит DPR ниже (1.5 / 1.25 вместо 2), а
+ * число искр масштабируется qualityScale при measure() — не в кадре.
+ * Градиенты в кадре не создаются: базовые пересобираются в measure()
+ * (resize), градиент «искр» кешируется по квантованным level/bass
+ * (`sparkFloorCache`), сбрасывается при смене размеров.
  */
 (function (global) {
   "use strict";
@@ -26,6 +33,60 @@
   const RIBBON_LAYERS = 4;
   const SPARK_LIMIT = 90;
   const SPARK_HUES = [188, 205, 262, 300];
+
+  /* ---------------- Адаптивное качество (P0, см. background.js) ---------------- */
+
+  /** Порог «узкого» экрана — как у адаптива панелей (720 px). */
+  const NARROW_WIDTH = 720;
+  const DPR_CAP_DEFAULT = 2;
+  const DPR_CAP_NARROW = 1.5;
+  const DPR_CAP_SAVE_DATA = 1.25;
+
+  /**
+   * Чистый расчёт профиля качества мини-визуализатора. Копия логики
+   * `MR.bg.qualityProfile` (background.js): мини подключается в index.html
+   * раньше фонового модуля, поэтому полагаться на MR.bg нельзя. Сигнатура и
+   * значения совпадают — тест `tests/canvas-quality.test.js` проверяет оба.
+   *
+   * @param {Object} input входные данные
+   * @param {number} input.width ширина viewport в CSS-пикселях
+   * @param {boolean} [input.saveData] navigator.connection.saveData
+   * @param {boolean} [input.narrow] явный признак узкого экрана (для тестов)
+   * @returns {{dprCap: number, qualityScale: number}}
+   */
+  function qualityProfile(input) {
+    const data = input || {};
+    const width = Number(data.width);
+    const narrow = typeof data.narrow === "boolean"
+      ? data.narrow
+      : (isFinite(width) && width > 0 ? width < NARROW_WIDTH : false);
+    const saveData = Boolean(data.saveData);
+
+    if (saveData) return { dprCap: DPR_CAP_SAVE_DATA, qualityScale: 0.5 };
+    if (narrow) return { dprCap: DPR_CAP_NARROW, qualityScale: 0.6 };
+    return { dprCap: DPR_CAP_DEFAULT, qualityScale: 1 };
+  }
+
+  /** Ширина viewport или null, когда окно недоступно (тесты, ранний init). */
+  function viewportWidth() {
+    const w = global.innerWidth;
+    return typeof w === "number" && w > 0 ? w : null;
+  }
+
+  /** saveData из navigator.connection (нет API → false). */
+  function isSaveData() {
+    const connection = global.navigator && global.navigator.connection;
+    return Boolean(connection && connection.saveData);
+  }
+
+  /** Текущий профиль качества мини-визуализатора. */
+  function currentQualityProfile() {
+    const width = viewportWidth();
+    return qualityProfile({
+      width: width === null ? 0 : width,
+      saveData: isSaveData(),
+    });
+  }
 
   /* Буферы кадра: создаются один раз, чтобы rAF не мусорил аллокациями. */
   function createPointSet(count) {
@@ -65,14 +126,29 @@
     return (MR.config && MR.config.miniVisualizerModes) || FALLBACK_MODES;
   }
 
+  let qualityScale = 1;
+  let sparkLimit = SPARK_LIMIT;
+
   function measure() {
     if (!canvas || !canvas.parentElement) return false;
     const rect = canvas.parentElement.getBoundingClientRect();
     const nextWidth = Math.max(1, Math.round(rect.width));
     const nextHeight = Math.max(1, Math.round(rect.height));
-    const nextDpr = Math.min(global.devicePixelRatio || 1, 2);
+    // DPR ограничен профилем качества: узкий экран/saveData → 1.5/1.25.
+    const profile = currentQualityProfile();
+    const nextDpr = Math.min(global.devicePixelRatio || 1, profile.dprCap);
+    const nextScale = profile.qualityScale;
+    const scaleChanged = nextScale !== qualityScale;
 
-    if (nextWidth === width && nextHeight === height && nextDpr === dpr) return false;
+    if (nextWidth === width && nextHeight === height &&
+      nextDpr === dpr && !scaleChanged) return false;
+
+    if (scaleChanged) {
+      // Лимит искр пересчитывается при смене качества; лишние искры гаснут
+      // естественным путём (stepSparks удаляет умершие).
+      qualityScale = nextScale;
+      sparkLimit = Math.max(12, Math.round(SPARK_LIMIT * qualityScale));
+    }
 
     width = nextWidth;
     height = nextHeight;
@@ -312,7 +388,7 @@
      ------------------------------------------------------------------------ */
 
   function spawnSparks(count, level) {
-    for (let i = 0; i < count && sparks.length < SPARK_LIMIT; i += 1) {
+    for (let i = 0; i < count && sparks.length < sparkLimit; i += 1) {
       sparks.push({
         x: Math.random(),
         y: 0.82 + Math.random() * 0.16,
@@ -329,7 +405,7 @@
 
   /** Заполняет полосу искрами сразу, чтобы режим не выглядел пустым в первую секунду. */
   function seedSparks(count, level) {
-    for (let i = 0; i < count && sparks.length < SPARK_LIMIT; i += 1) {
+    for (let i = 0; i < count && sparks.length < sparkLimit; i += 1) {
       sparks.push({
         x: Math.random(),
         y: 0.12 + Math.random() * 0.82,
@@ -345,7 +421,8 @@
   }
 
   function stepSparks(dt, level, bass) {
-    const perSecond = 14 + level * 95 + bass * 55;
+    // Частота рождения тоже масштабируется качеством: меньше искр в кадре.
+    const perSecond = (14 + level * 95 + bass * 55) * qualityScale;
     const count = Math.min(4, Math.round(perSecond * dt));
     spawnSparks(count, level);
 
@@ -548,6 +625,7 @@
     setMode: setMode,
     resize: measure,
     dispose: dispose,
+    qualityProfile: qualityProfile,
     get mode() { return mode; },
   };
 })(window);
