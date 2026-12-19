@@ -891,6 +891,16 @@ body.modal-open {
   color: var(--text-muted);
 }
 
+/* QR-код ссылки: белый фон обязателен — сканеры требуют контраст. */
+.share-qr-canvas {
+  display: block;
+  width: min(232px, 100%);
+  height: auto;
+  margin: 12px auto 0;
+  border-radius: 12px;
+  border: 1px solid var(--border-soft);
+}
+
 
 /* --------------------------------------------------------------------------
    Тосты

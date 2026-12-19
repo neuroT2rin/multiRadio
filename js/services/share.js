@@ -4,10 +4,14 @@
  * Ссылка выглядит как `index.html#share=<base64url>` и не требует сервера:
  * payload — это UTF-8 JSON, закодированный в base64url без внешних библиотек.
  * Получатель открывает ссылку, видит предпросмотр и решает, добавлять ли данные.
+ * Совпавшая станция (по имени или URL) не создаёт дубль: кнопка
+ * «Добавить источники» сливает списки источников в существующую станцию
+ * (store.updateStation), сохраняя её группу и ★.
  *
  * Безопасность: версия payload проверяется, источники допускаются только
  * http(s), число источников и длина ссылки ограничены, никакой код из ссылки
- * не выполняется.
+ * не выполняется. Кнопка «QR-код» рисует QR на canvas через services/qr.js
+ * без каких-либо зависимостей.
  */
 (function (global) {
   "use strict";
@@ -547,14 +551,116 @@
     }) || null;
   }
 
+  /**
+   * Объединяет источники станции из ссылки с существующей: уникальные URL,
+   * порядок — сначала источники существующей, лимит config.audio.maxSources
+   * (лишние отбрасываются). Меняет только sources: имя, жанр, эмодзи,
+   * группа и ★ станции не трогаются.
+   * @returns {{ok: boolean, station?: object, added?: number, dropped?: number,
+   *            error?: string}}
+   */
+  function mergeStationSources(existingId, incoming) {
+    const store = MR.store;
+    const existing = store.findStation(existingId);
+    if (!existing) return { ok: false, error: "Станция не найдена" };
+
+    const max = config.audio.maxSources;
+    const merged = existing.sources.map(function (source) {
+      return { url: source.url, bitrate: source.bitrate };
+    });
+    const seen = Object.create(null);
+    merged.forEach(function (source) { seen[source.url] = true; });
+
+    let added = 0;
+    let dropped = 0;
+    for (let i = 0; i < incoming.sources.length; i += 1) {
+      const source = incoming.sources[i];
+      if (seen[source.url]) continue;
+      if (merged.length >= max) {
+        dropped = incoming.sources.length - i;
+        break;
+      }
+      seen[source.url] = true;
+      merged.push({ url: source.url, bitrate: source.bitrate });
+      added += 1;
+    }
+
+    if (!added) {
+      return { ok: true, station: existing, added: 0, dropped: dropped };
+    }
+
+    // updateStation принимает полное описание; группу сохраняем текущей,
+    // иначе пустой groupId выкинет станцию из её группы.
+    const holder = typeof store.getGroupOfStation === "function"
+      ? store.getGroupOfStation(existingId)
+      : null;
+    const updated = store.updateStation(existingId, {
+      name: existing.name,
+      genre: existing.genre,
+      emoji: existing.emoji,
+      sources: merged,
+      groupId: holder ? holder.id : "",
+    });
+
+    if (!updated.ok) {
+      return { ok: false, error: firstError(updated.errors) || "Не удалось обновить станцию." };
+    }
+
+    return { ok: true, station: updated.station, added: added, dropped: dropped };
+  }
+
+  /**
+   * Есть ли у совпавшей станции новые источники и место под них.
+   * @returns {{existing: object, newCount: number}|null}
+   */
+  function stationMergeOffer(existing, incoming) {
+    if (!existing) return null;
+    const max = config.audio.maxSources;
+    const knownUrls = Object.create(null);
+    existing.sources.forEach(function (source) { knownUrls[source.url] = true; });
+    const newSources = incoming.sources.filter(function (source) {
+      return !knownUrls[source.url];
+    });
+    if (!newSources.length || existing.sources.length >= max) return null;
+    return { existing: existing, newCount: newSources.length };
+  }
+
+  /**
+   * Подбирает станции из ссылки на группу, совпадающие с существующими,
+   * у которых есть новые источники для слияния.
+   * @returns {{station: object, existing: object, newCount: number}|null}
+   */
+  function findMergeSources(data) {
+    const store = MR.store;
+    if (!store) return null;
+
+    for (let i = 0; i < data.stations.length; i += 1) {
+      const station = data.stations[i];
+      const offer = stationMergeOffer(findExistingStation(station), station);
+      if (offer) {
+        return {
+          station: station,
+          existing: offer.existing,
+          newCount: offer.newCount,
+        };
+      }
+    }
+
+    return null;
+  }
+
   function applyStation(station) {
     const existing = findExistingStation(station);
     if (existing) {
+      const offer = stationMergeOffer(existing, station);
       return {
         ok: false,
         duplicate: true,
         type: "station",
         name: existing.name,
+        existingId: existing.id,
+        newCount: offer ? offer.newCount : 0,
+        mergeable: Boolean(offer),
         error: "Станция «" + existing.name + "» уже есть в списке.",
       };
     }
@@ -585,8 +691,9 @@
     };
   }
 
-  function applyGroup(data) {
+  function applyGroup(data, options) {
     const store = MR.store;
+    const skipMerge = Boolean(options && options.skipMerge);
     const stationIds = [];
     let reused = 0;
     let added = 0;
@@ -595,6 +702,7 @@
     data.stations.forEach(function (station) {
       const existing = findExistingStation(station);
       if (existing) {
+        if (!skipMerge) mergeStationSources(existing.id, station);
         reused += 1;
         if (stationIds.indexOf(existing.id) === -1) stationIds.push(existing.id);
         return;
@@ -720,10 +828,12 @@
 
   /**
    * Добавляет данные из payload через действия стора.
-   * Дубликаты по имени или URL не создаются.
+   * Дубликаты по имени или URL не создаются; совпавшая станция получает
+   * предложение «Добавить источники» (см. applyStation.mergeable и
+   * mergeStationSources).
    * @returns {{ok: boolean, type: string, message?: string, error?: string, duplicate?: boolean}}
    */
-  function apply(payload) {
+  function apply(payload, options) {
     const check = validate(payload);
     if (!check.ok) return { ok: false, type: "", error: check.error };
     if (!MR.store) return { ok: false, type: "", error: "Хранилище недоступно" };
@@ -731,7 +841,7 @@
     const type = check.payload.type;
     if (type === "station") return applyStation(check.payload.station);
     if (type === "background") return applyBackground(check.payload.background);
-    return applyGroup(check.payload);
+    return applyGroup(check.payload, options);
   }
 
   /* ------------------------------------------------------------------------
@@ -791,6 +901,8 @@
   let copyButton = null;
   let addButton = null;
   let cancelButton = null;
+  let qrButton = null;
+  let qrCanvas = null;
 
   /** "link" — показываем готовую ссылку, "import" — предпросмотр входящей. */
   let mode = "link";
@@ -921,11 +1033,66 @@
     MR.modal.open(modal, {
       initialFocus: opts.initialFocus,
       onClose: function () {
+        hideQr();
         // Входящая ссылка не должна импортироваться повторно при перезагрузке.
         if (mode === "import") clearLocation();
         currentPayload = null;
       },
     });
+  }
+
+  /* ------------------------------------------------------------------------
+     QR-код ссылки (services/qr.js, Model 2, версии 1–10, уровень L)
+     ------------------------------------------------------------------------ */
+
+  /** Рисует матрицу QR на квадратный canvas с рамкой «тихой зоны». */
+  function drawQr(text) {
+    if (!qrCanvas || !MR.qr) return;
+    const matrix = MR.qr.encode(text);
+    if (!matrix.ok) {
+      MR.toast.warning(matrix.error || "Слишком длинная ссылка для QR");
+      return;
+    }
+
+    const modules = matrix.modules;
+    const scale = 6;
+    const quietZone = 4;
+    const side = (matrix.size + quietZone * 2) * scale;
+
+    qrCanvas.width = side;
+    qrCanvas.height = side;
+    qrCanvas.hidden = false;
+
+    const context = qrCanvas.getContext("2d");
+    if (!context) return;
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, side, side);
+    context.fillStyle = "#111111";
+    for (let row = 0; row < matrix.size; row += 1) {
+      for (let col = 0; col < matrix.size; col += 1) {
+        if (modules[row][col]) {
+          context.fillRect(
+            (quietZone + col) * scale,
+            (quietZone + row) * scale,
+            scale,
+            scale
+          );
+        }
+      }
+    }
+  }
+
+  function hideQr() {
+    if (qrCanvas) {
+      qrCanvas.hidden = true;
+      qrCanvas.width = 0;
+      qrCanvas.height = 0;
+    }
+  }
+
+  function handleQr() {
+    if (!linkInput || !linkInput.value) return;
+    drawQr(linkInput.value);
   }
 
   function openLinkModal(payload) {
@@ -955,6 +1122,7 @@
 
     mode = "link";
     currentPayload = null;
+    hideQr();
 
     title.textContent = isBackground
       ? "Ссылка на фон"
@@ -967,6 +1135,7 @@
     if (linkInput) linkInput.value = link;
     if (linkRow) linkRow.hidden = false;
     if (copyButton) copyButton.hidden = false;
+    if (qrButton) qrButton.hidden = false;
     if (addButton) addButton.hidden = true;
     if (cancelButton) cancelButton.textContent = "Закрыть";
 
@@ -1000,8 +1169,12 @@
       ? payload.group.name
       : isBackground ? payload.background.name : payload.station.name;
 
+    // Предложение слияния: совпавшая станция с новыми источниками.
+    const mergeOffer = isGroup ? findMergeSources(payload) : null;
+
     mode = "import";
     currentPayload = payload;
+    hideQr();
 
     title.textContent = isBackground
       ? "Вам передали фон"
@@ -1014,6 +1187,7 @@
     if (linkRow) linkRow.hidden = true;
     if (linkInput) linkInput.value = "";
     if (copyButton) copyButton.hidden = true;
+    if (qrButton) qrButton.hidden = true;
     if (addButton) addButton.hidden = false;
     if (cancelButton) cancelButton.textContent = "Отмена";
     if (warning) {
@@ -1021,11 +1195,18 @@
       warning.textContent = "";
     }
     if (hint) {
-      hint.textContent = isBackground
-        ? "Фон добавится в коллекцию и включится после нажатия «Добавить». " +
-          "Ссылка на изображение остаётся в интернете."
-        : "Данные добавляются только после нажатия «Добавить». " +
+      if (isBackground) {
+        hint.textContent = "Фон добавится в коллекцию и включится после нажатия «Добавить». " +
+          "Ссылка на изображение остаётся в интернете.";
+      } else if (mergeOffer) {
+        hint.textContent = "Данные добавляются только после нажатия «Добавить». " +
+          "Станция «" + mergeOffer.existing.name + "» уже есть — из ссылки можно добавить " +
+          mergeOffer.newCount + " " + utils.pluralRu(mergeOffer.newCount, "source") +
+          " (кнопка станет «Добавить источники»). Существующие станции не дублируются.";
+      } else {
+        hint.textContent = "Данные добавляются только после нажатия «Добавить». " +
           "Существующие станции не дублируются.";
+      }
     }
 
     openModal({ initialFocus: addButton });
@@ -1037,6 +1218,29 @@
     const result = apply(currentPayload);
 
     if (!result.ok) {
+      if (result.duplicate && result.mergeable) {
+        // «Добавить источники»: слияние в существующую станцию.
+        const merged = mergeStationSources(result.existingId, currentPayload.station);
+        if (!merged.ok) {
+          MR.toast.error(merged.error || "Не удалось добавить источники.");
+          return;
+        }
+        if (!merged.added) {
+          MR.toast.info("Новых источников для этой станции нет.", { timeout: 3200 });
+          MR.modal.close(modal);
+          return;
+        }
+        const droppedNote = merged.dropped
+          ? " (лишние отброшены: " + merged.dropped + ")"
+          : "";
+        MR.toast.success(
+          "Источники добавлены к станции «" + merged.station.name + "» — " +
+            merged.added + " " + utils.pluralRu(merged.added, "source") + droppedNote + ".",
+          { timeout: 3600 }
+        );
+        MR.modal.close(modal);
+        return;
+      }
       if (result.duplicate) {
         MR.toast.info(result.error || "Это уже есть в списке.", { timeout: 3400 });
         MR.modal.close(modal);
@@ -1136,6 +1340,8 @@
     copyButton = dom.$("#share-copy");
     addButton = dom.$("#share-add");
     cancelButton = dom.$("#share-cancel");
+    qrButton = dom.$("#share-qr");
+    qrCanvas = dom.$("#share-qr-canvas");
 
     MR.commands.registerMany({
       "station:share": function (payload) {
@@ -1154,6 +1360,7 @@
 
     if (copyButton) copyButton.addEventListener("click", handleCopy);
     if (addButton) addButton.addEventListener("click", handleAdd);
+    if (qrButton) qrButton.addEventListener("click", handleQr);
 
     document.addEventListener("keydown", handleKeydown, true);
   }
@@ -1172,6 +1379,8 @@
 
     parseLocation: parseLocation,
     apply: apply,
+    mergeStationSources: mergeStationSources,
+    findMergeSources: findMergeSources,
     clearLocation: clearLocation,
     copy: copy,
 

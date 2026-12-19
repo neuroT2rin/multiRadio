@@ -38,6 +38,7 @@ const root = path.join(__dirname, "..");
   "js/core/storage.js",
   "js/core/state.js",
   "js/services/share.js",
+  "js/services/qr.js",
 ].forEach((file) => require(path.join(root, file)));
 
 const MR = global.MR;
@@ -451,6 +452,338 @@ test("processLocation молчит, если параметра импорта �
   assert.strictEqual(share.processLocation(), false);
   assert.deepStrictEqual(notices, []);
   clearStub();
+});
+
+console.log("\nСлияние станции (merge-импорт)");
+test("mergeStationSources: добавляет новые источники в существующую", () => {
+  reset();
+  const existing = store.addStation({
+    name: "Сливаемая",
+    genre: "Chill",
+    emoji: "🌊",
+    sources: [{ url: "https://example.com/m1.mp3", bitrate: 128 }],
+  }).station;
+  store.toggleFavorite(existing.id); // ★ должна сохраниться
+
+  const incoming = {
+    name: "Сливаемая", // то же имя без учёта регистра — та же станция
+    sources: [
+      { url: "https://example.com/m1.mp3", bitrate: 128 }, // дубликат
+      { url: "https://example.com/m2.mp3", bitrate: 320 },
+      { url: "https://example.com/m3.mp3", bitrate: 64 },
+    ],
+  };
+
+  const merged = share.mergeStationSources(existing.id, incoming);
+  assert.strictEqual(merged.ok, true);
+  assert.strictEqual(merged.added, 2);
+  assert.strictEqual(merged.dropped, 0);
+
+  const updated = store.findStation(existing.id);
+  assert.strictEqual(updated.name, "Сливаемая"); // имя не меняется
+  assert.strictEqual(store.state.favorites.has(existing.id), true); // ★ цела
+  assert.deepStrictEqual(updated.sources, [
+    { url: "https://example.com/m1.mp3", bitrate: 128 },
+    { url: "https://example.com/m2.mp3", bitrate: 320 },
+    { url: "https://example.com/m3.mp3", bitrate: 64 },
+  ]);
+});
+
+test("mergeStationSources: соблюдает лимит maxSources и считает лишние", () => {
+  reset();
+  const existing = store.addStation({
+    name: "Лимитная",
+    sources: [
+      { url: "https://example.com/l1.mp3", bitrate: 128 },
+      { url: "https://example.com/l2.mp3", bitrate: 128 },
+      { url: "https://example.com/l3.mp3", bitrate: 128 },
+      { url: "https://example.com/l4.mp3", bitrate: 128 },
+      { url: "https://example.com/l5.mp3", bitrate: 128 },
+    ],
+  }).station;
+
+  const incoming = {
+    name: "Лимитная",
+    sources: [
+      { url: "https://example.com/l5.mp3", bitrate: 96 }, // дубликат, не место
+      { url: "https://example.com/n1.mp3", bitrate: 320 },
+      { url: "https://example.com/n2.mp3", bitrate: 256 }, // не влезает — лишний
+      { url: "https://example.com/n3.mp3", bitrate: 128 }, // тоже лишний
+    ],
+  };
+
+  const merged = share.mergeStationSources(existing.id, incoming);
+  assert.strictEqual(merged.ok, true);
+  assert.strictEqual(merged.added, 1);
+  assert.strictEqual(merged.dropped, 2);
+
+  const updated = store.findStation(existing.id);
+  assert.strictEqual(updated.sources.length, MR.config.audio.maxSources);
+  const urls = updated.sources.map((source) => source.url);
+  assert.ok(urls.indexOf("https://example.com/n2.mp3") === -1, "лишний источник не должен попасть");
+  assert.ok(urls.indexOf("https://example.com/n3.mp3") === -1, "лишний источник не должен попасть");
+});
+
+test("mergeStationSources: сохраняет группу станции", () => {
+  reset();
+  store.addGroup({ name: "Merge-группа", stationIds: [] });
+  const group = store.state.groups.find((item) => item.name === "Merge-группа");
+  const existing = store.addStation({
+    name: "Групповая",
+    sources: [{ url: "https://example.com/g1.mp3", bitrate: 128 }],
+    groupId: group.id,
+  }).station;
+
+  const merged = share.mergeStationSources(existing.id, {
+    name: "Групповая",
+    sources: [{ url: "https://example.com/g2.mp3", bitrate: 320 }],
+  });
+
+  assert.strictEqual(merged.ok, true);
+  const holder = store.state.groups.find((item) => item.stationIds.indexOf(existing.id) !== -1);
+  assert.ok(holder, "станция должна остаться в группе");
+  assert.strictEqual(holder.id, group.id);
+});
+
+test("apply: совпадение по имени даёт mergeable-предложение", () => {
+  reset();
+  const payload = stationPayload("Именованная", "https://example.com/im1.mp3", 128);
+  assert.strictEqual(share.apply(payload).ok, true);
+
+  const second = share.apply(
+    stationPayload("именованная", "https://example.com/im2.mp3", 320)
+  );
+  assert.strictEqual(second.ok, false);
+  assert.strictEqual(second.duplicate, true);
+  assert.strictEqual(second.mergeable, true);
+  assert.strictEqual(second.newCount, 1);
+  assert.strictEqual(store.state.stations.length, 8 + 1); // дубль не создан
+});
+
+test("apply: совпадение по одному URL даёт mergeable-предложение", () => {
+  reset();
+  const fip = store.findStation("fip");
+  const payload = {
+    v: 1,
+    type: "station",
+    station: {
+      name: "Совсем другое имя",
+      genre: "Jazz",
+      emoji: "🎷",
+      sources: [
+        { url: fip.sources[0].url, bitrate: 128 }, // общий URL с fip
+        { url: "https://example.com/fip-new.mp3", bitrate: 320 }, // новый
+      ],
+    },
+  };
+
+  const result = share.apply(payload);
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.duplicate, true);
+  assert.strictEqual(result.existingId, "fip");
+  assert.strictEqual(result.mergeable, true);
+  assert.strictEqual(result.newCount, 1);
+});
+
+test("apply: mergeable=false, когда новых источников нет", () => {
+  reset();
+  const payload = stationPayload("Повтор", "https://example.com/r1.mp3", 128);
+  share.apply(payload);
+  const second = share.apply(payload);
+  assert.strictEqual(second.duplicate, true);
+  assert.strictEqual(second.mergeable, false);
+  assert.strictEqual(second.newCount, 0);
+});
+
+test("apply: mergeable=false, когда у существующей лимит источников", () => {
+  reset();
+  const existing = store.addStation({
+    name: "Полная",
+    sources: [
+      { url: "https://example.com/p1.mp3", bitrate: 128 },
+      { url: "https://example.com/p2.mp3", bitrate: 128 },
+      { url: "https://example.com/p3.mp3", bitrate: 128 },
+      { url: "https://example.com/p4.mp3", bitrate: 128 },
+      { url: "https://example.com/p5.mp3", bitrate: 128 },
+      { url: "https://example.com/p6.mp3", bitrate: 128 },
+    ],
+  }).station;
+  assert.strictEqual(existing.sources.length, 6);
+
+  const result = share.apply({
+    v: 1,
+    type: "station",
+    station: {
+      name: "Полная",
+      sources: [{ url: "https://example.com/p-new.mp3", bitrate: 320 }],
+    },
+  });
+  assert.strictEqual(result.duplicate, true);
+  assert.strictEqual(result.mergeable, false);
+});
+
+test("apply: приём группы вызывает слияние совпавших станций", () => {
+  reset();
+  const existing = store.addStation({
+    name: "Групповая для слива",
+    sources: [{ url: "https://example.com/gm1.mp3", bitrate: 128 }],
+  }).station;
+
+  const payload = {
+    v: 1,
+    type: "group",
+    group: { name: "Импортированная группа" },
+    stations: [
+      {
+        name: "Групповая для слива", // совпадение по имени
+        genre: "Chill",
+        emoji: "🌊",
+        sources: [
+          { url: "https://example.com/gm1.mp3", bitrate: 128 }, // известный
+          { url: "https://example.com/gm2.mp3", bitrate: 320 }, // новый
+        ],
+      },
+      {
+        name: "Новая из группы",
+        genre: "Jazz",
+        emoji: "🎷",
+        sources: [{ url: "https://example.com/gm3.mp3", bitrate: 96 }],
+      },
+    ],
+  };
+
+  const before = store.state.stations.length;
+  const result = share.apply(payload);
+  assert.strictEqual(result.ok, true);
+
+  // Совпавшая станция получила новый источник, дубль не создан.
+  const updated = store.findStation(existing.id);
+  assert.strictEqual(updated.sources.length, 2);
+  assert.ok(updated.sources.some((source) => source.url === "https://example.com/gm2.mp3"));
+  assert.strictEqual(store.state.stations.length, before + 1);
+
+  // Обе станции в новой группе.
+  const group = store.state.groups.find((item) => item.name === "Импортированная группа");
+  assert.deepStrictEqual(group.stationIds.sort(), [existing.id, store.state.stations[store.state.stations.length - 1].id].sort());
+});
+
+test("apply: skipMerge отключает слияние при импорте группы", () => {
+  reset();
+  const existing = store.addStation({
+    name: "Без слияния",
+    sources: [{ url: "https://example.com/sm1.mp3", bitrate: 128 }],
+  }).station;
+
+  const payload = {
+    v: 1,
+    type: "group",
+    group: { name: "Группа без слияния" },
+    stations: [
+      {
+        name: "Без слияния",
+        genre: "Chill",
+        emoji: "🌊",
+        sources: [{ url: "https://example.com/sm2.mp3", bitrate: 320 }],
+      },
+    ],
+  };
+
+  const result = share.apply(payload, { skipMerge: true });
+  assert.strictEqual(result.ok, true);
+  const untouched = store.findStation(existing.id);
+  assert.strictEqual(untouched.sources.length, 1); // источники не изменились
+});
+
+test("apply: конфликтом URL у другой станции слияние не ломается", () => {
+  reset();
+  // Источник из ссылки принадлежит «фипу», но по имени совпадает другая.
+  store.addStation({
+    name: "Имя-двойник",
+    sources: [{ url: "https://example.com/twin.mp3", bitrate: 128 }],
+  });
+  const payload = {
+    v: 1,
+    type: "station",
+    station: {
+      name: "Имя-двойник",
+      genre: "Rock",
+      emoji: "🎸",
+      sources: [
+        { url: "https://example.com/twin.mp3", bitrate: 128 }, // свой же URL
+        { url: "https://example.com/twin-new.mp3", bitrate: 256 }, // новый
+      ],
+    },
+  };
+  const result = share.apply(payload);
+  assert.strictEqual(result.duplicate, true);
+  assert.strictEqual(result.mergeable, true);
+  const merged = share.mergeStationSources(result.existingId, payload.station);
+  assert.strictEqual(merged.ok, true);
+  assert.strictEqual(merged.added, 1);
+});
+
+test("mergeStationSources: конфликт URL с чужой станцией — отказ без изменений", () => {
+  reset();
+  // «Владелец» держит URL, который в ссылке придёт как новый для «Цели».
+  store.addStation({
+    name: "Владелец",
+    sources: [{ url: "https://example.com/owned.mp3", bitrate: 128 }],
+  });
+  const target = store.addStation({
+    name: "Цель",
+    sources: [{ url: "https://example.com/target.mp3", bitrate: 128 }],
+  }).station;
+  const before = store.findStation(target.id).sources.slice();
+
+  const merged = share.mergeStationSources(target.id, {
+    name: "Цель",
+    sources: [{ url: "https://example.com/owned.mp3", bitrate: 320 }], // чужой URL
+  });
+
+  assert.strictEqual(merged.ok, false);
+  assert.ok(merged.error, "есть текст ошибки");
+  assert.deepStrictEqual(store.findStation(target.id).sources, before);
+});
+
+console.log("\nQR-код");
+test("qr.encode: матрица квадратная и есть finder-паттерны в трёх углах", () => {
+  const link = share.buildStationLink(store.findStation("fip"));
+  const short = "https://example.com/r";
+  [short, link.slice(0, 200)].forEach((text) => {
+    const matrix = MR.qr.encode(text);
+    assert.strictEqual(matrix.ok, true, matrix.error || "encode failed");
+
+    const size = matrix.size;
+    assert.strictEqual(matrix.modules.length, size, "квадратная матрица");
+    matrix.modules.forEach((row) => assert.strictEqual(row.length, size));
+
+    // Finder-паттерн: центр + кольца (тёмный/светлый/тёмный/светлая зона).
+    function finderOk(centerRow, centerCol) {
+      for (let dy = -3; dy <= 3; dy += 1) {
+        for (let dx = -3; dx <= 3; dx += 1) {
+          const dist = Math.max(Math.abs(dy), Math.abs(dx));
+          const expected = dist !== 2 && dist !== 4;
+          const row = centerRow + dy;
+          const col = centerCol + dx;
+          if (row < 0 || row >= size || col < 0 || col >= size) {
+            if (expected) return false;
+            continue;
+          }
+          if (matrix.modules[row][col] !== expected) return false;
+        }
+      }
+      return true;
+    }
+    assert.ok(finderOk(3, 3), "левый верхний");
+    assert.ok(finderOk(3, size - 4), "правый верхний");
+    assert.ok(finderOk(size - 4, 3), "левый нижний");
+  });
+});
+
+test("qr.encode: слишком длинный текст отклоняется", () => {
+  const matrix = MR.qr.encode("A".repeat(272));
+  assert.strictEqual(matrix.ok, false);
+  assert.ok(/QR/.test(matrix.error));
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.39.0** · обновлено: 2026-12-19
+> Версия проекта: **2.40.0** · обновлено: 2026-12-19
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -145,6 +145,14 @@ MultiRadio — одностраничное интернет-радио **без
   ссылки из формы, а также кнопкой 🔗 в строке списка станций (`station:share`).
   Битая или неподдерживаемая ссылка показывает тост; `clearLocation()` убирает
   только `share`/`bg`/`bgname` из query и hash, сохраняя остальные параметры.
+  Совпадение станции по имени (без учёта регистра) или любому общему URL не
+  создаёт дубль: окно импорта предлагает «Добавить источники» — объединение
+  списков источников (уникальные URL, лимит `config.audio.maxSources`, лишние
+  отбрасываются) через `store.updateStation` с сохранением группы и ★.
+  Кнопка «QR-код» в окне «Поделиться» рисует QR на `<canvas>` (`services/qr.js`,
+  Model 2, byte mode, версии 1–10, уровень L, собственный Рид–Соломон по
+  GF(256), без зависимостей); ссылка длиннее 271 байта даёт warning-тост
+  «Слишком длинная ссылка для QR» вместо генерации.
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
 - Экспорт статистики из панели «Статистика» в JSON и CSV (полные
   `data.stations` по станциям, жанры и `totalSeconds`; статистика по-прежнему
@@ -262,7 +270,7 @@ js/
   core/       utils.js · storage.js · state.js · dom.js
   services/   analyser.js · audio.js · media-session.js · network.js · health.js
               radio-search.js · playlist.js · stats.js · recordings.js
-              recorder.js · timemachine.js · share.js
+              recorder.js · timemachine.js · share.js · qr.js
   ui/         toast.js · modal.js · commands.js · views.js · nav.js · header.js
               player.js · stations.js · groups.js · reorder.js · equalizer.js
               station-form.js · station-search.js · station-repair.js · settings.js
@@ -290,7 +298,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
 utils → config/app → config/stations → config/equalizer → config/search-providers
 → config/backgrounds → storage → state → dom → analyser → audio → media-session
 → network → health → radio-search → playlist → stats → recordings → recorder
-→ timemachine → share
+→ timemachine → share → qr
 → toast → modal → commands → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
 → info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
@@ -335,7 +343,8 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/services/recordings.js` | Архив записей в IndexedDB (база v2: `recordings` — метаданные, `blobs` — фрагменты; миграция v1→v2, `list()` без blob) с fallback в память; при `QuotaExceededError` удаляет старейшие (кроме сохраняемой), повторяет и возвращает `removed`; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `getUsage() → {supported, usedBytes, quotaBytes}`, `fileName` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей; повторный `stop()` при уже неактивном рекордере безопасен и не сбрасывает чанки; `dispose()` снимает обработчики до остановки и не сохраняет запись | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
-| `js/services/share.js` | Ссылки `#share=`/`?share=` для станции/группы/фона, прямая ссылка `#bg=`; encode/decode, приём, тост о битой ссылке, добавление; `clearLocation()` чистит только `share`/`bg`/`bgname`, сохраняя остальной query/hash | `init`, `processLocation`, `apply`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
+| `js/services/share.js` | Ссылки `#share=`/`?share=` для станции/группы/фона, прямая ссылка `#bg=`; encode/decode, приём, тост о битой ссылке, добавление; окно share обслуживает он же; merge-импорт: совпавшая станция (имя без учёта регистра или общий URL) получает «Добавить источники» (`mergeStationSources` — полный `sources` через `store.updateStation`, сохраняя группу и ★; для группы слияние делает `applyGroup`, `findMergeSources` подбирает кандидата, `skipMerge` его отключает); QR-код ссылки на canvas; `clearLocation()` чистит только `share`/`bg`/`bgname`, сохраняя остальной query/hash | `init`, `processLocation`, `apply`, `mergeStationSources`, `findMergeSources`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
+| `js/services/qr.js` | Собственный QR Code Model 2 без зависимостей: byte mode, версии 1–10, уровень L, фиксированная маска 2; GF(256) (полином 0x11D), собственный Рид–Соломон, BCH-строки формата (0x537/0x5412) и версии (0x1F25), спиральное размещение; лимит 271 байт (версия 10), счётчик символов 8 бит до версии 9 | `MR.qr.encode(text) → {ok, size, modules} \| {ok:false, error}`, `MAX_VERSION` |
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
@@ -717,7 +726,8 @@ document.querySelector("#stations-list").appendChild(row);
           restore-backup, settings-version, settings-storage,
           bg-gallery, bg-url, bg-name, bg-hint
 Поделиться: modal-share, share-title, share-subtitle, share-preview, share-warning,
-          share-link-row, share-link, share-hint, share-copy, share-add, share-cancel
+          share-link-row, share-link, share-hint, share-qr, share-qr-canvas,
+          share-copy, share-add, share-cancel
 Прочее:   modal-confirm, confirm-title, confirm-message, confirm-ok, confirm-cancel,
           modal-import, import-title, import-warning, import-merge, import-replace,
           import-cancel, import-drop, info-connection, info-connection-state,
@@ -762,7 +772,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-error`, `.search-results`, `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__preview/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
 | Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty` |
 | Записи | `.recordings-*` (карточка, плеер, range, действия), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …») |
-| Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`) |
+| Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`, `.share-qr-canvas` — QR на белом фоне, `hidden` вне показа) |
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
 | Импорт | `.import-drop`, `.is-dragover` |
@@ -1137,7 +1147,7 @@ VPN точно определить нельзя — не обещать это�
 | Голосовой подбор станции | `ui/voice-search.js`, `index.html` (toolbar) | те же | `MR.voiceSearch.match()`, микрофон, fallback |
 | Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс, экспорт JSON/CSV (`tests/stats.test.js`) |
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
-| Передача станции/группы | `services/share.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубликат, группа, битая ссылка → тост, `clearLocation()` сохраняет остальной query (`tests/share.test.js`) |
+| Передача станции/группы | `services/share.js`, `services/qr.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубль → предложение «Добавить источники» (по имени и по URL, лимит 6, группа/★ сохраняются, отказ без изменений при конфликте), QR-код кнопкой, длинная ссылка → warning-тост, группа, битая ссылка → тост, `clearLocation()` сохраняет остальной query (`tests/share.test.js`) |
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
 | Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
@@ -1161,7 +1171,7 @@ VPN точно определить нельзя — не обещать это�
 | Подвал / ссылки проекта | `index.html` (footer), `css/layout.css` | те же | ссылка, `rel`, 390/1440, светлая тема |
 | Тема, цвета, отступы | `css/base.css` + конкретный css | css | визуальный просмотр |
 | Адаптив | `css/layout.css`, `css/player.css`, `css/components.css` | css | 390/768/1440 |
-| Тесты логики | `tests/store.test.js` + `tests/{autocheck,search,share,recordings}.test.js` | тест + код | 29/29, 7/7, 23/23, 21/21, 7/7 |
+| Тесты логики | `tests/store.test.js` + `tests/{autocheck,search,share,recordings}.test.js` | тест + код | 48/48, 20/20, 23/23, 41/41, 10/10 (store, autocheck, search, share, recordings) |
 
 ---
 
@@ -1340,6 +1350,20 @@ VPN точно определить нельзя — не обещать это�
 - Ссылки `#share=` кодируются base64url; лимит ~12k, только `http(s)` источники.
   После приёма/отмены `history.replaceState` убирает hash, иначе повторное
   добавление при перезагрузке. Кнопки share — `type="button"`.
+  **Merge-импорт:** `updateStation` с пустым `groupId` выкидывает станцию из
+  группы — `mergeStationSources` обязан сначала прочитать текущую группу
+  (`getGroupOfStation`) и передать её id обратно; слияние меняет только
+  `sources` (полный список, порядок: существующие, затем новые, уникальные URL,
+  лимит `maxSources`, лишние отбрасываются). Предложение слияния — флаги
+  `mergeable`/`newCount`/`existingId` в ответе `apply` для дубликата; при импорте
+  группы слияние выполняется автоматически, `{skipMerge: true}` его отключает
+  (используется при отказе пользователя).
+  **QR:** генератор — `services/qr.js` (Model 2, byte mode, версии 1–10, уровень
+  L, маска 2, собственный Рид–Соломон); счётчик символов byte mode — 8 бит
+  **до версии 9 включительно**, 16 бит с 10-й (частая ошибка). Лимит данных —
+  271 байт (v10-L); всё, что больше, — warning-тост вместо генерации.
+  Канвас рисуется с белой подложкой и «тихой зоной» 4 модуля (сканеры требуют
+  контраста), `hidden` вне показа, сбрасывается в `onClose` модалки.
 - Записи: архив в IndexedDB `multiradio:recordings` (версия 2: `recordings` —
   метаданные, `blobs` — фрагменты; v1→v2 мигрирует в `onupgradeneeded`, старый
   вложенный blob читается в `get()` как запасной путь). `list()` не загружает
@@ -1620,7 +1644,7 @@ node tests/store.test.js        # 48 passed
 node tests/autocheck.test.js    # 20 passed
 node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 5 passed — перебор всех источников, probeSource (один URL), изоляция отмены, dispose
-node tests/share.test.js        # 28 passed
+node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 7 passed — палитра, фильтр, MR.modal, клавиши
 node tests/recordings.test.js   # 10/10
 node tests/recordings-idb.test.js # 6/6 — схема v2, миграция, квота, getUsage
@@ -1631,14 +1655,16 @@ node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 9 passed
 node tests/timemachine.test.js          # 12/12 — экспорт буфера в WAV, границы и режимы
 node tests/network.test.js              # 3 passed — гонка check/online и perf-гейт
-node tests/media-session.test.js        # 6 passed
+node tests/media-session.test.js        # 7 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
 node tests/audio.test.js                # 11 passed
 node tests/sleep-timer.test.js          # 6 passed
 node tests/playlist.test.js             # 14 passed — M3U/PLS/XSPF, импорт/экспорт и round-trip
 node tests/undo.test.js                 # 4 passed
-node tests/backup.test.js               # 4 passed — копия перед сбросом/заменой/стандартными
+node tests/backup.test.js               # 5 passed — копия перед сбросом/заменой/стандартными
+                                        #   (известный флак: savedAt двух createBackup в resetAll
+                                        #    расходится на 1 мс — редкий сбой, не связанный с фичами)
 node tests/import-preview.test.js       # 4 passed — предпросмотр импорта без изменений
 node tests/eq-presets.test.js           # 4 passed
 node tests/storage.test.js              # 5 passed — квота/память, status() и takeMemoryNotice()
@@ -1847,11 +1873,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### Средний приоритет
 
-- [ ] **Импорт `#share=` с обновлением существующей станции** —
-  `services/share.js` + `ui/share.js` + `state.updateStation`: при совпадении
-  имени/URL предложить «Добавить источники» (объединить до `maxSources`,
-  сохранить группу и ★), затем QR-код ссылки на canvas без зависимостей;
-  `tests/share.test.js`.
 - [ ] **Ручная перепроверка health в поиске** — кнопка «↻»/«Проверить видимые»
   в `ui/station-search.js` с `refresh: true` мимо кеша проб, гейт `perfMode`;
   отметки health уже имеют TTL 60 с; тест в `tests/probe.test.js`.

@@ -1044,9 +1044,11 @@
           <input class="input share-link" type="text" id="share-link" readonly autocomplete="off" spellcheck="false" />
         </div>
         <p class="share-hint" id="share-hint"></p>
+        <canvas class="share-qr-canvas" id="share-qr-canvas" hidden aria-label="QR-код ссылки" role="img"></canvas>
       </div>
       <footer class="modal__footer">
         <button class="btn btn-ghost" type="button" id="share-cancel" data-close-modal>Отмена</button>
+        <button class="btn btn-outline" type="button" id="share-qr" hidden>QR-код</button>
         <button class="btn btn-outline" type="button" id="share-copy" hidden>Копировать</button>
         <button class="btn btn-primary" type="button" id="share-add" hidden>Добавить</button>
       </footer>
@@ -1101,6 +1103,7 @@
   <script src="js/services/recorder.js"></script>
   <script src="js/services/timemachine.js"></script>
   <script src="js/services/share.js"></script>
+  <script src="js/services/qr.js"></script>
   <!-- Интерфейс -->
   <script src="js/ui/toast.js"></script>
   <script src="js/ui/modal.js"></script>
