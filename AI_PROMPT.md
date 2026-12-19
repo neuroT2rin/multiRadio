@@ -192,6 +192,13 @@ MultiRadio — одностраничное интернет-радио **без
   если API недоступен, сервис молча выключается. Разовый сбой записи
   `metadata` не считается «показано»: `sync()` повторит попытку при следующем
   событии, пока станция не сменится.
+- **Что сейчас в эфире** (F1): для играющей станции с известным каталогом треков
+  (SomaFM, `api.somafm.com/songs/<channel>.json`, CORS без ключа) в плеере
+  показывается компактная строка «Исполнитель — Трек» (`#station-track`), а ОС-
+  метаданные получают трек исполнителя; при смене станции подпись сбрасывается,
+  поздний ответ каталога игнорируется, в отмотке звучащий буфер не подменяется
+  текущим треком эфира, пауза/стоп останавливают опрос. Нет данных/CORS —
+  строка скрыта, показывается имя станции.
 - **Недавние станции**: чип «🕘 Недавние» в панели списка показывает станции,
   которые недавно играли (последние 20, новые первыми), с поиском, фильтром
   группы и «Только рабочие»; кнопка «Очистить» видна только при открытом
@@ -309,7 +316,7 @@ js/
   core/       utils.js · storage.js · state.js · dom.js
   services/   analyser.js · audio.js · media-session.js · network.js · health.js
               radio-search.js · playlist.js · stats.js · recordings.js
-              recorder.js · timemachine.js · share.js · qr.js
+              recorder.js · now-playing.js · timemachine.js · share.js · qr.js
   ui/         toast.js · modal.js · commands.js · views.js · nav.js · header.js
               player.js · stations.js · groups.js · reorder.js · equalizer.js
               station-form.js · station-search.js · station-repair.js · settings.js
@@ -321,10 +328,10 @@ js/
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · rec-search-filter.test.js · background-catalog.test.js
         backgrounds.test.js · stats.test.js · media-session.test.js
-        shortcuts.test.js · palette.test.js · recent.test.js · audio.test.js
-        sleep-timer.test.js · playlist.test.js · undo.test.js · timemachine.test.js
-        timemachine-clip.test.js · eq-presets.test.js · storage.test.js ·
-        network.test.js · probe.test.js
+        now-playing.test.js · shortcuts.test.js · palette.test.js · recent.test.js
+        audio.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
+        timemachine.test.js · timemachine-clip.test.js · eq-presets.test.js ·
+        storage.test.js · network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
         auto-theme.test.js · ui-drawer-css.test.js · boot-t6.test.js
@@ -342,7 +349,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
 utils → config/app → config/stations → config/equalizer → config/search-providers
 → config/backgrounds → storage → state → dom → analyser → audio → media-session
 → network → health → radio-search → playlist → stats → recordings → recorder
-→ timemachine → share → qr
+→ now-playing → timemachine → share → qr
 → toast → modal → commands → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
 → info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
@@ -379,13 +386,14 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
 | `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ (включая предусиление P0 — отдельный GainNode ПЕРЕД цепочкой BiquadFilter, в compat не действует), шина буфера, плавное затухание; арбитраж слышимых источников (A1): `beginAudibleSession(owner)`/`endAudibleSession(owner)` — один слышимый источник (эфир/превью/запись), последний выбор выигрывает, `playStation`/`stop` вытесняют владельца (`supersedeAudibleOwner`), эфир не возобновляется сам после `endAudibleSession` | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `beginAudibleSession`, `endAudibleSession`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor` |
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
-| `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
+| `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи; F1: при известном треке текущей станции (`MR.nowPlaying.get()`) ОС получает `title` = трек и `artist` = исполнитель, иначе имя станции; событие `nowplaying` тоже обновляет метаданные | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс; автопроверка — единый планировщик H1 с двумя очередями задач (первичная всех непроверенных + повторная видимых по `recheckIntervalMs`), одна фоновая проба за раз с паузой, чередование, паузы при hidden/офлайне/connecting/buffering, A5-сверка подписи перед записью; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning`, `setObservableStations(ids)`, `noteStationVisible(id)`, `noteStationHidden(id)`, `schedulerStats()` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников; `probeStation` перебирает все источники, `probeSource` проверяет один URL, общая проба URL не зависит от сигнала одного вызывающего, `dispose` разрешает очередь | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probeStation(record, {signal, refresh})`, `probeSource(url, {signal, refresh})`, `probe` |
 | `js/services/playlist.js` | Разбор и экспорт M3U/M3U8/PLS/XSPF; манифесты HLS распознаются по тегам `#EXT-X-…` (не по расширению) и отклоняются с понятной ошибкой; XSPF хранит источники, битрейты, группу и ★ в `mr`-расширении; добавление через `store.addStation`; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url,...}], skipped} \| {ok:false, error}` (XSPF-запись несёт `sources`, `group`, `favorite`), `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `toXspf(stations) → string`, `fallbackName(url)` |
 | `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) — только при `status === "playing"`; `buffering` время не наращивает; `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations` (срез счётчика удалённой станции живёт в `stashes` до возврата: `restoreDeleted`/`canRestoreDeleted`/`forgetDeleted`, сброс стирает срезы — D8); дневные итоги `days` (локальная дата YYYY-MM-DD → секунды, деление отрезка через полночь), экспорт `days` в JSON, `toDailyCsv()` («дата,секунды»), `importFromData(data)` — замена без сложения с предпросмотром `describeImportData` (старый экспорт без `days` принимается, неверная дата/неизвестная станция не роняют, perfMode-гейт); сводка за период (S3): `getPeriodSummary(period, now?)` — окна 7/30/всё время из `days` (секунды, активные дни, среднее, сравнение с прошлым окном только при полной базе, неполный охват), `getPeriodStationRating(period, now?)` — топ станций периода по `lastAt` (живая с объектом, удалённая `station:null`); подписки снимаются в `dispose()`; экспорт вне `store.exportData` | `init`, `getSummary`, `toJson(now?)`/`exportJson(now?) → string`, `toCsv()`/`exportCsv() → string`, `toDailyCsv()`, `getPeriodSummary(period, now?)`, `getPeriodStationRating(period, now?)`, `describeImportData(data)`, `importFromData(data)`, `restoreDeleted(id)`, `canRestoreDeleted(id)`, `forgetDeleted(id)`, `reset`, `saveNow`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB (база v2: `recordings` — метаданные, `blobs` — фрагменты; миграция v1→v2, `list()` без blob) с fallback в память; при `QuotaExceededError` автоудаления нет (D3): `save` паркует фрагмент в память `{ok:true, persistent:false, quota:true}` и поднимает `record:quota` — UI предлагает выбор, `saveWithRemovals(entry, ids)` удаляет только выбранное и повторяет; резервный слой `pending` читается `list()`/`get()` первым, `isTemporary(id)` для бейджа «до перезагрузки»; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `saveWithRemovals(entry, ids)`, `isTemporary(id)`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `getUsage() → {supported, usedBytes, quotaBytes}`, `fileName` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей; повторный `stop()` при уже неактивном рекордере безопасен и не сбрасывает чанки; `dispose()` снимает обработчики до остановки и не сохраняет запись; при `persistent:false` тост «Запись сохранена до перезагрузки» с действием «Скачать» (`downloadBlob`: `<a download>` + object URL); `isBusy()` — идёт запись **или** висит асинхронное сохранение (D10: предупреждение `beforeunload` в `main.js` до завершения) | `start`, `stop`, `isRecording`, `isBusy`, `elapsedMs`, `supported`, `dispose` |
+| `js/services/now-playing.js` | «Что сейчас в эфире» (F1): исполнитель и трек для подтверждённой играющей станции. Один каталог — SomaFM `https://api.somafm.com/songs/<channel>.json` (JSON, CORS `*`, без ключа); адаптер выбирается по домену потока (`ADAPTERS`), `config/stations.js` не меняется. Опрос только при `status==="playing"` и `playback.url` с адаптером; смена станции инкрементирует token — поздние ответы прежней станции игнорируются; в отмотке (`MR.timemachine.isBufferPlaying()`) подпись скрывается и каталог не опрашивается; пауза/стоп останавливают опрос; ошибка/CORS/нет данных → пусто. Интервал 30 с (`setTimeout`-цепочка, `rearmPoll` не перебивает свежий план), `perfMode` не гейтит; результат — событие стора `nowplaying` + `subscribe(fn)` | `init`, `dispose`, `sync`, `subscribe(fn) → off`, `get() → {stationId, artist, title}\|null`, `supports(url)` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext; неудачный `createPCMTap` повторяется одним отложенным таймером (снимается при выключении буфера и в `dispose`) | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
 | `js/services/share.js` | Ссылки `#share=`/`?share=` для станции/группы/фона, прямая ссылка `#bg=`; encode/decode, приём, тост о битой ссылке, добавление; окно share обслуживает он же; merge-импорт: совпавшая станция (имя без учёта регистра или общий URL) получает «Добавить источники» (`mergeStationSources` — полный `sources` через `store.updateStation`, сохраняя группу и ★; для группы слияние делает `applyGroup`, `findMergeSources` подбирает кандидата, `skipMerge` его отключает); QR-код ссылки на canvas; `clearLocation()` чистит только `share`/`bg`/`bgname`, сохраняя остальной query/hash | `init`, `processLocation`, `apply`, `mergeStationSources`, `findMergeSources`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
 | `js/services/qr.js` | Собственный QR Code Model 2 без зависимостей: byte mode, версии 1–10, уровень L, фиксированная маска 2; GF(256) (полином 0x11D), собственный Рид–Соломон, BCH-строки формата (0x537/0x5412) и версии (0x1F25), спиральное размещение; лимит 271 байт (версия 10), счётчик символов 8 бит до версии 9 | `MR.qr.encode(text) → {ok, size, modules} \| {ok:false, error}`, `MAX_VERSION` |
@@ -395,7 +403,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи» | `init`, `apply`, `set(view)` |
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки (fixed-полоса внизу экрана, B1), `document.title` | `init` |
-| `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space` | `init`, `render` |
+| `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space`; строка «Исполнитель — Трек» (`#station-track`, F1) по событию `nowplaying` — только для той же станции, пустая скрывается | `init`, `render` |
 | `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры у назначенных, `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп; T1: сохранение фокуса при перерисовке — по `data-group-id`+command, соседняя карточка при исчезновении | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
@@ -583,6 +591,7 @@ warning-тостом на запуск; при `mode:"manual"` выбранны�
 | `record` | — | старт/стоп записи (кнопка REC) |
 | `record:saved` | `entry` | запись сохранена в архив (`MR.recordings.save`) |
 | `record:quota` | `entry` | переполнение квоты архива (D3): запись в памяти, UI «Записей» открывает окно выбора «что удалить» |
+| `nowplaying` | `{stationId, artist, title} \| null` | «Что сейчас в эфире» (F1): новый трек подтверждённой станции или сброс подписи (смена станции, отмотка, стоп, dispose). `null`/пустые artist+title = данных нет |
 | `notice` | `{ level: 'success'\|'error'\|'warning'\|'info', message }` | тост |
 
 \* Некоторые вызовы (`emitAll`, `setNetwork` через `emitAll`) приходят **без
@@ -804,14 +813,14 @@ document.querySelector("#stations-list").appendChild(row);
           network-badge-text, stream-status
 Прогресс: health-progress (в конце body, fixed внизу экрана), health-progress-fill,
           health-progress-label
-Плеер:    station-name, station-genre, station-bitrate-chip, station-source-chip,
-          player-favorite-btn, player-favorite-icon, player-favorite-label,
-          record-chip, player-art-emoji, play-pause-btn, play-pause-icon, stop-btn,
-          prev-btn, next-btn, record-btn, volume, volume-value, mute-btn, mute-icon,
-          mini-canvas, mini-hint, timemachine, timemachine-live, timemachine-lag,
-          timemachine-export, timemachine-clip, timemachine-clip-layer,
-          timemachine-clip-range, timemachine-clip-start, timemachine-clip-end,
-          timemachine-clip-label
+Плеер:    station-name, station-genre, station-track, station-bitrate-chip,
+          station-source-chip, player-favorite-btn, player-favorite-icon,
+          player-favorite-label, record-chip, player-art-emoji, play-pause-btn,
+          play-pause-icon, stop-btn, prev-btn, next-btn, record-btn, volume,
+          volume-value, mute-btn, mute-icon, mini-canvas, mini-hint, timemachine,
+          timemachine-live, timemachine-lag, timemachine-export, timemachine-clip,
+          timemachine-clip-layer, timemachine-clip-range, timemachine-clip-start,
+          timemachine-clip-end, timemachine-clip-label
 Вкладки:  tab-stations, tab-favorites, tab-equalizer, tab-recordings,
           panel-stations, panel-favorites, panel-equalizer, panel-recordings,
           stations-search, voice-search-btn, voice-live, filter-working,
@@ -1081,13 +1090,29 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
 
 **Media Session** (`services/media-session.js`) — необязательный слой: своих
 кнопок и таймеров не создаёт, обработчики ставит один раз в `init()` и снимает
-в `dispose()`, синхронизацию ведёт по событиям `playback`/`stations`. В браузере
+в `dispose()`, синхронизацию ведёт по событиям `playback`/`stations`/
+`nowplaying` (F1: смена трека обновляет и ОС-метаданные). В браузере
 без `navigator.mediaSession` сервис молча выключается; не вызывай API без
 проверки и не задавай `setPositionState` для живого потока. `sync()` не должен
 бросать исключения: ошибки метаданных/обложки — штатный отказ, но `lastKey`
 обновляется **только после успешной записи** `metadata` — разовый сбой
 повторяется при следующем `sync()` до смены станции (своих таймеров нет,
-повтор инициируют только события `playback`/`stations`).
+повтор инициируют только события `playback`/`stations`/`nowplaying`).
+Если `MR.nowPlaying.get()` знает трек той же станции — `title` = трек,
+`artist` = исполнитель, иначе имя станции, как раньше; подпись трека входит
+в `lastKey`, поэтому смена песни перезаписывает метаданные.
+
+**Текущий трек** (`services/now-playing.js`, F1): опрашивает каталог
+только для подтверждённой играющей станции (`status === "playing"`,
+`playback.url` с адаптером). Смена станции сбрасывает подпись и
+инкрементирует token — поздний ответ прежней станции игнорируется;
+`rearmPoll()` не перебивает более свежий план опроса. В отмотке
+(`MR.timemachine.isBufferPlaying()`) подпись скрыта и каталог не
+опрашивается, возврат в live восстанавливает опрос. Пауза/стоп/`connecting`
+останавливают цепочку. Ошибка/CORS/нет данных — пустая подпись, не тост:
+`file://` и чужие домены — штатный отказ. Обращение к `MR.timemachine`
+позднее по порядку скриптов — только через проверку
+`MR.timemachine && typeof ... === "function"`.
 
 ---
 
@@ -1357,6 +1382,7 @@ VPN точно определить нельзя — не обещать это�
 | Прогресс/статусы проверки | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса; `tests/ui-fixes.test.js` (B1) |
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
 | Медиа-клавиши и метаданные ОС | `services/media-session.js`, `main.js`, `index.html` (порядок script) | те же | `tests/media-session.test.js`, кнопки play/pause/next/prev, `navigator.mediaSession.metadata` |
+| Текущий трек «в эфире» (F1) | `services/now-playing.js`, `ui/player.js` (`#station-track`), `services/media-session.js`, `main.js`, `index.html` (script + строка трека), `css/player.css` (`.station-track`) | те же | `tests/now-playing.test.js`, `tests/media-session.test.js`: смена станции сбрасывает, поздний ответ игнорируется, отмотка не обновляет, пауза останавливает опрос, dispose чистит таймеры; вручную — SomaFM-станция играет, трек появляется, при отмотке исчезает |
 | Настройки, export/import | `ui/settings.js`, `state.js::exportData/importData` | те же + `modal-settings`/`modal-import`/`components.css` | экспорт→импорт, v1-файл, замена, слияние, drop файла в любое место окна, буфер, автопроверка |
 | Импорт/экспорт плейлиста M3U/PLS/XSPF | `services/playlist.js`, `ui/settings.js` (`isPlaylistFile`, `handlePlaylistText`, `exportPlaylist`, `exportXspf`), `index.html` (`#import-file`, `#import-drop`, кнопки `playlist:export`, `playlist:export-xspf`) | те же | `tests/playlist.test.js`, `tests/playlist-smoke.js` (`ok: true`), drop M3U/PLS/XSPF, дубль URL, пустой плейлист, JSON-импорт не сломан, экспорт M3U/XSPF только `store.getPanelStations()`, round-trip XSPF |
 | Автопроверка станций | `services/health.js` (метки, триггеры), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js` | `tests/autocheck.test.js`, добавить/изменить станцию → проверяется только она, reload |
@@ -1990,7 +2016,12 @@ node tests/timemachine-clip.test.js     # 12/12 — F3: выбор диапаз�
                                         #   exportClip(clipEnd, duration) без смены позиции,
                                         #   отмена (кнопка/Esc), клики по шкале, клавиатура, drag ручек
 node tests/network.test.js              # 3 passed — гонка check/online и perf-гейт
-node tests/media-session.test.js        # 7 passed
+node tests/media-session.test.js        # 8 passed
+node tests/now-playing.test.js          # 13 passed — F1: трек только в playing,
+                                        #   смена станции сбрасывает подпись, поздний
+                                        #   ответ игнорируется (token), отмотка не
+                                        #   обновляет, пауза/стоп/очистка dispose,
+                                        #   сеть — только заглушки fetch
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
 node tests/audio.test.js                # 21 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут; A1 арбитраж, A4 порядок панели
@@ -2185,11 +2216,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### P2 — новые возможности
 
-- [ ] **F1. Что сейчас в эфире.** Начать с одного каталога с доступным из браузера
-  API треков. `services/radio-search.js` → `ui/player.js` → `services/media-session.js`:
-  исполнитель и трек только для подтверждённой станции. При смене станции сбросить
-  подпись, поздний ответ игнорировать. Нет данных/CORS → имя станции; в отмотке
-  не выдавать текущий трек за звучащий. Проверить на заглушках без второго потока.
 
 ### P3 — качество и сопровождение
 

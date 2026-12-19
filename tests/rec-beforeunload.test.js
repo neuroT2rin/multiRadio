@@ -221,6 +221,7 @@ const commandHandlers = new Map();
   ["mediaSession"],
   ["network"],
   ["radioSearch"],
+  ["nowPlaying"],
   ["stats"],
   ["views"],
   ["navUI"],
@@ -253,7 +254,7 @@ const commandHandlers = new Map();
 
 /* Заглушки, чей dispose вызывает финальный cleanup (кроме recorder/recorderUI). */
 const CLEANUP_DISPOSE_STUBS = [
-  "mediaSession", "commandPalette", "shortcuts", "audio", "health", "network",
+  "mediaSession", "nowPlaying", "commandPalette", "shortcuts", "audio", "health", "network",
   "stationSearch", "stats", "recordingsUI", "timemachine", "sleepTimer",
   "voiceSearch", "wallpaper", "visualizer", "infoUI",
 ];

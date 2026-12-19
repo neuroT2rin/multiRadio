@@ -82,6 +82,12 @@ const MR = global.MR;
 const store = MR.store;
 store.init();
 
+/* F1: заглушка now-playing — сервис метаданных читает только get(). */
+MR.nowPlaying = {
+  get: function () { return nowPlayingSignature; },
+};
+let nowPlayingSignature = null;
+
 const calls = [];
 MR.audio = {
   toggle: function () { calls.push("toggle"); },
@@ -239,6 +245,44 @@ test("dispose снимает обработчики и отписывается 
 
   store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });
   assert.strictEqual(session.metadata, null);
+});
+
+test("F1: известный трек становится title/artist метаданных ОС", () => {
+  nowPlayingSignature = null;
+  store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+  service.init();
+  assert.strictEqual(session.metadata.title, store.findStation("fip").name);
+  assert.strictEqual(session.metadata.artist, "MultiRadio");
+
+  // Появился трек той же станции — ОС показывает исполнителя и название.
+  nowPlayingSignature = {
+    stationId: "fip",
+    artist: "Keith Jarrett",
+    title: "The Köln Concert",
+  };
+  service.sync();
+  assert.strictEqual(session.metadata.title, "The Köln Concert");
+  assert.strictEqual(session.metadata.artist, "Keith Jarrett");
+
+  // Событие nowplaying тоже обновляет метаданные.
+  nowPlayingSignature = {
+    stationId: "fip",
+    artist: "Sun Ra",
+    title: "Space Is the Place",
+  };
+  store.emit("nowplaying", nowPlayingSignature);
+  assert.strictEqual(session.metadata.title, "Space Is the Place");
+  assert.strictEqual(session.metadata.artist, "Sun Ra");
+
+  // Подпись чужой станции не подменяет имя станции в метаданных.
+  nowPlayingSignature = { stationId: "dfm", artist: "X", title: "Y" };
+  store.emit("nowplaying", nowPlayingSignature);
+  assert.strictEqual(session.metadata.title, store.findStation("fip").name);
+
+  nowPlayingSignature = null;
+  store.emit("nowplaying", null);
+  assert.strictEqual(session.metadata.title, store.findStation("fip").name);
+  assert.strictEqual(session.metadata.artist, "MultiRadio");
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

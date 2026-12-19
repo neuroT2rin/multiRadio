@@ -32,6 +32,7 @@
   let wheelAccumulator = 0;
   let wheelLastStepAt = 0;
   let wheelHintTimer = 0;
+  let trackLine = null;
 
   function bitrateText(station) {
     if (!station) return "— kbps";
@@ -50,6 +51,37 @@
     const max = Math.max.apply(null, values);
     const unique = Array.from(new Set(values));
     return unique.length > 1 ? "до " + max + " kbps" : max + " kbps";
+  }
+
+  /**
+   * F1: строка «Исполнитель — Трек» под названием станции. Данные —
+   * services/now-playing.js; подпись показывается только для той же
+   * станции, что сейчас в плеере. Пустая строка скрывается (`hidden`).
+   */
+  function renderTrack() {
+    if (!trackLine) return;
+
+    const signature = MR.nowPlaying ? MR.nowPlaying.get() : null;
+    const station = store.getCurrentStation();
+    const stationId = station ? station.id : null;
+
+    const matchesStation = Boolean(
+      signature && stationId && signature.stationId === stationId &&
+      (signature.artist || signature.title)
+    );
+
+    if (!matchesStation) {
+      trackLine.hidden = true;
+      trackLine.textContent = "";
+      return;
+    }
+
+    const text = [signature.artist, signature.title]
+      .filter(Boolean)
+      .join(" — ");
+    trackLine.textContent = text;
+    trackLine.hidden = false;
+    trackLine.title = text;
   }
 
   function renderStation() {
@@ -79,6 +111,7 @@
     }
 
     card.classList.toggle("is-playing", Boolean(playback.isPlaying));
+    renderTrack();
     renderFavorite();
   }
 
@@ -261,6 +294,7 @@
     favoriteLabel = dom.$("#player-favorite-label");
     miniHint = dom.$("#mini-hint");
     if (!card) return;
+    trackLine = dom.$("#station-track");
     volumeControl = dom.$(".volume-control", card);
 
     MR.commands.registerMany({
@@ -313,11 +347,13 @@
     store.on("playback", renderFavorite);
     store.on("volume", renderVolume);
     store.on("ui", renderCompatHint);
+    if (MR.nowPlaying) store.on("nowplaying", renderTrack);
 
     renderStation();
     renderControls();
     renderVolume();
     renderCompatHint();
+    renderTrack();
   }
 
   MR.playerUI = {
@@ -327,6 +363,7 @@
       renderControls();
       renderVolume();
       renderCompatHint();
+      renderTrack();
     },
   };
 })(window);

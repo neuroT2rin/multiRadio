@@ -43,6 +43,7 @@
 
   let offPlayback = null;
   let offStations = null;
+  let offNowPlaying = null;
   let disposed = false;
   let lastKey = "";
   let artworkCache = new Map();
@@ -115,11 +116,17 @@
 
   function buildKey(station, state) {
     if (!station) return "none|" + state;
+    // F1: трек меняет подпись, чтобы ОС-метаданные обновились при смене песни.
+    const track = MR.nowPlaying ? MR.nowPlaying.get() : null;
+    const trackKey = track && track.stationId === station.id
+      ? (track.artist || "") + "/" + (track.title || "")
+      : "";
     return [
       station.id,
       station.name,
       station.genre,
       station.emoji,
+      trackKey,
       state,
     ].join("|");
   }
@@ -136,15 +143,21 @@
 
     // Флаг успеха записи metadata: при сбое ключ не запоминается, поэтому
     // та же станция повторит попытку при следующем sync(). Повтор инициируется
-    // только событиями playback/stations — собственного таймера у сервиса нет.
+    // только событиями playback/stations/nowplaying — собственного таймера
+    // у сервиса нет.
     let metadataOk = true;
 
     try {
       if (station && typeof global.MediaMetadata === "function") {
+        // F1: если для станции известен трек — показываем его; иначе —
+        // имя станции, как раньше.
+        const track = MR.nowPlaying ? MR.nowPlaying.get() : null;
+        const knownTrack = track && track.stationId === station.id &&
+          (track.artist || track.title);
         session.metadata = new global.MediaMetadata({
-          title: station.name,
-          artist: "MultiRadio",
-          album: station.genre || "Интернет-радио",
+          title: knownTrack ? (track.title || station.name) : station.name,
+          artist: knownTrack ? (track.artist || station.name) : "MultiRadio",
+          album: knownTrack ? (station.name + " · интернет-радио") : (station.genre || "Интернет-радио"),
           artwork: makeArtwork(station.emoji),
         });
       } else if (!station) {
@@ -189,8 +202,14 @@
       }
     });
 
+    // Повторный init не должен удваивать подписки.
+    if (offPlayback) offPlayback();
+    if (offStations) offStations();
+    if (offNowPlaying) offNowPlaying();
     offPlayback = store.on("playback", sync);
     offStations = store.on("stations", sync);
+    // F1: смена трека обновляет и метаданные ОС.
+    offNowPlaying = store.on("nowplaying", sync);
     sync();
   }
 
@@ -200,8 +219,10 @@
 
     if (offPlayback) offPlayback();
     if (offStations) offStations();
+    if (offNowPlaying) offNowPlaying();
     offPlayback = null;
     offStations = null;
+    offNowPlaying = null;
 
     const session = getSession();
     if (!session) return;

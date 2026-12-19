@@ -123,6 +123,7 @@
     try { store.saveNow(); } catch (error) { console.warn(error); }
 
     MR.mediaSession.dispose();
+    MR.nowPlaying.dispose();
     if (MR.commandPalette) MR.commandPalette.dispose();
     if (MR.shortcuts) MR.shortcuts.dispose();
     MR.audio.dispose();
@@ -179,6 +180,7 @@
     MR.mediaSession.init();
     MR.network.init();
     MR.radioSearch.init();
+    MR.nowPlaying.init();
     MR.stats.init();
 
     // 3. Интерфейс: сначала шина команд и разделы, затем всё остальное.

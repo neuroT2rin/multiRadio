@@ -140,7 +140,7 @@ function stubModule(name) {
 
 [
   "toast", "modal", "commands",
-  "audio", "mediaSession", "network", "radioSearch", "stats",
+  "audio", "mediaSession", "network", "radioSearch", "nowPlaying", "stats",
   "views", "navUI", "headerUI", "playerUI", "recorderUI", "recordingsUI",
   "timemachine", "timemachineUI", "stationsUI", "groupsUI", "eqUI",
   "stationForm", "stationSearch", "stationRepair", "settingsUI", "infoUI",
@@ -153,7 +153,7 @@ function stubModule(name) {
 const BOOT_INITS = Object.keys(initDispose).filter(function (name) { return name !== "recorder"; });
 /* Модули, чей dispose вызывает финальный cleanup. */
 const CLEANUP_DISPOSES = [
-  "mediaSession", "commandPalette", "shortcuts", "audio", "health", "network",
+  "mediaSession", "nowPlaying", "commandPalette", "shortcuts", "audio", "health", "network",
   "stationSearch", "stats", "recorder", "recorderUI", "recordingsUI",
   "timemachine", "sleepTimer", "voiceSearch", "wallpaper", "themeUI",
   "visualizer", "infoUI",
