@@ -219,6 +219,45 @@
     );
   }
 
+  /**
+   * Общий текстовый нормализатор поиска (F13): нижний регистр, ё → е,
+   * буква «ё» в запросе и названиях считается буквой «е». Названия станций
+   * не меняются — нормализация только для сопоставления.
+   */
+  function normalizeSearchText(value) {
+    return String(value == null ? "" : value)
+      .toLowerCase()
+      .replace(/ё/g, "е")
+      .replace(/Ё/g, "е");
+  }
+
+  /**
+   * Разбирает запрос на слова: разделители — любые пробельные символы
+   * (в том числе двойные пробелы), пустые токены отбрасываются.
+   */
+  function parseSearchQuery(query) {
+    return normalizeSearchText(query)
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  /**
+   * Общий хелпер «все слова запроса встречаются в тексте» (F13).
+   * Используется в getVisibleStations (поиск по коллекции) и в командной
+   * палитре (filterItems), чтобы поведение совпадало.
+   */
+  function matchSearchQuery(haystackParts, query) {
+    const terms = Array.isArray(query) ? query : parseSearchQuery(query);
+    if (!terms.length) return true;
+    const haystack = normalizeSearchText(
+      (Array.isArray(haystackParts) ? haystackParts : [haystackParts])
+        .filter(Boolean)
+        .join(" ")
+    );
+    return terms.every(function (term) { return haystack.indexOf(term) !== -1; });
+  }
+
   MR.utils = {
     qs: qs,
     qsa: qsa,
@@ -237,5 +276,8 @@
     formatBitrate: formatBitrate,
     debounce: debounce,
     prefersReducedMotion: prefersReducedMotion,
+    normalizeSearchText: normalizeSearchText,
+    parseSearchQuery: parseSearchQuery,
+    matchSearchQuery: matchSearchQuery,
   };
 })(window);

@@ -342,7 +342,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/config/equalizer.js` | 10 полос EQ, 7 встроенных пресетов; свои пресеты живут в `state.eqCustomPresets` | `MR.defaults.eqBands`, `eqPresets`, `findPreset(gains)` |
 | `js/config/search-providers.js` | Реестр 6 каталогов для поиска станций, страны/языки, резервный каталог | `MR.searchProviders` (`providers`, `countries`, `languages`, `fallbackStations`) |
 | `js/config/backgrounds.js` | Каталог 14 готовых фонов: путь к файлу на Wikimedia Commons, собранные адреса превью (`url` 3840, `thumb` 960, `tile` 500, `srcset` 960/1280/1920/3840), имя, палитра акцентов, credit | `MR.backgroundPresets` |
-| `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid` |
+| `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid`, `normalizeSearchText`, `parseSearchQuery`, `matchSearchQuery` |
 | `js/core/storage.js` | Безопасный localStorage + memory fallback (чтение сначала из памяти — при переполнении квоты новое значение сразу видно; удаление чистит оба слоя) | `get`, `set`, `remove`, `size`, `status() → {supported, persistent, memoryKeys, lastError}`, `takeMemoryNotice() → string|null`, `isAvailable` |
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
@@ -471,13 +471,13 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | Станции | `addStation(input) → {ok, station?, errors}`, `updateStation(id, input) → {ok, station, errors, streamChanged}`, `removeStation(id)`, `createStationSnapshot(id) → snapshot\|null`, `restoreStation(snapshot) → {ok, station?, errors}`, `validateStationInput(input, excludeId?)` |
 | Избранное | `toggleFavorite(id)`, `clearFavorites()`, `moveFavorite(stationId, targetId\|null, place)` |
 | Недавние | `markStationPlayed(id)` (вызывается из `setPlayback` при `status === 'playing'`), `clearRecent()` |
-| Группы | `addGroup({name, stationIds})`, `updateGroup(id, input)`, `deleteGroup(id)`, `createGroupSnapshot(id) → snapshot\|null`, `restoreGroup(snapshot) → {ok, group?, errors}`, `assignStationToGroup(stationId, groupId\|null)`, `removeStationFromGroup(stationId, groupId)`, `moveGroupStation(groupId, stationId, targetId\|null, place)`, `moveGroup(groupId, targetId\|null, place)`, `validateGroupInput(input, excludeId?)` |
+| Группы | `addGroup({name, stationIds})`, `updateGroup(id, input)` — меняет только состав: прежний ручной порядок участников сохраняется (снятые убираются, новые дописываются в конец), явная перестановка — `moveGroupStation` (D7), `deleteGroup(id)`, `createGroupSnapshot(id) → snapshot\|null`, `restoreGroup(snapshot) → {ok, group?, errors}`, `assignStationToGroup(stationId, groupId\|null)`, `removeStationFromGroup(stationId, groupId)`, `moveGroupStation(groupId, stationId, targetId\|null, place)`, `moveGroup(groupId, targetId\|null, place)`, `validateGroupInput(input, excludeId?)` |
 | Фильтры | `setFilters({favoritesOnly?, workingOnly?, recentOnly?, groupId?, query?})`, `clearFilters()` |
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `applyEqPreset(key)`, `resetEq()`, `saveEqPreset(name) → {ok, preset?, updated?, errors}`, `removeEqPreset(id)` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
 | Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)` |
-| Данные | `exportData() → v2-объект`, `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null`, `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
+| Данные | `exportData() → v2-объект`, `previewImport(obj)` и `importData(obj)` (replace и merge) проходят единую структурную проверку `validateSnapshot` до записи бэкапа и остановки звука: не-объект, неизвестная версия, `{version:2}` без списка станций и `stations:null` отклоняются; валидный v1 и пустой v2 (`stations:[]`) принимаются; `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null` (битая копия = отсутствие копии), `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
 ### 5.3 Входные данные
 
@@ -505,6 +505,13 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 с id пресета; при повторе добавляется `-2`, `-3`.
 `id` новой станции генерируется из названия (`utils.slugify`, транслитерация
 кириллицы) и всегда соответствует `[a-z0-9-]`; при совпадении добавляется `-2`, `-3`.
+База id укорачивается до 46 символов, чтобы id с суффиксом укладывался в
+`isValidId` (48); старые слишком длинные id при `hydrate` нормализуются
+с переносом всех связей — ★, `groups[].stationIds`, `recent` (D11).
+Поиск по коллекции (`filters.query`) и палитра используют общий разбор (F13):
+нормализация ё→е (`utils.normalizeSearchText`), запрос на слова
+(`utils.parseSearchQuery`), все слова должны встретиться в названии/жанре;
+исходные названия не меняются.
 
 Порядок воспроизведения не совпадает с порядком ввода: `getPlaybackOrder()`
 сортирует источники по убыванию битрейта (при равенстве — по порядку ввода,
@@ -1340,6 +1347,9 @@ VPN точно определить нельзя — не обещать это�
   `const x = payload || store.state.X`.
 - `store.state.favorites` — это `Set`, а не массив.
 - `state.groups[].stationIds` — единственный источник membership.
+  Редактор группы передаёт состав из чекбоксов; `updateGroup` сохраняет
+  ручной порядок — не заменяй порядок списком чекбоксов (снятые убираются,
+  новые дописываются в конец, D7).
 - Источники станции — `station.sources: [{url, bitrate}]` в порядке ввода;
   битрейт — число кбит/с (`0` = неизвестен), не строка. Нельзя менять
   `station.sources` напрямую: используй `updateStation` с полным `sources`.
@@ -1738,13 +1748,13 @@ node tests/run-all.js
 
 **Логика (обязательно при изменении store/config/сервисов):**
 ```bash
-node tests/store.test.js        # 48 passed
+node tests/store.test.js        # 53 passed
 node tests/autocheck.test.js    # 22 passed — плюс A5: старый ответ при замене URL во время пробы не пишется, новый URL проверяется отложенным прогоном
 node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 10 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode)
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
-node tests/palette.test.js       # 7 passed — палитра, фильтр, MR.modal, клавиши
+node tests/palette.test.js       # 8 passed — палитра, фильтр, MR.modal, клавиши
 node tests/recordings.test.js   # 10/10
 node tests/recordings-idb.test.js # 6/6 — схема v2, миграция, квота, getUsage
 node tests/station-form.test.js  # 6 passed — кнопка «Проверить», статус, perfMode, отмена
@@ -1761,11 +1771,11 @@ node tests/audio.test.js                # 14 passed — плюс cancelPendingSt
 node tests/sleep-timer.test.js          # 8 passed — плюс истечение таймера в connecting/error отменяет запуск без тоста
 node tests/playlist.test.js             # 19 passed — M3U/PLS/XSPF, импорт/экспорт и round-trip; HLS master/media отклоняются по тегам, обычный M3U8 с .m3u8-ссылкой импортируется
 node tests/undo.test.js                 # 4 passed
-node tests/backup.test.js               # 10 passed — копия перед сбросом/заменой/стандартными,
+node tests/backup.test.js               # 12 passed — копия перед сбросом/заменой/стандартными,
                                         #   гейт «копия записана на диск» (unpersisted → отмена),
                                         #   persisted импорта при отказе основного ключа;
                                         #   время фиксировано (Date.now) — флак savedAt исключён
-node tests/import-preview.test.js       # 7 passed — предпросмотр импорта, перенос связей дубликата (имя → id, конфликт), merge
+node tests/import-preview.test.js       # 9 passed — предпросмотр импорта, перенос связей дубликата (имя → id, конфликт), merge
 node tests/eq-presets.test.js           # 4 passed
 node tests/storage.test.js              # 5 passed — квота/память, ok/persisted записи,
                                         #   status() и takeMemoryNotice()
@@ -1928,11 +1938,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### P0 — сохранность данных
 
-- [ ] **D1. Проверять снимок до замены коллекции.** `core/state.js`:
-  единая проверка для `previewImport`, `importData` и восстановления копии.
-  `{"version":2}` и `stations:null` отклоняются до записи бэкапа и остановки
-  звука; отличать их от корректного экспорта пустой коллекции. Проверить
-  v1/v2, пустой массив и повреждённую копию в `tests/{import-preview,backup}.test.js`.
 - [ ] **D3. Не терять архив при переполнении.** `services/recordings.js`,
   `ui/recordings.js`: вместо последовательного удаления старых записей без
   согласия предложить скачать новый фрагмент или выбрать, что удалить.
@@ -2056,10 +2061,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 #### P1 — поведение, которое стоит исправить
 
-- [ ] **D7. Сохранять ручной порядок при правке группы.** `ui/groups.js`,
-  `core/state.js::updateGroup`: не заменять порядок группы порядком чекбоксов.
-  Общий список A,B,C,D; группа C,A,B → переименование и reload → C,A,B.
-  Снять A, добавить D → C,B,D. Явная перестановка по-прежнему работает.
 - [ ] **D8. Возвращать статистику при отмене удаления.** `services/stats.js`
   удаляет счётчик в `pruneDeleted`, но `ui/station-form.js` восстанавливает
   только снимок стора. Удалить станцию с 90 с прослушивания → «Отменить» →
@@ -2077,10 +2078,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   названию и станции, сортировка по дате или размеру, число и суммарный размер
   найденных записей. Проверить в IDB и памяти: фильтрация не читает `blobs`,
   не прерывает уже звучащую запись, отличает пустой архив от пустой выдачи.
-- [ ] **F13. Согласовать поиск по коллекции с Ctrl/⌘+K.** `core/state.js`,
-  `ui/command-palette.js`, `core/utils.js`: общий разбор слов и нормализация
-  `ё/е`, без изменения исходных названий. Запрос «рок  елка» находит «Ёлка FM»
-  с жанром «Рок» в обоих местах; фильтр группы и ручной порядок списка сохранены.
 
 ### Дополнение к §17 — запись, отмена действий и возврат на страницу
 
@@ -2092,11 +2089,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   запрашивать штатное предупреждение браузера там, где оно поддерживается.
   При отмене ухода запись и управление работают; после успешного сохранения
   предупреждение снято. Не рассчитывать на асинхронную запись при закрытии.
-- [ ] **D11. Ограничивать длину id вместе с суффиксом.** `core/state.js::uniqueId`,
-  `core/utils.js::slugify`: создать станции с разными URL и именами из 48 букв
-  `a` плюс `1` и `2`. Сейчас суффикс `-2` выходит за лимит `isValidId` и мешает
-  `restoreStation`. Проверить удаление → отмену второй станции, её переименование,
-  ★, группу и reload. Для старых длинных id переносить связи при нормализации.
 
 #### P1 — корректное завершение операций
 

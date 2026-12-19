@@ -201,6 +201,60 @@ test("без копии восстановление отказывает, би�
   assert.strictEqual(store.hasBackup(), false);
 });
 
+/* ---- D1: единая структурная проверка снимка копии и импорта ---- */
+
+test("повреждённая копия (stations:null или v2 без станций) считается отсутствующей", () => {
+  store.resetAll();
+  const good = store.createBackup();
+  assert.strictEqual(good.ok, true, JSON.stringify(good));
+  const goodInfo = store.getBackupInfo();
+
+  // `{"version":2}` без списка станций и `stations: null` — битая копия.
+  [
+    { app: "MultiRadio", backup: 1, savedAt: 1, data: { version: 2 } },
+    { app: "MultiRadio", backup: 1, savedAt: 1, data: { version: 2, stations: null } },
+    { app: "MultiRadio", backup: 1, savedAt: 1, data: { version: 1, stations: null } },
+    { app: "MultiRadio", backup: 1, savedAt: 1, data: "oops" },
+    { app: "MultiRadio", backup: 1, savedAt: 1, data: [] },
+    { app: "MultiRadio", backup: 1, savedAt: 1, data: { version: 99, stations: [] } },
+  ].forEach((record) => {
+    MR.storage.set(MR.config.backupKey, record);
+    assert.strictEqual(store.getBackupInfo(), null, "getBackupInfo: " + JSON.stringify(record.data));
+    assert.strictEqual(store.hasBackup(), false, "hasBackup: " + JSON.stringify(record.data));
+    const restored = store.restoreBackup();
+    assert.strictEqual(restored.ok, false, "restoreBackup: " + JSON.stringify(record.data));
+    assert.ok(restored.error && restored.error.length, "restoreBackup называет причину");
+    // Коллекция не подменена «пустой»: в ней 8 стандартных станций.
+    assert.strictEqual(store.state.stations.length, 8);
+  });
+
+  // После проверок валидная копия снова доступна и восстанавливается.
+  MR.storage.set(MR.config.backupKey, {
+    app: "MultiRadio", backup: 1, savedAt: good.savedAt,
+    stationCount: good.stationCount, data: store.serialize(),
+  });
+  assert.deepStrictEqual(store.getBackupInfo().stationCount, goodInfo.stationCount);
+});
+
+test("валидная копия пустой коллекции восстанавливается как пустая", () => {
+  store.resetAll();
+  assert.ok(store.hasBackup(), "копия от resetAll есть");
+
+  // Снимаем копию валидного пустого состояния и заменяем коллекцию.
+  const emptyExport = store.exportData();
+  emptyExport.stations = [];
+  emptyExport.groups = [];
+  emptyExport.favorites = [];
+  emptyExport.recent = [];
+  assert.strictEqual(store.importData(emptyExport, { mode: "replace" }).ok, true, "замена на пустую прошла");
+  assert.strictEqual(store.state.stations.length, 0);
+
+  // Копия от resetAll (8 станций) на месте и возвращается одной заменой.
+  const restored = store.restoreBackup();
+  assert.strictEqual(restored.ok, true, JSON.stringify(restored));
+  assert.strictEqual(store.state.stations.length, 8);
+});
+
 /* ---- D2: операции не обещают копию, которой нет на диске ---- */
 
 /**

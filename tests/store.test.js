@@ -122,6 +122,112 @@ test("кириллица превращается в читаемый id", () =>
   assert.strictEqual(result.station.id, "nashe-radio-test");
 });
 
+test("id из 48 букв «a» + 1/2 остаётся валидным вместе с суффиксом (D11)", () => {
+  reset();
+  const nameA = "a".repeat(48) + "1";
+  const nameB = "a".repeat(48) + "2";
+  const first = store.addStation({
+    name: nameA,
+    sources: [{ url: "https://example.com/long-a1.mp3", bitrate: 128 }],
+  }).station;
+  const second = store.addStation({
+    name: nameB,
+    sources: [{ url: "https://example.com/long-a2.mp3", bitrate: 128 }],
+  }).station;
+
+  // Оба id проходят isValidId: суффикс не вылезает за лимит.
+  assert.strictEqual(/^[a-z0-9][a-z0-9-]{0,47}$/.test(first.id), true, first.id);
+  assert.strictEqual(/^[a-z0-9][a-z0-9-]{0,47}$/.test(second.id), true, second.id);
+  assert.notStrictEqual(first.id, second.id);
+  assert.ok(second.id.endsWith("-2"), "второй получил суффикс: " + second.id);
+
+  // Полный жизненный цикл: группа, ★, недавние, удаление → отмена.
+  const group = store.addGroup({ name: "Длинные имена", stationIds: [second.id] }).group;
+  store.toggleFavorite(second.id);
+  store.markStationPlayed(second.id);
+
+  const snapshot = store.createStationSnapshot(second.id);
+  assert.ok(snapshot, "снимок снят");
+  assert.strictEqual(store.removeStation(second.id), true);
+  assert.strictEqual(store.findStation(second.id), null);
+
+  const restored = store.restoreStation(snapshot);
+  assert.strictEqual(restored.ok, true, JSON.stringify(restored.errors));
+  assert.strictEqual(restored.station.id, second.id, "тот же валидный id");
+  assert.strictEqual(store.getGroupOfStation(second.id).id, group.id, "группа вернулась");
+  assert.strictEqual(store.state.favorites.has(second.id), true, "★ вернулся");
+  assert.ok(store.state.recent.some((entry) => entry.id === second.id), "недавние вернулись");
+
+  // Переименование станции с длинным id (группа передаётся явно —
+  // updateStation с пустым groupId выкидывает станцию из группы).
+  const currentGroupId = store.getGroupOfStation(second.id)
+    ? store.getGroupOfStation(second.id).id
+    : "";
+  const renamed = store.updateStation(second.id, {
+    name: "Короткое имя",
+    genre: "Test",
+    sources: [{ url: "https://example.com/long-a2.mp3", bitrate: 128 }],
+    groupId: currentGroupId,
+  });
+  assert.strictEqual(renamed.ok, true, JSON.stringify(renamed.errors));
+  assert.strictEqual(store.getGroupOfStation(second.id).id, group.id, "группа при переименовании сохранена");
+
+  // Reload: снимок с валидными id загружается, связи на месте.
+  store.saveNow();
+  const saved = MR.storage.get(MR.config.storageKey, null);
+  store.hydrate(saved);
+  assert.ok(store.findStation(renamed.station.id), "станция жива после reload");
+  assert.strictEqual(store.getGroupOfStation(renamed.station.id).id, group.id);
+  assert.strictEqual(store.state.favorites.has(renamed.station.id), true);
+  assert.ok(store.state.recent.some((entry) => entry.id === renamed.station.id));
+});
+
+test("hydrate переносит связи со старых слишком длинных id (D11)", () => {
+  reset();
+  const legacyId = "a".repeat(50);
+  const legacy = {
+    version: 2,
+    stations: [{
+      id: legacyId,
+      name: "Длинная станция",
+      genre: "Test",
+      emoji: "📻",
+      sources: [{ url: "https://example.com/legacy-long.mp3", bitrate: 128 }],
+    }],
+    favorites: [legacyId],
+    groups: [{ id: "legacy-group", name: "Старая группа", stationIds: [legacyId] }],
+    recent: [{ id: legacyId, at: 12345 }],
+  };
+
+  const counts = store.hydrate(legacy);
+  assert.strictEqual(counts.stations, 1);
+  const station = store.state.stations[0];
+  assert.notStrictEqual(station.id, legacyId, "id укорочен");
+  assert.strictEqual(/^[a-z0-9][a-z0-9-]{0,47}$/.test(station.id), true, station.id);
+
+  // Все связи переехали на новый id.
+  assert.strictEqual(store.state.favorites.has(station.id), true, "★ перенесён");
+  assert.deepStrictEqual(store.getGroup("legacy-group").stationIds, [station.id], "группа перенесена");
+  assert.deepStrictEqual(store.state.recent.map((entry) => entry.id), [station.id], "недавние перенесены");
+  assert.strictEqual(store.state.recent[0].at, 12345, "метка времени сохранена");
+
+  // Неизвестный старый id не подставляется как связь.
+  store.hydrate({
+    version: 2,
+    stations: [{ id: "ok-id", name: "Нормальная", sources: [{ url: "https://example.com/ok.mp3", bitrate: 128 }] }],
+    favorites: ["a".repeat(50)],
+    groups: [{ id: "g2", name: "Г2", stationIds: ["a".repeat(50)] }],
+    recent: [{ id: "a".repeat(50), at: 1 }],
+  });
+  assert.strictEqual(store.state.favorites.size, 0);
+  assert.deepStrictEqual(store.getGroup("g2").stationIds, []);
+  assert.deepStrictEqual(store.state.recent, []);
+
+  // Возвращаем стандартную коллекцию: последующие тесты ожидают её состав.
+  store.resetAll();
+  assert.strictEqual(store.state.stations.length, 8);
+});
+
 test("источники с битрейтами и группой", () => {
   const group = store.addGroup({ name: "Для теста", stationIds: [] }).group;
   const result = store.addStation({
@@ -337,6 +443,65 @@ test("редактирование группы переименовывает �
   assert.deepStrictEqual(store.getGroup(group.id).stationIds, ["fip", "dfm"]);
 });
 
+test("правка группы сохраняет ручной порядок: чекбоксы меняют только состав (D7)", () => {
+  reset();
+  // Общий список A,B,C,D; группа собрана в ручном порядке C,A,B.
+  // A = fip, B = dfm, C = groove-salad, D = drone-zone.
+  const group = store.addGroup({
+    name: "Ручной порядок",
+    stationIds: ["groove-salad", "fip", "dfm"],
+  }).group;
+  assert.deepStrictEqual(store.getGroup(group.id).stationIds, ["groove-salad", "fip", "dfm"]);
+
+  // Переименование: состав передаётся в порядке чекбоксов (общий список),
+  // но прежний порядок C,A,B обязан сохраниться.
+  let result = store.updateGroup(group.id, {
+    name: "Переименована",
+    stationIds: ["fip", "dfm", "groove-salad"],
+  });
+  assert.strictEqual(result.ok, true, JSON.stringify(result.errors));
+  assert.strictEqual(store.getGroup(group.id).name, "Переименована");
+  assert.deepStrictEqual(
+    store.getGroup(group.id).stationIds,
+    ["groove-salad", "fip", "dfm"],
+    "порядок группы не заменяется порядком чекбоксов"
+  );
+
+  // Reload: порядок переживает сохранение и загрузку снимка.
+  store.saveNow();
+  store.hydrate(MR.storage.get(MR.config.storageKey, null));
+  assert.deepStrictEqual(
+    store.getGroup(group.id).stationIds,
+    ["groove-salad", "fip", "dfm"],
+    "порядок сохранён после reload"
+  );
+
+  // Снять A (fip), добавить D (drone-zone): снятая убирается, новая
+  // дописывается в конец, прежние участники сохраняют позиции → C,B,D.
+  result = store.updateGroup(group.id, {
+    name: "Переименована",
+    stationIds: ["dfm", "groove-salad", "drone-zone"],
+  });
+  assert.strictEqual(result.ok, true, JSON.stringify(result.errors));
+  assert.deepStrictEqual(
+    store.getGroup(group.id).stationIds,
+    ["groove-salad", "dfm", "drone-zone"],
+    "снята A, добавлена D в конец, порядок остальных сохранён"
+  );
+
+  // Фильтр группы показывает станции в том же ручном порядке.
+  store.setFilters({ groupId: group.id });
+  assert.deepStrictEqual(
+    store.getVisibleStations().map((station) => station.id),
+    ["groove-salad", "dfm", "drone-zone"]
+  );
+  store.clearFilters();
+
+  // Явная перестановка работает как раньше.
+  assert.strictEqual(store.moveGroupStation(group.id, "dfm", "groove-salad", "before"), true);
+  assert.deepStrictEqual(store.getGroup(group.id).stationIds, ["dfm", "groove-salad", "drone-zone"]);
+});
+
 test("удаление группы сбрасывает активный фильтр", () => {
   reset();
   const group = store.addGroup({ name: "Фильтр", stationIds: ["fip"] }).group;
@@ -442,6 +607,64 @@ test("workingOnly работает вместе с фильтром группы
 
   store.setFilters({ query: "dfm" });
   assert.deepStrictEqual(store.getVisibleStations().map((s) => s.id), []);
+});
+
+test("поиск «рок  елка» находит «Ёлка FM» с жанром «Рок» (F13)", () => {
+  reset();
+  const elka = store.addStation({
+    name: "Ёлка FM",
+    genre: "Рок",
+    sources: [{ url: "https://example.com/elka-fm.mp3", bitrate: 128 }],
+  }).station;
+  assert.ok(elka, "станция «Ёлка FM» добавлена");
+
+  // Двойной пробел в запросе — разделитель слов; ё в названии = е в запросе.
+  store.setFilters({ query: "рок  елка" });
+  const visible = store.getVisibleStations();
+  assert.ok(visible.some((s) => s.id === elka.id), "найдена «Ёлка FM» по запросу «рок  елка»");
+
+  // Обратная пара: ё в запросе находит названия с «е».
+  store.setFilters({ query: "Ёлка" });
+  assert.ok(store.getVisibleStations().some((s) => s.id === elka.id), "запрос с «Ё» находит «Ёлка FM»");
+  store.setFilters({ query: "Елка" });
+  assert.ok(store.getVisibleStations().some((s) => s.id === elka.id), "запрос с «Е» находит «Ёлка FM»");
+
+  // Обе части запроса обязательны: одно слово не хватает — станции нет.
+  store.setFilters({ query: "елка" });
+  assert.ok(store.getVisibleStations().some((s) => s.id === elka.id));
+  store.setFilters({ query: "елка поп" });
+  assert.deepStrictEqual(store.getVisibleStations().filter((s) => s.id === elka.id), []);
+  store.clearFilters();
+
+  // Названия станций не меняются: в state остаётся «Ёлка FM».
+  assert.strictEqual(store.findStation(elka.id).name, "Ёлка FM");
+  assert.strictEqual(store.findStation(elka.id).genre, "Рок");
+});
+
+test("поиск сохраняет фильтр группы и ручной порядок списка (F13)", () => {
+  reset();
+  const group = store.addGroup({ name: "Рок-группа", stationIds: ["fip", "dfm"] }).group;
+  const elka = store.addStation({
+    name: "Ёлка FM",
+    genre: "Рок",
+    sources: [{ url: "https://example.com/elka-order.mp3", bitrate: 128 }],
+  }).station;
+  // Ёлка FM попадает в ту же группу и оказывается в её конце.
+  store.assignStationToGroup(elka.id, group.id);
+  assert.deepStrictEqual(store.getGroup(group.id).stationIds, ["fip", "dfm", elka.id]);
+
+  // Запрос из двух слов с двойным пробелом находит станцию группы,
+  // соседние станции группы запрос не проходят.
+  store.setFilters({ groupId: group.id, query: "рок  елка" });
+  assert.deepStrictEqual(store.getVisibleStations().map((s) => s.id), [elka.id]);
+
+  // Фильтр группы сохраняется, ручной порядок внутри группы не искажается.
+  store.setFilters({ query: "" });
+  assert.deepStrictEqual(
+    store.getVisibleStations().map((s) => s.id),
+    ["fip", "dfm", elka.id]
+  );
+  store.clearFilters();
 });
 
 test("moveFavorite меняет порядок избранного и не теряет элементы", () => {

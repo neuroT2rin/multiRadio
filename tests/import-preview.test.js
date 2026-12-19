@@ -177,6 +177,103 @@ test("v1-файл и старые поля станций понимаются �
   assert.strictEqual(preview.favorites, 1);
 });
 
+/* --- D1: единая структурная проверка снимка до записи бэкапа и остановки звука --- */
+
+test("повреждённые файлы отклоняются предпросмотром и импортом (v2 без станций, stations:null)", () => {
+  store.resetAll();
+  // Слот копии уже занят снимком от resetAll — фиксируем его на диске.
+  const backupOnDiskBefore = global.localStorage.getItem(MR.config.backupKey);
+  assert.ok(backupOnDiskBefore, "копия от resetAll записана на диск");
+
+  // Звук играет: битый импорт не должен останавливать воспроизведение.
+  store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true, url: "https://example.com/fip.mp3" });
+
+  const broken = [
+    { version: 2 },                    // объект без списка станций
+    { version: 2, stations: null },    // явный null
+    { version: 1, stations: null },
+    { version: 2, stations: "мусор" },
+    "строка вместо объекта",
+    42,
+    null,
+    [],
+    { version: 99, stations: [] },     // неизвестная версия
+    { stations: [] },                  // версия отсутствует
+  ];
+
+  broken.forEach((payload) => {
+    const preview = store.previewImport(payload);
+    assert.strictEqual(preview.ok, false, "previewImport: " + JSON.stringify(payload));
+    assert.ok(preview.error && preview.error.length, "previewImport называет причину");
+
+    const imported = store.importData(payload, { mode: "replace" });
+    assert.strictEqual(imported.ok, false, "importData: " + JSON.stringify(payload));
+    assert.ok(imported.error && imported.error.length, "importData называет причину");
+  });
+
+  // Копия на диске не перезаписана: проверка прошла ДО записи бэкапа.
+  assert.strictEqual(
+    global.localStorage.getItem(MR.config.backupKey),
+    backupOnDiskBefore,
+    "слот копии не тронут битым импортом"
+  );
+  // Звук не останавливался.
+  assert.strictEqual(store.state.playback.status, "playing");
+  assert.strictEqual(store.state.playback.stationId, "fip");
+  // Коллекция не пострадала.
+  assert.strictEqual(store.state.stations.length, 8);
+});
+
+test("валидный экспорт пустой коллекции и валидный v1 проходят полный импорт", () => {
+  store.resetAll();
+  const backupOnDiskBefore = JSON.parse(global.localStorage.getItem(MR.config.backupKey));
+  store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+  // Явное отличие состояния: копия перед заменой обязана его зафиксировать.
+  store.toggleFavorite("dfm");
+
+  const emptyExport = {
+    version: 2,
+    stations: [],
+    groups: [],
+    favorites: [],
+    recent: [],
+    backgrounds: [],
+  };
+
+  const preview = store.previewImport(emptyExport);
+  assert.strictEqual(preview.ok, true, "пустая коллекция — валидный файл");
+  assert.strictEqual(preview.stations.total, 0);
+  assert.strictEqual(preview.stations.added, 0);
+  assert.strictEqual(preview.current.stations, 8);
+
+  const result = store.importData(emptyExport, { mode: "replace" });
+  assert.strictEqual(result.ok, true, JSON.stringify(result));
+  assert.strictEqual(result.counts.stations, 0);
+  assert.strictEqual(store.state.stations.length, 0);
+  assert.strictEqual(store.state.groups.length, 0);
+  // Бэкап пишется только у валидного replace-импорта: слот перезаписан
+  // снимком состояния ДО замены (8 станций, ★ у dfm).
+  const backupAfter = JSON.parse(global.localStorage.getItem(MR.config.backupKey));
+  assert.strictEqual(backupAfter.stationCount, 8, "копия снята перед заменой");
+  assert.strictEqual(backupAfter.data.stations.length, 8);
+  assert.strictEqual(backupAfter.data.favorites.indexOf("dfm") !== -1, true, "★ зафиксирован в копии");
+  assert.ok(backupAfter.savedAt > 0);
+
+  // Валидный v1 по-прежнему принимается импортом.
+  const restored = store.importData({
+    version: 1,
+    volume: 0.5,
+    favorites: [],
+    groups: [],
+    stationGroups: {},
+    stations: [
+      { name: "V1 Станция", genre: "Test", bitrate: "128", primary: "https://example.com/v1-only.mp3", fallbacks: [] },
+    ],
+  });
+  assert.strictEqual(restored.ok, true, JSON.stringify(restored));
+  assert.strictEqual(store.state.stations.length, 1);
+});
+
 /* --- D5: единое правило сопоставления связей дубликата при merge-импорте --- */
 
 function makeLocalFixture() {

@@ -245,6 +245,41 @@ test("filterItems: регистр, несколько слов, жанр, ста
   assert.strictEqual(palette.filterItems(items, "", 5).length, 5);
 });
 
+test("запрос «рок  елка» находит «Ёлка FM» с жанром «Рок» (F13)", () => {
+  store.resetAll();
+  const elka = store.addStation({
+    name: "Ёлка FM",
+    genre: "Рок",
+    sources: [{ url: "https://example.com/palette-elka.mp3", bitrate: 128 }],
+  }).station;
+  assert.ok(elka, "станция добавлена");
+
+  const items = palette.buildItems();
+  const found = palette.filterItems(items, "рок  елка").filter((item) => item.kind === "Станция");
+  assert.deepStrictEqual(
+    found.map((item) => item.id),
+    ["station:" + elka.id],
+    "палитра находит «Ёлка FM» так же, как список станций"
+  );
+
+  // ё↔е работает в обе стороны.
+  assert.ok(
+    palette.filterItems(items, "Елка").some((item) => item.id === "station:" + elka.id),
+    "запрос с «Е» находит «Ёлка»"
+  );
+  assert.ok(
+    palette.filterItems(items, "Ёлка").some((item) => item.id === "station:" + elka.id),
+    "запрос с «Ё» находит «Ёлка»"
+  );
+
+  // Обе части запроса обязательны.
+  assert.deepStrictEqual(palette.filterItems(items, "рок  поп").filter((item) => item.kind === "Станция"), []);
+
+  // Название станции не изменено.
+  assert.strictEqual(store.findStation(elka.id).name, "Ёлка FM");
+  store.resetAll();
+});
+
 test("производительный режим оставляет в палитре только избранные станции", () => {
   store.resetAll();
   store.toggleFavorite("fip");

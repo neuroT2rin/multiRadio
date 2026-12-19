@@ -200,36 +200,24 @@
   let activeIndex = -1;
   let offs = [];
 
-  function normalize(value) {
-    return String(value == null ? "" : value)
-      .toLowerCase()
-      .replace(/ё/g, "е")
-      .trim();
-  }
-
-  function itemText(item) {
-    return normalize([
-      item.title,
-      item.hint,
-      item.kind,
-      item.keywords,
-    ].filter(Boolean).join(" "));
-  }
-
   /**
    * Чистая фильтрация: все слова запроса должны встретиться в строке.
+   * Использует общий хелпер matchSearchQuery (F13) — тот же, что и в
+   * getVisibleStations, поэтому запрос «рок  елка» ведёт себя одинаково
+   * в списке станций и в палитре. Нормализация (ё→е) — общий
+   * normalizeSearchText из core/utils.js.
    * @param {Array} source
    * @param {string} query
    * @param {number} [limit]
    * @returns {Array}
    */
   function filterItems(source, query, limit) {
-    const terms = normalize(query).split(/\s+/).filter(Boolean);
     const matched = (source || []).filter(function (item) {
       if (!item) return false;
-      if (!terms.length) return true;
-      const text = itemText(item);
-      return terms.every(function (term) { return text.indexOf(term) !== -1; });
+      return MR.utils.matchSearchQuery(
+        [item.title, item.hint, item.kind, item.keywords],
+        query
+      );
     });
     return typeof limit === "number" && limit > 0 ? matched.slice(0, limit) : matched;
   }

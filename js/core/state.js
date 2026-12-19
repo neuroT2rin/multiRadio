@@ -148,11 +148,35 @@
     return Array.from(text).slice(0, 8).join("") || "📻";
   }
 
+  /** Жёсткий потолок длины id (см. isValidId). */
+  const ID_MAX_LENGTH = 48;
+  /** База id оставляет место суффиксу «-2»: 46 + 2 = 48. */
+  const ID_BASE_MAX_LENGTH = 46;
+
+  /**
+   * Укорачивает базу id так, чтобы даже с суффиксом «-2» итоговый id
+   * проходил isValidId: slug из длинного названия не должен вылезать
+   * за лимит после первого же конфликта имён (D11).
+   */
+  function truncateIdBase(base) {
+    const source = String(base || "");
+    if (source.length <= ID_BASE_MAX_LENGTH) return source;
+    return source.slice(0, ID_BASE_MAX_LENGTH).replace(/-+$/g, "") || "station";
+  }
+
   function uniqueId(base, used) {
-    let candidate = base;
+    const shortBase = truncateIdBase(base);
+    let candidate = shortBase;
     let suffix = 2;
     while (used.has(candidate)) {
-      candidate = base + "-" + suffix;
+      // Для двузначных и более длинных суффиксов место под базу сжимается,
+      // чтобы «база-суффикс» всегда укладывалась в лимит.
+      const suffixText = "-" + suffix;
+      const maxBase = ID_MAX_LENGTH - suffixText.length;
+      const trimmed = shortBase.length > maxBase
+        ? (shortBase.slice(0, maxBase).replace(/-+$/g, "") || "station")
+        : shortBase;
+      candidate = trimmed + suffixText;
       suffix += 1;
     }
     used.add(candidate);
@@ -161,6 +185,27 @@
 
   function isValidId(value) {
     return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(value);
+  }
+
+  /** Форма id без ограничения длины: строчные латиница/цифры/дефис. */
+  function isLegacyIdShape(value) {
+    return typeof value === "string" && /^[a-z0-9][a-z0-9-]*$/.test(value);
+  }
+
+  /**
+   * Нормализует ссылку на станцию из старого снимка (D11): валидный id
+   * проходит как есть, слишком длинный/некорректный ищется в карте
+   * переноса; неизвестные ссылки дают null — запись отбрасывается.
+   * @returns {string|null}
+   */
+  function normalizeStoredId(value, legacyIdMap) {
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (isValidId(trimmed)) return trimmed;
+    if (!legacyIdMap) return null;
+    const mapped = legacyIdMap.get(trimmed);
+    return mapped === undefined ? null : mapped;
   }
 
   /* ------------------------------------------------------------------------
@@ -279,7 +324,7 @@
   }
 
   /** Недавние станции из снимка: только существующие id, без дублей, с лимитом. */
-  function normalizeRecent(raw, stationIds) {
+  function normalizeRecent(raw, stationIds, legacyIdMap) {
     const result = [];
     const seen = new Set();
 
@@ -288,7 +333,7 @@
       const entry = typeof item === "string" ? { id: item, at: 0 } : item;
       if (!entry || typeof entry !== "object") return;
 
-      const id = typeof entry.id === "string" ? entry.id.trim() : "";
+      const id = normalizeStoredId(entry.id, legacyIdMap);
       if (!id || !stationIds.has(id) || seen.has(id)) return;
       seen.add(id);
 
@@ -340,7 +385,7 @@
     return sources.slice(0, config.audio.maxSources);
   }
 
-  function normalizeStation(raw, usedIds) {
+  function normalizeStation(raw, usedIds, legacyIdMap) {
     if (!raw || typeof raw !== "object") return null;
 
     const name = cleanText(raw.name, config.limits.stationNameLength);
@@ -348,8 +393,22 @@
 
     if (!name || !sources.length) return null;
 
-    const baseId = isValidId(raw.id) ? raw.id : utils.slugify(name);
+    const rawId = typeof raw.id === "string" ? raw.id.trim() : "";
+    let baseId;
+    if (isValidId(rawId)) {
+      baseId = rawId;
+    } else if (isLegacyIdShape(rawId)) {
+      // Слишком длинный id из старого снимка: укорачиваем до лимита базы
+      // и запоминаем перенос, чтобы связи нашли станцию по новому id.
+      baseId = truncateIdBase(rawId);
+    } else {
+      baseId = utils.slugify(name);
+    }
     const id = uniqueId(baseId, usedIds);
+
+    if (legacyIdMap && rawId && isLegacyIdShape(rawId) && !isValidId(rawId)) {
+      legacyIdMap.set(rawId, id);
+    }
 
     return {
       id: id,
@@ -360,7 +419,7 @@
     };
   }
 
-  function normalizeGroup(raw, stationIds, usedIds, usedNames) {
+  function normalizeGroup(raw, stationIds, usedIds, usedNames, legacyIdMap) {
     if (!raw || typeof raw !== "object") return null;
 
     let name = cleanText(raw.name, config.limits.groupNameLength);
@@ -373,13 +432,18 @@
     }
     usedNames.add(name.toLowerCase());
 
-    const baseId = isValidId(raw.id) ? raw.id : utils.uid("group");
+    const rawId = typeof raw.id === "string" ? raw.id.trim() : "";
+    // Длинные id групп из старых снимков тоже укорачиваются до лимита.
+    const baseId = isValidId(rawId) ? rawId
+      : isLegacyIdShape(rawId) ? truncateIdBase(rawId)
+      : utils.uid("group");
     const id = uniqueId(baseId, usedIds);
 
     const seen = new Set();
     const members = (Array.isArray(raw.stationIds) ? raw.stationIds : [])
+      .map(function (sid) { return normalizeStoredId(sid, legacyIdMap); })
       .filter(function (sid) {
-        if (typeof sid !== "string" || !stationIds.has(sid) || seen.has(sid)) return false;
+        if (!sid || !stationIds.has(sid) || seen.has(sid)) return false;
         seen.add(sid);
         return true;
       });
@@ -415,13 +479,15 @@
 
     /* --- Станции --- */
     const usedStationIds = new Set();
+    // Перенос старых слишком длинных id (D11): старый id → новый валидный.
+    const legacyIdMap = new Map();
     let stations = [];
     if (Array.isArray(payload.stations)) {
       payload.stations.forEach(function (raw) {
         // Жёсткий лимит: повреждённый или специально раздутый JSON
         // не должен завешивать интерфейс тысячами станций.
         if (stations.length >= config.limits.stations) return;
-        const station = normalizeStation(raw, usedStationIds);
+        const station = normalizeStation(raw, usedStationIds, legacyIdMap);
         if (station) stations.push(station);
       });
     } else {
@@ -438,7 +504,7 @@
 
     (Array.isArray(payload.groups) ? payload.groups : []).forEach(function (raw) {
       if (groups.length >= config.limits.groups) return;
-      const group = normalizeGroup(raw, stationIds, usedGroupIds, usedGroupNames);
+      const group = normalizeGroup(raw, stationIds, usedGroupIds, usedGroupNames, legacyIdMap);
       if (!group) return;
       if (raw && typeof raw.id === "string") groupIdMap.set(raw.id, group.id);
       groups.push(group);
@@ -446,14 +512,16 @@
 
     if (payload.stationGroups && typeof payload.stationGroups === "object") {
       Object.keys(payload.stationGroups).forEach(function (sid) {
-        if (!stationIds.has(sid)) return;
+        // v1-миграция: старый длинный id станции тоже проходит через карту переноса.
+        const mapped = normalizeStoredId(sid, legacyIdMap);
+        if (!mapped || !stationIds.has(mapped)) return;
         const rawGroupId = payload.stationGroups[sid];
         const groupId = groupIdMap.get(rawGroupId) || rawGroupId;
         if (!usedGroupIds.has(groupId)) return;
         const group = groups.find(function (g) { return g.id === groupId; });
         if (!group) return;
-        if (!groups.some(function (g) { return g.stationIds.indexOf(sid) !== -1; })) {
-          group.stationIds.push(sid);
+        if (!groups.some(function (g) { return g.stationIds.indexOf(mapped) !== -1; })) {
+          group.stationIds.push(mapped);
         }
       });
     }
@@ -463,11 +531,12 @@
     /* --- Избранное --- */
     const favorites = new Set(
       (Array.isArray(payload.favorites) ? payload.favorites : [])
-        .filter(function (id) { return typeof id === "string" && stationIds.has(id); })
+        .map(function (id) { return normalizeStoredId(id, legacyIdMap); })
+        .filter(function (id) { return Boolean(id) && stationIds.has(id); })
     );
 
     /* --- Недавние станции --- */
-    const recent = normalizeRecent(payload.recent, stationIds);
+    const recent = normalizeRecent(payload.recent, stationIds, legacyIdMap);
 
     /* --- Громкость и эквалайзер --- */
     let volume = 0.8;
@@ -795,7 +864,8 @@
   }
 
   function getVisibleStations() {
-    const query = state.filters.query.trim().toLowerCase();
+    // Общий разбор запроса (F13): ё→е и поиск по всем словам, как в палитре.
+    const queryTerms = utils.parseSearchQuery(state.filters.query);
     const recentOnly = state.filters.recentOnly && !state.ui.perfMode;
     const recentIds = recentOnly
       ? new Set(state.recent.map(function (entry) { return entry.id; }))
@@ -812,9 +882,9 @@
       // «Недавние» вместе с выбранной группой показывают только её станции.
       if (recentOnly && groupId && (!group || group.stationIds.indexOf(station.id) === -1)) return false;
       if (state.filters.workingOnly && !isStationWorking(station.id)) return false;
-      if (query) {
-        const haystack = (station.name + " " + station.genre).toLowerCase();
-        if (haystack.indexOf(query) === -1) return false;
+      if (queryTerms.length) {
+        const matches = utils.matchSearchQuery([station.name, station.genre], queryTerms);
+        if (!matches) return false;
       }
       return true;
     });
@@ -1498,7 +1568,14 @@
     });
 
     group.name = check.value.name;
-    group.stationIds = check.value.stationIds.slice();
+    // Ручной порядок группы важнее порядка чекбоксов (D7): чекбоксы меняют
+    // только состав — снятые станции убираются, новые дописываются в конец,
+    // прежние участники сохраняют свои позиции. Явная перестановка
+    // по-прежнему выполняется через moveGroupStation.
+    const requested = check.value.stationIds;
+    const kept = group.stationIds.filter(function (sid) { return nextIds.has(sid); });
+    const appended = requested.filter(function (sid) { return kept.indexOf(sid) === -1; });
+    group.stationIds = kept.concat(appended);
 
     emit("groups");
     emit("stations");
@@ -2257,11 +2334,18 @@
   }
 
   /**
-   * Предпросмотр импорта без изменения состояния: что добавится, что совпадёт
-   * с текущими данными и сколько записей не пройдёт лимит. Числа для режима
-   * «Объединить»; «Заменить» применяет файл целиком.
+   * Единая структурная проверка снимка настроек для previewImport,
+   * importData (replace и merge) и восстановления резервной копии.
+   * Отсекает повреждённые и чужие файлы ДО записи бэкапа и остановки звука:
+   *  • не-объект (включая null и массив) — «Файл не содержит объекта настроек»;
+   *  • неизвестная версия — «Неподдерживаемая версия файла»;
+   *  • `{"version":2}` без списка станций и `stations: null` — повреждённый файл.
+   * Валидный экспорт пустой коллекции (v2, `stations: []`) и валидный v1
+   * проходят проверку. `hydrate` остаётся снисходительным: он обслуживает
+   * внутренние сбросы, а импортные точки входа проверяют структуру заранее.
+   * @returns {{ok: true, version: number} | {ok: false, error: string}}
    */
-  function previewImport(data) {
+  function validateSnapshot(data) {
     if (!data || typeof data !== "object" || Array.isArray(data)) {
       return { ok: false, error: "Файл не содержит объекта настроек" };
     }
@@ -2269,8 +2353,23 @@
     if (version !== 1 && version !== 2) {
       return { ok: false, error: "Неподдерживаемая версия файла: " + (data.version || "—") };
     }
+    if (!Array.isArray(data.stations)) {
+      return { ok: false, error: "Повреждённый файл: «stations» должен быть списком станций" };
+    }
+    return { ok: true, version: version };
+  }
 
-    const rawStations = Array.isArray(data.stations) ? data.stations : [];
+  /**
+   * Предпросмотр импорта без изменения состояния: что добавится, что совпадёт
+   * с текущими данными и сколько записей не пройдёт лимит. Числа для режима
+   * «Объединить»; «Заменить» применяет файл целиком.
+   */
+  function previewImport(data) {
+    const check = validateSnapshot(data);
+    if (!check.ok) return { ok: false, error: check.error };
+    const version = check.version;
+
+    const rawStations = data.stations;
     const limit = config.limits.stations;
     // Совпадения внутри самого файла: имена/URL уже добавленных записей.
     // Сопоставление с текущей коллекцией делает только findMergeTarget.
@@ -2404,8 +2503,11 @@
         typeof record.data !== "object" || Array.isArray(record.data)) {
       return null;
     }
-    const version = Number(record.data.version);
-    if (version !== 1 && version !== 2) return null;
+    // Единая структурная проверка снимка (D1): копия без списка станций
+    // или с чужой версией считается отсутствующей — restoreBackup откажет
+    // до импорта, а не «восстановит» пустую или битую коллекцию.
+    const check = validateSnapshot(record.data);
+    if (!check.ok) return null;
     return {
       savedAt: Number(record.savedAt) || 0,
       stationCount: Number(record.stationCount) || (Array.isArray(record.data.stations) ? record.data.stations.length : 0),
@@ -2439,13 +2541,11 @@
   }
 
   function importData(data, options) {
-    if (!data || typeof data !== "object" || Array.isArray(data)) {
-      return { ok: false, error: "Файл не содержит объекта настроек" };
-    }
-
-    const version = Number(data.version);
-    if (version !== 1 && version !== 2) {
-      return { ok: false, error: "Неподдерживаемая версия файла: " + (data.version || "—") };
+    // Единая структурная проверка ДО записи бэкапа: битый файл не должен
+    // ни подменять слот копии, ни останавливать звук через hydrate.
+    const check = validateSnapshot(data);
+    if (!check.ok) {
+      return { ok: false, error: check.error };
     }
 
     if (options && options.mode === "merge") {
