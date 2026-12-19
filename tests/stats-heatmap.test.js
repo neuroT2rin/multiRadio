@@ -285,19 +285,20 @@ function listen(stationId, seconds, atMs) {
 try {
   console.log("\nS2 heatmap: модель");
 
-  test("модель: неделя-столбец с понедельника, 7 дней в колонке", () => {
+  test("модель: годовая решётка выводится полностью — 53 недели", () => {
     const days = { "2026-03-07": 3600, "2026-03-08": 600 };
     const model = MR.statsUI.buildHeatmapModel(days, new Date(2026, 2, 19).getTime());
     assert.strictEqual(model.empty, false, "календарь не пустой");
-    assert.strictEqual(model.weeks[0].cells[0].key, "2026-03-02", "первая колонка — пн 02.03");
-    const last = model.weeks[model.weeks.length - 1];
-    assert.strictEqual(last.cells[0].key, "2026-03-16", "последняя колонка — текущая неделя");
-    assert.strictEqual(model.weeks.length, 3, "3 недели (02.03, 09.03, 16.03)");
+    assert.strictEqual(model.hasDays, true, "дни есть");
+    assert.strictEqual(model.weeks.length, 53, "полное годовое окно");
+    // Первая колонка — понедельник 52 недели назад, последняя — текущая.
+    assert.strictEqual(model.weeks[0].cells[0].key, "2025-03-17", "первая колонка");
+    assert.strictEqual(model.weeks[52].cells[0].key, "2026-03-16", "последняя колонка — текущая неделя");
     // 2026-03-07 — суббота: строка 6 (Пн = 0).
-    assert.strictEqual(model.weeks[0].cells[5].key, "2026-03-07");
-    assert.strictEqual(model.weeks[0].cells[5].level, 3, "3600 с — уровень 3");
-    assert.strictEqual(model.weeks[0].cells[6].seconds, 600, "воскресенье несёт 600 с");
-    // Дни в колонке идут подряд.
+    assert.strictEqual(model.weeks[50].cells[5].key, "2026-03-07");
+    assert.strictEqual(model.weeks[50].cells[5].level, 3, "3600 с — уровень 3");
+    assert.strictEqual(model.weeks[50].cells[6].seconds, 600, "воскресенье несёт 600 с");
+    // Дни в колонке идут подряд, столбцы — недели с понедельника.
     model.weeks.forEach((week) => {
       week.cells.forEach((cell, index) => {
         const date = new Date(cell.ms);
@@ -306,35 +307,39 @@ try {
     });
   });
 
-  test("модель: 29 февраля (високосный год) попадает в сетку", () => {
+  test("модель: 29 февраля (високосный год) попадает в решётку", () => {
     const days = { "2024-02-29": 900 };
     const model = MR.statsUI.buildHeatmapModel(days, new Date(2024, 2, 5).getTime());
-    assert.strictEqual(model.weeks[0].cells[0].key, "2024-02-26", "пн недели с 29.02");
-    // 2024-02-29 — четверг: строка 4.
-    assert.strictEqual(model.weeks[0].cells[3].key, "2024-02-29", "29 февраля в сетке");
-    assert.strictEqual(model.weeks[0].cells[3].seconds, 900);
-    assert.strictEqual(model.weeks[0].cells[3].level, 2, "ровно 15 мин — уровень 2");
-    // 01.03 — пятница той же недели: метка «мар» на первой колонке;
-    // текущая неделя (март, без 1-го числа) метки не добавляет.
-    assert.strictEqual(model.months.length, 1, "одна метка месяца");
-    assert.strictEqual(model.months[0].month, 2, "метка марта");
-    assert.strictEqual(model.months[0].weekIndex, 0, "метка на колонке с 01.03");
-    assert.ok(model.months[0].label.indexOf("мар") !== -1, "подпись месяца");
+    assert.strictEqual(model.weeks.length, 53, "полное годовое окно");
+    const cell = findCell(model, "2024-02-29");
+    assert.ok(cell, "29 февраля в решётке");
+    assert.strictEqual(cell.seconds, 900);
+    assert.strictEqual(cell.level, 2, "ровно 15 мин — уровень 2");
+    // 01.03.2024 — пятница недели 26.02: метка «мар» на колонке этой недели.
+    const mark = model.months.find((m) => m.month === 2 && m.year === 2024);
+    assert.ok(mark, "метка марта есть");
+    const weekIndex = model.weeks.findIndex((week) => week.cells[0].key === "2024-02-26");
+    assert.ok(weekIndex !== -1, "неделя 26.02 в решётке");
+    assert.strictEqual(mark.weekIndex, weekIndex, "метка на колонке с 01.03");
+    assert.ok(mark.label.indexOf("мар") !== -1, "подпись месяца");
   });
 
   test("модель: граница года — метка января на колонке с 01.01", () => {
     const days = { "2024-12-30": 100, "2025-01-02": 200 };
     const model = MR.statsUI.buildHeatmapModel(days, new Date(2025, 0, 8).getTime());
-    assert.strictEqual(model.weeks[0].cells[0].key, "2024-12-30", "неделя через границу года");
-    assert.strictEqual(model.weeks[0].cells[2].key, "2025-01-01", "01.01 в первой колонке");
-    assert.strictEqual(model.weeks[0].cells[2].kind, "tracked", "01.01 после начала учёта");
-    assert.strictEqual(model.months.length, 1, "только метка января");
-    const jan = model.months[0];
-    assert.strictEqual(jan.month, 0, "январь");
-    assert.strictEqual(jan.year, 2025);
-    assert.strictEqual(jan.weekIndex, 0, "метка на колонке с 01.01");
+    const dec30 = findCell(model, "2024-12-30");
+    assert.ok(dec30, "неделя через границу года в решётке");
+    assert.strictEqual(findCell(model, "2025-01-01").kind, "tracked", "01.01 после начала учёта");
+    assert.strictEqual(findCell(model, "2025-01-02").seconds, 200, "итог дня после границы года");
+    // Метка января — на колонке, содержащей 01.01 (неделя пн 2024-12-30).
+    const jan = model.months.find((m) => m.month === 0 && m.year === 2025);
+    assert.ok(jan, "метка января есть");
+    const weekIndex = model.weeks.findIndex((week) => week.cells[0].key === "2024-12-30");
+    assert.ok(weekIndex !== -1);
+    assert.strictEqual(jan.weekIndex, weekIndex, "метка на колонке с 01.01");
     assert.strictEqual(jan.label, "янв 2025", "подпись с годом");
-    assert.strictEqual(jan.span, model.weeks.length, "метка до конца сетки");
+    const next = model.months[model.months.indexOf(jan) + 1];
+    assert.strictEqual(jan.span, next ? next.weekIndex - weekIndex : model.weeks.length - weekIndex);
   });
 
   test("модель: пороги уровней легенды", () => {
@@ -362,7 +367,6 @@ try {
   test("модель: будущее и «до начала учёта» отличаются от нулевых", () => {
     const days = { "2026-03-10": 60 };
     const model = MR.statsUI.buildHeatmapModel(days, new Date(2026, 2, 19).getTime());
-    // Сетка от понедельника недели первого дня учёта (2026-03-09).
     const zero = findCell(model, "2026-03-12");
     assert.strictEqual(zero.kind, "tracked", "день между первым и сегодня — учтён");
     assert.strictEqual(zero.level, 0, "без прослушивания — честный ноль");
@@ -377,27 +381,34 @@ try {
     assert.strictEqual(today.kind, "tracked");
   });
 
-  test("модель: пустой календарь не ломает модель", () => {
-    assert.deepStrictEqual(
-      MR.statsUI.buildHeatmapModel({}, Date.now()),
-      { empty: true, weeks: [], months: [], firstDay: null, today: null, todayKey: null },
-      "пустые days"
-    );
-    assert.strictEqual(MR.statsUI.buildHeatmapModel(null, Date.now()).empty, true, "null");
-    // Мусорные ключи даты отбрасываются — календарь честно пуст.
-    assert.strictEqual(
-      MR.statsUI.buildHeatmapModel({ "01.02.2026": 500 }, Date.now()).empty,
-      true,
-      "кривые ключи"
-    );
+  test("модель: без данных решётка всё равно полная (как в GitHub)", () => {
+    const model = MR.statsUI.buildHeatmapModel({}, new Date(2026, 2, 19).getTime());
+    assert.strictEqual(model.empty, false, "решётка строится");
+    assert.strictEqual(model.hasDays, false, "данных нет");
+    assert.strictEqual(model.weeks.length, 53, "полное годовое окно");
+    assert.strictEqual(model.weeks[0].cells.length, 7, "7 дней в колонке");
+    // Все дни — «до начала учёта»: подпись честно это сообщает.
+    assert.strictEqual(model.weeks[0].cells[0].kind, "before");
+    assert.strictEqual(model.weeks[52].cells[6].kind, "future", "последнее ВС — будущее");
+    assert.strictEqual(model.months.length >= 12, true, "метки года на месте (12–13)");
+
+    const nullModel = MR.statsUI.buildHeatmapModel(null, Date.now());
+    assert.strictEqual(nullModel.weeks.length, 53, "null — решётка строится");
+    // Мусорные ключи даты отбрасываются: hasDays false, решётка полная.
+    const dirtyModel = MR.statsUI.buildHeatmapModel({ "01.02.2026": 500 }, new Date(2026, 2, 19).getTime());
+    assert.strictEqual(dirtyModel.hasDays, false, "кривые ключи отброшены");
+    assert.strictEqual(dirtyModel.weeks.length, 53);
   });
 
-  test("модель: длинная история обрезается потолком недель", () => {
-    const days = { "2000-01-03": 60 };
+  test("модель: история старше года не показывается (окно GitHub)", () => {
+    const days = { "2020-01-03": 60, "2026-03-10": 60 };
     const model = MR.statsUI.buildHeatmapModel(days, new Date(2026, 2, 19).getTime());
-    assert.ok(model.weeks.length <= 312, "потолок колонок");
-    const first = model.weeks[0].cells[0];
-    assert.ok(first.key >= "2020", "первая колонка не старше ~6 лет");
+    assert.strictEqual(model.weeks.length, 53, "окно не растягивается");
+    assert.strictEqual(findCell(model, "2020-01-03"), null, "день старше окна не выводится");
+    assert.ok(findCell(model, "2026-03-10"), "свежий день выводится");
+    // firstDay из старого ключа не должен подсветить «before» всю решётку:
+    const visible = findCell(model, "2026-03-11");
+    assert.ok(visible && visible.kind === "tracked", "дни после последнего итога учтены");
   });
 
   console.log("\nS2 heatmap: DOM");
@@ -410,8 +421,9 @@ try {
 
     MR.statsUI.renderHeatmap(true);
     const weeks = nodes["#stats-heatmap-weeks"];
-    assert.strictEqual(weeks.children.length, 3, "три колонки-недели");
-    const cell = weeks.children[0].children[5];
+    assert.strictEqual(weeks.children.length, 53, "полная годовая решётка");
+    // Данные в конце решётки: 2026-03-02 — колонка 50 (53 недели, текущая — 52).
+    const cell = findDomCell("2026-03-07");
     assert.strictEqual(cell.getAttribute("data-date"), "2026-03-07", "кнопка субботы");
     const label = cell.getAttribute("aria-label");
     assert.ok(label.indexOf("7 марта") !== -1, "подпись с датой: " + label);
@@ -424,6 +436,9 @@ try {
     );
     assert.strictEqual(nodes["#stats-heatmap-empty"].hidden, true, "заглушка скрыта");
     assert.strictEqual(nodes["#stats-heatmap-weekdays"].hidden, false, "подписи дней видны");
+    // Полный год: у ячеек есть и «до начала учёта», и будущее.
+    assert.strictEqual(findDomCell("2025-03-21").getAttribute("data-date"), "2025-03-21");
+    assert.strictEqual(findDomCell("2026-03-22").getAttribute("data-date"), "2026-03-22");
 
     const legend = nodes["#stats-heatmap-legend"];
     assert.strictEqual(legend.children.length, 6, "5 уровней + пустые дни");
@@ -434,7 +449,7 @@ try {
     assert.ok(legendText.indexOf("будущее") !== -1, "легенда поясняет пустые дни");
 
     const months = nodes["#stats-heatmap-months"];
-    assert.strictEqual(months.textContent, "", "нет 1-х чисел месяца — меток нет");
+    assert.ok(months.textContent.indexOf("мар") !== -1, "подписи месяцев за год есть");
   });
 
   test("DOM: метки месяцев встают на колонки с 1-м числом", () => {
@@ -446,11 +461,13 @@ try {
 
     const months = nodes["#stats-heatmap-months"];
     const text = months.textContent;
-    assert.ok(text.indexOf("апр 2026") !== -1, "метка апреля с годом: " + text);
-    // 01.04.2026 — среда: метка на колонке недели 30.03.
-    const weeks = nodes["#stats-heatmap-weeks"];
-    assert.strictEqual(weeks.children[0].children[2].getAttribute("data-date"), "2026-04-01");
-    assert.strictEqual(months.children.length, 1, "сдвиг до метки + сама метка");
+    // Полный год: первая метка — май 2025 (первая колонка решётки), далее
+    // метки по 1-м числам; апрель 2026 — последняя, без года (не январь).
+    assert.ok(text.indexOf("май 2025") !== -1, "первая метка с годом: " + text);
+    assert.ok(text.indexOf("апр") !== -1, "метка апреля есть");
+    // 01.04.2026 — среда: она в решётке, данные видны.
+    assert.ok(findDomCell("2026-04-01"), "01.04 в решётке");
+    assert.ok(months.children.length >= 12, "меток на год много (по числу 1-х чисел)");
   });
 
   test("DOM: клик по дню показывает дату, длительность и станции дня", () => {
@@ -460,7 +477,7 @@ try {
     fakeNow = new Date(2026, 2, 19, 12, 0, 0).getTime();
     MR.statsUI.renderHeatmap(true);
 
-    const cell = nodes["#stats-heatmap-weeks"].children[0].children[5];
+    const cell = findDomCell("2026-03-07");
     assert.strictEqual(cell.getAttribute("data-date"), "2026-03-07", "кнопка субботы");
     cell.dispatch("click");
     const detail = nodes["#stats-heatmap-detail"];
@@ -487,25 +504,25 @@ try {
     );
 
     // ↓ с ячейки 03-07 → 03-08 (та же колонка, день позже).
-    const saturday = weeks.children[0].children[5];
+    const saturday = findDomCell("2026-03-07");
     scroller.dispatch("keydown", { key: "ArrowDown", target: saturday });
-    const sunday = weeks.children[0].children[6];
+    const sunday = findDomCell("2026-03-08");
     assert.strictEqual(sunday.focusCalls, 1, "↓ передал фокус на 03-08");
 
     // → с 03-08 → 03-15 (неделя позже, тот же день недели).
     scroller.dispatch("keydown", { key: "ArrowRight", target: sunday });
-    const nextSunday = weeks.children[1].children[6];
+    const nextSunday = findDomCell("2026-03-15");
     assert.strictEqual(nextSunday.focusCalls, 1, "→ передал фокус на 03-15");
 
     // ← за левый край — фокус не уходит.
     const first = weeks.children[0].children[0];
     const before = first.focusCalls;
     scroller.dispatch("keydown", { key: "ArrowLeft", target: first });
-    assert.strictEqual(first.focusCalls, before, "за краем сетки стоим");
+    assert.strictEqual(first.focusCalls, before, "за краем решётки стоим");
 
     // ↑ с контейнера (фокус не на ячейке) — старт от выбранного дня.
     scroller.dispatch("keydown", { key: "ArrowUp", target: scroller });
-    const friday = weeks.children[0].children[4];
+    const friday = findDomCell("2026-03-06");
     assert.strictEqual(friday.focusCalls, 1, "↑ от выбранного 03-07 → 03-06");
   });
 
@@ -547,14 +564,22 @@ try {
     );
   });
 
-  test("DOM: пустой календарь не ломает панель", () => {
+  test("DOM: без данных решётка полная, панель не ломается", () => {
     MR.stats.reset();
     MR.statsUI.renderHeatmap(true);
-    assert.strictEqual(nodes["#stats-heatmap-weeks"].children.length, 0, "сетка пуста");
-    assert.strictEqual(nodes["#stats-heatmap-empty"].hidden, false, "заглушка видна");
-    assert.ok(nodes["#stats-heatmap-empty"].textContent.length > 10, "текст заглушки");
-    assert.strictEqual(nodes["#stats-heatmap-detail"].hidden, true, "деталей нет");
-    assert.strictEqual(nodes["#stats-heatmap-weekdays"].hidden, true, "дни недели скрыты");
+    // Решётка года выводится целиком даже без дневных итогов.
+    assert.strictEqual(nodes["#stats-heatmap-weeks"].children.length, 53, "полная решётка");
+    assert.ok(findDomCell("2026-03-19"), "сегодня в решётке");
+    assert.strictEqual(nodes["#stats-heatmap-empty"].hidden, false, "подсказка видна");
+    assert.ok(nodes["#stats-heatmap-empty"].textContent.length > 10, "текст подсказки");
+    assert.strictEqual(nodes["#stats-heatmap-weekdays"].hidden, false, "дни недели видны");
+    // Все клетки — «до начала учёта»: клик даёт внятные детали.
+    findDomCell("2026-03-18").dispatch("click");
+    assert.strictEqual(nodes["#stats-heatmap-detail"].hidden, false, "детали показаны");
+    assert.ok(
+      nodes["#stats-heatmap-detail"].textContent.indexOf("до начала учёта") !== -1,
+      "пустая решётка честно подписана"
+    );
 
     MR.statsUI.render();
     assert.ok(nodes["#stats-total"].textContent.length > 0, "панель жива");
@@ -591,17 +616,15 @@ try {
     listen("fip", 900, new Date(2026, 2, 7, 10, 0, 0).getTime());
     fakeNow = new Date(2026, 2, 19, 12, 0, 0).getTime();
     MR.statsUI.renderHeatmap(true);
-    const weeks = nodes["#stats-heatmap-weeks"];
-    const cell = weeks.children[0].children[5];
+    const cell = findDomCell("2026-03-07");
     cell.dispatch("click");
     cell.focus();
 
     // Новый день в данных — сетка пересобирается, фокус и выбор остаются.
     listen("fip", 600, new Date(2026, 2, 19, 11, 0, 0).getTime());
     MR.statsUI.renderHeatmap(true);
-    const rebuilt = weeks.children[0].children[5];
+    const rebuilt = findDomCell("2026-03-07");
     assert.notStrictEqual(rebuilt, cell, "сетка пересобрана");
-    assert.strictEqual(rebuilt.getAttribute("data-date"), "2026-03-07");
     assert.ok(rebuilt.focusCalls >= 1, "фокус возвращён на ячейку");
     assert.strictEqual(rebuilt.getAttribute("aria-current"), "date", "выбор сохранён");
     assert.ok(

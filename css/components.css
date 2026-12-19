@@ -1450,29 +1450,30 @@ body.modal-open {
   outline-offset: 1px;
 }
 
-/* Уровни: яркость одного акцента, подписи — текстом в легенде. */
+/* Уровни: яркость одного акцента растёт с активностью дня (как в GitHub);
+   подписи уровней — текстом в легенде, цвет не единственный носитель. */
 .stats-heat__cell--l0 {
   background: rgba(255, 255, 255, 0.06);
 }
 
 .stats-heat__cell--l1 {
   background: var(--accent-3);
-  opacity: 0.3;
+  opacity: 0.38;
 }
 
 .stats-heat__cell--l2 {
   background: var(--accent-3);
-  opacity: 0.5;
+  opacity: 0.58;
 }
 
 .stats-heat__cell--l3 {
   background: var(--accent-3);
-  opacity: 0.72;
+  opacity: 0.8;
 }
 
 .stats-heat__cell--l4 {
   background: var(--accent-3);
-  opacity: 0.95;
+  opacity: 1;
   box-shadow: 0 0 10px var(--glow-accent);
 }
 
@@ -1529,22 +1530,22 @@ body.modal-open {
 
 .stats-heat__legend-swatch--l1 {
   background: var(--accent-3);
-  opacity: 0.3;
+  opacity: 0.38;
 }
 
 .stats-heat__legend-swatch--l2 {
   background: var(--accent-3);
-  opacity: 0.5;
+  opacity: 0.58;
 }
 
 .stats-heat__legend-swatch--l3 {
   background: var(--accent-3);
-  opacity: 0.72;
+  opacity: 0.8;
 }
 
 .stats-heat__legend-swatch--l4 {
   background: var(--accent-3);
-  opacity: 0.95;
+  opacity: 1;
 }
 
 .stats-heat__legend-swatch--off {

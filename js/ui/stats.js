@@ -306,8 +306,13 @@
   const HEAT_MONTHS_FULL = ["января", "февраля", "марта", "апреля", "мая", "июня",
     "июля", "августа", "сентября", "октября", "ноября", "декабря"];
   const HEAT_WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
-  /** Защитный потолок колонок (~6 лет), чтобы карта не росла бесконечно. */
-  const HEAT_MAX_WEEKS = 312;
+  /**
+   * Полное окно карты — 53 недели (год), как в GitHub: решётка выводится
+   * целиком независимо от того, есть ли данные и когда начат учёт. Дни
+   * старше окна не показываются (как в GitHub), будущие дни текущей
+   * недели и дни до начала учёта выводятся едва залитыми клетками.
+   */
+  const HEAT_WINDOW_WEEKS = 53;
 
   /** Подписи уровней легенды (пороги — в heatLevelOf). */
   const HEAT_LEVELS = [
@@ -399,44 +404,41 @@
 
   /**
    * Вид дня: «future» — после сегодняшнего (данных быть не может),
-   * «before» — раньше первого дня учёта, «tracked» — обычный день
-   * внутри периода учёта (в том числе нулевой).
+   * «before» — раньше первого дня учёта (или учёта нет совсем),
+   * «tracked» — обычный день внутри периода учёта (в том числе нулевой).
    */
   function heatKindOf(dayMs, firstDayMs, todayMs) {
     if (dayMs > todayMs) return "future";
-    if (firstDayMs !== null && dayMs < firstDayMs) return "before";
+    // Нет ни одного дневного итога — учёта ещё не было: вся решётка
+    // до сегодня «до начала учёта», как пустой год в GitHub.
+    if (firstDayMs === null) return "before";
+    if (dayMs < firstDayMs) return "before";
     return "tracked";
   }
 
   /**
-   * Модель карты из дневных итогов: недели-столбцы с понедельника по
-   * воскресенье, метки месяцев на колонках с 1-м числом месяца.
-   * Пустые days (или мусорные ключи) дают { empty: true } — панель
-   * не ломается, просто показывает заглушку.
+   * Модель карты из дневных итогов. Решётка выводится полностью, как в
+   * GitHub: всегда 53 недели (год) до текущей включительно — даже когда
+   * данных нет или учёт начался недавно. Дни моложе первого итога
+   * помечаются «before» (до начала учёта), будущие — «future», дни без
+   * прослушивания внутри периода учёта — честные нули. Старые дневные
+   * итоги моложе окна не показываются (за пределами года, как в GitHub).
    */
   function buildHeatmapModel(days, todayMs) {
     const source = days && typeof days === "object" ? days : {};
     const keys = Object.keys(source).filter(function (key) {
       return heatParseKey(key) !== null;
     }).sort();
-    if (!keys.length) {
-      return { empty: true, weeks: [], months: [], firstDay: null, today: null, todayKey: null };
-    }
 
-    const firstDay = heatParseKey(keys[0]);
+    const firstDay = keys.length ? heatParseKey(keys[0]) : null;
     const today = heatStartOfDay(todayMs);
     const todayKey = heatDateKey(today);
     const lastMonday = heatMondayOf(today);
-    let firstMonday = heatMondayOf(firstDay);
-    const totalWeeks = Math.round((lastMonday - firstMonday) / (7 * 86400000)) + 1;
-    if (totalWeeks > HEAT_MAX_WEEKS) {
-      firstMonday = heatAddDays(lastMonday, -7 * (HEAT_MAX_WEEKS - 1));
-    }
+    const firstMonday = heatAddDays(lastMonday, -7 * (HEAT_WINDOW_WEEKS - 1));
 
     const weeks = [];
-    for (let index = 0; ; index += 1) {
+    for (let index = 0; index < HEAT_WINDOW_WEEKS; index += 1) {
       const monday = heatAddDays(firstMonday, index * 7);
-      if (monday > lastMonday) break;
       const cells = [];
       for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
         const ms = heatAddDays(monday, dayIndex);
@@ -482,6 +484,7 @@
 
     return {
       empty: false,
+      hasDays: keys.length > 0,
       weeks: weeks,
       months: months,
       firstDay: firstDay,
@@ -500,7 +503,9 @@
     if (date.getFullYear() !== today.getFullYear()) text += " " + date.getFullYear();
     if (dayMs === todayMs) return text + " · сегодня";
     if (dayMs > todayMs) return text + " · ещё не наступил";
-    if (firstDayMs !== null && dayMs < firstDayMs) return text + " · до начала учёта";
+    if (firstDayMs === null || dayMs < firstDayMs) {
+      return text + " · до начала учёта";
+    }
     return text;
   }
 
@@ -713,7 +718,7 @@
     const rows = [];
     if (dayMs > todayMs) {
       rows.push(["Время", "День ещё не наступил."]);
-    } else if (firstDayMs !== null && dayMs < firstDayMs) {
+    } else if (firstDayMs === null || dayMs < firstDayMs) {
       rows.push(["Время", "День до начала учёта прослушивания."]);
     } else {
       rows.push(["Время", seconds > 0 ? formatMinutes(seconds) : "Нет прослушивания."]);
@@ -757,24 +762,13 @@
     heatMonths.textContent = "";
 
     const model = buildHeatmapModel(heatSnapshot.days, Date.now());
-    if (model.empty) {
-      if (heatEmpty) {
-        // Текст дублируется из разметки: до инициализации модуля панель
-        // уже осмысленна, а тесты видят подпись без браузера.
-        heatEmpty.textContent = "Дневных итогов пока нет: включите радио, и календарь начнёт заполняться.";
-        heatEmpty.hidden = false;
-      }
-      if (heatLegend) heatLegend.hidden = true;
-      if (heatTodayBtn) heatTodayBtn.hidden = true;
-      if (heatDetail) heatDetail.hidden = true;
-      if (heatWeekdays) heatWeekdays.hidden = true;
-      heatSelectedKey = null;
-      return;
-    }
-
+    // Решётка выводится полностью даже без данных (как в GitHub): меняется
+    // только подпись о том, что дневных итогов пока нет.
     if (heatEmpty) {
-      heatEmpty.hidden = true;
-      heatEmpty.textContent = "";
+      heatEmpty.textContent = model.hasDays
+        ? ""
+        : "Дневных итогов пока нет: включите радио, и календарь начнёт заполняться.";
+      heatEmpty.hidden = model.hasDays;
     }
     if (heatLegend) heatLegend.hidden = false;
     if (heatWeekdays) heatWeekdays.hidden = false;
