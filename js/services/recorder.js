@@ -137,12 +137,17 @@
       saving = false;
       store.emit("record");
       if (result && result.ok) {
+        const savedEntry = result.entry || entry;
+        const quota = Boolean(result.quota);
+
         if (result.persistent === false) {
-          // Архив недоступен (например, file:// без IndexedDB): запись живёт
-          // только до перезагрузки. Честно предупреждаем и предлагаем скачать
-          // файл прямо из плеера. Тост с кнопкой действия возможен только
+          // Архив недоступен или переполнен (D3): запись живёт только до
+          // перезагрузки. Честно предупреждаем и предлагаем скачать файл
+          // прямо из плеера. Тост с кнопкой действия возможен только
           // через прямой вызов MR.toast: шина "notice" не передаёт action.
-          const message = "Запись сохранена до перезагрузки";
+          const message = quota
+            ? "Архив заполнен — запись сохранена до перезагрузки"
+            : "Запись сохранена до перезагрузки";
           if (MR.toast && typeof MR.toast.warning === "function") {
             MR.toast.warning(message, {
               timeout: 8000,
@@ -154,7 +159,13 @@
           } else {
             store.emit("notice", { level: "warning", message: message });
           }
-          store.emit("record:saved", result.entry || entry);
+          // Карточка появляется в архиве сразу (с пометкой «до перезагрузки»
+          // при квоте — по isTemporary в services/recordings.js).
+          store.emit("record:saved", savedEntry);
+          // Переполнение квоты: модуль «Записи» открывает окно выбора,
+          // что удалить (согласие пользователя — D3). После выбора он
+          // сам повторит сохранение и снова поднимет record:saved.
+          if (quota) store.emit("record:quota", savedEntry);
           return;
         }
 
@@ -162,7 +173,7 @@
           level: "success",
           message: "Запись сохранена в архив",
         });
-        store.emit("record:saved", result.entry || entry);
+        store.emit("record:saved", savedEntry);
         return;
       }
 

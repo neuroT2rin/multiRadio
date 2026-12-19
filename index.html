@@ -1104,6 +1104,30 @@
     </div>
   </div>
 
+  <!-- Архив заполнен (D3): выбор, что удалить при переполнении квоты -->
+  <div class="modal" id="modal-rec-quota" role="dialog" aria-modal="true" aria-labelledby="rec-quota-title" aria-describedby="rec-quota-hint" hidden>
+    <div class="modal__backdrop" data-close-modal></div>
+    <div class="modal__panel modal__panel--sm" role="document">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="rec-quota-title">Архив заполнен</h2>
+          <p class="modal__subtitle">Новая запись не поместилась. Она сохранена до перезагрузки — скачайте её, чтобы не потерять.</p>
+        </div>
+        <button class="icon-btn modal__close" type="button" data-close-modal aria-label="Закрыть">✕</button>
+      </header>
+      <div class="modal__body">
+        <p class="quota-hint" id="rec-quota-hint">Отметьте записи, которые можно удалить, и сохраните запись в архив. Без удаления ничего не пропадёт: фрагмент останется в памяти до перезагрузки страницы.</p>
+        <ul class="quota-list" id="rec-quota-list" aria-label="Записи архива"></ul>
+        <p class="quota-found" id="rec-quota-found" aria-live="polite"></p>
+      </div>
+      <footer class="modal__footer">
+        <button class="btn btn-ghost" type="button" id="rec-quota-cancel" data-close-modal>Оставить в памяти</button>
+        <button class="btn btn-outline" type="button" id="rec-quota-oldest">Удалить старые 3 записи</button>
+        <button class="btn btn-danger" type="button" id="rec-quota-submit">Удалить выбранные (1) и сохранить</button>
+      </footer>
+    </div>
+  </div>
+
   <!-- Передача станции или группы по ссылке -->
   <div class="modal" id="modal-share" role="dialog" aria-modal="true" aria-labelledby="share-title" aria-describedby="share-hint" hidden>
     <div class="modal__backdrop" data-close-modal></div>

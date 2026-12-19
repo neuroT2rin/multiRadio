@@ -18,6 +18,12 @@
  *
  * Все операции возвращают Promise и не выбрасывают исключений наружу:
  * ошибки quota/abort/недоступного хранилища превращаются в результат.
+ *
+ * Переполнение квоты (D3): архив не чистится автоматически. Спасённая
+ * при квоте запись живёт в резервном слое памяти (перезаписи по id), видна
+ * в `list()`/`get()` до перезагрузки и скачивается как обычно. `save()`
+ * возвращает `{ ok:true, persistent:false, quota:true, removed:[] }` —
+ * по флагу `quota` UI показывает выбор «что удалить» и повторяет сохранение.
  */
 (function (global) {
   "use strict";
@@ -38,6 +44,15 @@
   let persistent = false;
   let fallback = false;
   let memory = [];
+  /**
+   * Резервный слой при переполнении квоты (D3): записи, не легшие в IDB.
+   * Читаются `list()`/`get()` первыми — как memory-fallback у localStorage,
+   * чтобы свежесохранённый фрагмент сразу был виден и доступен для
+   * скачивания. Перезагрузка страницу честно очищает слой.
+   */
+  let pending = new Map();
+  /** id записей, спасённых при квоте: карточки помечаются «до перезагрузки». */
+  let quotaIds = new Set();
 
   function markFallback() {
     fallback = true;
@@ -256,10 +271,18 @@
   }
 
   function memoryList() {
-    return memory.map(metadataOf).sort(byNewest);
+    const merged = memory.map(metadataOf);
+    pending.forEach(function (record) {
+      // Запись из резерва квоты перекрывает одноимённую в памяти.
+      const index = merged.findIndex(function (item) { return item.id === record.id; });
+      if (index !== -1) merged.splice(index, 1);
+      merged.push(metadataOf(record));
+    });
+    return merged.sort(byNewest);
   }
 
   function memoryGet(key) {
+    if (pending.has(key)) return Object.assign({}, pending.get(key));
     const found = memory.find(function (item) { return item.id === key; });
     if (!found) return null;
     return Object.assign({}, found);
@@ -332,46 +355,24 @@
     });
   }
 
-  /** Самая старая запись для автоудаления при нехватке места. */
-  function oldestCandidate(excludeId, tried) {
-    return list().then(function (items) {
-      // list() отдаёт свежие первыми, поэтому идём с конца.
-      for (let i = items.length - 1; i >= 0; i -= 1) {
-        const item = items[i];
-        if (!item || !item.id) continue;
-        if (item.id === excludeId || tried[item.id]) continue;
-        return item;
-      }
-      return null;
-    });
-  }
-
-  function saveWithRetry(record, tried, removed) {
-    return saveOnce(record).then(function (result) {
-      if (result.ok || !result.quota) {
-        if (removed.length) result.removed = removed;
-        return result;
-      }
-
-      return oldestCandidate(record.id, tried).then(function (victim) {
-        if (!victim) {
-          result.removed = removed;
-          return result;
-        }
-
-        tried[victim.id] = true;
-        return removeRecord(victim.id).then(function (removal) {
-          if (removal && removal.ok) removed.push(victim.id);
-          return saveWithRetry(record, tried, removed);
-        });
-      });
-    });
+  /**
+   * Спасение записи в резервный слой при переполнении (D3): не легший в IDB
+   * фрагмент остаётся доступен для скачивания до перезагрузки. Повторное
+   * сохранение с тем же id обновляет запись, а не создаёт дубль.
+   */
+  function parkRecord(record) {
+    pending.set(record.id, record);
+    quotaIds.add(record.id);
   }
 
   /**
-   * Сохранение фрагмента. Результат: { ok, entry?, error?, quota? }.
-   * При QuotaExceededError удаляет самые старые записи (кроме сохраняемой)
-   * и повторяет попытку, пока запись не ляжет или не останется кандидатов.
+   * Сохранение фрагмента. Результат: { ok, entry?, error?, quota?, removed }.
+   *
+   * При QuotaExceededError (D3) ничего не удаляется: запись паркуется в
+   * резервный слой памяти и возвращается
+   * `{ ok:true, persistent:false, quota:true, removed:[] }` — UI предлагает
+   * пользователю выбор, что удалить, и повторяет сохранение. `removed` —
+   * записи, удалённые при повторе по явному выбору пользователя.
    */
   function save(entry) {
     const record = normalize(entry);
@@ -380,7 +381,28 @@
       return Promise.resolve({ ok: false, error: "empty" });
     }
 
-    return saveWithRetry(record, Object.create(null), []);
+    return saveOnce(record).then(function (result) {
+      if (result.ok) {
+        // Легло в IDB — резерв и пометка квоты не нужны (например, повторное
+        // сохранение после выбора пользователя).
+        pending.delete(record.id);
+        quotaIds.delete(record.id);
+        return result;
+      }
+
+      if (result.quota) {
+        parkRecord(record);
+        return {
+          ok: true,
+          entry: record,
+          persistent: false,
+          quota: true,
+          removed: [],
+        };
+      }
+
+      return result;
+    });
   }
 
   /** Список записей (только метаданные, без blob), свежие первыми. */
@@ -399,7 +421,15 @@
 
         request.onsuccess = function () {
           const items = Array.isArray(request.result) ? request.result : [];
-          resolve(items.map(metadataOf).sort(byNewest));
+          const merged = items.map(metadataOf);
+          // Записи, спасённые при квоте, читаются первыми (как у localStorage:
+          // при переполнении новое значение видно сразу).
+          pending.forEach(function (record) {
+            const index = merged.findIndex(function (item) { return item.id === record.id; });
+            if (index !== -1) merged.splice(index, 1);
+            merged.push(metadataOf(record));
+          });
+          resolve(merged.sort(byNewest));
         };
 
         request.onerror = function () {
@@ -418,6 +448,9 @@
 
     return withTransaction([STORE, BLOB_STORE], "readonly", function (transaction) {
       if (!transaction) return memoryGet(key);
+
+      // Спасённая при квоте запись отдаётся из резерва — в IDB её нет.
+      if (pending.has(key)) return memoryGet(key);
 
       return new Promise(function (resolve) {
         let meta = null;
@@ -486,6 +519,8 @@
   function removeRecord(id) {
     const key = String(id);
     memory = memory.filter(function (item) { return item.id !== key; });
+    pending.delete(key);
+    quotaIds.delete(key);
 
     return withTransaction([STORE, BLOB_STORE], "readwrite", function (transaction) {
       if (!transaction) return { ok: true };
@@ -528,6 +563,8 @@
   /** Полная очистка архива. Результат: { ok, error? }. */
   function clear() {
     memory = [];
+    pending.clear();
+    quotaIds.clear();
 
     return withTransaction([STORE, BLOB_STORE], "readwrite", function (transaction) {
       if (!transaction) return { ok: true };
@@ -565,6 +602,51 @@
   /** true — записи переживут перезагрузку страницы. */
   function isPersistent() {
     return openDb().then(function () { return persistent && !fallback; });
+  }
+
+  /**
+   * Запись не легла в IDB из-за квоты и живёт только до перезагрузки (D3).
+   * Карточка в архиве помечается бейджем «до перезагрузки».
+   */
+  function isTemporary(id) {
+    if (id == null) return quotaIds.size > 0;
+    return quotaIds.has(String(id));
+  }
+
+  /**
+   * Пробует уложиться в квоту без чужих удалений (D3): убирает записи,
+   * выбранные пользователем в окне «Архив заполнен», и повторяет сохранение.
+   * Возвращает результат `save()`; `removed` — id выбранных и удалённых записей.
+   */
+  function saveWithRemovals(entry, idsToRemove) {
+    const wanted = (Array.isArray(idsToRemove) ? idsToRemove : [])
+      .map(function (id) { return String(id); })
+      .filter(Boolean);
+
+    if (!wanted.length) return save(entry);
+
+    // Спасённый при квоте фрагмент уже виден в list() (резервный слой);
+    // при повторе он не должен попасть в список кандидатов на удаление.
+    return list().then(function (items) {
+      const removable = wanted.filter(function (id) {
+        return items.some(function (item) { return item && item.id === id; });
+      });
+
+      const chain = removable.reduce(function (acc, id) {
+        return acc.then(function () { return removeRecord(id); });
+      }, Promise.resolve());
+
+      return chain.then(function () {
+        return save(entry).then(function (result) {
+          if (result && result.ok) {
+            result.removed = removable;
+            // Спасённая запись легла в IDB — резерв и пометка квоты сняты
+            // внутри save(); карточка обновится по record:saved.
+          }
+          return result;
+        });
+      });
+    });
   }
 
   /** Есть ли в браузере IndexedDB (без открытия базы). */
@@ -634,12 +716,14 @@
   MR.recordings = {
     supported: supported,
     save: save,
+    saveWithRemovals: saveWithRemovals,
     list: list,
     get: get,
     rename: rename,
     remove: remove,
     clear: clear,
     isPersistent: isPersistent,
+    isTemporary: isTemporary,
     getUsage: getUsage,
     fileName: fileName,
   };

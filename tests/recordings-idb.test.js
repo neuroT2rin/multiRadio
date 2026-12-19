@@ -6,7 +6,10 @@
  *  - list() читает только метаданные и не трогает хранилище blobs;
  *  - get(id) возвращает запись с blob;
  *  - миграцию существующей базы версии 1 (blob внутри recordings);
- *  - автоудаление самых старых записей при QuotaExceededError;
+ *  - поведение при QuotaExceededError (D3): ничего не удаляется
+ *    автоматически, запись живёт в резервном слое памяти до перезагрузки
+ *    и доступна для скачивания, повторное сохранение с выбором
+ *    пользователя проходит без потерь;
  *  - оценку занятого объёма через navigator.storage.estimate().
  */
 "use strict";
@@ -554,7 +557,7 @@ async function main() {
     });
   });
 
-  await test("QuotaExceededError: старые записи удаляются до успешного сохранения", async function () {
+  await test("QuotaExceededError (D3): автоудаления нет, запись живёт в памяти и скачивается", async function () {
     const fake = new FakeIndexedDB();
     const recordings = loadRecordings(fake);
     await recordings.isPersistent();
@@ -566,18 +569,34 @@ async function main() {
     assert.strictEqual(b.ok, true);
     assert.strictEqual(c.ok, true);
 
+    // Хранилище переполнено навсегда: даже после удаления не освобождается.
     fake.quotaBytes = 350;
-    const d = await recordings.save({ stationName: "D", createdAt: 4000, blob: makeBlob(100) });
-    assert.strictEqual(d.ok, true, "после удаления старых запись сохраняется");
-    assert.deepStrictEqual(d.removed, [a.entry.id]);
+    const quotaBlob = makeBlob(100);
+    const d = await recordings.save({ stationName: "D", createdAt: 4000, blob: quotaBlob });
 
+    // Контракт D3: без согласия ничего не удаляется.
+    assert.strictEqual(d.ok, true, "запись принята в резервный слой");
+    assert.strictEqual(d.persistent, false);
+    assert.strictEqual(d.quota, true);
+    assert.deepStrictEqual(d.removed, [], "автоудаления нет — removed пуст");
+
+    // Все прежние записи по-прежнему читаются.
     const ids = (await recordings.list()).map(function (item) { return item.id; });
-    assert.deepStrictEqual(ids, [d.entry.id, c.entry.id, b.entry.id]);
-    assert.strictEqual(await recordings.get(a.entry.id), null, "самая старая удалена");
-    assert.strictEqual((await recordings.get(d.entry.id)).blob.size, 100);
+    assert.deepStrictEqual(ids, [d.entry.id, c.entry.id, b.entry.id, a.entry.id]);
+    assert.ok((await recordings.get(a.entry.id)).blob, "самая старая запись цела");
+    assert.strictEqual(await recordings.get("nope"), null);
+
+    // Новый фрагмент доступен для скачивания: get() отдаёт blob.
+    const saved = await recordings.get(d.entry.id);
+    assert.ok(saved && saved.blob === quotaBlob, "фрагмент доступен для скачивания");
+    assert.strictEqual(saved.size, 100);
+
+    // Пометка «до перезагрузки» видна только у спасённой записи.
+    assert.strictEqual(await recordings.isTemporary(d.entry.id), true);
+    assert.strictEqual(await recordings.isTemporary(a.entry.id), false);
   });
 
-  await test("QuotaExceededError: сохраняемая запись не удаляется при обновлении", async function () {
+  await test("QuotaExceededError (D3): обновление сохраняемой записи не удаляет чужие", async function () {
     const fake = new FakeIndexedDB();
     const recordings = loadRecordings(fake);
     await recordings.isPersistent();
@@ -588,27 +607,32 @@ async function main() {
     assert.strictEqual(u2.ok, true);
 
     fake.quotaBytes = 200;
-    const updatedBlob = makeBlob(150);
     const updated = await recordings.save({
       id: "u1",
       stationName: "U1",
       createdAt: 1000,
       title: "Обновлённая",
-      blob: updatedBlob,
+      blob: makeBlob(150),
     });
 
+    // Обновление не влезло — но удалять u2 без согласия нельзя.
     assert.strictEqual(updated.ok, true);
-    assert.deepStrictEqual(updated.removed, [u2.entry.id], "удалена чужая старая запись, не u1");
+    assert.strictEqual(updated.persistent, false);
+    assert.strictEqual(updated.quota, true);
+    assert.deepStrictEqual(updated.removed, []);
+
     const items = await recordings.list();
-    assert.strictEqual(items.length, 1);
-    assert.strictEqual(items[0].id, "u1");
-    assert.strictEqual(items[0].title, "Обновлённая");
+    assert.strictEqual(items.length, 2, "обе записи на месте");
+    // Свежие первыми: u2 (2000) из IDB, u1 (1000) — из резервного слоя.
+    assert.strictEqual(items[0].id, "u2");
+    assert.strictEqual(items[1].id, "u1");
+    assert.strictEqual(items[1].title, "Обновлённая", "резервный слой отдаёт обновление");
     const full = await recordings.get("u1");
     assert.strictEqual(full.blob.size, 150);
-    assert.strictEqual(await recordings.get("u2"), null);
+    assert.ok((await recordings.get("u2")).blob, "u2 не тронута");
   });
 
-  await test("QuotaExceededError: если место не освободилось — ошибка как раньше", async function () {
+  await test("QuotaExceededError (D3): выбор пользователя — удалены выбранные, сохранение ок", async function () {
     const fake = new FakeIndexedDB();
     const recordings = loadRecordings(fake);
     await recordings.isPersistent();
@@ -618,15 +642,65 @@ async function main() {
     assert.strictEqual(f1.ok, true);
     assert.strictEqual(f2.ok, true);
 
-    fake.quotaBytes = 50;
+    // Квота: влезает одна запись — после удаления f1 и f2 место освобождается.
+    fake.quotaBytes = 150;
     const f3 = await recordings.save({ id: "f3", stationName: "Не влезает", createdAt: 3000, blob: makeBlob(100) });
+    assert.strictEqual(f3.ok, true);
+    assert.strictEqual(f3.quota, true, "фрагмент спасён в память");
 
-    assert.strictEqual(f3.ok, false);
-    assert.strictEqual(f3.error, "QuotaExceededError");
-    assert.strictEqual(f3.quota, true);
-    assert.deepStrictEqual(f3.removed, [f1.entry.id, f2.entry.id]);
-    assert.deepStrictEqual(await recordings.list(), []);
-    assert.strictEqual(await recordings.get("f3"), null, "новая запись не сохранилась");
+    // Пользователь выбрал удалить f1 и f2 — сохранение повторяется.
+    const retried = await recordings.saveWithRemovals(
+      { id: "f3", stationName: "Не влезает", createdAt: 3000, blob: makeBlob(100) },
+      ["f1", "f2"]
+    );
+
+    assert.strictEqual(retried.ok, true);
+    assert.strictEqual(retried.persistent, true, "после освобождения запись легла в IDB");
+    assert.strictEqual(retried.quota, undefined);
+    assert.deepStrictEqual(retried.removed, ["f1", "f2"], "удалены именно выбранные");
+
+    const ids = (await recordings.list()).map(function (item) { return item.id; });
+    assert.deepStrictEqual(ids, ["f3"]);
+    assert.strictEqual(await recordings.get("f1"), null);
+    assert.strictEqual(await recordings.get("f2"), null);
+    const full = await recordings.get("f3");
+    assert.strictEqual(full.blob.size, 100);
+
+    // Пометка «до перезагрузки» снята — запись теперь в IDB.
+    assert.strictEqual(await recordings.isTemporary("f3"), false);
+  });
+
+  await test("QuotaExceededError (D3): постоянная квота — повтор с выбором тоже честен", async function () {
+    const fake = new FakeIndexedDB();
+    const recordings = loadRecordings(fake);
+    await recordings.isPersistent();
+
+    const g1 = await recordings.save({ id: "g1", createdAt: 1000, blob: makeBlob(100) });
+    assert.strictEqual(g1.ok, true);
+
+    // Квота остаётся переполненной навсегда (больше любого архива).
+    fake.quotaBytes = 50;
+    const blob = makeBlob(100);
+    const g2 = await recordings.save({ id: "g2", createdAt: 2000, blob: blob });
+    assert.strictEqual(g2.ok, true);
+    assert.strictEqual(g2.quota, true);
+
+    // Пользователь согласился удалить g1, но место не освободилось:
+    // удаление выполнено (согласие было), фрагмент остаётся в памяти.
+    const retried = await recordings.saveWithRemovals(
+      { id: "g2", createdAt: 2000, blob: blob },
+      ["g1"]
+    );
+
+    assert.strictEqual(retried.ok, true, "фрагмент не потерян");
+    assert.strictEqual(retried.persistent, false, "в IDB не легло");
+    assert.strictEqual(retried.quota, true);
+    assert.deepStrictEqual(retried.removed, ["g1"], "выбранная запись удалена по согласию");
+
+    assert.strictEqual(await recordings.get("g1"), null);
+    const full = await recordings.get("g2");
+    assert.strictEqual(full.blob, blob, "фрагмент доступен для скачивания");
+    assert.strictEqual((await recordings.list()).length, 1);
   });
 
   await test("getUsage: navigator.storage.estimate недоступен/падает → supported:false", async function () {

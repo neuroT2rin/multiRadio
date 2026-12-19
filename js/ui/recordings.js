@@ -10,6 +10,14 @@
  * метаданным из `list()` (название, станция, дата, размер) — blob-ы не
  * читаются. Ввод в поиск не пересоздаёт карточки: не подошедшие записи
  * скрываются, видимые переставляются — звучащая запись не прерывается.
+ *
+ * Переполнение квоты (D3): по событию `record:quota` открывается окно
+ * «Архив заполнен» со списком записей (имя, дата, размер) — чекбоксы
+ * «что удалить» и кнопка «Удалить старые N». Никаких удалений без
+ * согласия: отмена оставляет всё как было, новый фрагмент живёт в памяти
+ * до перезагрузки (карточка помечена бейджем «до перезагрузки») и
+ * скачивается как обычно. После выбора выбранные удаляются и сохранение
+ * повторяется; карточки обновляются по `record:saved`.
  */
 (function (global) {
   "use strict";
@@ -44,6 +52,253 @@
   let searchTimer = null;
   /** Метаданные архива с последнего list() — источник фильтрации. */
   let entries = [];
+
+  /* ------------------------------------------------------------------------
+     Окно «Архив заполнен» (D3): выбор, что удалить при переполнении квоты
+     ------------------------------------------------------------------------ */
+
+  /** Открытая квота-сессия: { entry, modal, rows, selected:Set, close } */
+  let quotaSession = null;
+
+  /** Скачивание blob стандартным механизмом проекта (как recorder.js). */
+  function downloadEntryBlob(entry) {
+    if (!entry || !entry.blob) return;
+
+    let url = "";
+    try {
+      url = URL.createObjectURL(entry.blob);
+    } catch (error) {
+      return;
+    }
+
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = MR.recordings.fileName(entry);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () {
+      try { URL.revokeObjectURL(url); } catch (error) { /* уже отозван */ }
+    }, 1000);
+  }
+
+  /** «Удалить старые N» — сколько записей предвыбрано (старые первыми). */
+  function preselectOldest(items, count) {
+    const oldest = items.slice().sort(function (a, b) {
+      return (Number(a && a.createdAt) || 0) - (Number(b && b.createdAt) || 0);
+    });
+    return new Set(oldest.slice(0, Math.max(0, count)).map(function (item) {
+      return item.id;
+    }));
+  }
+
+  /**
+   * Повтор сохранения после выбора пользователя: выбранные записи удаляются
+   * (согласие получено), фрагмент сохраняется повторно через
+   * `saveWithRemovals`. Отказ повторной записи — не катастрофа: фрагмент
+   * остаётся в памяти (как при отмене), тост объясняет это.
+   */
+  function applyQuotaChoice(entry, selectedIds) {
+    const promise = MR.recordings.saveWithRemovals(entry, selectedIds);
+
+    promise.then(function (result) {
+      if (result && result.ok && result.persistent) {
+        store.emit("notice", {
+          level: "success",
+          message: "Запись сохранена в архив",
+        });
+        store.emit("record:saved", result.entry || entry);
+        return;
+      }
+
+      if (result && result.ok) {
+        // Место так и не освободилось (persistent:false) — фрагмент живёт
+        // в памяти до перезагрузки, как при отмене выбора.
+        MR.toast.warning("Запись сохранена до перезагрузки");
+        store.emit("record:saved", result.entry || entry);
+        return;
+      }
+
+      store.emit("notice", {
+        level: "error",
+        message: "Не удалось сохранить запись в архив. Попробуйте ещё раз.",
+      });
+    }).catch(function () {
+      store.emit("notice", {
+        level: "error",
+        message: "Не удалось сохранить запись в архив. Попробуйте ещё раз.",
+      });
+    });
+  }
+
+  /** Строка записи в окне выбора: чекбокс, имя, дата, размер. */
+  function createQuotaRow(entry, selected, onChange) {
+    const checked = selected.has(entry.id);
+
+    const box = dom.el("input", {
+      class: "quota-check__input",
+      type: "checkbox",
+      checked: checked,
+      attrs: { "aria-label": "Удалить запись «" + entryTitleText(entry) + "»" },
+    });
+
+    const label = dom.el("span", {
+      class: "quota-check__name",
+      text: entryTitleText(entry) || "Без названия",
+      title: entryTitleText(entry),
+    });
+    const meta = dom.el("span", {
+      class: "quota-check__meta",
+      text: formatDate(entry.createdAt) + " · " + utils.formatBytes(entry.size),
+    });
+
+    box.addEventListener("change", function () {
+      if (box.checked) selected.add(entry.id);
+      else selected.delete(entry.id);
+      onChange();
+    });
+
+    return dom.el(
+      "li",
+      { class: "quota-check", dataset: { recordId: entry.id } },
+      dom.el("label", { class: "quota-check__row" }, box, label, meta)
+    );
+  }
+
+  /** Открывает окно «Архив заполнен» для спасённого при квоте фрагмента. */
+  function openQuotaModal(entry) {
+    const modal = dom.$("#modal-rec-quota");
+    if (!modal || !entry || !entry.id) return;
+
+    // Повторное переполнение при открытом окне: заменяем сессию.
+    if (quotaSession) closeQuotaSession("replace");
+
+    const listBox = dom.$("#rec-quota-list", modal);
+    const submitBtn = dom.$("#rec-quota-submit", modal);
+    const oldBtn = dom.$("#rec-quota-oldest", modal);
+    const foundEl2 = dom.$("#rec-quota-found", modal);
+    if (!listBox || !submitBtn || !oldBtn) return;
+
+    // Список кандидатов: текущий архив без сохраняемого фрагмента.
+    const candidates = entries
+      .filter(function (item) { return item && item.id !== entry.id; })
+      .slice();
+
+    const selected = preselectOldest(candidates, 1);
+    let submitting = false;
+
+    const session = {
+      entry: entry,
+      modal: modal,
+      selected: selected,
+      close: null,
+    };
+
+    function updateChromeQuota() {
+      const count = selected.size;
+      if (submitBtn) {
+        submitBtn.textContent = count > 0
+          ? "Удалить выбранные (" + count + ") и сохранить"
+          : "Сохранить без удаления";
+        submitBtn.disabled = false;
+      }
+      if (foundEl2) {
+        let bytes = 0;
+        candidates.forEach(function (item) {
+          if (selected.has(item.id)) bytes += Number(item.size) || 0;
+        });
+        foundEl2.textContent = count > 0
+          ? "Выбрано: " + count + " " + utils.pluralRu(count, "record") +
+            " · " + utils.formatBytes(bytes)
+          : "";
+      }
+    }
+
+    function onChange() { updateChromeQuota(); }
+
+    function handleOldClick() {
+      // «Удалить старые N»: предвыбор N старейших записей (клик по кнопке
+      // с текстом «Удалить старые 3» предвыбирает 3, и т.д.).
+      const label = String(oldBtn.dataset && oldBtn.dataset.count || "1");
+      const count = Math.max(1, parseInt(label, 10) || 1);
+      selected.clear();
+      preselectOldest(candidates, count).forEach(function (id) { selected.add(id); });
+      Array.from(listBox.children).forEach(function (row) {
+        const box = row.querySelector(".quota-check__input");
+        if (box) box.checked = selected.has(row.dataset.recordId);
+      });
+      updateChromeQuota();
+    }
+
+    function handleSubmit() {
+      if (submitting) return;
+      submitting = true;
+      if (submitBtn) submitBtn.disabled = true;
+
+      closeQuotaSession("submit");
+      applyQuotaChoice(entry, Array.from(selected));
+    }
+
+    // Сборка списка: карточки чекбоксами, старые первыми — проще выбрать
+    // именно их (по умолчанию предвыбрана самая старая).
+    const ordered = candidates.slice().sort(function (a, b) {
+      return (Number(a && a.createdAt) || 0) - (Number(b && b.createdAt) || 0);
+    });
+
+    listBox.textContent = "";
+    ordered.forEach(function (item) {
+      listBox.appendChild(createQuotaRow(item, selected, onChange));
+    });
+
+    if (candidates.length === 0) {
+      listBox.appendChild(dom.el("li", {
+        class: "quota-check__empty",
+        text: "Архив пуст — освобождать нечего. Запись останется в памяти до перезагрузки.",
+      }));
+    }
+
+    if (oldBtn) {
+      const oldestCount = Math.min(3, candidates.length);
+      oldBtn.textContent = "Удалить старые " + oldestCount + " " +
+        utils.pluralRu(oldestCount, "record");
+      oldBtn.dataset.count = String(oldestCount);
+      oldBtn.hidden = candidates.length < 2;
+      oldBtn.disabled = false;
+      oldBtn.removeEventListener("click", handleOldClick);
+      oldBtn.addEventListener("click", handleOldClick);
+    }
+
+    updateChromeQuota();
+
+    const offSubmit = submitBtn ? dom.on(submitBtn, "click", handleSubmit) : null;
+
+    function closeQuotaModal() {
+      if (submitBtn) submitBtn.disabled = false;
+      if (offSubmit) offSubmit();
+    }
+
+    session.close = closeQuotaModal;
+
+    MR.modal.open(modal, {
+      onClose: function () {
+        // Отмена (Esc/клик по фону/«Оставить»): ничего не удалено,
+        // фрагмент живёт в памяти до перезагрузки и скачивается.
+        if (quotaSession === session) quotaSession = null;
+        if (offSubmit) offSubmit();
+        if (submitBtn) submitBtn.disabled = false;
+      },
+    });
+
+    quotaSession = session;
+  }
+
+  function closeQuotaSession(reason) {
+    if (!quotaSession) return;
+    const session = quotaSession;
+    quotaSession = null;
+    if (session.close) session.close();
+    MR.modal.close(session.modal, { reason: reason || "manual" });
+  }
 
   /* ------------------------------------------------------------------------
      Форматирование
@@ -589,10 +844,23 @@
 
     if (entry.blob) attachUrl();
 
+    // Запись, спасённая при переполнении квоты (D3): живёт в памяти до
+    // перезагрузки — карточка честно помечается бейджем.
+    let quotaBadge = null;
+    if (typeof MR.recordings.isTemporary === "function" &&
+        MR.recordings.isTemporary(entry.id)) {
+      quotaBadge = dom.el("span", {
+        class: "badge record-card__quota-badge",
+        text: "до перезагрузки",
+        attrs: { title: "Запись не поместилась в архив и хранится в памяти — скачайте её, чтобы не потерять." },
+      });
+    }
+
     const head = dom.el(
       "div",
       { class: "record-card__head" },
       titleEl,
+      quotaBadge,
       renameBtn,
       metaEl
     );
@@ -667,6 +935,29 @@
       });
   }
 
+  /**
+   * Переполнение квоты (D3): рекордер спас фрагмент в память и показал тост
+   * с «Скачать». Здесь открываем окно выбора: список архива должен быть
+   * актуальным, поэтому при не загруженной вкладке сначала читаем list().
+   * Пока окно открыто, ничего не удаляется — только по кнопке.
+   */
+  function onQuota(entry) {
+    if (!entry || !entry.id || !dom.$("#modal-rec-quota")) return;
+
+    const show = function () { openQuotaModal(entry); };
+
+    if (isVisible() && loaded) {
+      show();
+      return;
+    }
+
+    MR.recordings.list().then(function (items) {
+      entries = Array.isArray(items) ? items.filter(Boolean) : [];
+    }).catch(function () {
+      entries = [];
+    }).then(show);
+  }
+
   function onSaved(entry) {
     if (!isVisible() || !listEl) return;
 
@@ -676,22 +967,10 @@
       return;
     }
 
-    if (entries.some(function (item) { return item && item.id === entry.id; })) {
-      updateUsage();
-      return;
-    }
-
-    entries.unshift(entry);
-    listEl.appendChild(createCard(entry));
-    // Поиск и сортировка решают, показать ли новую карточку и где.
-    applyControls();
-    updateUsage();
-
-    // Если при сохранении из-за квоты автоудалились старые записи,
-    // убираем их карточки (список читает только метаданные, без blob).
+    // После выбора в окне «Архив заполнен» часть записей удалена по
+    // согласию пользователя — сверяем карточки с актуальным списком.
     MR.recordings.list().then(function (items) {
       if (!Array.isArray(items) || !listEl) return;
-      if (!items.some(function (item) { return item && item.id === entry.id; })) return;
 
       entries = items.filter(Boolean);
       Array.from(listEl.querySelectorAll(".record-card")).forEach(function (card) {
@@ -700,8 +979,26 @@
         release(id);
         if (card.parentNode) card.parentNode.removeChild(card);
       });
+
+      if (!entries.some(function (item) { return item && item.id === entry.id; })) {
+        entries.unshift(entry);
+        listEl.appendChild(createCard(entry));
+      }
+
+      // Поиск и сортировка решают, показать ли новую карточку и где.
       applyControls();
-    }).catch(function () { /* список обновится при следующем открытии вкладки */ });
+      updateUsage();
+    }).catch(function () {
+      // list() не ответила — карточку добавим по данным события.
+      if (entries.some(function (item) { return item && item.id === entry.id; })) {
+        updateUsage();
+        return;
+      }
+      entries.unshift(entry);
+      listEl.appendChild(createCard(entry));
+      applyControls();
+      updateUsage();
+    });
   }
 
   function removeCard(id) {
@@ -790,6 +1087,11 @@
 
     offs.push(store.on("record:saved", onSaved));
 
+    // Переполнение архива (D3): рекордер уже предупредил тостом и предложил
+    // скачать фрагмент — здесь предлагаем выбор, что удалить, и повторяем
+    // сохранение только по явному согласию. Отмена ничего не трогает.
+    offs.push(store.on("record:quota", onQuota));
+
     if (searchEl) searchEl.addEventListener("input", handleSearchInput);
     if (sortEl) sortEl.addEventListener("change", handleSortChange);
 
@@ -804,6 +1106,7 @@
       if (typeof off === "function") off();
     });
     offs = [];
+    if (quotaSession) closeQuotaSession("dispose");
     loadToken += 1;
     usageToken += 1;
     loaded = false;
@@ -824,5 +1127,8 @@
     filterEntries: filterEntries,
     sortEntries: sortEntries,
     formatFound: formatFound,
+    // D3: окно «Архив заполнен» — для тестов сценария приёмки.
+    openQuotaModal: openQuotaModal,
+    preselectOldest: preselectOldest,
   };
 })(window);
