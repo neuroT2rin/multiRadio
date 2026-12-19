@@ -79,7 +79,8 @@ MultiRadio — одностраничное интернет-радио **без
   неотрывно следует за указателем; на скорости она объёмно доворачивается по
   X/Y и разворачивает стороны вокруг Z, а после остановки пружина возвращает
   наклон в нейтраль.
-  Порядок сохраняется: избранное, станции внутри группы, порядок групп.
+  Порядок сохраняется: избранное (в т.ч. перетаскиванием в производительном
+  режиме), станции внутри группы, порядок групп.
   Цель перестановки — слот исходной раскладки под указателем; щель показывает
   этот слот и не перескакивает от собственного перемещения (базовая геометрия
   слотов фиксирована, у границы запас 10 px). После отпускания порядок
@@ -326,9 +327,10 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
-        ui-drawer-css.test.js · boot-t6.test.js · stats-undo.test.js
-        stats-import.test.js · ui-drawer-inert.test.js · focus-preserve.test.js
-        ui-fixes.test.js · timemachine-clip.test.js · canvas-quality.test.js
+        auto-theme.test.js · ui-drawer-css.test.js · boot-t6.test.js
+        stats-undo.test.js · stats-import.test.js · ui-drawer-inert.test.js
+        focus-preserve.test.js · ui-fixes.test.js · timemachine-clip.test.js
+        canvas-quality.test.js · perf-drag.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
@@ -491,7 +493,8 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 если одновременно выбран `groupId`, остаются только станции этой группы.
 В производительном режиме `recentOnly` (и остальные скрытые фильтры — группа,
 `workingOnly`, поиск) игнорируется: `getVisibleStations()` оставляет только
-избранное в обычном порядке.
+избранное в порядке вставки `Set` (как в «Избранных»), этот порядок можно
+перетаскивать (`moveFavorite`).
 
 ### 5.2 Методы
 
@@ -1297,9 +1300,15 @@ VPN точно определить нельзя — не обещать это�
    («Избранные»); он есть в разметке всегда и показывается только через
    `body.is-perf-mode`. В этом режиме игнорируются все фильтры, чьи элементы
    управления скрыты (`recentOnly`, `workingOnly`, `groupId`, `query`):
-   `getVisibleStations()` возвращает только избранные станции в обычном порядке
-   (группы + остальные), а сами поля фильтров остаются как были до выхода из
-   режима.
+   `getVisibleStations()` возвращает только избранные станции, а сами поля
+   фильтров остаются как были до выхода из режима. Порядок видимого списка —
+   порядок избранного (порядок вставки в `Set`, как в `#favorites-list`),
+   поэтому карточки избранных в этом списке можно перетаскивать:
+   `ui/stations.js::attachReorder` при `perfMode` разрешает drop без фильтра
+   группы и вызывает `store.moveFavorite(sourceId, targetId, place)` —
+   порядок живёт в сторе и переживает выход из режима и reload. Drop станции
+   на карточку группы остаётся запрещённым (`allowGroupDrop` возвращает
+   false), reject-тост про «Все станции» в этом режиме не показывается.
 7. **Поиск по каталогам и контроль сети** — не выполняются.
 8. **Фон по URL** — слой `#bg-wallpaper` скрыт (`display: none`), изображение
    не загружается и палитра не считается; выбранный фон в state сохраняется.
@@ -1354,9 +1363,9 @@ VPN точно определить нельзя — не обещать это�
 | Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`, `replaceSource`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы; F11: `tests/repair-replace.test.js` — режим замены при 6/6, отмена сохраняет прежний URL, замена ровно одного источника |
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
 | Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` | те же | плитка 3×2, сегменты, клавиатура, 390px drawer |
-| Производительный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное, вкладки заменены заголовком «Избранные», reload |
+| Производительный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное (порядок перетаскивается), вкладки заменены заголовком «Избранные», reload |
 | «Только рабочие» | `state.js` (`isStationWorking`, `getVisibleStations`), `ui/stations.js` | те же | живая станция видна, мёртвая/непроверенная скрыта, обновление во время проверки |
-| Перетаскивание порядка | `js/ui/reorder.js`, `css/reorder.css`, `state.js` (`moveFavorite`/`moveGroupStation`/`moveGroup`/`assignStationToGroup`), `ui/stations.js`, `ui/groups.js` | те же | `tests/drag-visual.js` (`ok: true`): якорь, компактность, лаг/возврат, группы; touch; reload |
+| Перетаскивание порядка | `js/ui/reorder.js`, `css/reorder.css`, `state.js` (`moveFavorite`/`moveGroupStation`/`moveGroup`/`assignStationToGroup`), `ui/stations.js`, `ui/groups.js` | те же | `tests/drag-visual.js` (`ok: true`): якорь, компактность, лаг/возврат, группы; touch; reload; `tests/perf-drag.test.js` — drag избранного в perf-режиме |
 | Станция → группа (drop) | `ui/reorder.js` (`allowGroupDrop`/`onGroupDrop`, `groupTargets`), `ui/stations.js`, `state.js` (`assignStationToGroup`) | `ui/stations.js` (+ `ui/reorder.js` только если меняется хит-тест) | `tests/drag-visual.js` (пункты про подсветку и перенос), `tests/store.test.js` |
 | Громкость колесом | `ui/player.js`, `css/player.css` | те же | колесо над `.volume-control`, шаг 5%, preventDefault, подсказка, mute |
 | Подвал / ссылки проекта | `index.html` (footer), `css/layout.css` | те же | ссылка, `rel`, 390/1440, светлая тема |
@@ -1445,7 +1454,10 @@ VPN точно определить нельзя — не обещать это�
 ### J. Добавить перетаскивание/порядок
 1. Порядок живёт в сторе: `group.stationIds`, массив `state.groups`,
    порядок вставки `favorites`. Новый порядок — новое действие стора,
-   не прямая мутация из UI.
+   не прямая мутация из UI. В производительном режиме drag в `#stations-list`
+   идёт через `moveFavorite` (видимые строки — избранное), порядок видимого
+   списка обязан совпадать с порядком `favorites`, иначе карточка вернётся
+   на старое место после drop.
 2. `MR.reorder.attach(container, options)` — `kind`, `allowDrop()`,
    `onDrop(sourceId, targetId, place)`, `allowGroupDrop(sourceId, groupId)`,
    `onGroupDrop(sourceId, groupId)`. Не дублируй pointer-логику: hit-test групп,
@@ -1710,7 +1722,10 @@ VPN точно определить нельзя — не обещать это�
   форматируется как «−3.0 дБ» (типографский минус, один знак).
 - **Порядок списков** (`getVisibleStations`) строится по группам, а не по
   порядку ввода. Не сортируй `state.stations` и не полагайся на него в UI:
-  порядок задают `group.stationIds` и порядок `state.groups`.
+  порядок задают `group.stationIds` и порядок `state.groups`. Исключение —
+  производительный режим: там список — избранное, и порядок задаёт
+  порядок вставки `state.favorites` (его меняет `moveFavorite`), как
+  в «Избранных», чтобы drag-перестановка работала и не было кадра отката.
 - **Недавние** живут только в `state.recent` (`[{ id, at }]`), а не в статистике
   и не в `filters`. Запись — автоматически в `setPlayback` при
   `status === "playing"` (пауза, перебор без запуска и `error` историю не
@@ -1956,6 +1971,12 @@ node tests/recorder.test.js     # 5 passed — двойной stop и dispose, �
 node tests/rec-beforeunload.test.js # 6 passed — D10: предупреждение при записи/сохранении, отмена ухода не прерывает запись, после сохранения не блокирует, bfcache не трогает
 node tests/rec-quota.test.js       # 7 passed — D3: постоянная квота — отмена сохраняет все прежние записи и скачивание, выбор удаляет выбранное и сохраняет
 node tests/focus-preserve.test.js  # 14 passed — T1: фокус в списках при перерисовке/★/фильтрах (id+command, сосед при исчезновении, поле/модалка не трогаются)
+node tests/perf-drag.test.js    # 14 passed — perf-drag: перетаскивание избранного в perf-режиме
+                                #   (allowDrop без groupId, onDrop → moveFavorite,
+                                #   порядок видимого списка = порядок избранного,
+                                #   reload/выход из режима, allowGroupDrop false,
+                                #   onReject молчит; вне perf: без groupId — отказ,
+                                #   с groupId — moveGroupStation, recentOnly — отказ)
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 14 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается; срезы удалённой станции (D8)
@@ -2231,4 +2252,5 @@ B2 — стабильная ячейка счётчика станций; B3 —
 
 #### Сырые цели от главного лида:
 
-- [ ] Разрешить перетаскивать карты избранных в произодительном режиме 
+(выполнено: перетаскивание избранных в производительном режиме — §10.1 п.6,
+`tests/perf-drag.test.js`)

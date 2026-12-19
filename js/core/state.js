@@ -889,10 +889,16 @@
       return ordered;
     }
 
-    // В производительном режиме скрытые фильтры (группа, «Только рабочие»,
-    // поиск, «Недавние») не действуют — остаётся обычный порядок, а
-    // getVisibleStations оставляет только избранные станции.
-    const groupId = state.ui.perfMode ? null : state.filters.groupId;
+    // Производительный режим: список — это избранное, порядок тот же, что
+    // в «Избранных» (порядок вставки Set — его меняет перетаскивание).
+    // Скрытые фильтры (группа, «Только рабочие», поиск, «Недавние»)
+    // не действуют, поэтому порядок групп здесь не нужен.
+    if (state.ui.perfMode) {
+      state.favorites.forEach(function (stationId) { push(stationId); });
+      return ordered;
+    }
+
+    const groupId = state.filters.groupId;
     if (groupId) {
       const group = getGroup(groupId);
       if (!group) return ordered;

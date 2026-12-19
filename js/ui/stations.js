@@ -722,6 +722,9 @@
     MR.reorder.attach(list, {
       kind: "station",
       allowDrop: function () {
+        // В производительном режиме список — это избранное (вкладки скрыты):
+        // разрешаем перестановку порядка избранного без фильтра группы.
+        if (store.state.ui.perfMode) return true;
         return Boolean(store.state.filters.groupId) && !isRecentOnlyView();
       },
       allowGroupDrop: allowGroupDrop,
@@ -730,6 +733,11 @@
       onDragEnd: finishDrag,
       onDrop: function (sourceId, targetId, place) {
         if (isRecentOnlyView()) return false;
+        // В производительном режиме видимые строки — избранное: порядок
+        // живёт в store.moveFavorite и переживает выход из режима и reload.
+        if (store.state.ui.perfMode) {
+          return store.moveFavorite(sourceId, targetId, place);
+        }
         const groupId = store.state.filters.groupId;
         if (!groupId) return false;
         return store.moveGroupStation(groupId, sourceId, targetId, place);
@@ -742,6 +750,9 @@
           );
           return;
         }
+        // В производительном режиме drop разрешён всегда — сюда попасть
+        // не должны, но тост про «Все станции» там будет ложным.
+        if (store.state.ui.perfMode) return;
         MR.toast.info(
           "Порядок в «Все станции» задаётся группами — перетащите внутри группы или в «Избранных».",
           { timeout: 4200 }
