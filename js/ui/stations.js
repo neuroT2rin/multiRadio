@@ -408,6 +408,22 @@
         : "Назначить радиокнопку 1–9",
     }, hotkeyDigit ? "⌗" + hotkeyDigit : "⌗");
 
+    // Бейдж радиокнопки 1–9 (F15). B5: слот бейджа рисуется ВСЕГДА —
+    // фиксированная ячейка в строке (min-width в css/player.css), у
+    // неназначенных станций она пустая того же размера. Назначение/снятие
+    // цифры не меняет геометрию строки: имя и кнопки не прыгают.
+    const hotkeyBadge = dom.el("span", {
+      class: "station-row__hotkey",
+      "aria-hidden": "true",
+    }, hotkeyDigit ? String(hotkeyDigit) : null);
+    if (hotkeyDigit) {
+      hotkeyBadge.classList.add("is-assigned");
+      hotkeyBadge.setAttribute("role", "img");
+      hotkeyBadge.setAttribute("aria-label", "Радиокнопка " + hotkeyDigit);
+      hotkeyBadge.setAttribute("aria-hidden", "false");
+      hotkeyBadge.title = "Включается клавишей " + hotkeyDigit;
+    }
+
     const row = dom.el("li", {
       class: "station-row" + (isActive ? " is-active" : ""),
       "data-station-id": station.id,
@@ -417,15 +433,7 @@
       editButton,
       shareButton,
       hotkeyButton,
-      hotkeyDigit
-        ? dom.el("span", {
-            class: "station-row__group station-row__hotkey",
-            text: hotkeyDigit,
-            role: "img",
-            "aria-label": "Радиокнопка " + hotkeyDigit,
-            title: "Включается клавишей " + hotkeyDigit,
-          })
-        : null
+      hotkeyBadge
     ));
     return row;
   }

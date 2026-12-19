@@ -472,6 +472,17 @@ body.is-viz-mode .viz-btn {
   background: linear-gradient(180deg, transparent, rgba(4, 8, 15, 0.6));
 }
 
+/* B4: активная fixed-полоса проверки (B1) перекрывает подвал, когда он
+   прокручен в самый низ. Класс на body ставит/снимает ui/header.js
+   (renderProgress по событию health:progress) — полоса информационная
+   (pointer-events: none), а контент футера уходит выше неё запасом.
+   Высота полосы: 36px (34px на ≤720px) — отступ берётся с излишком
+   на переходы; правило идёт ПОСЛЕ базового .app-footer, поэтому при
+   снятом классе отступы футера прежние. */
+body.is-checking .app-footer {
+  padding-bottom: calc(26px + env(safe-area-inset-bottom, 0px) + 46px);
+}
+
 .footer-inner {
   display: flex;
   justify-content: space-between;
@@ -488,6 +499,16 @@ body.is-viz-mode .viz-btn {
   align-items: center;
   gap: 6px 14px;
   min-width: 0;
+}
+
+/* B4: маленькая подпись версии приложения рядом с контентом футера. */
+.footer-version {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
 }
 
 .footer-link {
@@ -701,6 +722,12 @@ body.is-viz-mode .viz-btn {
   .footer-inner {
     flex-direction: column;
     gap: 4px;
+  }
+
+  /* B4: компактный подвал с запасом под активную fixed-полосу проверки
+     (на ≤720px полоса ниже — 34px + safe-area). */
+  body.is-checking .app-footer {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px) + 44px);
   }
 }
 

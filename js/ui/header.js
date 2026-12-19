@@ -29,6 +29,26 @@
   const BASE_TITLE = "MultiRadio — многофункциональное интернет-радио";
   let hideTimer = null;
 
+  /**
+   * B4: версия приложения в подвале (#footer-version). Достаточно один раз
+   * при загрузке — версия в рамках сессии не меняется.
+   */
+  function renderFooterVersion() {
+    dom.setText("#footer-version", "v" + MR.config.version);
+  }
+
+  /**
+   * B4: активная fixed-полоса проверки (B1) перекрывает подвал при
+   * прокрутке в самый низ. Класс body.is-checking добавляет футеру нижний
+   * отступ (css/layout.css), чтобы контент оставался читаем; полоса при
+   * этом по-прежнему не перехватывает клики (pointer-events: none).
+   */
+  function setBodyChecking(active) {
+    const body = global.document && global.document.body;
+    if (!body || !body.classList) return;
+    body.classList.toggle("is-checking", Boolean(active));
+  }
+
   function renderNetwork(network) {
     const badge = dom.$("#network-badge");
     if (!badge) return;
@@ -87,6 +107,8 @@
         hideTimer = null;
       }
 
+      setBodyChecking(true);
+
       if (container.hidden) {
         container.hidden = false;
         requestAnimationFrame(function () { container.classList.add("is-active"); });
@@ -120,6 +142,8 @@
       hideTimer = null;
       if (store.state.healthProgress.running) return;
       container.classList.remove("is-active");
+      // Полоса уходит — подвал больше не нуждается в запасе снизу (B4).
+      setBodyChecking(false);
       setTimeout(function () {
         if (!store.state.healthProgress.running) container.hidden = true;
       }, 320);
@@ -135,6 +159,7 @@
     renderNetwork(store.state.network);
     renderPlayback(store.state.playback);
     renderProgress(store.state.healthProgress);
+    renderFooterVersion();
   }
 
   MR.headerUI = {

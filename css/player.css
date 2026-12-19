@@ -843,6 +843,35 @@ html[data-theme="light"] .timemachine-clip-layer::before {
   padding-right: 6px;
 }
 
+/* B5: бейдж радиокнопки 1–9 занимает фиксированную ячейку в конце
+   `.station-row__actions` — слот рисуется всегда (и у неназначенных
+   станций), поэтому назначение/снятие цифры не сдвигает имя и кнопки
+   строки. Работает и в list-, и в grid-виде (`justify-content:
+   flex-end` у действий в сетке сохраняется). */
+.station-row__hotkey {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  margin-left: 2px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  transition: background-color 0.16s, border-color 0.16s, color 0.16s;
+}
+
+.station-row__hotkey.is-assigned {
+  background: var(--accent-soft);
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
 .record-btn {
   color: var(--text-muted);
 }
@@ -1752,6 +1781,11 @@ html[data-theme="light"] .eq-meter {
 
 html[data-theme="light"] .health-dot {
   box-shadow: 0 0 0 3px rgba(20, 40, 70, 0.05);
+}
+
+/* B5: светлая пара бейджа радиокнопки — рамка акцента читается на белом. */
+html[data-theme="light"] .station-row__hotkey.is-assigned {
+  border-color: rgba(11, 120, 168, 0.32);
 }
 
 html[data-theme="light"] .record-chip {

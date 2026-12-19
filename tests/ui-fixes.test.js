@@ -1,5 +1,5 @@
 /**
- * tests/ui-fixes.test.js — CSS-контракт UX-фиксов B1–B3.
+ * tests/ui-fixes.test.js — CSS-контракт UX-фиксов B1–B5.
  * Запуск: node tests/ui-fixes.test.js
  *
  * Проверяется текст CSS без браузера:
@@ -14,6 +14,19 @@
  *      `.stats-summary__period[aria-pressed="true"]` (css/components.css)
  *      имеет фон var(--accent) и цвет var(--accent-ink) — читаемо в обеих
  *      темах (раньше фон не был задан и текст выглядел чёрным/белым).
+ *  B4. Подвал не перекрывается полосой проверки: `body.is-checking
+ *      .app-footer` получает нижний отступ с запасом на высоту полосы
+ *      (+ safe-area), класс ставит `ui/header.js` по `health:progress`;
+ *      версия приложения видна в `.footer-meta` (`#footer-version`), HTML
+ *      содержит слот, а header.js подписывает его из `MR.config.version`.
+ *  B5. Бейдж радиокнопки 1–9 `.station-row__hotkey` (css/player.css) —
+ *      фиксированная ячейка строки: слот рисуется всегда (stations.js
+ *      создаёт его и без цифры), min-width/width заданы, появление цифры
+ *      не меняет ширину слота; светлая пара рамки есть.
+ *
+ * Часть проверок B4/B5 идёт с DOM-заглушками (как в ui-drawer-inert):
+ * header.js ставит/снимает `is-checking` на body и пишет версию;
+ * stations.js::createRow создаёт слот бейджа у любой станции.
  */
 "use strict";
 
@@ -89,7 +102,7 @@ function test(name, fn) {
   }
 }
 
-console.log("\nUI fixes (B1–B3)");
+console.log("\nUI fixes (B1–B5)");
 
 /* --- B1: fixed-полоса прогресса проверки --- */
 
@@ -228,6 +241,181 @@ test("B3: hover активной кнопки не сбрасывает фон",
   const lines = declarations(block.body);
   assert.ok(findLine(lines, "background: var(--accent)"),
     "hover сбрасывает фон активной кнопки");
+});
+
+/* --- B4: подвал под полосой проверки + версия в футере --- */
+
+test("B4: класс body.is-checking даёт футеру запас под fixed-полосу", () => {
+  const start = layoutCss.indexOf("body.is-checking .app-footer");
+  assert.ok(start !== -1, "нет правила body.is-checking .app-footer");
+  const block = extractBlockAt(layoutCss, start);
+  const lines = declarations(block.body);
+  const pad = findLine(lines, "padding-bottom:");
+  assert.ok(pad, "нет padding-bottom у футера при проверке");
+  /* Отступ обязан учитывать safe-area и высоту полосы (36px + запас). */
+  assert.ok(pad.includes("calc("), "отступ должен быть calc(): " + pad);
+  assert.ok(pad.includes("env(safe-area-inset-bottom"),
+    "нет env(safe-area-inset-bottom) в отступе футера");
+  /* Запас = последнее «+ Npx» в calc (после базового отступа и safe-area). */
+  const extras = (pad.match(/\+\s*(\d+)px/g) || [])
+    .map((chunk) => Number(chunk.replace(/\+|px/g, "").trim()));
+  assert.ok(extras.some((value) => value >= 40),
+    "запас меньше высоты полосы 36px: " + pad);
+});
+
+test("B4: без полосы (класса нет) у футера прежний отступ", () => {
+  /* Базовое правило .app-footer не должно содержать класс-модификатор
+     отступа — запас появляется только с body.is-checking. */
+  const base = extractBaseBlock(layoutCss, ".app-footer");
+  assert.notStrictEqual(base, null, "нет базового правила .app-footer");
+  const lines = declarations(base.body);
+  lines.forEach((line) => {
+    if (line.startsWith("padding-bottom:")) {
+      assert.ok(!line.includes("+ 46px"),
+        "базовый отступ не должен содержать запас полосы: " + line);
+    }
+  });
+});
+
+test("B4: мобильный отступ тоже учтён (media ≤720px)", () => {
+  const mediaStart = layoutCss.indexOf("@media (max-width: 720px)");
+  assert.ok(mediaStart !== -1, "нет media-блока 720px");
+  const next = layoutCss.indexOf("@media (max-width: 520px)", mediaStart);
+  const scope = layoutCss.slice(mediaStart, next === -1 ? undefined : next);
+  const idx = scope.indexOf("body.is-checking .app-footer");
+  assert.ok(idx !== -1, "нет мобильного правила body.is-checking .app-footer");
+  const block = extractBlockAt(scope, idx);
+  const lines = declarations(block.body);
+  const pad = findLine(lines, "padding-bottom:");
+  assert.ok(pad && pad.includes("calc(") && pad.includes("env(safe-area-inset-bottom"),
+    "мобильный отступ должен быть calc() с safe-area: " + pad);
+});
+
+test("B4: в футере есть слот версии #footer-version рядом с контентом", () => {
+  const meta = html.indexOf('class="footer-meta"');
+  assert.ok(meta !== -1, "нет .footer-meta в разметке");
+  const version = html.indexOf('id="footer-version"');
+  assert.ok(version !== -1, "нет #footer-version в разметке");
+  /* Слот живёт внутри .footer-meta (рядом с подписью и ссылкой GitHub),
+     до закрывающего </div> секции. */
+  const metaEnd = html.indexOf("</div>", meta);
+  assert.ok(version > meta && version < metaEnd,
+    "#footer-version должен быть внутри .footer-meta");
+  const tag = html.slice(version - 120, version + 160);
+  assert.ok(tag.includes('class="footer-version"'),
+    "у #footer-version нет класса footer-version");
+});
+
+test("B4: класс is-checking ставится и снимается по health:progress", () => {
+  const header = fs.readFileSync(path.join(__dirname, "..", "js", "ui", "header.js"), "utf8");
+  /* Механика: renderProgress ставит класс при running=true и снимает
+     при скрытии полосы (после финиша). */
+  assert.ok(header.includes('store.on("health:progress", renderProgress)'),
+    "renderProgress не подписан на health:progress");
+  assert.ok(header.includes('"is-checking"'),
+    "header.js не переключает класс is-checking");
+  assert.ok(/classList\.toggle\(\s*"is-checking"/.test(header),
+    "класс должен переключаться через classList.toggle");
+  /* Класс снимается вместе со скрытием полосы (тот же таймаут). */
+  assert.ok(/setBodyChecking\(false\)/.test(header),
+    "класс не снимается при скрытии полосы");
+  assert.ok(/setBodyChecking\(true\)/.test(header),
+    "класс не ставится при старте прогона");
+});
+
+test("B4: версия в футере подписывается из MR.config.version", () => {
+  const header = fs.readFileSync(path.join(__dirname, "..", "js", "ui", "header.js"), "utf8");
+  assert.ok(header.includes("#footer-version"),
+    "header.js не знает про #footer-version");
+  assert.ok(header.includes("MR.config.version"),
+    "версия должна браться из MR.config.version");
+  const appConfig = fs.readFileSync(path.join(__dirname, "..", "js", "config", "app.js"), "utf8");
+  const match = appConfig.match(/version:\s*"([^"]+)"/);
+  assert.ok(match, "нет MR.config.version в config/app.js");
+  const htmlDefault = html.match(/id="footer-version"[^>]*>v([0-9.]+)/);
+  assert.ok(htmlDefault, "в #footer-version нет стартового текста v…");
+  assert.strictEqual(htmlDefault[1], match[1],
+    "стартовый текст версии не совпадает с MR.config.version: " +
+    htmlDefault[1] + " ≠ " + match[1]);
+});
+
+/* --- B5: фиксированный слот бейджа радиокнопки 1–9 --- */
+
+test("B5: бейдж .station-row__hotkey — фиксированная ячейка (min-width)", () => {
+  const block = extractBaseBlock(playerCss, ".station-row__hotkey");
+  assert.notStrictEqual(block, null, "нет правила .station-row__hotkey");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "min-width: 20px"),
+    "нет min-width у бейджа — слот не фиксирован");
+  const width = findLine(lines, "width: 20px");
+  assert.ok(width, "нет ширины слота бейджа");
+  assert.ok(findLine(lines, "height: 20px"), "нет высоты слота бейджа");
+  /* Слот не влияет на поток строки при пустом состоянии: flex: 0 0 auto. */
+  assert.ok(findLine(lines, "flex: 0 0 auto"), "слот должен быть flex: 0 0 auto");
+});
+
+test("B5: бейдж не прыгает при появлении цифры (is-assigned меняет только вид)", () => {
+  const block = extractBaseBlock(playerCss, ".station-row__hotkey.is-assigned");
+  assert.notStrictEqual(block, null, "нет правила .station-row__hotkey.is-assigned");
+  const lines = declarations(block.body);
+  lines.forEach((line) => {
+    ["width:", "min-width:", "height:", "margin", "padding:"].forEach((prop) => {
+      assert.ok(!line.startsWith(prop),
+        "is-assigned не должен менять геометрию слота: " + line);
+    });
+  });
+  assert.ok(findLine(lines, "background:"), "у назначенного бейджа нет фона");
+});
+
+test("B5: слот бейджа рисуется у любой станции (не только с цифрой)", () => {
+  const stations = fs.readFileSync(path.join(__dirname, "..", "js", "ui", "stations.js"), "utf8");
+  /* createRow обязан создавать .station-row__hotkey безусловно: раньше
+     элемент добавлялся только при hotkeyDigit (троичный оператор). */
+  assert.ok(!/\?\s*dom\.el\(\s*["']span["']\s*,\s*\{\s*class:\s*["'][^"']*station-row__hotkey/.test(stations),
+    "бейдж всё ещё создаётся только при назначенной цифре");
+  const badgeStart = stations.indexOf('class: "station-row__hotkey"');
+  assert.ok(badgeStart !== -1, "createRow не создаёт .station-row__hotkey");
+  /* Слот попадает в .station-row__actions безусловно — без «? :» между
+     созданием бейджа и сборкой строки. */
+  const rowStart = stations.indexOf('"data-station-id": station.id', badgeStart);
+  assert.ok(rowStart !== -1, "после бейджа нет сборки строки");
+  const tail = stations.slice(badgeStart, rowStart);
+  assert.ok(!/\?\s*dom\.el/.test(tail) && !/dom\.el\([^)]*\)\s*:\s*null/.test(tail),
+    "бейдж не должен быть условным элементом строки");
+  /* Сам элемент передаётся в сборку строки последним ребёнком. */
+  const build = stations.slice(rowStart, rowStart + 500);
+  assert.ok(build.includes("hotkeyBadge"),
+    "слот бейджа не попадает в .station-row__actions");
+  assert.ok(!/hotkeyDigit\s*\?\s*dom\.el/.test(build),
+    "бейдж добавляется в строку по условию");
+});
+
+test("B5: назначенный бейдж сохраняет контракт доступности", () => {
+  const stations = fs.readFileSync(path.join(__dirname, "..", "js", "ui", "stations.js"), "utf8");
+  assert.ok(stations.includes('"aria-hidden": "true"'),
+    "пустой слот должен быть aria-hidden");
+  assert.ok(stations.includes('"Радиокнопка " + hotkeyDigit'),
+    "у назначенного бейджа нет подписи радиокнопки");
+  assert.ok(stations.includes("classList.add(") || stations.includes("classList.toggle("),
+    "назначение бейджа не помечается классом");
+});
+
+test("B5: светлая пара бейджа есть (рамка читается на белом)", () => {
+  const start = playerCss.indexOf('html[data-theme="light"] .station-row__hotkey.is-assigned');
+  assert.ok(start !== -1, "нет светлой пары .station-row__hotkey.is-assigned");
+  const block = extractBlockAt(playerCss, start);
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "border-color:"),
+    "у светлой пары бейджа нет рамки");
+});
+
+test("B5: grid-вид не ломает слот (действия остаются flex)", () => {
+  const start = playerCss.indexOf(".stations-list--grid .station-row__actions");
+  assert.ok(start !== -1, "нет правила действий в grid-виде");
+  const block = extractBlockAt(playerCss, start);
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "display: flex") || findLine(lines, "justify-content:"),
+    "действия в grid-виде должны оставаться flex-контейнером");
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
