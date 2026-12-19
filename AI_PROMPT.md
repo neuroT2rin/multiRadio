@@ -104,6 +104,10 @@ MultiRadio — одностраничное интернет-радио **без
   звук отменяет переключение.
 - Три уровня прозрачности панелей (плотные / полупрозрачные / стекло),
   компактное меню «Вид» с плиткой режимов.
+- Тема: тёмная, светлая и «как в системе» (`prefers-color-scheme`, режим
+  `auto` в `ui.theme`) — кнопка в шапке циклит все три, смена системной
+  схемы переключает тему на лету, акценты фона пересчитываются; выбор
+  сохраняется.
 - Фоны (только URL, файлов в проекте нет): галерея готовых фонов и свои ссылки,
   выбор в настройках, передача ссылкой (`#share=` и прямая `#bg=`). Акцентные
   цвета интерфейса подстраиваются под выбранный фон; без фона остаётся прежняя
@@ -309,10 +313,11 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
-        ui-drawer-css.test.js · boot-t6.test.js · stats-undo.test.js
-        stats-import.test.js · ui-drawer-inert.test.js · focus-preserve.test.js
-        run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
-        drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
+        auto-theme.test.js · ui-drawer-css.test.js · boot-t6.test.js
+        stats-undo.test.js · stats-import.test.js · ui-drawer-inert.test.js
+        focus-preserve.test.js · run-all.js · browser-smoke.js
+        background-smoke.js · shortcuts-smoke.js · drag-visual.js
+        recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
 ```
 
@@ -393,7 +398,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
 | `js/ui/stats.js` | Панель статистики (модалка «Статистика»), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*`; календарная тепловая карта прослушивания (S2): полная годовая решётка из 53 недель всегда выводится целиком (как год активности GitHub), столбец-неделя с понедельника, подписи месяцев, 4 уровня акцента (0 / до 15 мин / 15–59 мин / 1–3 ч / от 3 ч), дни до начала учёта и будущее — off-клетки с тонкой рамкой, детали дня по клику/Enter (итог `days`, станции по `lastAt`, жанры станций дня), роуминг стрелками при единственной точке Tab, пересборка по подписи `days` только при открытой панели; сводка за период (S3): сегмент «7/30/всё время», показатели, сравнение при полной базе, неполный охват помечен, жанры только за «всё время» (поминутной разбивки нет), клик по живой строке рейтинга включает станцию (`playStation`/`toggle`), удалённые — без ссылки | `init`, `render`, `open`, `exportJson`, `exportCsv`, `buildHeatmapModel(days, todayMs)`, `heatLevelOf`, `renderHeatmap(force?)`, `selectHeatmapDay(dateKey)`, `renderSummary()`, `setSummaryPeriod()`, `playPeriodStation()` |
-| `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
+| `js/ui/theme.js` | Тема: тёмная/светлая/«как в системе» (`auto` из `prefers-color-scheme`); фактическая тема — атрибут `data-theme` на `<html>`, слушатель `matchMedia` переключает на лету (и пересчитывает акценты фона через `MR.wallpaper.apply`), кнопка в шапке циклит dark → light → auto; `colorScheme` и `meta theme-color` следуют фактической теме | `init`, `apply`, `dispose`, `mode()`, `effectiveTheme()`, `systemTheme()` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
 | `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка `#rec-sort` по дате/размеру, счётчик «Найдено: N … · X МБ» в `#rec-found`; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено») | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound` |
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера | `init`, `render`, `exportClip` |
@@ -452,7 +457,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
         mode: 'spectrum'|'aurora'|'orbit'|'tunnel'|'spiral'|'voice',
         miniMode: 'wave'|'ribbon'|'sparkle',
         wallpaper: '',                 // id фона; "" — без фона, остаётся визуализация
-        stationView: 'list'|'grid', theme: 'dark'|'light', compatMode,
+        stationView: 'list'|'grid', theme: 'dark'|'light'|'auto', compatMode,
         bufferEnabled, bufferMinutes,   // 1|2|3|5|10, по умолчанию 3
         autoHealthCheck,                // по умолчанию true
         panelOpacity: 'solid'|'soft'|'glass',   // по умолчанию 'soft'
@@ -488,7 +493,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `applyEqPreset(key)`, `resetEq()`, `saveEqPreset(name) → {ok, preset?, updated?, errors}`, `removeEqPreset(id)` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
-| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
+| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light'\|'auto')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
 | Данные | `exportData() → v2-объект`, `previewImport(obj)` и `importData(obj)` (replace и merge) проходят единую структурную проверку `validateSnapshot` до записи бэкапа и остановки звука: не-объект, неизвестная версия, `{version:2}` без списка станций и `stations:null` отклоняются; валидный v1 и пустой v2 (`stations:[]`) принимаются; `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null` (битая копия = отсутствие копии), `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
 ### 5.3 Входные данные
@@ -605,6 +610,10 @@ replace. Схема:
 
 `panelOpacity` проверяется по `MR.config.panelOpacities` (иначе `"soft"`),
 `perfMode` — булево. Оба поля пишутся в снимок и восстанавливаются.
+`ui.theme` — режим `dark|light|auto` по `MR.config.themes`: при `hydrate`
+валидируется, неизвестное значение откатывается к `"dark"`; режим `auto`
+переживает reload и импорт/экспорт как обычное поле снимка (фактическую
+тему из `prefers-color-scheme` вычисляет `ui/theme.js`).
 `ui.stationHotkeys` (радиокнопки 1–9, F15): при `hydrate` валидируется —
 ключи только `"1"`–`"9"`, значения только id существующих станций, у
 станции максимум один номер (первая подходящая цифра сохраняется);
@@ -889,7 +898,13 @@ document.querySelector("#stations-list").appendChild(row);
 `nav-view.css` (меню «Вид»), `repair.css`, `reorder.css`, `performance.css`.
 Не переносить их правила в `components.css` без причины — так проще мержить.
 
-**Темы:** `html[data-theme="light"]` переопределяет токены в `base.css` и
+**Темы:** режим — `ui.theme` (`dark|light|auto`); фактическое значение
+(`ui/theme.js::effectiveTheme`) ставит `html[data-theme="dark"|"light"]`
+и `colorScheme`. При `auto` фактическая тема берётся из
+`matchMedia('(prefers-color-scheme: dark)')` (светлая — при отсутствии
+API), слушатель `change` переключает на лету и пересчитывает акценты
+фона (`MR.wallpaper.apply`). `html[data-theme="light"]` переопределяет
+токены в `base.css` и
 добавляет блок в конце каждого css-файла (компоненты, каркас, плеер, фон).
 Новый компонент со своим `background` обязан получить пару в светлом блоке,
 иначе он останется тёмным. Canvas в светлой теме инвертируется фильтром
@@ -1280,6 +1295,7 @@ VPN точно определить нельзя — не обещать это�
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
 | Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`) |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
+| Авто-тема (`auto`) | `ui/theme.js` (режим auto, `effectiveTheme`, matchMedia-слушатель), `config/app.js` (`themes`), `state.js` (`setTheme`, hydrate-валидация), `js/ui/wallpaper.js` (`isLightTheme` по фактической теме) | те же | `tests/auto-theme.test.js`, цикл кнопки, смена системной схемы на лету, reload, светлый фон-акценты |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
 | Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap`, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`) |
 | Режимы визуализации потока (мини) | `visualizer/mini.js`, `config/app.js`, `state.js` (`miniMode`), `index.html` (меню «Вид») | те же | переключение, отрисовка в каждом режиме, reload |
@@ -1896,6 +1912,10 @@ node tests/storage.test.js              # 5 passed — квота/память, 
                                         #   status() и takeMemoryNotice()
 node tests/quality.test.js      # 15 passed — F2: 320/128/64 при лимите 160 → 128 затем 64, fallback выше лимита с warning, manual первым, station.sources не изменён, reload, «Авто»
 node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
+node tests/auto-theme.test.js           # 19 passed — авто-тема: setTheme('auto') + prefers-color-scheme,
+                                        #   смена схемы на лету, ручные режимы игнорируют matchMedia,
+                                        #   цикл кнопки dark→light→auto, hydrate/снимок 'auto',
+                                        #   подписи кнопки, dispose снимает слушатель
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
 node tests/boot-t6.test.js              # 10 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
 node tests/ui-drawer-inert.test.js      # 6 passed — inert/focus-trap drawer, fallback, возврат фокуса на #nav-toggle
@@ -2060,10 +2080,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### P0 — сохранность данных
 
-- [ ] **Авто-тема по `prefers-color-scheme`** — режим `auto` в `ui.theme` (или
-  отдельный переключатель) + слушатель `matchMedia`, аккуратно с `data-theme`,
-  `state.ui.theme` и hydrate; проверить светлую тему и сохранение;
-  `tests/store.test.js`, CDP.
 - [ ] **Адаптивное качество canvas** — `visualizer/background.js`/`mini.js`:
   DPR ≤1.5 на узких экранах/`saveData`, меньше частиц/колец, кеш градиентов
   (не создавать в кадре), кольцевой буфер `orbiter.trail`, не рисовать при
@@ -2137,26 +2153,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 #### Статистика — когда, сколько и что я слушал
 
 - [ ] **Свой легкий Canvas с кнопками для календарной тепловой карты прослушивания**. Все кнопки скругленный квадратики, вся тепловая карта помещается на панеле без скролбаров
-
-#### UX-баги интерфейса (от владельца)
-
-- [ ] **B1. Прогресс-бар проверок не должен двигать интерфейс.** Сейчас при
-  появлении `#health-progress` весь интерфейс съезжает вниз. Придумать решение:
-  вариант — закрепить внизу экрана (fixed, поверх контента, с безопасным
-  отступом), чтобы при прокрутке полоса всегда была видна снизу; допускается
-  другой, более красивый вариант без сдвига layout (`ui/header.js`,
-  `css/layout.css`).
-- [ ] **B2. Фильтры и счётчик станций не должны дёргать кнопки.** При включении
-  фильтров и смене текста счётчика `#stations-count` кнопки тулбара сдвигаются.
-  Зафиксировать высоту/раскладку тулбара (например, счётчик в отдельной строке
-  или `min-height` с reserve), чтобы `layout shift` не происходил
-  (`ui/stations.js`, `css/player.css`).
-- [ ] **B3. Выбранная кнопка периода в статистике закрашивается чёрным.**
-  `.stats-summary__period[aria-pressed="true"]` — правило задаёт только
-  `color: var(--accent-ink)` и `border-color`, но не фон; в светлой теме
-  получается нечитаемая заливка. Дать активной кнопке корректный фон
-  (`--accent` + `--accent-ink`), проверить обе темы
-  (`js/ui/stats.js`, `css/components.css`).
 
 #### Сырые цели от главного лида:
 

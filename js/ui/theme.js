@@ -1,8 +1,12 @@
 /**
- * ui/theme.js — светлая и тёмная темы.
+ * ui/theme.js — светлая, тёмная и системная темы.
  *
- * Тема хранится в `ui.theme`, применяется атрибутом `data-theme` на <html>.
- * Переключатель — иконка в шапке; выбор сохраняется в localStorage.
+ * Режим хранится в `ui.theme` (`dark` | `light` | `auto`), применяется
+ * атрибутом `data-theme` на <html>. При `auto` фактическая тема берётся из
+ * `matchMedia('(prefers-color-scheme: dark)')` (светлая — при отсутствии
+ * API), а слушатель переключает тему на лету при смене системной схемы.
+ * Кнопка в шапке циклит dark → light → auto → dark и показывает текущий
+ * режим (иконка и подпись). Выбор сохраняется в localStorage.
  */
 (function (global) {
   "use strict";
@@ -11,11 +15,48 @@
   const dom = MR.dom;
   const store = MR.store;
 
+  /** Порядок цикла переключателя: тёмная → светлая → системная. */
+  const ORDER = ["dark", "light", "auto"];
+
+  /** Подписи и иконки текущего режима. */
+  const LABELS = {
+    dark: { icon: "☾", title: "Тёмная тема", next: "Светлая тема" },
+    light: { icon: "☀", title: "Светлая тема", next: "Системная тема" },
+    auto: { icon: "◐", title: "Как в системе", next: "Тёмная тема" },
+  };
+
   let button = null;
   let icon = null;
+  let media = null;
+  let mediaListener = null;
+  let offUi = null;
+
+  /**
+   * Фактическая тема по системной схеме. Светлая при отсутствии
+   * `matchMedia` (старые браузеры/заглушки), тёмная — при `no-preference`.
+   */
+  function systemTheme() {
+    const mm = global.matchMedia;
+    if (typeof mm !== "function") return "light";
+    let query;
+    try {
+      query = mm("(prefers-color-scheme: dark)");
+    } catch (error) {
+      return "light";
+    }
+    if (!query || typeof query.matches !== "boolean") return "light";
+    return query.matches ? "dark" : "light";
+  }
+
+  /** Фактическая тема для текущего режима: auto → системная. */
+  function effectiveTheme() {
+    const mode = store.state.ui.theme;
+    return mode === "auto" ? systemTheme() : mode;
+  }
 
   function apply() {
-    const theme = store.state.ui.theme;
+    const mode = store.state.ui.theme;
+    const theme = effectiveTheme();
     const isLight = theme === "light";
 
     document.documentElement.dataset.theme = theme;
@@ -25,14 +66,56 @@
     if (meta) meta.setAttribute("content", isLight ? "#eef3f9" : "#060a14");
 
     if (!button) return;
-    button.setAttribute("aria-pressed", String(isLight));
-    button.setAttribute("aria-label", isLight ? "Включить тёмную тему" : "Включить светлую тему");
-    button.title = isLight ? "Тёмная тема" : "Светлая тема";
-    if (icon) icon.textContent = isLight ? "☾" : "☀";
+    // Режим `auto` — не «нажатая» кнопка: это третий выбор, а не переключатель.
+    button.setAttribute("aria-pressed", mode === "light" ? "true" : "false");
+    const label = LABELS[mode] || LABELS.dark;
+    button.setAttribute("aria-label", "Переключить тему (" + label.title + ")");
+    button.title = label.title + " · далее: " + label.next;
+    if (icon) icon.textContent = label.icon;
   }
 
   function toggle() {
-    store.setTheme(store.state.ui.theme === "light" ? "dark" : "light");
+    const mode = store.state.ui.theme;
+    const index = ORDER.indexOf(mode);
+    const next = ORDER[(index + 1) % ORDER.length];
+    store.setTheme(next);
+  }
+
+  /**
+   * Смена системной схемы при режиме `auto` применяет новую тему на лету.
+   * Событие `ui` стора здесь не приходит (режим не менялся), поэтому акценты
+   * фона пересчитываем явно — иначе светлый режим остался бы с тёмными
+   * акцентами до следующего перерисовывания.
+   */
+  function onSchemeChange() {
+    apply();
+    if (MR.wallpaper && typeof MR.wallpaper.apply === "function") {
+      MR.wallpaper.apply();
+    }
+  }
+
+  function watchSystemScheme() {
+    unwatchSystemScheme();
+    if (typeof global.matchMedia !== "function") return;
+    try {
+      media = global.matchMedia("(prefers-color-scheme: dark)");
+    } catch (error) {
+      media = null;
+      return;
+    }
+    if (!media || typeof media.addEventListener !== "function") return;
+    mediaListener = onSchemeChange;
+    media.addEventListener("change", mediaListener);
+  }
+
+  function unwatchSystemScheme() {
+    if (media && mediaListener) {
+      if (typeof media.removeEventListener === "function") {
+        media.removeEventListener("change", mediaListener);
+      }
+    }
+    media = null;
+    mediaListener = null;
   }
 
   function init() {
@@ -40,12 +123,32 @@
     icon = dom.$("#theme-icon");
     if (button) MR.commands.register("ui:theme", toggle);
 
-    store.on("ui", apply);
+    watchSystemScheme();
+
+    offUi = store.on("ui", apply);
     apply();
+  }
+
+  /** Снимает подписки стора и matchMedia; повторный init не удваивает их. */
+  function dispose() {
+    if (offUi) {
+      offUi();
+      offUi = null;
+    }
+    unwatchSystemScheme();
+    button = null;
+    icon = null;
   }
 
   MR.themeUI = {
     init: init,
+    dispose: dispose,
     apply: apply,
+    /** Режим из state (dark | light | auto). */
+    mode: function () { return store.state.ui.theme; },
+    /** Фактическая тема после учёта `auto` (dark | light). */
+    effectiveTheme: effectiveTheme,
+    /** Фактическая тема по системной схеме (без учёта режима). */
+    systemTheme: systemTheme,
   };
 })(window);

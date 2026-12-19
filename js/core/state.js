@@ -78,6 +78,11 @@
         /** Id выбранного фона ("" — без фона, остаётся визуализация). */
         wallpaper: "",
         stationView: "list",
+        /**
+         * Режим темы: dark | light | auto. При `auto` фактическую тему
+         * вычисляет ui/theme.js из prefers-color-scheme (светлая при
+         * отсутствии API); в сторе хранится именно режим.
+         */
         theme: "dark",
         panelOpacity: "soft",
         compatMode: false,
@@ -643,6 +648,8 @@
     const mode = config.visualizerModes.indexOf(ui.mode) !== -1 ? ui.mode : "spectrum";
     const miniMode = config.miniVisualizerModes.indexOf(ui.miniMode) !== -1 ? ui.miniMode : "wave";
     const stationView = config.stationViews.indexOf(ui.stationView) !== -1 ? ui.stationView : "list";
+    // Тема-режим валидируется по config.themes (dark|light|auto);
+    // неизвестное значение откатывается к «dark».
     const theme = config.themes.indexOf(ui.theme) !== -1 ? ui.theme : "dark";
     const panelOpacity = config.panelOpacities.indexOf(ui.panelOpacity) !== -1
       ? ui.panelOpacity
@@ -2188,6 +2195,11 @@
     return view;
   }
 
+  /**
+   * Режим темы: dark | light | auto. `auto` сам не выбирает фактическую
+   * тему — UI (`ui/theme.js`) вычисляет её из `prefers-color-scheme`.
+   * Неизвестное значение молча отклоняется, фактическое не меняется.
+   */
   function setTheme(theme) {
     if (config.themes.indexOf(theme) === -1) return state.ui.theme;
     state.ui = Object.assign({}, state.ui, { theme: theme });

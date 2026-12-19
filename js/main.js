@@ -137,6 +137,7 @@
     MR.sleepTimer.dispose();
     MR.voiceSearch.dispose();
     if (MR.wallpaper) MR.wallpaper.dispose();
+    if (MR.themeUI) MR.themeUI.dispose();
     MR.visualizer.dispose();
     MR.infoUI.dispose();
   }

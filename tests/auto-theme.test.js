@@ -1,0 +1,489 @@
+/**
+ * tests/auto-theme.test.js — авто-тема по prefers-color-scheme (P0, §17).
+ * Запуск: node tests/auto-theme.test.js
+ *
+ * Проверяется ui/theme.js с управляемой заглушкой matchMedia и store:
+ *  - setTheme('auto') + системная тёмная → data-theme="dark";
+ *  - смена системной схемы на светлую при auto → data-theme="light" (на лету);
+ *  - setTheme('dark'/'light') игнорирует matchMedia;
+ *  - кнопка циклит dark → light → auto → dark, подписи отражают режим;
+ *  - hydrate с 'auto' сохраняет режим, неизвестное значение → 'dark';
+ *  - снимок сохраняет 'auto' (переживает reload);
+ *  - dispose снимает подписку стора и слушатель matchMedia.
+ */
+"use strict";
+
+const path = require("path");
+const assert = require("assert");
+
+/* --------------------------------------------------------------------------
+   Минимальное окружение браузера (по образцу store.test.js / ui-space-modal).
+   -------------------------------------------------------------------------- */
+
+function createStorage() {
+  const map = new Map();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => { map.set(key, String(value)); },
+    removeItem: (key) => { map.delete(key); },
+    clear: () => map.clear(),
+    get size() { return map.size; },
+  };
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag || "").toUpperCase();
+    this.id = "";
+    this.className = "";
+    this.children = [];
+    this.parentNode = null;
+    this.attributes = {};
+    this.dataset = {};
+    this.style = { removeProperty() {}, setProperty() {} };
+    this.classList = {
+      add() {},
+      remove() {},
+      toggle() {},
+    };
+    this.listeners = {};
+    this.hidden = false;
+    this.disabled = false;
+    this._text = "";
+    this.focusCalls = 0;
+  }
+
+  get textContent() {
+    if (this._text) return this._text;
+    return this.children.map((child) => child.textContent).join("");
+  }
+
+  set textContent(value) {
+    this.children.forEach((child) => { child.parentNode = null; });
+    this.children = [];
+    this._text = value === undefined || value === null ? "" : String(value);
+  }
+
+  appendChild(child) {
+    if (!child) return child;
+    if (child.parentNode) {
+      const index = child.parentNode.children.indexOf(child);
+      if (index !== -1) child.parentNode.children.splice(index, 1);
+    }
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+
+  addEventListener(type, handler) {
+    (this.listeners[type] = this.listeners[type] || []).push(handler);
+  }
+
+  removeEventListener(type, handler) {
+    const list = this.listeners[type] || [];
+    const index = list.indexOf(handler);
+    if (index !== -1) list.splice(index, 1);
+  }
+
+  /** Дергает слушателей события change — как реальный matchMedia. */
+  dispatchChange() {
+    const event = { type: "change", matches: this._matches };
+    (this.listeners.change || []).slice().forEach((handler) => handler(event));
+  }
+
+  focus() {
+    this.focusCalls += 1;
+    fakeDocument.activeElement = this;
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+    if (name === "id") this.id = String(value);
+    if (name === "class") this.className = String(value);
+    if (name === "title") this.title = String(value);
+  }
+
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attributes, name)
+      ? this.attributes[name]
+      : null;
+  }
+
+  removeAttribute(name) {
+    delete this.attributes[name];
+  }
+
+  closest() {
+    return null;
+  }
+
+  contains(node) {
+    let current = node;
+    while (current) {
+      if (current === this) return true;
+      current = current.parentNode;
+    }
+    return false;
+  }
+}
+
+/* Заглушка matchMedia: один запрос (prefers-color-scheme: dark),
+   значение переключается тестом, слушатели снимаются removeEventListener. */
+let schemeDark = false;
+const schemeMedia = {
+  get matches() { return schemeDark; },
+  media: "(prefers-color-scheme: dark)",
+  addEventListener(type, handler) {
+    (this.listeners = this.listeners || {})[type] =
+      (this.listeners[type] || []).concat(handler);
+  },
+  removeEventListener(type, handler) {
+    const list = (this.listeners && this.listeners[type]) || [];
+    const index = list.indexOf(handler);
+    if (index !== -1) list.splice(index, 1);
+  },
+  dispatchChange() {
+    const handlers = ((this.listeners && this.listeners.change) || []).slice();
+    const event = { type: "change", matches: schemeDark };
+    handlers.forEach((handler) => handler(event));
+  },
+  listenerCount() {
+    return ((this.listeners && this.listeners.change) || []).length;
+  },
+};
+
+let matchMediaAvailable = true;
+global.matchMedia = function (query) {
+  if (!matchMediaAvailable) return null;
+  if (query === "(prefers-color-scheme: dark)") return schemeMedia;
+  return { matches: false, addEventListener() {}, removeEventListener() {} };
+};
+
+const html = new FakeNode("html");
+html.setAttribute("data-theme", "dark");
+// dataset.theme в реальном DOM зеркалит атрибут data-theme — синхронизируем.
+Object.defineProperty(html.dataset, "theme", {
+  get: () => html.getAttribute("data-theme"),
+  set: (value) => { html.setAttribute("data-theme", String(value)); },
+});
+const meta = new FakeNode("meta");
+meta.setAttribute("name", "theme-color");
+const themeButton = new FakeNode("button");
+themeButton.setAttribute("id", "theme-toggle");
+const themeIcon = new FakeNode("span");
+themeIcon.setAttribute("id", "theme-icon");
+
+const fakeDocument = {
+  documentElement: html,
+  body: new FakeNode("body"),
+  activeElement: null,
+  listeners: {},
+  createElement: (tag) => new FakeNode(tag),
+  addEventListener(type, handler) {
+    (this.listeners[type] = this.listeners[type] || []).push(handler);
+  },
+  removeEventListener(type, handler) {
+    const list = this.listeners[type] || [];
+    const index = list.indexOf(handler);
+    if (index !== -1) list.splice(index, 1);
+  },
+  querySelector(selector) {
+    if (selector === 'meta[name="theme-color"]') return meta;
+    return null;
+  },
+};
+global.document = fakeDocument;
+
+global.window = global;
+global.localStorage = createStorage();
+global.Audio = function () {};
+
+const root = path.join(__dirname, "..");
+[
+  "js/core/utils.js",
+  "js/config/app.js",
+  "js/config/stations.js",
+  "js/config/equalizer.js",
+  "js/core/storage.js",
+  "js/core/state.js",
+  "js/core/dom.js",
+].forEach((file) => require(path.join(root, file)));
+
+const MR = global.MR;
+const store = MR.store;
+store.init();
+
+/* dom-заглушка: theme.js нужны только кнопка, иконка и meta. */
+MR.dom = {
+  $: (selector) => {
+    if (selector === "#theme-toggle") return themeButton;
+    if (selector === "#theme-icon") return themeIcon;
+    return null;
+  },
+  $$: () => [],
+  el: MR.utils.el,
+};
+
+let paletteApplyCalls = 0;
+MR.wallpaper = {
+  apply() { paletteApplyCalls += 1; },
+};
+
+const commands = {};
+MR.commands = {
+  register(name, handler) { commands[name] = handler; },
+  run(name, payload) { commands[name] && commands[name](payload); },
+};
+
+require(path.join(root, "js/ui/theme.js"));
+MR.themeUI.init();
+
+/* -------------------------------------------------------------------------- */
+
+let passed = 0;
+const failures = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log("  ✓ " + name);
+  } catch (error) {
+    failures.push({ name, error });
+    console.log("  ✗ " + name + " — " + error.message);
+  }
+}
+
+function dataTheme() {
+  return html.getAttribute("data-theme");
+}
+
+/** Кнопка: title пишется и как свойство, и как атрибут — читаем оба. */
+function buttonTitle() {
+  return themeButton.title || themeButton.getAttribute("title") || "";
+}
+
+function buttonAriaLabel() {
+  return themeButton.getAttribute("aria-label") || "";
+}
+
+function setScheme(dark) {
+  schemeDark = Boolean(dark);
+}
+
+console.log("\nАвто-тема (prefers-color-scheme)");
+
+test("по умолчанию режим dark и data-theme=dark при тёмной системе", () => {
+  setScheme(true);
+  store.setTheme("dark");
+  MR.themeUI.apply();
+  assert.strictEqual(store.state.ui.theme, "dark");
+  assert.strictEqual(dataTheme(), "dark");
+});
+
+test("setTheme('auto') + системная тёмная → data-theme=dark", () => {
+  setScheme(true);
+  store.setTheme("auto");
+  assert.strictEqual(store.state.ui.theme, "auto");
+  assert.strictEqual(dataTheme(), "dark");
+  assert.strictEqual(MR.themeUI.effectiveTheme(), "dark");
+});
+
+test("setTheme('auto') + системная светлая → data-theme=light", () => {
+  setScheme(false);
+  store.setTheme("auto");
+  assert.strictEqual(dataTheme(), "light");
+  assert.strictEqual(MR.themeUI.effectiveTheme(), "light");
+});
+
+test("смена системной схемы на светлую при auto меняет data-theme на лету", () => {
+  setScheme(true);
+  store.setTheme("auto");
+  assert.strictEqual(dataTheme(), "dark");
+
+  setScheme(false);
+  schemeMedia.dispatchChange();
+  assert.strictEqual(dataTheme(), "light", "слушатель matchMedia переключил тему");
+
+  setScheme(true);
+  schemeMedia.dispatchChange();
+  assert.strictEqual(dataTheme(), "dark", "и обратно в тёмную");
+});
+
+test("смена системной схемы при light не трогает data-theme", () => {
+  setScheme(true);
+  store.setTheme("light");
+  assert.strictEqual(dataTheme(), "light");
+
+  setScheme(false);
+  schemeMedia.dispatchChange();
+  assert.strictEqual(dataTheme(), "light", "ручной режим не слушает систему");
+});
+
+test("setTheme('dark') игнорирует matchMedia (светлая система)", () => {
+  setScheme(false);
+  store.setTheme("dark");
+  assert.strictEqual(dataTheme(), "dark");
+  assert.strictEqual(store.state.ui.theme, "dark");
+});
+
+test("кнопка циклит dark → light → auto → dark", () => {
+  store.setTheme("dark");
+  MR.commands.run("ui:theme");
+  assert.strictEqual(store.state.ui.theme, "light");
+  MR.commands.run("ui:theme");
+  assert.strictEqual(store.state.ui.theme, "auto");
+  MR.commands.run("ui:theme");
+  assert.strictEqual(store.state.ui.theme, "dark");
+});
+
+test("подписи кнопки и иконка отражают текущий режим (включая auto)", () => {
+  setScheme(true);
+
+  store.setTheme("dark");
+  assert.strictEqual(themeIcon.textContent, "☾", "иконка тёмного режима");
+  assert.ok(buttonTitle().indexOf("Тёмная тема") !== -1,
+    "заголовок называет текущий режим");
+  assert.ok(buttonAriaLabel().indexOf("Тёмная") !== -1);
+
+  store.setTheme("light");
+  assert.strictEqual(themeIcon.textContent, "☀", "иконка светлого режима");
+  assert.ok(buttonTitle().indexOf("Светлая тема") !== -1);
+  assert.strictEqual(themeButton.getAttribute("aria-pressed"), "true");
+
+  store.setTheme("auto");
+  assert.strictEqual(themeIcon.textContent, "◐", "иконка системного режима");
+  assert.ok(buttonTitle().indexOf("Как в системе") !== -1,
+    "заголовок называет режим auto");
+  assert.strictEqual(themeButton.getAttribute("aria-pressed"), "false",
+    "auto — не «нажатое» состояние переключателя");
+});
+
+test("meta theme-color следует за фактической темой при auto", () => {
+  setScheme(false);
+  store.setTheme("auto");
+  assert.strictEqual(dataTheme(), "light");
+  assert.strictEqual(meta.getAttribute("content"), "#eef3f9");
+
+  setScheme(true);
+  schemeMedia.dispatchChange();
+  assert.strictEqual(dataTheme(), "dark");
+  assert.strictEqual(meta.getAttribute("content"), "#060a14");
+});
+
+test("colorScheme на <html> равен фактической теме", () => {
+  setScheme(false);
+  store.setTheme("auto");
+  assert.strictEqual(html.style.colorScheme, "light");
+  store.setTheme("dark");
+  assert.strictEqual(html.style.colorScheme, "dark");
+});
+
+test("смена системной схемы при auto пересчитывает акценты фона", () => {
+  paletteApplyCalls = 0;
+  setScheme(true);
+  store.setTheme("auto");
+  paletteApplyCalls = 0;
+  setScheme(false);
+  schemeMedia.dispatchChange();
+  assert.strictEqual(paletteApplyCalls, 1,
+    "wallpaper.apply вызван один раз при смене схемы");
+});
+
+test("hydrate с 'auto' сохраняет режим", () => {
+  const stations = store.serialize().stations;
+  store.hydrate({ version: 2, stations: stations, ui: { theme: "auto" } });
+  assert.strictEqual(store.state.ui.theme, "auto");
+  setScheme(false);
+  MR.themeUI.apply();
+  assert.strictEqual(dataTheme(), "light", "режим auto применён по системе");
+});
+
+test("hydrate с неизвестной темой откатывается к dark", () => {
+  const stations = store.serialize().stations;
+  store.hydrate({ version: 2, stations: stations, ui: { theme: "ultraviolet" } });
+  assert.strictEqual(store.state.ui.theme, "dark");
+});
+
+test("снимок сохраняет 'auto' — режим переживает reload", () => {
+  store.setTheme("auto");
+  const snapshot = store.serialize();
+  assert.strictEqual(snapshot.ui.theme, "auto");
+
+  store.hydrate(snapshot);
+  assert.strictEqual(store.state.ui.theme, "auto");
+});
+
+test("setTheme отклоняет неизвестное значение, не меняя режим", () => {
+  store.setTheme("auto");
+  const previous = store.setTheme("neon");
+  assert.strictEqual(previous, "auto", "вернуто текущее значение");
+  assert.strictEqual(store.state.ui.theme, "auto");
+});
+
+test("светлая тема применяется вручную и из снимка", () => {
+  setScheme(true); // система тёмная — режим light не должен за ней тянуться
+  store.setTheme("light");
+  assert.strictEqual(dataTheme(), "light");
+  assert.strictEqual(store.serialize().ui.theme, "light");
+
+  const snapshot = store.serialize();
+  store.setTheme("dark");
+  store.hydrate(snapshot);
+  assert.strictEqual(store.state.ui.theme, "light");
+  MR.themeUI.apply();
+  assert.strictEqual(dataTheme(), "light");
+});
+
+test("слушатель matchMedia снимается в dispose", () => {
+  assert.ok(schemeMedia.listenerCount() >= 1, "слушатель зарегистрирован");
+  const before = schemeMedia.listenerCount();
+
+  MR.themeUI.dispose();
+
+  assert.strictEqual(schemeMedia.listenerCount(), before - 1,
+    "dispose снял слушатель change");
+
+  // После dispose смена системы больше не меняет data-theme.
+  setScheme(true);
+  store.setTheme("auto");
+  MR.themeUI.apply();
+  assert.strictEqual(dataTheme(), "dark");
+  setScheme(false);
+  schemeMedia.dispatchChange();
+  assert.strictEqual(dataTheme(), "dark", "слушателя нет — тема не переключается");
+
+  // Повторный init восстанавливает слушатель и не удваивает его.
+  MR.themeUI.init();
+  assert.strictEqual(schemeMedia.listenerCount(), 1, "init после dispose — один слушатель");
+  setScheme(false);
+  schemeMedia.dispatchChange();
+  assert.strictEqual(dataTheme(), "light", "тема снова переключается на лету");
+});
+
+test("отсутствие matchMedia — auto даёт светлую тему и не падает", () => {
+  MR.themeUI.dispose();
+  matchMediaAvailable = false;
+  store.setTheme("auto");
+  MR.themeUI.init();
+  assert.strictEqual(MR.themeUI.systemTheme(), "light");
+  assert.strictEqual(MR.themeUI.effectiveTheme(), "light");
+  assert.strictEqual(dataTheme(), "light");
+  matchMediaAvailable = true;
+  MR.themeUI.dispose();
+  MR.themeUI.init();
+});
+
+test("config.themes содержит все три режима", () => {
+  assert.deepStrictEqual(MR.config.themes, ["dark", "light", "auto"]);
+});
+
+console.log("\n" + passed + " passed, " + failures.length + " failed\n");
+
+if (failures.length > 0) {
+  failures.forEach((failure) => {
+    console.error("\n" + failure.name);
+    console.error(failure.error.stack);
+  });
+  process.exit(1);
+}

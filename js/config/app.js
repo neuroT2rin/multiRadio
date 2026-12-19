@@ -18,7 +18,11 @@
 
     views: ["stations", "favorites", "equalizer", "recordings"],
     stationViews: ["list", "grid"],
-    themes: ["dark", "light"],
+    /**
+     * Режимы темы (ui.theme): тёмная, светлая и «как в системе» —
+     * при `auto` фактическая тема берётся из `prefers-color-scheme`.
+     */
+    themes: ["dark", "light", "auto"],
     visualizerModes: ["spectrum", "aurora", "orbit", "tunnel", "spiral", "voice"],
     /** Режимы компактной визуализации потока в плеере. */
     miniVisualizerModes: ["wave", "ribbon", "sparkle"],

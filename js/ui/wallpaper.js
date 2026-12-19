@@ -487,8 +487,16 @@
     return typeof id === "string" ? id.trim() : "";
   }
 
+  /**
+   * Фактическая светлая тема: при режиме `auto` учитывается решение
+   * ui/theme.js (prefers-color-scheme), а не сам режим.
+   */
   function isLightTheme() {
-    return readUi().theme === "light";
+    const theme = readUi().theme;
+    if (theme === "auto" && MR.themeUI && typeof MR.themeUI.effectiveTheme === "function") {
+      return MR.themeUI.effectiveTheme() === "light";
+    }
+    return theme === "light";
   }
 
   function isPerfMode() {
