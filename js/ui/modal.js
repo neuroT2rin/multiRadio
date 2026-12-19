@@ -19,6 +19,9 @@
   const MODAL_Z_STEP = 10;
 
   const openStack = [];
+  // Отложенные установки фокуса (по одной на открытие, в порядке очереди):
+  // кадр ещё не наступил, и план может устареть — см. scheduleInitialFocus.
+  const pendingFocusPlans = [];
   let pendingConfirm = null;
 
   function toElement(target) {
@@ -28,6 +31,41 @@
   function getFocusable(modal) {
     return dom.$$(FOCUSABLE, modal).filter(function (node) {
       return node.getClientRects().length > 0;
+    });
+  }
+
+  /** Снимает отложенный фокус окна — например, когда окно закрыли до кадра. */
+  function cancelPendingFocus(modal) {
+    for (let i = pendingFocusPlans.length - 1; i >= 0; i -= 1) {
+      if (pendingFocusPlans[i].modal === modal) pendingFocusPlans.splice(i, 1);
+    }
+  }
+
+  /**
+   * initial.focus() исполняется в следующем кадре, но к тому моменту окно
+   * могут закрыть или накрыть новым. Фокус ставится только если план не
+   * отменён, окно всё ещё открыто, верхнее и новее его открытий нет:
+   * «открыли A и B, B закрыли до кадра» оставляет фокус в A, а повторное
+   * открытие A с другим начальным полем не перебивается устаревшим планом.
+   */
+  function scheduleInitialFocus(modal, initial) {
+    const plan = { modal: modal, initial: initial };
+    pendingFocusPlans.push(plan);
+
+    requestAnimationFrame(function () {
+      const index = pendingFocusPlans.indexOf(plan);
+      if (index === -1) return; // план отменён (окно закрыли до кадра)
+      pendingFocusPlans.splice(index, 1);
+      if (openStack.indexOf(modal) === -1) return;
+      if (openStack[openStack.length - 1] !== modal) return;
+      // Есть более новое открытие, ещё ждущее своего кадра, — уступаем ему.
+      if (pendingFocusPlans.some(function (later) {
+        return later.modal !== modal;
+      })) return;
+
+      if (initial && typeof initial.focus === "function") {
+        try { initial.focus({ preventScroll: true }); } catch (error) { /* noop */ }
+      }
     });
   }
 
@@ -42,6 +80,8 @@
 
     const opts = options || {};
     const previouslyFocused = document.activeElement;
+
+    cancelPendingFocus(modal); // повторное открытие после быстрого закрытия — новое поколение
 
     modal.hidden = false;
     modal.classList.add("is-open");
@@ -115,11 +155,7 @@
       ? (typeof opts.initialFocus === "string" ? dom.$(opts.initialFocus, modal) : opts.initialFocus)
       : getFocusable(modal)[0];
 
-    requestAnimationFrame(function () {
-      if (initial && typeof initial.focus === "function") {
-        try { initial.focus({ preventScroll: true }); } catch (error) { /* noop */ }
-      }
-    });
+    scheduleInitialFocus(modal, initial);
   }
 
   function close(target, options) {
@@ -128,11 +164,13 @@
     const reason = (options && options.reason) || "manual";
     const handler = modal.__closeHandler;
     modal.__closeHandler = null;
+    cancelPendingFocus(modal); // окно закрыли до кадра — отложенный фокус не ставим
     if (handler) handler(reason);
   }
 
   function closeAll() {
     openStack.slice().reverse().forEach(function (modal) { close(modal); });
+    pendingFocusPlans.length = 0; // страховка: отложенных фокусов без открытых окон не остаётся
   }
 
   /**

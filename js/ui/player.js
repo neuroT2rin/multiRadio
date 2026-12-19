@@ -236,6 +236,20 @@
     }
   }
 
+  /**
+   * Интерактивный элемент: пробел на нём — часть его собственного поведения
+   * (кнопка нажимается, в поле печатается), плееру перехватывать не нужно.
+   */
+  function isInteractiveTarget(target) {
+    if (!target) return false;
+    const tag = target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
+        tag === "BUTTON" || tag === "A") return true;
+    if (target.isContentEditable) return true;
+    return typeof target.getAttribute === "function" &&
+      target.getAttribute("role") === "button";
+  }
+
   function init() {
     card = dom.$(".player-card");
     playIcon = dom.$("#play-pause-icon");
@@ -271,12 +285,16 @@
     }
 
     document.addEventListener("keydown", function (event) {
-      if (event.code !== "Space" || event.repeat) return;
+      // Одиночный Space без модификаторов переключает эфир. Согласовано с
+      // ui/shortcuts.js: он тоже не знает Space, а модификаторы (Ctrl/Alt/Meta)
+      // там не перехватываются — и здесь не перехватываем.
+      if (event.code !== "Space") return;
+      if (event.ctrlKey || event.altKey || event.metaKey) return; // системное сочетание
+      if (event.isComposing || event.keyCode === 229) return;     // ввод через IME
+      if (event.defaultPrevented) return;                         // уже обработано (пробелы в UI)
+      if (event.repeat) return;                                   // удержание — один раз
 
-      const target = event.target;
-      const tag = target && target.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || tag === "A") return;
-      if (target && target.isContentEditable) return;
+      if (isInteractiveTarget(event.target)) return;
       if (MR.modal.hasOpen) return;
 
       event.preventDefault();

@@ -151,6 +151,10 @@ test("карта клавиш не зависит от раскладки; Ctrl+
   assert.strictEqual(shortcuts.match(keyEvent("KeyN", { altKey: true })), null);
   assert.strictEqual(shortcuts.match(keyEvent("KeyN", { metaKey: true })), null);
   assert.strictEqual(shortcuts.match(keyEvent("KeyV")), null); // режим визуализации — в visualizer
+  assert.strictEqual(shortcuts.match(keyEvent("Space")), null); // Space — в ui/player.js
+  assert.strictEqual(shortcuts.match(keyEvent("Space", { ctrlKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("Space", { altKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("Space", { metaKey: true })), null);
   assert.strictEqual(shortcuts.match(null), null);
 });
 
