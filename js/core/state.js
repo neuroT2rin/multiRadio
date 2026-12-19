@@ -2039,18 +2039,77 @@
   }
 
   /**
+   * Единое правило сопоставления дублей при merge-импорте — используется
+   * и в previewImport (подсчёт совпадений), и в mergeImport (перенос связей),
+   * чтобы правило не разъехалось. Возвращает { targetId, matched }:
+   *  - matched: дубль уже есть в коллекции (совпало имя или любой URL);
+   *  - targetId: id станции-цели для связей (★, группа, недавние).
+   * Совпадение по имени (без учёта регистра) сильнее совпадения по URL.
+   * Если имя и URL указывают на разные станции — конфликт: targetId = null,
+   * связи не переносятся никуда и ничего не перезаписывается.
+   * Без совпадений станция новая: targetId — входной id из файла
+   * (после добавления он мапится на фактически созданный id).
+   */
+  function findMergeTarget(fileStation, localStations) {
+    if (!fileStation || typeof fileStation !== "object") return null;
+
+    const name = String(fileStation.name || "").trim().toLowerCase();
+    const urls = normalizeStationSources(fileStation).map(function (source) {
+      return source.url;
+    });
+
+    const byName = name
+      ? localStations.find(function (station) {
+          return String(station.name || "").trim().toLowerCase() === name;
+        })
+      : null;
+    const byUrl = localStations.find(function (station) {
+      return getStationSources(station).some(function (source) {
+        return urls.indexOf(source.url) !== -1;
+      });
+    });
+
+    if (byName && byUrl) {
+      return byName.id === byUrl.id
+        ? { targetId: byName.id, matched: true }
+        : { targetId: null, matched: true };
+    }
+    if (byName) return { targetId: byName.id, matched: true };
+    if (byUrl) return { targetId: byUrl.id, matched: true };
+    return {
+      targetId: isValidId(fileStation.id) ? fileStation.id : null,
+      matched: false,
+    };
+  }
+
+  /**
    * Слияние импорта с текущим состоянием: станции добавляются без дублей
    * по имени, группы объединяются по имени, избранное дополняется.
-   * Настройки звука/вида остаются текущими.
+   * Настройки звука/вида остаются текущими. Связи пропущенного дубля
+   * (★, группа, недавние) переносятся по правилу findMergeTarget.
    */
   function mergeImport(data) {
-    const idMap = new Map();
+    // Входной id станции из файла → id станции-цели для её связей
+    // (единое правило findMergeTarget: имя → id, иначе входной id;
+    // конфликт имени и URL → null, связи не переносятся).
+    const unionTargets = new Map();
     const rawStations = Array.isArray(data.stations) ? data.stations : [];
     let stationsAdded = 0;
     let stationsSkipped = 0;
 
     rawStations.forEach(function (raw) {
       if (!raw || typeof raw !== "object") return;
+
+      const target = findMergeTarget(raw, state.stations);
+      const sourceId = target && isValidId(raw.id) ? raw.id : null;
+      if (sourceId) unionTargets.set(sourceId, target.targetId);
+
+      if (target.matched) {
+        // Дубль пропускается, но его связи (★, группа, недавние) переносятся
+        // на цель; при конфликте имени и URL цели нет — связи отбрасываются.
+        stationsSkipped += 1;
+        return;
+      }
 
       const result = addStation({
         name: raw.name,
@@ -2065,15 +2124,13 @@
 
       if (result.ok) {
         stationsAdded += 1;
-        if (raw.id) idMap.set(raw.id, result.station.id);
+        if (sourceId) unionTargets.set(sourceId, result.station.id);
         return;
       }
 
+      // Развилка без имени — не запись о станции: убираем её из сопоставления.
+      if (sourceId) unionTargets.delete(sourceId);
       stationsSkipped += 1;
-      const existing = state.stations.find(function (station) {
-        return station.name.toLowerCase() === String(raw.name || "").trim().toLowerCase();
-      });
-      if (existing && raw.id) idMap.set(raw.id, existing.id);
     });
 
     const rawGroups = Array.isArray(data.groups) ? data.groups : [];
@@ -2085,9 +2142,15 @@
       const name = String(raw.name || "").trim();
       if (!name) return;
 
+      // unionTargets хранит и null (конфликт имени и URL): явная проверка has,
+      // чтобы null не заменялся сырым входным id — связь должна отброситься.
       const mappedIds = (Array.isArray(raw.stationIds) ? raw.stationIds : [])
-        .map(function (stationId) { return idMap.get(stationId) || stationId; })
-        .filter(function (stationId) { return Boolean(findStation(stationId)); });
+        .map(function (stationId) {
+          return unionTargets.has(stationId) ? unionTargets.get(stationId) : stationId;
+        })
+        .filter(function (stationId) {
+          return Boolean(stationId && findStation(stationId));
+        });
 
       const existing = state.groups.find(function (group) {
         return group.name.toLowerCase() === name.toLowerCase();
@@ -2110,8 +2173,8 @@
     const incomingFavorites = Array.isArray(data.favorites) ? data.favorites : [];
     let favoritesAdded = 0;
     incomingFavorites.forEach(function (stationId) {
-      const mapped = idMap.get(stationId) || stationId;
-      if (!findStation(mapped) || state.favorites.has(mapped)) return;
+      const mapped = unionTargets.has(stationId) ? unionTargets.get(stationId) : stationId;
+      if (!mapped || !findStation(mapped) || state.favorites.has(mapped)) return;
       state.favorites.add(mapped);
       favoritesAdded += 1;
     });
@@ -2127,7 +2190,7 @@
     recentIncoming.forEach(function (raw) {
       const entry = typeof raw === "string" ? { id: raw, at: 0 } : raw;
       if (!entry || typeof entry !== "object") return;
-      const mapped = idMap.get(entry.id) || entry.id;
+      const mapped = unionTargets.has(entry.id) ? unionTargets.get(entry.id) : entry.id;
       if (typeof mapped !== "string" || !findStation(mapped)) return;
 
       const at = Number(entry.at);
@@ -2206,15 +2269,10 @@
 
     const rawStations = Array.isArray(data.stations) ? data.stations : [];
     const limit = config.limits.stations;
-    const names = new Set(state.stations.map(function (station) {
-      return String(station.name || "").trim().toLowerCase();
-    }));
+    // Совпадения внутри самого файла: имена/URL уже добавленных записей.
+    // Сопоставление с текущей коллекцией делает только findMergeTarget.
+    const names = new Set();
     const urls = new Set();
-    state.stations.forEach(function (station) {
-      getStationSources(station).forEach(function (source) {
-        urls.add(source.url);
-      });
-    });
 
     let added = 0;
     let duplicates = 0;
@@ -2243,8 +2301,13 @@
         invalid += 1;
         return;
       }
-      const conflict = names.has(name) || streamUrls.some(function (url) { return urls.has(url); });
-      if (conflict) {
+      // Единое правило сопоставления с mergeImport (findMergeTarget) —
+      // дубль против текущей коллекции; множества names/urls ловят
+      // совпадения внутри самого файла (preview состояние не меняет).
+      const local = findMergeTarget(raw, state.stations).matched ||
+        names.has(name) ||
+        streamUrls.some(function (url) { return urls.has(url); });
+      if (local) {
         duplicates += 1;
         return;
       }
