@@ -26,7 +26,12 @@
   let cleanedUp = false;
   let booted = false;
 
-  /** Осталась ли запись (или её сохранение), которую нельзя терять при уходе. */
+  /**
+   * Осталась ли запись (или её асинхронное сохранение), которую нельзя
+   * терять при уходе. D10: между событием stop MediaRecorder и завершением
+   * MR.recordings.save записи формально уже нет, но незавершённое
+   * сохранение терять тоже нельзя — учитываем isBusy().
+   */
   function isRecordBusy() {
     try {
       if (MR.recorder && typeof MR.recorder.isRecording === "function" && MR.recorder.isRecording()) {
@@ -34,19 +39,26 @@
       }
     } catch (error) { /* сервис недоступен — не мешаем уходу */ }
     try {
-      if (MR.recorderUI && typeof MR.recorderUI.isBusy === "function" && MR.recorderUI.isBusy()) {
+      if (MR.recorder && typeof MR.recorder.isBusy === "function" && MR.recorder.isBusy()) {
         return true;
       }
     } catch (error) { /* сервис недоступен — не мешаем уходу */ }
+    try {
+      if (MR.recorderUI && typeof MR.recorderUI.isBusy === "function" && MR.recorderUI.isBusy()) {
+        return true;
+      }
+    } catch (error) { /* модуль недоступен — не мешаем уходу */ }
     return false;
   }
 
   /**
    * D10: пока идёт запись или её сохранение, просим у браузера штатное
    * предупреждение перед уходом (через beforeunload returnValue). Состояние
-   * перепроверяется в момент события: предупреждение снято сразу после
-   * успешного сохранения, а повторный stop() при уже неактивном рекордере
-   * безопасен сам по себе.
+   * перепроверяется в момент события: предупреждение снимается сразу после
+   * завершения сохранения (успех или ошибка), а не «до» — иначе уход во
+   * время висящего сохранения потерял бы запись. Реальный cleanup только
+   * при фактическом уходе (pagehide с persisted=false / beforeunload без
+   * записи); асинхронную запись при закрытии не обещаем.
    */
   function handleBeforeUnload(event) {
     // bfcache-вход не уход со страницы: предупреждение и cleanup не нужны.

@@ -8,6 +8,12 @@
  * (`save` вернул `persistent: false`, например на `file://`), запись живёт
  * только в памяти: рекордер сразу предупреждает тостом «до перезагрузки»
  * и предлагает скачать файл кнопкой «Скачать».
+ *
+ * Незавершённая запись защищена при уходе со страницы (D10): пока идёт
+ * запись или её blob сохраняется в архив, сервис «занят» (`isBusy`), и
+ * `main.js` просит у браузера штатное предупреждение beforeunload. При
+ * реальном закрытии запись сознательно не спасаем — асинхронное
+ * сохранение в момент unload браузер не гарантирует.
  */
 (function (global) {
   "use strict";
@@ -29,6 +35,10 @@
   let mimeType = "";
   let station = { id: "", name: "" };
   let limitTimer = null;
+  // D10: true, пока запись уже остановлена (событие stop обработано), но
+  // blob ещё сохраняется в архив — промис MR.recordings.save не завершился.
+  // В это время isRecording() уже false, но терять запись всё ещё нельзя.
+  let saving = false;
 
   function supported() {
     return typeof global.MediaRecorder === "function";
@@ -120,7 +130,12 @@
       blob: blob,
     };
 
+    // D10: сохранение асинхронно — помечаем сервис «занятым», чтобы
+    // beforeunload в main.js не считал страницу свободной для ухода.
+    saving = true;
     MR.recordings.save(entry).then(function (result) {
+      saving = false;
+      store.emit("record");
       if (result && result.ok) {
         if (result.persistent === false) {
           // Архив недоступен (например, file:// без IndexedDB): запись живёт
@@ -158,6 +173,8 @@
           : "Не удалось сохранить запись в архив. Попробуйте ещё раз.",
       });
     }).catch(function () {
+      saving = false;
+      store.emit("record");
       store.emit("notice", {
         level: "error",
         message: "Не удалось сохранить запись в архив. Попробуйте ещё раз.",
@@ -274,6 +291,9 @@
         /* уже остановлена */
       }
     }
+    // Финальная выгрузка: висящее сохранение больше не считается «занятостью»
+    // (его результат всё равно уже никому не нужен в этой странице).
+    saving = false;
     cleanup();
   }
 
@@ -283,6 +303,11 @@
     dispose: dispose,
     supported: supported,
     isRecording: function () { return Boolean(recorder); },
+    /**
+     * D10: запись идёт ИЛИ её blob ещё сохраняется в архив. Пока true,
+     * уход со страницы должен запрашивать предупреждение браузера.
+     */
+    isBusy: function () { return Boolean(recorder) || saving; },
     elapsedMs: function () { return startedAt ? Date.now() - startedAt : 0; },
   };
 })(window);

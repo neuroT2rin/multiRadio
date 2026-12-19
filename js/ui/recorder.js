@@ -47,6 +47,18 @@
     render();
   }
 
+  /**
+   * D10: кнопка записи «занята» — идёт запись или её blob ещё сохраняется
+   * в архив (isRecording() при этом уже false). Используется main.js
+   * для предупреждения beforeunload и не ломает прежние контракты.
+   */
+  function isBusy() {
+    if (MR.recorder && typeof MR.recorder.isBusy === "function") {
+      return MR.recorder.isBusy();
+    }
+    return Boolean(MR.recorder.isRecording());
+  }
+
   function init() {
     button = dom.$("#record-btn");
     chip = dom.$("#record-chip");
@@ -65,6 +77,7 @@
   MR.recorderUI = {
     init: init,
     render: render,
+    isBusy: isBusy,
     dispose: dispose,
   };
 })(window);

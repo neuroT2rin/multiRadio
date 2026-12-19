@@ -292,6 +292,42 @@ async function recordOnce(chunkSize) {
     assert.strictEqual(clickedLinks.length, 0, "автоматическое скачивание не запускается");
   });
 
+  await test("D10: isBusy — во время записи и висящего сохранения true, после сохранения false", async () => {
+    saved.length = 0;
+    notices.length = 0;
+    recordSavedEvents.length = 0;
+    toastCalls.length = 0;
+    saveResult = { ok: true, persistent: true };
+
+    // Отложенный save: промис разрешаем вручную — окно «асинхронного сохранения».
+    let release = null;
+    const realSave = MR.recordings.save;
+    MR.recordings.save = function (entry) {
+      saved.push(entry);
+      return new Promise(function (resolve) { release = resolve; });
+    };
+
+    try {
+      const media = await recordOnce(6);
+      assert.strictEqual(recorder.isRecording(), true, "запись идёт");
+      assert.strictEqual(recorder.isBusy(), true, "запись идёт — сервис занят");
+
+      media.emit("stop");
+      await sleep(5);
+      assert.strictEqual(recorder.isRecording(), false, "запись остановлена");
+      assert.strictEqual(recorder.isBusy(), true, "пока save висит — сервис занят (D10)");
+      assert.strictEqual(recorder.stop(), false, "повторный stop при сохранении — безопасный no-op");
+
+      release({ ok: true, persistent: true, entry: saved[0] });
+      await sleep(5);
+      assert.strictEqual(recorder.isBusy(), false, "сохранение завершено — сервис свободен");
+      assert.strictEqual(saved.length, 1, "сохранение выполнено один раз");
+      assert.strictEqual(recordSavedEvents.length, 1, "record:saved пришёл");
+    } finally {
+      MR.recordings.save = realSave;
+    }
+  });
+
   console.log("\n" + passed + " passed, " + failures.length + " failed\n");
   if (failures.length) {
     failures.forEach((item) => console.error(item.error));
