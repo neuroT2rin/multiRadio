@@ -418,6 +418,69 @@ test("B5: grid-вид не ломает слот (действия остают�
     "действия в grid-виде должны оставаться flex-контейнером");
 });
 
+/* --- B8: sticky-footer (подвал прижат к низу окна) --- */
+
+/* Базовое правило body из layout.css (с новой строки, без префиксов) —
+   не путается с body.nav-open и body.modal-open из других файлов. */
+function extractBaseBodyBlock() {
+  const block = extractBaseBlock(layoutCss, "body");
+  assert.notStrictEqual(block, null, "нет базового правила body в layout.css");
+  return block;
+}
+
+test("B8: body — flex-колонка не ниже окна (vh + dvh-фолбэк)", () => {
+  const lines = declarations(extractBaseBodyBlock().body);
+  assert.ok(findLine(lines, "display: flex"), "нет display: flex у body");
+  assert.ok(findLine(lines, "flex-direction: column"),
+    "нет flex-direction: column у body");
+  /* vh идёт первым (старые браузеры), dvh переопределяет в новых. */
+  const vh = lines.findIndex((line) => line.includes("min-height: 100vh"));
+  const dvh = lines.findIndex((line) => line.includes("min-height: 100dvh"));
+  assert.ok(vh !== -1, "нет min-height: 100vh (фолбэк старых браузеров)");
+  assert.ok(dvh !== -1, "нет min-height: 100dvh (адресная строка мобильных)");
+  assert.ok(vh < dvh, "dvh-строка должна идти после vh-фолбэка");
+});
+
+test("B8: контент растёт на свободную высоту (.app-container flex: 1)", () => {
+  const block = extractBaseBlock(layoutCss, ".app-container");
+  assert.notStrictEqual(block, null, "нет базового правила .app-container");
+  const lines = declarations(block.body);
+  const flex = findLine(lines, "flex: 1 0 auto");
+  assert.ok(flex, "нет flex: 1 0 auto у .app-container — короткий контент не прижмёт подвал");
+});
+
+test("B8: подвал в потоке, не сжимается и не fixed", () => {
+  const block = extractBaseBlock(layoutCss, ".app-footer");
+  assert.notStrictEqual(block, null, "нет базового правила .app-footer");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "flex: none"), "нет flex: none у .app-footer");
+  const position = findLine(lines, "position:");
+  assert.ok(position && position.includes("relative"),
+    "подвал не должен быть fixed/absolute — иначе длинный контент прячет его");
+  /* Safe-area подвала не тронута B8. */
+  assert.ok(findLine(lines, "env(safe-area-inset-bottom"),
+    "потерян env(safe-area-inset-bottom) у подвала");
+});
+
+test("B8: подвал — последний видимый flex-ребёнок body после контейнера", () => {
+  /* В разметке footer идёт после main (контейнера) и не обёрнут. */
+  const mainStart = html.indexOf('<main class="app-container"');
+  const footerStart = html.indexOf('<footer class="app-footer">');
+  assert.ok(mainStart !== -1 && footerStart !== -1, "нет разметки main/footer");
+  assert.ok(mainStart < footerStart, "footer должен идти после .app-container");
+  /* Модалки, тосты и полоса прогресса живут в body после футера, но
+     скрыты/вне потока (hidden, fixed) — раскладку не меняют. */
+  const barStart = html.indexOf('id="health-progress"');
+  assert.ok(barStart > footerStart, "полоса прогресса должна идти после футера");
+});
+
+test("B8: viz-режим по-прежнему скрывает подвал и контейнер", () => {
+  assert.ok(layoutCss.includes("body.is-viz-mode .app-footer"),
+    "нет скрытия подвала в режиме визуализации");
+  assert.ok(layoutCss.includes("body.is-viz-mode .app-container"),
+    "нет скрытия контейнера в режиме визуализации");
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));

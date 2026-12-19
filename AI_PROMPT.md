@@ -925,6 +925,17 @@ document.querySelector("#stations-list").appendChild(row);
 3) ряд «Полоса потока» (`ui:mini-mode`); 4) ряд «Панели» (`ui:panel-opacity`);
 5) после разделителя — «Производительный режим» (`ui:perf-mode`).
 
+**Sticky-footer (B8):** `body` — flex-колонка `min-height: 100vh` + `100dvh`
+(dvh ниже vh — фолбэк старых браузеров), `.app-container` — `flex: 1 0 auto`
+(контент растёт на свободную высоту и подталкивает подвал), `.app-footer` —
+`flex: none`, последний flex-ребёнок body в потоке (не fixed). При коротком
+контенте (пустые состояния, «Эквалайзер» без пресетов) подвал прижат к низу
+окна; при длинном — стоит после контента при прокрутке. Не делать подвал
+`fixed` — иначе его прячет длинный контент. Временно добавляемые в body
+элементы (призрак reorder, textarea копирования, ссылки скачивания) не
+растягиваются: они fixed/скрыты. Safe-area-отступы подвала (`env()` с
+px-фолбэком) не трогать. Контракт проверяет `tests/ui-fixes.test.js` (B8).
+
 **Состояния бейджей:** `[data-state]` на `.badge`: `pending|online|restricted|offline`
 (сеть), `idle|connecting|buffering|playing|paused|error|blocked` (плеер).
 
@@ -934,6 +945,8 @@ document.querySelector("#stations-list").appendChild(row);
 |---|---|
 | Каркас | `.app-header`, `.header-inner`, `.brand`, `.main-nav`, `.nav-group`, `.nav-btn`, `.nav-menu`, `.nav-item`, `.header-meta`, `.nav-toggle` |
 | Прогресс | `.health-progress` (fixed внизу экрана, см. §1 B1), `.is-active`, `.health-progress__track`, `__fill`, `__label`, `body.is-checking` (B4: нижний отступ `.app-footer`, пока полоса активна) |
+| Прогресс | `.health-progress` (fixed внизу экрана, см. §1 B1), `.is-active`, `.health-progress__track`, `__fill`, `__label` |
+| Sticky-footer | `body` (flex-колонка, `min-height: 100vh/100dvh`, см. §7 B8), `.app-container` (`flex: 1 0 auto`), `.app-footer` (последний flex-ребёнок, `flex: none`, в потоке) |
 | Карточки | `.card`, `.content-grid`, `.content-main`, `.content-side`, `.section-head`, `.section-title` |
 | Кнопки | `.btn`, `.btn-primary`, `.btn-outline`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.icon-btn`, `.icon-btn--sm` |
 | Тайм-машина | `.timemachine` (ползунок, `--clipping` — режим фрагмента), `.timemachine-live`, `.timemachine-lag`, `.timemachine-export`, `.timemachine-clip[aria-pressed]`, `.timemachine-clip-layer` (слой выбора поверх шкалы), `.timemachine-clip-range` (подсветка диапазона), `.timemachine-clip-handle--start/--end` (ручки), `.timemachine-clip-label` (подпись «Фрагмент: −1:20 … −0:45 (35 с)») |
@@ -948,6 +961,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Записи | `.recordings-*` (карточка, плеер, range, действия), `.recordings-toolbar` (панель поиска F12: `.rec-search`, `.rec-sort`, `#rec-found`), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …») |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`, `.share-qr-canvas` — QR на белом фоне, `hidden` вне показа) |
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-version` (`#footer-version` — `v…` из `MR.config.version`, B4), `.footer-link` |
+| Подвал | `.app-footer` (sticky-footer B8: `flex: none`, в потоке, safe-area `env()`), `.footer-inner`, `.footer-meta`, `.footer-link` |
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
 | Импорт | `.import-drop`, `.is-dragover` |
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]` |
@@ -1467,6 +1481,7 @@ VPN точно определить нельзя — не обещать это�
 | Станция → группа (drop) | `ui/reorder.js` (`allowGroupDrop`/`onGroupDrop`, `groupTargets`), `ui/stations.js`, `state.js` (`assignStationToGroup`) | `ui/stations.js` (+ `ui/reorder.js` только если меняется хит-тест) | `tests/drag-visual.js` (пункты про подсветку и перенос), `tests/store.test.js` |
 | Громкость колесом | `ui/player.js`, `css/player.css` | те же | колесо над `.volume-control`, шаг 5%, preventDefault, подсказка, mute |
 | Подвал / ссылки проекта | `index.html` (footer), `css/layout.css`, `ui/header.js` (`#footer-version`, `body.is-checking`) | те же | ссылка, `rel`, версия `v…` в футере, отступ при полосе проверки, 390/1440, светлая тема |
+| Подвал / ссылки проекта | `index.html` (footer), `css/layout.css` | те же | ссылка, `rel`, 390/1440, светлая тема, sticky-footer B8 (`tests/ui-fixes.test.js`), прижатие при коротком контенте |
 | Тема, цвета, отступы | `css/base.css` + конкретный css | css | визуальный просмотр |
 | Адаптив | `css/layout.css`, `css/player.css`, `css/components.css` | css | 390/768/1440 |
 | Тесты логики | `tests/store.test.js` + `tests/{autocheck,search,share,recordings}.test.js` | тест + код | 48/48, 20/20, 23/23, 41/41, 10/10 (store, autocheck, search, share, recordings) |
@@ -2167,6 +2182,15 @@ node tests/ui-fixes.test.js             # 24 passed — B1–B5 (CSS-контр�
                                         #   MR.config.version), фиксированный слот бейджа радиокнопки
                                         #   1–9 (B5: слот у всех строк, is-assigned без геометрии,
                                         #   светлая пара, grid-вид)
+node tests/ui-fixes.test.js             # 17 passed — B1–B3, B8 (CSS-контракт):
+                                        #   fixed-полоса прогресса
+                                        #   (z-index, pointer-events, safe-area, отсутствие height-анимации,
+                                        #   разметка вне шапки с role=status), стабильная ячейка счётчика
+                                        #   станций (min-width/высота/выравнивание), фон активной кнопки
+                                        #   периода статистики (accent + accent-ink, hover),
+                                        #   sticky-footer B8 (body flex-колонка vh+dvh, .app-container
+                                        #   flex: 1 0 auto, .app-footer в потоке flex: none, разметка
+                                        #   footer после main, viz-скрытие живо)
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -2254,6 +2278,12 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
   подтверждение → тост «Вернуть» → восстановление id, группы, ★, `ok: true`);
 - «Вид»: меню-поповер, плитка 3×2, сегменты панели/полосы, `html[data-panels]`,
   computed `backdrop-filter` для `solid/soft/glass`, светлая тема;
+- sticky-footer (B8): `tests/b8-footer-sticky-check.js` (CDP, при правках
+  каркаса/подвала): прижатие при коротком контенте («Эквалайзер»,
+  пустые «Избранные»), футер после контента при прокрутке («Станции»),
+  390×844 и высокий мобильный вьюпорт, viz-скрытие, светлая тема,
+  чистая консоль, скриншоты `footer-eq.png`, `footer-scroll.png`,
+  `footer-mobile.png`;
 - перетаскивание: `tests/drag-visual.js` (якорь, компактность, лаг/возврат,
   drop в группу, скриншоты); отдельно touch-удержание на 390px и порядок
   избранного/группы/групп после reload;
@@ -2409,6 +2439,8 @@ B2 — стабильная ячейка счётчика станций; B3 —
 статистики. Тесты контракта — `tests/ui-fixes.test.js` (12 проверок).
 B7 (порядок блоков статистики — карта первая) описан в §7/§17 и
 проверяется файловой проверкой в `tests/stats-heatmap.test.js`.
+статистики; B8 — sticky-footer (§7, подвал прижат к низу окна при коротком
+контенте). Тесты контракта — `tests/ui-fixes.test.js` (17 проверок).
 
 (x) **B4. Подвал скрыт полосой проверки + версия в подвале.** Fixed-полоса
     прогресса (B1) перекрывала футер при прокрутке в самый низ. Решение:
@@ -2428,6 +2460,17 @@ B7 (порядок блоков статистики — карта первая
     `aria-hidden="true"`), у назначенных цифра помечается классом
     `.is-assigned` (вид: фон/рамка акцента, светлая пара есть), геометрия
     слота не меняется. Работает в list- и grid-виде.
+- [ ] **B6. Умные остановки врут при живом звуке.** Станция звучит без
+  единого фьюза, но watchdog/переподключение внезапно глушит её («не можем
+  подключиться, повтор через 3/8 с»). Перепроверить механизмы остановки
+  (`services/audio.js`: сторож зависания `stallTimer`, `onError` →
+  `tryNext`, автоповтор `reconnectDelaysMs`): перед переключением
+  источника или переходом в error/переподключение УБЕДИТЬСЯ, что звук
+  реально отсутствует — `audioEl.currentTime` не продвигался более 3 с
+  (живой прогресс = звук есть). Если currentTime идёт — подавить ложный
+  `waiting`/`error`, не трогать играющий поток. Сначала воспроизвести
+  тестом (spurious waiting/error при продвигающемся currentTime),
+  затем чинить. `tests/audio.test.js` + новый сценарий.
 
 #### Сырые цели от главного лида:
 

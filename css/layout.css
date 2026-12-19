@@ -429,6 +429,20 @@ body.is-viz-mode .viz-btn {
    Основная сетка
    -------------------------------------------------------------------------- */
 
+/* B8: классический sticky-footer. Body — flex-колонка не ниже окна:
+   при коротком контенте подвал прижат к низу вьюпорта, при длинном —
+   стоит после контента при прокрутке. Шапка sticky и fixed-слои (фон,
+   полоса прогресса B1, модалки, тосты) вне потока — раскладку не меняют;
+   подвал остаётся последним flex-ребёнком body (после .app-container). */
+body {
+  min-height: 100vh;
+  /* dvh-строка после vh-фолбэка: старые браузеры без dvh остаются на 100vh,
+     новые учитывают адресную строку мобильного браузера. */
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
 .app-container {
   position: relative;
   z-index: 1;
@@ -439,6 +453,9 @@ body.is-viz-mode .viz-btn {
   max-width: 1240px;
   margin: 0 auto;
   padding: 26px 24px 48px;
+  /* B8: контент занимает свободную высоту окна и подталкивает подвал
+     вниз; flex-shrink 0 — длинный контент никогда не сжимается. */
+  flex: 1 0 auto;
 }
 
 .content-grid {
@@ -470,6 +487,10 @@ body.is-viz-mode .viz-btn {
   padding: 18px calc(24px + env(safe-area-inset-right, 0px)) calc(26px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
   border-top: 1px solid var(--border-soft);
   background: linear-gradient(180deg, transparent, rgba(4, 8, 15, 0.6));
+  /* B8: подвал — последний flex-ребёнок body и остаётся в потоке
+     (не fixed): при коротком контенте прижат к низу окна, при длинном —
+     после контента. Не сжимается, safe-area-отступы выше не трогаем. */
+  flex: none;
 }
 
 /* B4: активная fixed-полоса проверки (B1) перекрывает подвал, когда он
