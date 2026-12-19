@@ -636,6 +636,26 @@ try {
       css.indexOf("html[data-theme=\"light\"] .stats-heat__detail") !== -1,
       "светлая пара деталей"
     );
+
+    // B7: тепловая карта — первая секция тела модалки статистики:
+    // блок карты стоит раньше итога (#stats-total), станций, жанров
+    // и сводки (#stats-summary); пустое состояние остаётся последним.
+    const bodyStart = html.indexOf('class="modal__body stats-panel"');
+    const heatStart = html.indexOf('id="stats-heatmap"');
+    assert.ok(bodyStart !== -1, "тело панели статистики найдено");
+    assert.ok(heatStart !== -1, "блок тепловой карты найден");
+    assert.ok(heatStart > bodyStart, "карта внутри тела панели");
+    const afterHeat = [
+      ["итог", 'id="stats-total"'],
+      ["станции", 'id="stats-stations"'],
+      ["жанры", 'id="stats-genres"'],
+      ["сводка", 'id="stats-summary"'],
+    ];
+    afterHeat.forEach(([label, probe]) => {
+      const pos = html.indexOf(probe);
+      assert.ok(pos !== -1, "блок найден: " + label);
+      assert.ok(pos > heatStart, "карта стоит раньше блока «" + label + "»");
+    });
   });
 } finally {
   Date.now = realNow;

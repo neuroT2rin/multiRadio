@@ -915,6 +915,20 @@
         <button class="icon-btn modal__close" type="button" data-close-modal aria-label="Закрыть">✕</button>
       </header>
       <div class="modal__body stats-panel">
+        <!-- B7: тепловая карта — первая секция панели, выше итога,
+             станций, жанров и сводки за период. -->
+        <section class="stats-block stats-heatmap" id="stats-heatmap" aria-labelledby="stats-heatmap-title">
+          <div class="stats-heat__head">
+            <p class="stats-block__title" id="stats-heatmap-title">Тепловая карта прослушивания</p>
+          </div>
+          <p class="stats-heat__hint">Столбец — неделя с понедельника, строка — день. Клик или Enter по дню показывает детали; ← → и ↑ ↓ передвигают выделение, Esc снимает выбор.</p>
+          <div class="stats-heat__wrap" id="stats-heat-canvas-wrap">
+            <canvas class="stats-heat__canvas" id="stats-heat-canvas" width="590" height="180" aria-label="Календарь прослушивания за год по неделям"></canvas>
+          </div>
+          <p class="stats-heat__empty" id="stats-heatmap-empty" hidden>Дневных итогов пока нет: включите радио, и календарь начнёт заполняться.</p>
+          <ul class="stats-heat__legend" id="stats-heatmap-legend" aria-label="Обозначения уровней прослушивания"></ul>
+          <div class="stats-heat__detail" id="stats-heatmap-detail" aria-live="polite" hidden></div>
+        </section>
         <div class="stats-panel__head">
           <p class="stats-total" id="stats-total">Пока нет данных</p>
           <div class="stats-panel__actions">
@@ -951,18 +965,6 @@
           <p class="stats-summary__genres-empty" id="stats-summary-genres-empty" hidden>Данные по жанрам за период не сохранились: жанры считаются только за всё время.</p>
           <ul class="stats-summary__stations" id="stats-summary-stations"></ul>
           <p class="stats-summary__stations-empty" id="stats-summary-stations-empty" hidden>Станций с прослушиванием в этом периоде нет.</p>
-        </section>
-        <section class="stats-block stats-heatmap" id="stats-heatmap" aria-labelledby="stats-heatmap-title">
-          <div class="stats-heat__head">
-            <p class="stats-block__title" id="stats-heatmap-title">Календарь прослушивания</p>
-          </div>
-          <p class="stats-heat__hint">Столбец — неделя с понедельника, строка — день. Клик или Enter по дню показывает детали; ← → и ↑ ↓ передвигают выделение, Esc снимает выбор.</p>
-          <div class="stats-heat__wrap" id="stats-heat-canvas-wrap">
-            <canvas class="stats-heat__canvas" id="stats-heat-canvas" width="590" height="180" aria-label="Календарь прослушивания за год по неделям"></canvas>
-          </div>
-          <p class="stats-heat__empty" id="stats-heatmap-empty" hidden>Дневных итогов пока нет: включите радио, и календарь начнёт заполняться.</p>
-          <ul class="stats-heat__legend" id="stats-heatmap-legend" aria-label="Обозначения уровней прослушивания"></ul>
-          <div class="stats-heat__detail" id="stats-heatmap-detail" aria-live="polite" hidden></div>
         </section>
         <p class="stats-empty" id="stats-empty" hidden>Пока нет данных — включите радио, и время начнёт копиться.</p>
       </div>

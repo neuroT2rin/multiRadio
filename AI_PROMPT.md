@@ -882,13 +882,16 @@ document.querySelector("#stations-list").appendChild(row);
 Поиск:    modal-search, search-modal-title, search-query, search-country,
           search-genre, search-language, search-count, search-status,
           search-recheck, search-clear, search-error, search-results, search-empty
-Статистика: modal-stats, stats-modal-title, stats-total, stats-export-json,
+Статистика: modal-stats, stats-modal-title, stats-heatmap, stats-heatmap-title,
+          stats-heat-canvas-wrap, stats-heat-canvas (tabindex="0", role="grid"),
+          stats-heatmap-empty, stats-heatmap-legend,
+          stats-heatmap-detail (aria-live="polite"), stats-total, stats-export-json,
           stats-export-csv, stats-stations, stats-genres, stats-empty,
-          stats-heatmap, stats-heatmap-title, stats-heat-canvas-wrap,
-          stats-heat-canvas (tabindex="0", role="grid"), stats-heatmap-empty,
-          stats-heatmap-legend, stats-heatmap-detail (aria-live="polite"),
           stats-summary, stats-period-7/30/all, stats-summary-metrics/compare/
           coverage/genres/genres-empty/stations/stations-empty
+          (B7: тепловая карта — ПЕРВАЯ секция тела модалки: до итога,
+          станций, жанров и сводки; рендер ищет узлы по id и от порядка
+          DOM не зависит, canvas меряет контейнер уже открытой модалки)
 Настройки: modal-settings, setting-bg, setting-mode, setting-panel-opacity,
           setting-perf-mode, setting-compat,
           setting-buffer, setting-buffer-minutes, setting-auto-health, import-file,
@@ -2112,7 +2115,7 @@ node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 14 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается; срезы удалённой станции (D8)
 node tests/stats-undo.test.js           # 4 passed — отмена удаления возвращает счётчик станции без удвоения, сброс стирает срез (D8)
 node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)
-node tests/stats-heatmap.test.js        # 16 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, Esc/стрелки, светлая пара
+node tests/stats-heatmap.test.js        # 16 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, Esc/стрелки, светлая пара + B7: порядок блоков (карта первая)
 node tests/stats-heatmap-canvas.test.js # 14 passed — S2 canvas: геометрия (клетка 7–14px, высота без скролла, DPR), модель → пиксели (уровни по секундам, off-рамки), hit-test (координаты → dateKey, зазоры), выбор/Esc/стрелки, resize, dispose
 node tests/stats-summary.test.js        # 14 passed — S3: сводка 7/30/всё (30+90 мин → 2 ч/2 дня/1 ч), база сравнения/без базы, охват, жанры только «всё время», клик по станции рейтинга
 node tests/timemachine.test.js          # 15/15 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
@@ -2373,6 +2376,19 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 #### Статистика — когда, сколько и что я слушал
 
+- [x] **Поднять тепловую карту в верх статистики (B7).** Календарная шкала
+  (Canvas-карта `#stats-heat-canvas-wrap`, модуль `MR.statsHeat`) стоит
+  ПЕРВОЙ секцией панели «Статистика» — выше итога, станций и жанров
+  (`index.html` разметка модалки; рендер `js/ui/stats.js` не зависит от
+  порядка DOM, init ищет узлы по id, `open()` пересобирает карту после
+  открытия модалки — canvas меряет уже видимый контейнер, порядок блоков
+  на измерение не влияет; initialFocus у модалки не задан, фокус уходит
+  первому focusable-элементу, порядок его не ломает). Сводка за период
+  (S3) и остальные блоки следуют ниже. Проверка порядка — в
+  `tests/stats-heatmap.test.js` (файловая проверка: блок карты в
+  разметке раньше `#stats-total`/`#stats-stations`/`#stats-genres`/
+  `#stats-summary`).
+
 - [x] **Свой лёгкий Canvas с кнопками для календарной тепловой карты прослушивания**.
   Все клетки — скруглённые квадратики, вся тепловая карта помещается на панели
   без скролбаров. Реализовано: `js/ui/stats-heatmap.js` (`MR.statsHeat`) рисует
@@ -2390,9 +2406,9 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 Выполнены и описаны в §1/§7/§10: B1 — полоса прогресса fixed внизу;
 B2 — стабильная ячейка счётчика станций; B3 — фон активной кнопки периода
-статистики; B4 — отступ подвала при активной полосе + версия `#footer-version`;
-B5 — фиксированный слот бейджа радиокнопки. Тесты контракта —
-`tests/ui-fixes.test.js` (24 проверки).
+статистики. Тесты контракта — `tests/ui-fixes.test.js` (12 проверок).
+B7 (порядок блоков статистики — карта первая) описан в §7/§17 и
+проверяется файловой проверкой в `tests/stats-heatmap.test.js`.
 
 (x) **B4. Подвал скрыт полосой проверки + версия в подвале.** Fixed-полоса
     прогресса (B1) перекрывала футер при прокрутке в самый низ. Решение:
