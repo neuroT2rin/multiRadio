@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.40.0** · обновлено: 2026-12-19
+> Версия проекта: **2.41.0** · обновлено: 2026-12-19
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -126,7 +126,11 @@ MultiRadio — одностраничное интернет-радио **без
 - Поиск станций по каталогам (Radio Browser, SomaFM, Radio Paradise, Radio France,
   Radio Record, HostingRadio) с добавлением найденного в свою коллекцию или в группу;
   кнопка ▶ в карточке результата слушает поток до добавления (один `Audio` на
-  панель, повторный клик/перерисовка/закрытие останавливают).
+  панель, повторный клик/перерисовка/закрытие останавливают), а кнопка
+  «↻ Проверить видимые» в тулбаре перепроверяет health всех видимых карточек
+  вручную — пробы с `refresh: true` мимо кеша проб (в производительном режиме
+  кнопка скрыта; на время прогона она disabled с подписью «Проверка…» и
+  спиннером).
 - У кнопки LIVE — бейдж отставания от эфира (`−5 с`), пока слушается буфер.
 - Фрагмент буфера эфира в WAV: кнопка «⤓ WAV» над визуализатором скачивает
   последние 30 с (или весь буфер, если он короче) через
@@ -363,7 +367,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление), индикаторы | `init`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки» и «Ссылка» | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)` |
-| `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
+| `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
 | `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`) | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle` | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
@@ -716,8 +720,8 @@ document.querySelector("#stations-list").appendChild(row);
 Ремонт:   modal-repair, repair-modal-title, repair-modal-subtitle, repair-hint,
           repair-status, repair-list, repair-submit
 Поиск:    modal-search, search-modal-title, search-query, search-country,
-          search-genre, search-language, search-count, search-status, search-clear,
-          search-error, search-results, search-empty
+          search-genre, search-language, search-count, search-status,
+          search-recheck, search-clear, search-error, search-results, search-empty
 Статистика: modal-stats, stats-modal-title, stats-total, stats-export-json,
           stats-export-csv, stats-stations, stats-genres, stats-empty
 Настройки: modal-settings, setting-bg, setting-mode, setting-panel-opacity,
@@ -769,7 +773,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Модалки | `.modal`, `.modal__backdrop/__panel/__header/__body/__footer` |
 | Формы | `.form`, `.form-grid`, `.field`, `.field--span2`, `.field__error`, `.input`, `.checklist`, `.check-item` |
 | Источники | `.sources-list`, `.source-row`, `.source-row__url/__rate/__bitrate/__check/__remove/__error/__probe`, `#st-add-source`, `.info-sources`, `.info-sources__title/__list`, `.info-source`, `.is-best`, `.is-current` |
-| Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-error`, `.search-results`, `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__preview/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
+| Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-recheck[.is-busy]` (`.search-recheck__icon/__label`), `.search-error`, `.search-results`, `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__preview/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
 | Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty` |
 | Записи | `.recordings-*` (карточка, плеер, range, действия), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …») |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`, `.share-qr-canvas` — QR на белом фоне, `hidden` вне показа) |
@@ -1332,7 +1336,16 @@ VPN точно определить нельзя — не обещать это�
   досчитывают сами. Отметка health в карточке живёт 60 с (`HEALTH_TTL`) и
   перепроверяется с `refresh: true` (мимо кеша проб); новый поиск и закрытие
   панели чистят `state.health`; результат устаревшего поиска сверяется по
-  `state.seq` и не затирает новый. Предпрослушивание (`.search-card__preview`)
+  `state.seq` и не затирает новый. Кнопка «↻ Проверить видимые» (`#search-recheck`)
+   перепроверяет все видимые карточки по клику: пробы всегда с `refresh: true`,
+   повторный клик при идущем прогоне игнорируется, кнопка на это время
+   disabled с подписью «Проверка…» и вращающейся иконкой (`.is-busy` +
+   `@keyframes spin` из base.css); новый поиск и закрытие панели отменяют
+   прогон по сигналу, итог сводится по online/fallback/offline/unknown и
+   обновляет точки карточек. В производительном режиме кнопка скрыта
+   (подписка на событие `ui`), а клик в этом режиме даёт info-тост — единый
+   гейт с ▶-предпрослушиванием и health-точками.
+   Предпрослушивание (`.search-card__preview`)
   использует один `new Audio()` на панель: клик ▶ запускает лучший источник
   (`record.primaryUrl`/максимальный битрейт), повторный клик останавливает;
   `render()` и `cleanupSearch()` вызывают `stopPreview()`, поэтому DOM не
@@ -1643,7 +1656,7 @@ node tests/run-all.js
 node tests/store.test.js        # 48 passed
 node tests/autocheck.test.js    # 20 passed
 node tests/search.test.js       # 23 passed
-node tests/probe.test.js        # 5 passed — перебор всех источников, probeSource (один URL), изоляция отмены, dispose
+node tests/probe.test.js        # 10 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode)
 node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 7 passed — палитра, фильтр, MR.modal, клавиши
 node tests/recordings.test.js   # 10/10
@@ -1873,9 +1886,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### Средний приоритет
 
-- [ ] **Ручная перепроверка health в поиске** — кнопка «↻»/«Проверить видимые»
-  в `ui/station-search.js` с `refresh: true` мимо кеша проб, гейт `perfMode`;
-  отметки health уже имеют TTL 60 с; тест в `tests/probe.test.js`.
 - [ ] **Авто-тема по `prefers-color-scheme`** — режим `auto` в `ui.theme` (или
   отдельный переключатель) + слушатель `matchMedia`, аккуратно с `data-theme`,
   `state.ui.theme` и hydrate; проверить светлую тему и сохранение;

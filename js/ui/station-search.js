@@ -4,7 +4,9 @@
  * Состояние поиска локальное: в MR.store попадают только добавленные станции.
  * Запросы отменяются через AbortController, каталоги опрашиваются параллельно,
  * результаты дорисовываются после каждого ответившего сервиса. Проверка
- * работоспособности запускается только для видимых карточек (IntersectionObserver).
+ * работоспособности запускается только для видимых карточек (IntersectionObserver);
+ * кнопка «↻ Проверить видимые» перепроверяет их вручную с refresh: true —
+ * мимо кеша проб в MR.radioSearch (в производительном режиме скрыта).
  */
 (function (global) {
   "use strict";
@@ -32,7 +34,9 @@
   let errorNode = null;
   let viewButtons = [];
   let clearButton = null;
+  let recheckButton = null;
   let offStations = null;
+  let offUi = null;
   let addMenu = null;
   let addMenuPanel = null;
   let menuContext = null;
@@ -47,6 +51,8 @@
     seq: 0,
     controller: null,
     healthController: null,
+    recheckController: null,
+    rechecking: false,
     health: new Map(),
     probing: new Set(),
     cardNodes: new Map(),
@@ -418,6 +424,9 @@
       }
     }
 
+    // Кнопка ручной перепроверки появляется вместе с карточками результатов.
+    syncRecheckVisibility();
+
     observeCards();
   }
 
@@ -436,6 +445,118 @@
     item.dot.dataset.health = info.state;
     item.dot.title = info.title;
     item.dot.setAttribute("aria-label", info.title);
+  }
+
+  /** Сводка по видимой карточке из результата probeStation. */
+  function healthFromProbe(record, result) {
+    const best = record.bitrates.length ? Math.max.apply(null, record.bitrates) : 0;
+    if (result.state === "online") {
+      return {
+        state: "online",
+        title: "Поток отвечает" + (best ? " · до " + best + " kbps" : ""),
+      };
+    }
+    if (result.state === "fallback") {
+      return { state: "fallback", title: "Основной поток не отвечает, доступен резервный" };
+    }
+    if (result.state === "offline") {
+      return { state: "offline", title: result.title || "Потоки не отвечают" };
+    }
+    return { state: "unknown", title: result.title || "Не удалось проверить поток" };
+  }
+
+  /**
+   * Ручная перепроверка всех видимых карточек: как авто-проба видимых, но
+   * всегда с refresh: true — мимо кеша проб в MR.radioSearch.
+   */
+  function runRecheck() {
+    if (!state.open || !modal || MR.modal && !MR.modal.isOpen(modal)) return;
+    if (!MR.radioSearch || typeof MR.radioSearch.probeStation !== "function") return;
+
+    // Единый гейт с авто-пробами и предпрослушиванием: в производительном
+    // режиме проверок и сетевых запросов нет.
+    if (store.state.ui.perfMode) {
+      store.emit("notice", {
+        level: "info",
+        message: "В производительном режиме проверки отключены.",
+      });
+      return;
+    }
+
+    // Повторный клик не плодит параллельных прогонов.
+    if (state.rechecking) return;
+
+    const entries = Array.from(state.cardNodes.values()).filter(function (item) {
+      return item.card && item.card.isConnected && item.record;
+    });
+    if (!entries.length) return;
+
+    if (state.recheckController) state.recheckController.abort();
+    state.recheckController = typeof global.AbortController === "function"
+      ? new AbortController()
+      : null;
+    state.rechecking = true;
+    renderRecheck();
+
+    const seq = state.seq;
+    const signal = state.recheckController ? state.recheckController.signal : undefined;
+
+    const probes = entries.map(function (item) {
+      const key = cardKey(item.record);
+      // Сразу показываем «Проверяется…» и снимаем устаревшую отметку.
+      state.probing.add(key);
+      setHealth(key, { state: "checking", title: "Проверяется…" });
+
+      return MR.radioSearch.probeStation(item.record, { signal: signal, refresh: true })
+        .then(function (result) {
+          state.probing.delete(key);
+          if (!state.open || seq !== state.seq) return;
+          if (!result || result.aborted) {
+            setHealth(key, { state: "unknown", title: "Проверка отменена" });
+            return;
+          }
+          setHealth(key, healthFromProbe(item.record, result));
+        })
+        .catch(function () {
+          state.probing.delete(key);
+          if (!state.open || seq !== state.seq) return;
+          setHealth(key, { state: "unknown", title: "Не удалось проверить поток" });
+        });
+    });
+
+    const done = function () {
+      if (seq !== state.seq) return;
+      state.rechecking = false;
+      state.recheckController = null;
+      renderRecheck();
+    };
+    Promise.all(probes).then(done, done);
+  }
+
+  function cancelRecheck() {
+    if (state.recheckController) state.recheckController.abort();
+    state.recheckController = null;
+    state.rechecking = false;
+    renderRecheck();
+  }
+
+  /** Спиннер-состояние кнопки перепроверки: disabled на время прогона. */
+  function renderRecheck() {
+    if (!recheckButton) return;
+    recheckButton.disabled = state.rechecking;
+    recheckButton.classList.toggle("is-busy", state.rechecking);
+    const label = recheckButton.querySelector(".search-recheck__label");
+    if (label) label.textContent = state.rechecking ? "Проверка…" : "Проверить видимые";
+    recheckButton.setAttribute(
+      "aria-label",
+      state.rechecking ? "Идёт проверка видимых станций" : "Перепроверить видимые станции"
+    );
+  }
+
+  /** Видимость кнопки: производительный режим и пустой список её скрывают. */
+  function syncRecheckVisibility() {
+    if (!recheckButton) return;
+    recheckButton.hidden = Boolean(store.state.ui.perfMode) || !state.cardNodes.size;
   }
 
   function maybeProbe(record, key) {
@@ -790,7 +911,8 @@
 
     if (state.controller) state.controller.abort();
     if (state.healthController) state.healthController.abort();
-
+    // Новый поиск отменяет ручную перепроверку: её результаты устарели.
+    cancelRecheck();
     state.controller = new AbortController();
     state.healthController = new AbortController();
     state.seq += 1;
@@ -954,6 +1076,12 @@
     state.controller = null;
     state.healthController = null;
 
+    // Ручная перепроверка: отменяем сигнал, не трогая уже идущие пробы.
+    if (state.recheckController) state.recheckController.abort();
+    state.recheckController = null;
+    state.rechecking = false;
+    renderRecheck();
+
     if (state.observer) {
       state.observer.disconnect();
       state.observer = null;
@@ -1021,6 +1149,7 @@
     statusNode = dom.$("#search-status", modal);
     errorNode = dom.$("#search-error", modal);
     clearButton = dom.$("#search-clear", modal);
+    recheckButton = dom.$("#search-recheck", modal);
     viewButtons = dom.$$("[data-search-view]", modal);
 
     populateSelects();
@@ -1032,6 +1161,10 @@
     if (countrySelect) countrySelect.addEventListener("change", runSearch);
     if (languageSelect) languageSelect.addEventListener("change", runSearch);
     if (clearButton) clearButton.addEventListener("click", resetFilters);
+    if (recheckButton) recheckButton.addEventListener("click", runRecheck);
+
+    // Производительный режим: кнопка перепроверки скрывается/появляется.
+    offUi = store.on("ui", syncRecheckVisibility);
 
     viewButtons.forEach(function (button) {
       button.addEventListener("click", function () {
@@ -1068,6 +1201,8 @@
     cleanupSearch();
     if (offStations) offStations();
     offStations = null;
+    if (offUi) offUi();
+    offUi = null;
     while (documentOffs.length) {
       const off = documentOffs.pop();
       if (typeof off === "function") off();
