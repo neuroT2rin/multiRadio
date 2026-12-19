@@ -5,6 +5,11 @@
  * события `record:saved`. Прослушивание — обычный `<audio>` с blob URL:
  * второй AudioContext не создаём. Blob URL освобождаются при удалении,
  * перерисовке и выгрузке страницы.
+ *
+ * Поиск по архиву (F12): фильтрация и сортировка работают только по
+ * метаданным из `list()` (название, станция, дата, размер) — blob-ы не
+ * читаются. Ввод в поиск не пересоздаёт карточки: не подошедшие записи
+ * скрываются, видимые переставляются — звучащая запись не прерывается.
  */
 (function (global) {
   "use strict";
@@ -17,18 +22,28 @@
   /** id записи → { audio, url, durationSec, seek, time, button, blobUrl } */
   const players = new Map();
   const RATES = [0.75, 1, 1.25, 1.5, 2];
+  /** Задержка применения поиска, как у поиска станций. */
+  const SEARCH_DEBOUNCE_MS = 150;
 
   let listEl = null;
   let emptyEl = null;
+  let emptyTitleEl = null;
+  let emptyTextEl = null;
   let countEl = null;
   let usageEl = null;
   let clearBtn = null;
   let fallbackEl = null;
   let loadingEl = null;
+  let searchEl = null;
+  let sortEl = null;
+  let foundEl = null;
   let offs = [];
   let loaded = false;
   let loadToken = 0;
   let usageToken = 0;
+  let searchTimer = null;
+  /** Метаданные архива с последнего list() — источник фильтрации. */
+  let entries = [];
 
   /* ------------------------------------------------------------------------
      Форматирование
@@ -53,6 +68,59 @@
     const day = date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
     const time = date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
     return day + ", " + time;
+  }
+
+  /* ------------------------------------------------------------------------
+     Поиск и сортировка (F12) — только метаданные, без blob
+     ------------------------------------------------------------------------ */
+
+  /** Подпись записи: пользовательское имя или название станции. */
+  function entryTitleText(entry) {
+    const source = entry || {};
+    return String(source.title || source.stationName || "");
+  }
+
+  /**
+   * Фильтрация по запросу: все слова должны встретиться в названии записи
+   * или станции. Общий поиск с ё→е (MR.utils, F13). Blob-ы не читаются.
+   */
+  function filterEntries(items, query) {
+    const terms = utils.parseSearchQuery(query);
+    if (!terms.length) return items.slice();
+    return items.filter(function (entry) {
+      if (!entry) return false;
+      return utils.matchSearchQuery(
+        [entryTitleText(entry), entry.stationName],
+        terms
+      );
+    });
+  }
+
+  /** Свежие записи первыми (как в services/recordings.js). */
+  function byNewest(a, b) {
+    return (Number(b && b.createdAt) || 0) - (Number(a && a.createdAt) || 0);
+  }
+
+  /**
+   * Сортировка выдачи: "date" — свежие первыми (по умолчанию, как list()),
+   * "size" — крупные записи первыми.
+   */
+  function sortEntries(items, sortKey) {
+    const list = items.slice();
+    if (sortKey === "size") {
+      list.sort(function (a, b) {
+        return (Number(b && b.size) || 0) - (Number(a && a.size) || 0);
+      });
+    } else {
+      list.sort(byNewest);
+    }
+    return list;
+  }
+
+  /** «Найдено: 3 записи · 4.51 МБ» — итог выдачи для счётчика. */
+  function formatFound(count, bytes) {
+    return "Найдено: " + (Number(count) || 0) + " " +
+      utils.pluralRu(count, "record") + " · " + utils.formatBytes(bytes);
   }
 
   /* ------------------------------------------------------------------------
@@ -86,12 +154,109 @@
      Отрисовка
      ------------------------------------------------------------------------ */
 
-  function updateChrome(count) {
+  /** Текущий текст поиска (пусто, если поля нет в разметке). */
+  function currentQuery() {
+    return searchEl ? String(searchEl.value || "") : "";
+  }
+
+  /** Текущий режим сортировки: "date" (по умолчанию) или "size". */
+  function currentSort() {
+    return sortEl && sortEl.value === "size" ? "size" : "date";
+  }
+
+  /**
+   * Счётчики и пустое состояние. Отличаем пустой архив («Архив пока пуст»)
+   * от пустой выдачи поиска («Ничего не найдено»): при непустом архиве и
+   * нулевой выдаче поиск не сошёлся.
+   */
+  function updateChrome(visibleEntries) {
+    const visible = (visibleEntries || []).filter(Boolean);
+    const total = entries.length;
+
     if (countEl) {
-      countEl.textContent = count + " " + utils.pluralRu(count, "record");
+      countEl.textContent = total + " " + utils.pluralRu(total, "record");
     }
-    if (clearBtn) clearBtn.hidden = count === 0;
-    if (emptyEl) emptyEl.hidden = count > 0;
+    if (clearBtn) clearBtn.hidden = total === 0;
+
+    if (emptyEl) {
+      const empty = total === 0
+        ? {
+            title: "Архив пока пуст",
+            text: "Включите радио и нажмите ⏺ в плеере — запись появится здесь.",
+          }
+        : { title: "Ничего не найдено", text: "Измените запрос или очистите поиск." };
+
+      if (emptyTitleEl) emptyTitleEl.textContent = empty.title;
+      if (emptyTextEl) emptyTextEl.textContent = empty.text;
+      emptyEl.hidden = visible.length > 0;
+    }
+
+    if (foundEl) {
+      const active = utils.parseSearchQuery(currentQuery()).length > 0;
+      if (active) {
+        let bytes = 0;
+        visible.forEach(function (entry) {
+          bytes += Number(entry.size) || 0;
+        });
+        foundEl.textContent = formatFound(visible.length, bytes);
+        foundEl.hidden = false;
+      } else {
+        foundEl.textContent = "";
+        foundEl.hidden = true;
+      }
+    }
+  }
+
+  /**
+   * Применяет поиск и сортировку к уже построенному списку карточек:
+   * не подошедшие записи скрываются, видимые переставляются в порядок
+   * сортировки. Карточки и плееры не пересоздаются — звучащая запись
+   * не прерывается, blob-ы не перечитываются.
+   */
+  function applyControls() {
+    if (!listEl) return;
+
+    const visible = sortEntries(filterEntries(entries, currentQuery()), currentSort());
+    const visibleIds = Object.create(null);
+    visible.forEach(function (entry) {
+      if (entry && entry.id) visibleIds[entry.id] = true;
+    });
+
+    Array.from(listEl.children).forEach(function (card) {
+      const id = card.dataset ? card.dataset.recordId : "";
+      if (!id) return;
+      card.hidden = !visibleIds[id];
+    });
+
+    // appendChild переносит узел в конец — за проход получаем новый порядок.
+    visible.forEach(function (entry) {
+      const card = entry ? cardById(entry.id) : null;
+      if (card && card.parentNode === listEl) listEl.appendChild(card);
+    });
+
+    updateChrome(visible);
+  }
+
+  /** Карточка записи в списке по id (или null). */
+  function cardById(id) {
+    if (!listEl || !id) return null;
+    return listEl.querySelector('[data-record-id="' + id + '"]');
+  }
+
+  function scheduleSearchApply() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      searchTimer = null;
+      applyControls();
+    }, SEARCH_DEBOUNCE_MS);
+  }
+
+  function handleSearchInput() {
+    scheduleSearchApply();
+  }
+
+  function handleSortChange() {
+    applyControls();
   }
 
   /**
@@ -457,13 +622,13 @@
 
     releaseAll();
     listEl.textContent = "";
+    entries = Array.isArray(items) ? items.filter(Boolean) : [];
 
-    items.forEach(function (entry) {
-      if (!entry) return;
+    entries.forEach(function (entry) {
       listEl.appendChild(createCard(entry));
     });
 
-    updateChrome(listEl.querySelectorAll(".record-card").length);
+    applyControls();
   }
 
   /* ------------------------------------------------------------------------
@@ -511,13 +676,15 @@
       return;
     }
 
-    if (listEl.querySelector('[data-record-id="' + entry.id + '"]')) {
+    if (entries.some(function (item) { return item && item.id === entry.id; })) {
       updateUsage();
       return;
     }
 
-    listEl.insertBefore(createCard(entry), listEl.firstChild);
-    updateChrome(listEl.querySelectorAll(".record-card").length);
+    entries.unshift(entry);
+    listEl.appendChild(createCard(entry));
+    // Поиск и сортировка решают, показать ли новую карточку и где.
+    applyControls();
     updateUsage();
 
     // Если при сохранении из-за квоты автоудалились старые записи,
@@ -526,18 +693,14 @@
       if (!Array.isArray(items) || !listEl) return;
       if (!items.some(function (item) { return item && item.id === entry.id; })) return;
 
-      const present = Object.create(null);
-      items.forEach(function (item) {
-        if (item && item.id) present[item.id] = true;
-      });
-
+      entries = items.filter(Boolean);
       Array.from(listEl.querySelectorAll(".record-card")).forEach(function (card) {
         const id = card.getAttribute("data-record-id");
-        if (!id || present[id]) return;
+        if (!id || entries.some(function (item) { return item.id === id; })) return;
         release(id);
         if (card.parentNode) card.parentNode.removeChild(card);
       });
-      updateChrome(listEl.querySelectorAll(".record-card").length);
+      applyControls();
     }).catch(function () { /* список обновится при следующем открытии вкладки */ });
   }
 
@@ -561,7 +724,8 @@
       release(id);
       const node = listEl ? listEl.querySelector('[data-record-id="' + id + '"]') : null;
       if (node && node.parentNode) node.parentNode.removeChild(node);
-      updateChrome(listEl ? listEl.querySelectorAll(".record-card").length : 0);
+      entries = entries.filter(function (item) { return item && item.id !== id; });
+      applyControls();
       updateUsage();
       store.emit("notice", { level: "success", message: "Запись удалена." });
     }).catch(function () {
@@ -607,11 +771,16 @@
     if (!listEl) return;
 
     emptyEl = dom.$("#recordings-empty");
+    emptyTitleEl = emptyEl ? emptyEl.querySelector(".empty-state__title") : null;
+    emptyTextEl = emptyEl ? emptyEl.querySelector(".empty-state__text") : null;
     countEl = dom.$("#recordings-count");
     usageEl = dom.$("#recordings-usage");
     clearBtn = dom.$("#recordings-clear");
     fallbackEl = dom.$("#recordings-fallback");
     loadingEl = dom.$("#recordings-loading");
+    searchEl = dom.$("#rec-search");
+    sortEl = dom.$("#rec-sort");
+    foundEl = dom.$("#rec-found");
 
     MR.commands.register("recordings:clear", clearAll);
 
@@ -621,7 +790,11 @@
 
     offs.push(store.on("record:saved", onSaved));
 
-    updateChrome(0);
+    if (searchEl) searchEl.addEventListener("input", handleSearchInput);
+    if (sortEl) sortEl.addEventListener("change", handleSortChange);
+
+    updateChrome([]);
+    entries = [];
 
     if (isVisible()) load();
   }
@@ -634,6 +807,13 @@
     loadToken += 1;
     usageToken += 1;
     loaded = false;
+    entries = [];
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+    if (searchEl) searchEl.removeEventListener("input", handleSearchInput);
+    if (sortEl) sortEl.removeEventListener("change", handleSortChange);
     releaseAll();
   }
 
@@ -641,5 +821,8 @@
     init: init,
     dispose: dispose,
     formatClock: formatClock,
+    filterEntries: filterEntries,
+    sortEntries: sortEntries,
+    formatFound: formatFound,
   };
 })(window);

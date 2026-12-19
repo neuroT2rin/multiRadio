@@ -438,6 +438,19 @@
                 <button class="btn btn-outline btn-sm" type="button" id="recordings-clear" data-command="recordings:clear" hidden>Очистить всё</button>
               </div>
             </div>
+            <div class="recordings-toolbar">
+              <div class="search rec-search">
+                <span class="search__icon" aria-hidden="true">⌕</span>
+                <label class="sr-only" for="rec-search">Поиск записей</label>
+                <input type="search" id="rec-search" placeholder="Поиск: название, станция…" autocomplete="off" />
+              </div>
+              <label class="sr-only" for="rec-sort">Сортировка записей</label>
+              <select class="input input--compact rec-sort" id="rec-sort">
+                <option value="date" selected>Сначала новые</option>
+                <option value="size">Крупные сначала</option>
+              </select>
+              <span class="toolbar__count" id="rec-found" aria-live="polite" hidden></span>
+            </div>
             <p class="recordings-fallback" id="recordings-fallback" hidden>Записи живут до перезагрузки: IndexedDB недоступен.</p>
             <p class="recordings-loading" id="recordings-loading" hidden>Загружаем архив…</p>
             <ul class="recordings-list" id="recordings-list" aria-label="Сохранённые записи эфира"></ul>
@@ -944,7 +957,6 @@
             <h3 class="shortcuts-group__title" id="shortcuts-view">Вид и навигация</h3>
             <dl class="shortcuts-list">
               <div class="shortcut-row"><dt><kbd class="kbd">/</kbd></dt><dd>Перейти к поиску по станциям</dd></div>
-              <div class="shortcut-row"><dt><kbd class="kbd">1</kbd>–<kbd class="kbd">9</kbd></dt><dd>Радиокнопки: включить назначенную станцию (назначение — кнопка ⌗ в строке станции)</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">K</kbd></dt><dd>Открыть командную палитру (⌘ на Mac)</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">V</kbd></dt><dd>Включить / выключить режим визуализации</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">Esc</kbd></dt><dd>Закрыть окно, меню или выйти из визуализации</dd></div>

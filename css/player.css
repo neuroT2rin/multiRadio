@@ -712,6 +712,28 @@ input[type="range"].range:focus-visible {
   margin-left: 0;
 }
 
+/* Панель поиска архива (F12): поле, сортировка и счётчик найденного. */
+.recordings-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.recordings-toolbar .search {
+  flex: 1 1 200px;
+}
+
+.rec-sort {
+  flex: 0 0 auto;
+  min-width: 150px;
+}
+
+.recordings-toolbar .toolbar__count {
+  margin-left: 0;
+}
+
 .recordings-fallback {
   margin-bottom: 12px;
   padding: 8px 12px;
@@ -1187,6 +1209,19 @@ input[type="range"].range:focus-visible {
 
   .recordings-head__actions {
     margin-left: 0;
+  }
+
+  .recordings-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .recordings-toolbar .search {
+    flex: 1 1 100%;
+  }
+
+  .rec-sort {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .recordings-list {

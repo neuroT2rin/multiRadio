@@ -299,11 +299,10 @@ js/
   visualizer/ mini.js · background.js · index.js
   main.js
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
-        recordings.test.js · background-catalog.test.js · backgrounds.test.js
-        stats.test.js · media-session.test.js · shortcuts.test.js · palette.test.js
-        hotkeys-store.test.js · hotkeys-shortcuts.test.js · hotkeys-palette.test.js
-        recent.test.js · audio.test.js · sleep-timer.test.js · playlist.test.js
-        undo.test.js · timemachine.test.js
+        recordings.test.js · rec-search-filter.test.js · background-catalog.test.js
+        backgrounds.test.js · stats.test.js · media-session.test.js
+        shortcuts.test.js · palette.test.js · recent.test.js · audio.test.js
+        sleep-timer.test.js · playlist.test.js · undo.test.js · timemachine.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
@@ -311,7 +310,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         stats-import.test.js · ui-drawer-inert.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
-        palette-smoke.js
+        palette-smoke.js · rec-search-smoke.js
 ```
 
 **Порядок `<script>` в `index.html` (не менять произвольно):**
@@ -393,7 +392,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/stats.js` | Панель статистики (модалка «Статистика»), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*` | `init`, `render`, `open`, `exportJson`, `exportCsv` |
 | `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
-| `js/ui/recordings.js` | Вкладка «Записи»: список, плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage` | `init`, `dispose`, `render` |
+| `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка `#rec-sort` по дате/размеру, счётчик «Найдено: N … · X МБ» в `#rec-found`; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено») | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound` |
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера | `init`, `render`, `exportClip` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель) | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode` |
@@ -778,7 +777,8 @@ document.querySelector("#stations-list").appendChild(row);
           favorites-empty, eq-presets, eq-controls, eq-hint, eq-save-preset,
           eq-save-row, eq-preset-name, eq-preset-save, eq-preset-cancel, eq-preset-error,
           recordings-usage, recordings-count, recordings-list, recordings-empty,
-          recordings-loading, recordings-fallback, recordings-clear
+          recordings-loading, recordings-fallback, recordings-clear,
+          rec-search, rec-sort, rec-found
 Группы:   groups-list, groups-empty, groups-search, modal-group, group-form,
           group-modal-title,
           group-modal-subtitle, gr-name, group-station-options, group-submit,
@@ -845,7 +845,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Источники | `.sources-list`, `.source-row`, `.source-row__url/__rate/__bitrate/__check/__remove/__error/__probe`, `#st-add-source`, `.info-sources`, `.info-sources__title/__list`, `.info-source`, `.is-best`, `.is-current` |
 | Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-recheck[.is-busy]` (`.search-recheck__icon/__label`), `.search-error`, `.search-results`, `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__preview/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
 | Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty` |
-| Записи | `.recordings-*` (карточка, плеер, range, действия), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …») |
+| Записи | `.recordings-*` (карточка, плеер, range, действия), `.recordings-toolbar` (панель поиска F12: `.rec-search`, `.rec-sort`, `#rec-found`), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …») |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`, `.share-qr-canvas` — QR на белом фоне, `hidden` вне показа) |
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
@@ -1245,7 +1245,7 @@ VPN точно определить нельзя — не обещать это�
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
 | Передача станции/группы | `services/share.js`, `services/qr.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубль → предложение «Добавить источники» (по имени и по URL, лимит 6, группа/★ сохраняются, отказ без изменений при конфликте), QR-код кнопкой, длинная ссылка → warning-тост, группа, битая ссылка → тост, `clearLocation()` сохраняет остальной query (`tests/share.test.js`) |
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
-| Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB |
+| Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`) |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
 | Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap`, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`) |
@@ -1806,6 +1806,7 @@ node tests/hotkeys-shortcuts.test.js # 6 passed — F15: Digit/Numpad, Shift-г�
 node tests/hotkeys-palette.test.js   # 6 passed — F15: пункт «N · Имя», поиск по цифре,
                                      #   переназначение, perfMode, перерисовка по ui — палитра, фильтр, MR.modal, клавиши
 node tests/recordings.test.js   # 10/10
+node tests/rec-search-filter.test.js # 9/9 — поиск по архиву (F12): фильтрация без blob (get не вызывается), звучащая запись не прерывается, пустой архив ≠ пустая выдача, сортировка date/size, счётчик «Найдено»
 node tests/recordings-idb.test.js # 6/6 — схема v2, миграция, квота, getUsage
 node tests/station-form.test.js  # 6 passed — кнопка «Проверить», статус, perfMode, отмена
 node tests/recorder.test.js     # 4 passed — двойной stop и dispose, сценарий D9 (persistent:false → warning + «Скачать», persistent:true → прежний текст)
@@ -1902,6 +1903,10 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 
 Дополнительно стоит проверять отдельными CDP-скриптами (эти сценарии в smoke
 не входят, но обязательны при правках соответствующих модулей):
+- поиск по архиву записей (F12): `tests/rec-search-smoke.js` (фильтрация
+  без чтения blob-ов, счётчик «Найдено», «Ничего не найдено» ≠ «Архив пуст»,
+  звучащая запись не прерывается при вводе, сортировка, 390px/светлая тема,
+  все проверки `true`);
 - горячие клавиши и окно подсказки: `tests/shortcuts-smoke.js` (N/P/S/M/F/R,
   `=`/`−`, `?`/`F1`, `/`, кнопка ★ в плеере, поля ввода, модалки, 390px,
   `ok: true`);
@@ -2119,10 +2124,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   конкретную строку для замены, показать старый и новый адрес с битрейтом.
   Менять только черновик `ui/station-form.js`: отмена сохраняет прежний URL,
   сохранение заменяет один источник без перестановки остальных. Проверить с A5.
-- [ ] **F12. Найти запись без загрузки аудио.** `ui/recordings.js`: поиск по
-  названию и станции, сортировка по дате или размеру, число и суммарный размер
-  найденных записей. Проверить в IDB и памяти: фильтрация не читает `blobs`,
-  не прерывает уже звучащую запись, отличает пустой архив от пустой выдачи.
 
 ### Дополнение к §17 — запись, отмена действий и возврат на страницу
 
