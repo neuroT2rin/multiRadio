@@ -1,8 +1,9 @@
 /**
  * services/stats.js — статистика прослушивания.
  *
- * Копит секунды по станции и жанру, пока идёт воспроизведение, и хранит
- * их отдельным ключом localStorage (не часть основного снимка состояния).
+ * Копит секунды по станции и жанру, пока эфир реально звучит (статус
+ * «playing»; buffering — ожидание потока, время не идёт), и хранит их
+ * отдельным ключом localStorage (не часть основного снимка состояния).
  * Не трогает DOM: UI подписан на событие store «stats».
  */
 (function (global) {
@@ -106,13 +107,23 @@
     return Boolean(store.state.ui && store.state.ui.perfMode);
   }
 
-  function sync() {
-    const playback = store.state.playback;
+  /**
+   * Секунды копятся только пока эфир реально звучит: buffering — это
+   * ожидание потока (isPlaying остаётся истинным), а не прослушивание.
+   */
+  function isAudible(status) {
+    return status === "playing";
+  }
+
+  function sync(payload) {
+    // payload события может отсутствовать (emitAll) — тогда берём состояние.
+    const playback = payload || store.state.playback;
     // Производительный режим замораживает счётчики: уже накопленные секунды
     // фиксируются, а новое время не идёт до выхода из режима.
     const frozen = isPerfMode();
 
-    if (playback.isPlaying && playback.stationId && !frozen) {
+    if (playback.isPlaying && isAudible(playback.status) &&
+        playback.stationId && !frozen) {
       if (activeStationId && activeStationId !== playback.stationId) {
         commit(Date.now());
         startedAt = 0;

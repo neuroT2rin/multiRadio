@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.45.0** · обновлено: 2026-12-19
+> Версия проекта: **2.46.0** · обновлено: 2026-12-19
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -161,6 +161,9 @@ MultiRadio — одностраничное интернет-радио **без
   GF(256), без зависимостей); ссылка длиннее 271 байта даёт warning-тост
   «Слишком длинная ссылка для QR» вместо генерации.
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
+- Статистика считает только реально звучавший эфир: ожидание потока
+  (`buffering`, `isPlaying` остаётся истинным) секунды не наращивает,
+  скрытая вкладка с продолжающимся эфиром — наращивает.
 - Экспорт статистики из панели «Статистика» в JSON и CSV (полные
   `data.stations` по станциям, жанры и `totalSeconds`; статистика по-прежнему
   вне `exportData`; в `perfMode` экспорт заблокирован).
@@ -349,10 +352,10 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников; `probeStation` перебирает все источники, `probeSource` проверяет один URL, общая проба URL не зависит от сигнала одного вызывающего, `dispose` разрешает очередь | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probeStation(record, {signal, refresh})`, `probeSource(url, {signal, refresh})`, `probe` |
 | `js/services/playlist.js` | Разбор и экспорт M3U/M3U8/PLS/XSPF; XSPF хранит источники, битрейты, группу и ★ в `mr`-расширении; добавление через `store.addStation`; только `http(s)`, лимит `config.limits.stations`, уникальные имена | `parse(text, filename) → {ok, format, entries:[{name,url,...}], skipped} \| {ok:false, error}` (XSPF-запись несёт `sources`, `group`, `favorite`), `importEntries(entries) → {added, skipped, failed}`, `importText(text, filename)`, `toM3u(stations) → string`, `toXspf(stations) → string`, `fallbackName(url)` |
-| `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам); `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations`, подписки снимаются в `dispose()`; экспорт вне `store.exportData` | `init`, `getSummary`, `toJson(now?)`/`exportJson(now?) → string`, `toCsv()`/`exportCsv() → string`, `reset`, `saveNow`, `dispose` |
+| `js/services/stats.js` | Статистика прослушивания (секунды по станциям/жанрам) — только при `status === "playing"`; `buffering` время не наращивает; `reset()` продолжает отсчёт при игре, удалённые станции чистятся по событию `stations`, подписки снимаются в `dispose()`; экспорт вне `store.exportData` | `init`, `getSummary`, `toJson(now?)`/`exportJson(now?) → string`, `toCsv()`/`exportCsv() → string`, `reset`, `saveNow`, `dispose` |
 | `js/services/recordings.js` | Архив записей в IndexedDB (база v2: `recordings` — метаданные, `blobs` — фрагменты; миграция v1→v2, `list()` без blob) с fallback в память; при `QuotaExceededError` удаляет старейшие (кроме сохраняемой), повторяет и возвращает `removed`; пользовательское имя `title` (пусто = имя станции) | `supported`, `isPersistent`, `save`, `list`, `get`, `rename(id, title)`, `remove`, `clear`, `getUsage() → {supported, usedBytes, quotaBytes}`, `fileName` |
 | `js/services/recorder.js` | Запись эфира через MediaRecorder → архив записей; повторный `stop()` при уже неактивном рекордере безопасен и не сбрасывает чанки; `dispose()` снимает обработчики до остановки и не сохраняет запись | `start`, `stop`, `isRecording`, `elapsedMs`, `supported`, `dispose` |
-| `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
+| `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext; неудачный `createPCMTap` повторяется одним отложенным таймером (снимается при выключении буфера и в `dispose`) | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
 | `js/services/share.js` | Ссылки `#share=`/`?share=` для станции/группы/фона, прямая ссылка `#bg=`; encode/decode, приём, тост о битой ссылке, добавление; окно share обслуживает он же; merge-импорт: совпавшая станция (имя без учёта регистра или общий URL) получает «Добавить источники» (`mergeStationSources` — полный `sources` через `store.updateStation`, сохраняя группу и ★; для группы слияние делает `applyGroup`, `findMergeSources` подбирает кандидата, `skipMerge` его отключает); QR-код ссылки на canvas; `clearLocation()` чистит только `share`/`bg`/`bgname`, сохраняя остальной query/hash | `init`, `processLocation`, `apply`, `mergeStationSources`, `findMergeSources`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
 | `js/services/qr.js` | Собственный QR Code Model 2 без зависимостей: byte mode, версии 1–10, уровень L, фиксированная маска 2; GF(256) (полином 0x11D), собственный Рид–Соломон, BCH-строки формата (0x537/0x5412) и версии (0x1F25), спиральное размещение; лимит 271 байт (версия 10), счётчик символов 8 бит до версии 9 | `MR.qr.encode(text) → {ok, size, modules} \| {ok:false, error}`, `MAX_VERSION` |
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
@@ -1500,6 +1503,12 @@ VPN точно определить нельзя — не обещать это�
   GainNode шины. Остановка/смена станции/выключение настройки сбрасывают буфер.
   Перемотка применяется один раз по `change`; `input` только помечает dragging.
   В compat-режиме Web Audio нет: буфер недоступен, ползунок скрыт.
+  Если `createPCMTap` вернул `null` (граф ещё не собран), `ensureTap`
+  планирует **один** отложенный повтор (800 мс); повторные события `playback`
+  не добавляют второй таймер, выключение буфера и `dispose` снимают его
+  (как и подписки стора — повторный `init` не удваивает захват). Не вешайте
+  второй `setTimeout(ensureTap, …)` рядом с существующим: шторм событий
+  `playback` при неготовом графе плодит параллельные попытки захвата.
 - **Модалки стека:** `MR.modal.open()` выдаёт растущий inline `z-index`
   (`500 + 10 * глубина`), `close()` снимает его. `body.modal-open` снимается
   только при закрытии последней модалки, а `Esc`/`Tab` обрабатывает только
@@ -1728,8 +1737,8 @@ node tests/station-form.test.js  # 6 passed — кнопка «Проверит�
 node tests/recorder.test.js     # 2 passed — двойной stop и dispose
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
-node tests/stats.test.js                # 9 passed
-node tests/timemachine.test.js          # 12/12 — экспорт буфера в WAV, границы и режимы
+node tests/stats.test.js                # 11 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается
+node tests/timemachine.test.js          # 15/15 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
 node tests/network.test.js              # 3 passed — гонка check/online и perf-гейт
 node tests/media-session.test.js        # 7 passed
 node tests/shortcuts.test.js            # 6 passed
@@ -2046,16 +2055,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   только снимок стора. Удалить станцию с 90 с прослушивания → «Отменить» →
   проверить панель и JSON после reload: у станции 90 с, общее время и жанр
   не удвоены. Сброс статистики до отмены не должен воскресить старые цифры.
-- [ ] **A8. Не считать ожидание потока прослушиванием.** `services/stats.js::sync`:
-  при `buffering` флаг `isPlaying` остаётся истинным. Не менять его глобально.
-  Тест с управляемыми часами: 10 с `playing` → 40 с `buffering` → 5 с `playing`
-  → пауза. В сводке, по станции, по жанру и в экспорте ровно 15 с. Скрытая
-  вкладка с продолжающимся эфиром считается, `perfMode` — нет.
-- [ ] **A9. Останавливать повторные попытки захвата PCM.** `services/timemachine.js`:
-  в `ensureTap` держать не более одного таймера повтора, при выключении буфера
-  снять его, в `dispose` снять и подписки. `createPCMTap` возвращает `null` →
-  несколько событий `playback` → `dispose` → за 5 с ни одной новой попытки.
-  После повторного `init` создаётся только одно ответвление.
 
 #### P2 — удобство ежедневного прослушивания
 

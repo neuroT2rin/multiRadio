@@ -5,7 +5,9 @@
  * Проверяется: RIFF/WAVE PCM16 моно 16000, размер data, клампинг
  * secondsBack/durationSeconds к записанному буферу, пустой буфер,
  * bufferEnabled=false, perfMode=true, порядок сэмплов после кольцевого
- * вытеснения и отсутствие второго AudioContext.
+ * вытеснения и отсутствие второго AudioContext. А также поведение
+ * ensureTap: один таймер повтора создания PCMTap, снятие при выключении
+ * буфера и dispose, ровно один тап после повторного init.
  */
 "use strict";
 
@@ -21,15 +23,50 @@ require(path.join(root, "js/config/app.js"));
 const MR = global.MR;
 const SAMPLE_RATE = 16000;
 
+/* --- Управляемые таймеры: setTimeout/clearTimeout под контролем теста --- */
+let pendingTimers = [];
+let timerSeq = 0;
+let nowMs = 1000000;
+
+global.setTimeout = function (fn, delay) {
+  timerSeq += 1;
+  const id = timerSeq;
+  pendingTimers.push({ id: id, fn: fn, at: nowMs + (delay || 0) });
+  return id;
+};
+global.clearTimeout = function (id) {
+  pendingTimers = pendingTimers.filter(function (timer) { return timer.id !== id; });
+};
+
+/** Продвигает виртуальное время и запускает созревшие таймеры по порядку. */
+function advanceTimers(ms) {
+  nowMs += ms;
+  const due = pendingTimers
+    .filter(function (timer) { return timer.at <= nowMs; })
+    .sort(function (a, b) { return a.at - b.at; });
+  due.forEach(function (timer) {
+    pendingTimers = pendingTimers.filter(function (item) { return item.id !== timer.id; });
+    timer.fn();
+  });
+}
+
+function pendingTimerCount() {
+  return pendingTimers.length;
+}
+
 /* --- Заглушки окружения: store, audio, AudioContext --- */
 
 let tapCallback = null;
+let createPCMTapCalls = 0;
+let tapFailMode = false;
 let getBufferBusCalls = 0;
 let audioContexts = 0;
 
 global.AudioContext = function FakeAudioContext() {
   audioContexts += 1;
 };
+
+const storeListeners = {};
 
 MR.store = {
   state: {
@@ -47,15 +84,31 @@ MR.store = {
     volume: 1,
     muted: false,
   },
-  on: function () { return function off() {}; },
+  on: function (event, fn) {
+    (storeListeners[event] = storeListeners[event] || []).push(fn);
+    return function off() {
+      const list = storeListeners[event] || [];
+      const index = list.indexOf(fn);
+      if (index !== -1) list.splice(index, 1);
+    };
+  },
   emit: function () {},
 };
 
+/** Ручная доставка события стора подписчикам (как store.emit). */
+function dispatch(event, payload) {
+  (storeListeners[event] || []).slice().forEach(function (fn) { fn(payload); });
+}
+
 MR.audio = {
   createPCMTap: function (onSamples) {
+    createPCMTapCalls += 1;
+    if (tapFailMode) return null;
     tapCallback = onSamples;
     return {
-      disconnect: function () { tapCallback = null; },
+      disconnect: function () {
+        if (tapCallback === onSamples) tapCallback = null;
+      },
     };
   },
   getBufferBus: function () {
@@ -302,6 +355,77 @@ async function main() {
     assert.strictEqual(clip.ok, true);
     assert.strictEqual(clip.seconds, 0.5);
     assertClipSamples(clip, fedSamples - 0.5 * SAMPLE_RATE, 0.5 * SAMPLE_RATE);
+  });
+
+  /* --- ensureTap: повтор создания PCMTap --- */
+
+  await test("ensureTap при null: один таймер повтора, триггеры не плодят попытки", function () {
+    // Останавливаем текущий захват (пауза), чтобы ensureTap пошёл заново.
+    dispatch("playback", { status: "paused", isPlaying: false, stationId: "test-station" });
+    assert.strictEqual(pendingTimerCount(), 0, "нет таймеров после остановки захвата");
+
+    tapFailMode = true;
+    const before = createPCMTapCalls;
+    dispatch("playback", { status: "playing", isPlaying: true, stationId: "test-station" });
+    assert.strictEqual(createPCMTapCalls - before, 1, "первая попытка создания тапа");
+    assert.strictEqual(pendingTimerCount(), 1, "запланирован ровно один таймер повтора");
+
+    // Несколько событий playback подряд не добавляют ни таймеров, ни попыток.
+    dispatch("playback", { status: "buffering", isPlaying: true, stationId: "test-station" });
+    dispatch("playback", { status: "playing", isPlaying: true, stationId: "test-station" });
+    dispatch("playback", { status: "buffering", isPlaying: true, stationId: "test-station" });
+    assert.strictEqual(createPCMTapCalls - before, 1, "повторные триггеры не дёргают createPCMTap");
+    assert.strictEqual(pendingTimerCount(), 1, "второй таймер не добавлен");
+
+    // Сработал единственный таймер — снова одна попытка и снова один таймер.
+    advanceTimers(800);
+    assert.strictEqual(createPCMTapCalls - before, 2, "повтор после таймера");
+    assert.strictEqual(pendingTimerCount(), 1, "повтор перевзведён одним таймером");
+  });
+
+  await test("выключение буфера снимает таймер повтора: за 5 с ни одной попытки", function () {
+    assert.strictEqual(pendingTimerCount(), 1, "перед выключением таймер повтора жив");
+    const before = createPCMTapCalls;
+
+    MR.store.state.ui.bufferEnabled = false;
+    dispatch("ui");
+    assert.strictEqual(pendingTimerCount(), 0, "таймер повтора снят");
+
+    advanceTimers(5000);
+    assert.strictEqual(createPCMTapCalls, before, "за 5 с ни одной новой попытки");
+
+    // События playback при выключенном буфере тоже не создают попыток.
+    dispatch("playback", { status: "playing", isPlaying: true, stationId: "test-station" });
+    assert.strictEqual(pendingTimerCount(), 0, "таймер не перевзведён");
+    assert.strictEqual(createPCMTapCalls, before, "попыток нет");
+
+    MR.store.state.ui.bufferEnabled = true;
+  });
+
+  await test("dispose снимает таймер и подписки; re-init даёт ровно один тап", function () {
+    // Готовим отложенный повтор.
+    tapFailMode = true;
+    dispatch("playback", { status: "playing", isPlaying: true, stationId: "test-station" });
+    assert.strictEqual(pendingTimerCount(), 1, "таймер повтора запланирован");
+
+    timemachine.dispose();
+    assert.strictEqual(pendingTimerCount(), 0, "dispose снял таймер повтора");
+    assert.strictEqual((storeListeners.playback || []).length, 0, "подписка playback снята");
+    assert.strictEqual((storeListeners.ui || []).length, 0, "подписка ui снята");
+    assert.strictEqual((storeListeners.volume || []).length, 0, "подписка volume снята");
+
+    advanceTimers(5000);
+    assert.strictEqual(pendingTimerCount(), 0, "после dispose таймеров нет");
+
+    // Повторный init: ровно одна подписка на событие и ровно один тап.
+    const beforeCalls = createPCMTapCalls;
+    tapFailMode = false;
+    timemachine.init();
+    assert.strictEqual((storeListeners.playback || []).length, 1, "ровно одна подписка playback");
+    assert.strictEqual((storeListeners.ui || []).length, 1, "ровно одна подписка ui");
+    assert.strictEqual((storeListeners.volume || []).length, 1, "ровно одна подписка volume");
+    assert.strictEqual(createPCMTapCalls - beforeCalls, 1, "ровно одно ответвление захвата");
+    assert.ok(tapCallback, "tap жив после повторного init");
   });
 
   timemachine.dispose();

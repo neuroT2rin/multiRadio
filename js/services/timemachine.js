@@ -40,11 +40,15 @@
   const PREBUILD_LEAD = 0.6;
   /** Пауза перед повтором, если записанных сэмплов ещё нет. */
   const CHAIN_RETRY_MS = 150;
+  /** Пауза перед повтором создания PCMTap, если граф ещё не готов. */
+  const TAP_RETRY_MS = 800;
   /** Сколько повторов терпим, прежде чем вернуться в эфир. */
   const MAX_CHAIN_WAITS = 100;
 
   let tap = null;
   let capturing = false;
+  /** Отложенный повтор создания PCMTap — не более одного одновременно. */
+  let tapRetryTimer = null;
   let chunks = [];
   let totalSamples = 0;
   let sourceRate = 44100;
@@ -151,16 +155,33 @@
     appendSamples(mono);
   }
 
+  /** Снимает отложенный повтор создания PCMTap (выключение, dispose). */
+  function clearTapRetry() {
+    if (tapRetryTimer) {
+      clearTimeout(tapRetryTimer);
+      tapRetryTimer = null;
+    }
+  }
+
   function ensureTap() {
     if (!isEnabled()) return;
     // В режиме совместимости Web Audio выключен — PCM-ответвление невозможно.
     if (store.state.ui.compatMode) return;
     if (capturing) return;
     if (!store.state.playback.isPlaying) return;
+    // Повтор уже запланирован: не плодим параллельных попыток и таймеров.
+    if (tapRetryTimer) return;
 
     tap = MR.audio.createPCMTap(handleSamples);
     if (!tap) {
-      setTimeout(ensureTap, 800);
+      // Граф ещё не готов (или контекст не собран): один отложенный повтор.
+      // Повторные триггеры не добавляют второй таймер.
+      if (!tapRetryTimer) {
+        tapRetryTimer = setTimeout(function () {
+          tapRetryTimer = null;
+          ensureTap();
+        }, TAP_RETRY_MS);
+      }
       return;
     }
     capturing = true;
@@ -168,6 +189,7 @@
   }
 
   function stopCapture() {
+    clearTapRetry();
     if (tap) tap.disconnect();
     tap = null;
     capturing = false;
@@ -717,13 +739,14 @@
     const playback = payload || store.state.playback;
 
     if (!isEnabled()) {
-      if (capturing || buffered || chunks.length || activeStationId) reset();
+      // Выключение буфера снимает и отложенный повтор создания PCMTap.
+      if (capturing || tapRetryTimer || buffered || chunks.length || activeStationId) reset();
       return;
     }
 
     // Остановка (stop) — единственный статус, который сбрасывает буфер.
     if (playback.status === "idle") {
-      if (capturing || buffered || chunks.length || activeStationId) reset();
+      if (capturing || tapRetryTimer || buffered || chunks.length || activeStationId) reset();
       return;
     }
 
@@ -773,10 +796,12 @@
     // Переключились в compat-режим: старый tap уже мёртв (контекст закрыт),
     // поэтому освобождаем PCM, а не показываем замерший буфер.
     if (store.state.ui.compatMode) {
-      if (capturing || buffered || chunks.length) {
+      if (capturing || tapRetryTimer || buffered || chunks.length) {
         reset();
         MR.audio.setBufferSilent(false);
         emit();
+      } else {
+        clearTapRetry();
       }
       return;
     }
@@ -808,10 +833,15 @@
     emit();
   }
 
+  let offHandlers = [];
+
   function init() {
-    store.on("playback", onPlayback);
-    store.on("volume", applyBufferVolume);
-    store.on("ui", onUiChange);
+    if (offHandlers.length) dispose();
+    offHandlers = [
+      store.on("playback", onPlayback),
+      store.on("volume", applyBufferVolume),
+      store.on("ui", onUiChange),
+    ];
 
     emitTimer = setInterval(function () {
       if ((capturing && isEnabled()) || buffered) emit();
@@ -821,6 +851,10 @@
   }
 
   function dispose() {
+    while (offHandlers.length) {
+      const off = offHandlers.pop();
+      if (typeof off === "function") off();
+    }
     if (emitTimer) clearInterval(emitTimer);
     emitTimer = null;
     reset();

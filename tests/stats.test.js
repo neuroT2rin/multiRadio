@@ -4,7 +4,8 @@
  *
  * Проверяется главное правило производительного режима: счётчики
  * замораживаются и после выхода продолжают расти с текущего момента,
- * а не догоняют время, проведённое в режиме.
+ * а не догоняют время, проведённое в режиме. А также то, что ожидание
+ * потока (buffering) не считается прослушиванием.
  */
 "use strict";
 
@@ -255,6 +256,49 @@ try {
     assert.strictEqual(readded.ok, true);
     assert.strictEqual(readded.station.id, "dfm");
     assert.strictEqual(MR.stats.getSummary().stationsTracked, 0, "старые секунды не вернулись");
+  });
+
+  test("буферизация потока не считается прослушиванием", () => {
+    MR.stats.reset();
+    fakeNow = 3500000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 10000;
+    // Ждём потока 40 с: isPlaying остаётся истинным, но время не идёт.
+    store.setPlayback({ status: "buffering", isPlaying: true });
+    fakeNow += 40000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    fakeNow += 5000;
+    store.setPlayback({ status: "paused", isPlaying: false });
+
+    const summary = MR.stats.getSummary();
+    near(summary.totalSeconds, 15, "всего секунд без буферизации");
+    assert.strictEqual(summary.stations.length, 1, "одна станция в сводке");
+    assert.strictEqual(summary.stations[0].id, "fip");
+    near(summary.stations[0].seconds, 15, "секунды FIP без буферизации");
+    assert.strictEqual(summary.genres.length, 1, "жанр учтён один раз");
+    near(summary.genres[0].seconds, 15, "секунды жанра без буферизации");
+
+    // Экспорт показывает те же 15 с.
+    const parsed = JSON.parse(MR.stats.toJson());
+    near(parsed.totalSeconds, 15, "всего секунд в экспорте");
+    near(parsed.stations.fip.seconds, 15, "секунды FIP в экспорте");
+    near(parsed.genres["Jazz"], 15, "жанр Jazz в экспорте");
+  });
+
+  test("скрытая вкладка с эфиром продолжает копить секунды", () => {
+    MR.stats.reset();
+    fakeNow = 3600000;
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    // Уход на скрытую вкладку: фиксация без остановки отсчёта.
+    document.visibilityState = "hidden";
+    documentListeners["visibilitychange"].forEach((handler) => handler());
+    fakeNow += 8000;
+    document.visibilityState = "visible";
+    documentListeners["visibilitychange"].forEach((handler) => handler());
+    store.setPlayback({ status: "paused", isPlaying: false });
+
+    near(MR.stats.getSummary().totalSeconds, 8, "скрытая вкладка считается");
+    document.visibilityState = "visible";
   });
 
   test("dispose снимает подписки: после него время не копится", () => {
