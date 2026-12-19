@@ -4,7 +4,9 @@
  *
  * Время и интервал подменены: тик запускается вручную, поэтому проверка
  * детерминирована. Проверяются: затухание перед остановкой, отмена во время
- * затухания, остановка на паузе и запуск нового таймера поверх затухания.
+ * затухания, остановка на паузе, запуск нового таймера поверх затухания и
+ * отмена незавершённого подключения/автоповтора (connecting/error) без
+ * ложного уведомления.
  */
 "use strict";
 
@@ -63,6 +65,12 @@ MR.audio = {
     const callback = fadeDone;
     fadeDone = null;
     if (callback) callback(false);
+  },
+  cancelPendingStart() {
+    calls.push("cancelPendingStart");
+    if (store.state.playback.status !== "idle") {
+      store.setPlayback({ status: "idle", isPlaying: false, error: null });
+    }
   },
 };
 store.on("notice", (notice) => notices.push(notice));
@@ -206,6 +214,32 @@ test("если радио уже не играет, истечение тайм�
   assert.strictEqual(calls.includes("stop"), false);
   assert.strictEqual(hasNotice(/остановлено/), false);
   assert.strictEqual(sleepTimer.remainingMs, 0);
+});
+
+test("истечение в connecting отменяет незавершённое подключение без тоста", () => {
+  reset({ status: "connecting", stationId: "fip", isPlaying: false });
+  sleepTimer.start(1);
+  clock += 60000;
+  tick();
+
+  assert.ok(calls.includes("cancelPendingStart"), "запуск отменён");
+  assert.strictEqual(calls.includes("stop"), false, "штатный stop не нужен");
+  assert.strictEqual(calls.includes("fadeOut"), false, "затухание не запускается");
+  assert.strictEqual(store.state.playback.status, "idle");
+  assert.strictEqual(hasNotice(/остановлено/), false, "без ложного уведомления");
+  assert.strictEqual(hasNotice(/затихает/), false);
+});
+
+test("истечение в error отменяет ожидающий автоповтор без тоста", () => {
+  reset({ status: "error", stationId: "fip", isPlaying: false, error: "все источники недоступны" });
+  sleepTimer.start(1);
+  clock += 60000;
+  tick();
+
+  assert.ok(calls.includes("cancelPendingStart"), "автоповтор отменён");
+  assert.strictEqual(calls.includes("stop"), false);
+  assert.strictEqual(store.state.playback.status, "idle");
+  assert.strictEqual(hasNotice(/остановлено/), false, "без ложного уведомления");
 });
 
 /* Возвращаем среду и снимаем таймеры. */

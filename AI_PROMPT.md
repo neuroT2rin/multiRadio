@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.44.0** · обновлено: 2026-12-19
+> Версия проекта: **2.45.0** · обновлено: 2026-12-19
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -199,7 +199,10 @@ MultiRadio — одностраничное интернет-радио **без
   затухания возвращает громкость, не останавливая радио; сохранённая
   громкость в state не меняется. Ручная остановка плеера (`playback` → `idle`)
   снимает отсчёт и затухание молча, а истечение таймера при уже не играющем
-  радио не шлёт ложного тоста.
+  радио не шлёт ложного тоста: в `connecting`/`error` отменяется
+  незавершённый запуск (`MR.audio.cancelPendingStart()` — connect-фаза,
+  retryTimer, reconnectTimer и online-retry), поэтому поздний ответ потока
+  или возврат сети не включают звук — тишина до ручного ▶.
 - Импорт станций из плейлистов M3U/M3U8/PLS: файл можно перетащить в окно
   или выбрать в «Настройках → Данные → Импорт». Плейлист добавляет новые
   `http(s)`-потоки к текущей коллекции (эмодзи 🎧, жанр «Плейлист», битрейт
@@ -340,7 +343,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
-| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `next`, `prev`, `random`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor` |
+| `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `isCompat`, `isGraphReady`, `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor` |
 | `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс, событийная автопроверка только непроверенных станций; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning` |
@@ -373,7 +376,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
 | `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`) | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
-| `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle` | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
+| `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
 | `js/ui/stats.js` | Панель статистики (модалка «Статистика»), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*` | `init`, `render`, `open`, `exportJson`, `exportCsv` |
 | `js/ui/theme.js` | Светлая/тёмная тема: `data-theme` на `<html>`, кнопка в шапке | `init`, `apply` |
@@ -916,7 +919,16 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
   `tryNext` (пауза `retryDelayMs`) и перезапуск после compat (250 мс). Он
   отменяется в `playStation`/`pause`/`stop`/`onEnded`/`dispose` и сверяет
   `currentToken`, поэтому старый таймер не перебьёт новый выбор пользователя.
-  `applyCompatMode(false)` (ручное выключение compat) сбрасывает `graphFailed`
+  **Отмена по таймеру сна:** `cancelPendingStart()` при истечении таймера в
+  статусах `connecting`/`error` снимает connect-фазу (`connectTimer`,
+  `stallTimer`), `retryTimer`, `reconnectTimer` и online-retry, сбрасывает
+  `intendedPlaying`/`currentToken`, переводит `playback` в `idle` и снимает
+  `src` элемента — поздний `onPlaying`, сработавший `retryTimer` или
+  вернувшаяся сеть тишину не нарушают (до ручного ▶). Играющий эфир и пауза
+  не считаются «незавершённым запуском» (возвращают `false` и ничего не
+  трогают — их останавливают штатные `pause`/`stop`, затухание не отменяется);
+  новый `playStation` сбрасывает все отмены. `applyCompatMode(false)`
+  (ручное выключение compat) сбрасывает `graphFailed`
   и `noticeShown` — после этого `ensureGraph()` снова пробует собрать граф.
   Возобновление с паузы (`toggle()` в `paused`) ставит `connecting`, запускает
   `startConnectTimer` и `resumeContext`; `waiting` при `connecting`/`paused`
@@ -934,7 +946,8 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
   `playback.stationId` указывает на существующую станцию, `audio.js` через
   400 мс повторяет `playStation(stationId)` и показывает info-тост «Сеть
   вернулась — пробуем снова включить «…»». Если браузер всё ещё офлайн
-  (`navigator.onLine === false`), пауза/стоп/удаление станции или новый
+  (`navigator.onLine === false`), пауза/стоп/удаление станции, отмена по
+  таймеру сна (`cancelPendingStart()` переводит статус в `idle`) или новый
   `playStation` уже сняли ошибку — повтор не запускается (`clearOnlineRetry`).
   `dispose()` снимает слушатель `online` и отменяет отложенный таймер. Это
   единственный автозапуск звука без жеста: он происходит только после
@@ -1721,8 +1734,8 @@ node tests/network.test.js              # 3 passed — гонка check/online �
 node tests/media-session.test.js        # 7 passed
 node tests/shortcuts.test.js            # 6 passed
 node tests/recent.test.js               # 9 passed
-node tests/audio.test.js                # 11 passed
-node tests/sleep-timer.test.js          # 6 passed
+node tests/audio.test.js                # 14 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут
+node tests/sleep-timer.test.js          # 8 passed — плюс истечение таймера в connecting/error отменяет запуск без тоста
 node tests/playlist.test.js             # 14 passed — M3U/PLS/XSPF, импорт/экспорт и round-trip
 node tests/undo.test.js                 # 4 passed
 node tests/backup.test.js               # 10 passed — копия перед сбросом/заменой/стандартными,
@@ -2024,11 +2037,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 #### P1 — поведение, которое стоит исправить
 
-- [ ] **A7. Не включать эфир после таймера сна.** `ui/sleep-timer.js::stopAndNotify`,
-  `services/audio.js`: отменять и незавершённое подключение, и ожидающий автоповтор,
-  даже когда `isPlaying === false`. Истечение в `connecting` и в `error` →
-  поздний ответ или восстановление сети → тишина до ручного ▶. Для `idle` не
-  показывать ложное уведомление; для звучащего эфира сохранить плавное затухание.
 - [ ] **D7. Сохранять ручной порядок при правке группы.** `ui/groups.js`,
   `core/state.js::updateGroup`: не заменять порядок группы порядком чекбоксов.
   Общий список A,B,C,D; группа C,A,B → переименование и reload → C,A,B.

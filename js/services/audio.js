@@ -499,6 +499,55 @@
   }
 
   /**
+   * Отменяет незавершённый запуск эфира: connect-фазу (connectTimer и сторож
+   * зависания), отложенный переход на резерв (retryTimer) и ожидающие
+   * автоповторы (reconnectTimer и online-retry). Нужен таймеру сна: истечение
+   * в статусе connecting/error должно оставить тишину до ручного запуска,
+   * даже если поток ответит или вернётся сеть позже. Играющий эфир и пауза —
+   * не «незавершённый запуск» (их останавливают штатные pause/stop, затухание
+   * не трогается); новый playStation сбрасывает все отмены. Возвращает true,
+   * если отмена применена к неиграющему плееру.
+   */
+  function cancelPendingStart() {
+    const playback = store.state.playback;
+    if (playback.isPlaying || playback.status === "paused") return false;
+
+    intendedPlaying = false;
+    currentToken += 1;
+    clearConnectTimer();
+    clearStallTimer();
+    clearOnlineRetry();
+    clearRetryTimer();
+    resetReconnect();
+
+    if (playback.status !== "idle") {
+      store.setPlayback({
+        status: "idle",
+        isPlaying: false,
+        url: "",
+        bitrate: null,
+        sourceLabel: "",
+        urlIndex: 0,
+        error: null,
+      });
+    }
+
+    // Отменённое подключение не должно продолжать грузить поток в фоне:
+    // снимаем src, иначе поздний ответ потока зазвучит мимо intendedPlaying.
+    if (audioEl && (audioEl.src || audioEl.currentSrc)) {
+      try {
+        audioEl.pause();
+        audioEl.removeAttribute("src");
+        audioEl.load();
+      } catch (error) {
+        /* элемент уже мог быть уничтожен */
+      }
+      activeUrl = "";
+    }
+    return true;
+  }
+
+  /**
    * Возврат сети после ошибки потока: пробуем включить ту же станцию ещё раз.
    * Не трогаем паузу, остановку и успешное воспроизведение — только статус
    * `error`; короткая задержка даёт сети стабилизироваться после события online.
@@ -1059,6 +1108,7 @@
     toggle: toggle,
     pause: pause,
     stop: stop,
+    cancelPendingStart: cancelPendingStart,
     next: next,
     prev: prev,
     random: random,

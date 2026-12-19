@@ -4,7 +4,10 @@
  *
  * Проверяется: ошибка всех источников переводит плеер в `error`, событие
  * `online` при `navigator.onLine === true` повторяет ту же станцию, офлайн и
- * ручная остановка повтор не запускают, `dispose()` снимает слушатель.
+ * ручная остановка повтор не запускают, `dispose()` снимает слушатель;
+ * `cancelPendingStart()` (таймер сна) отменяет connect-фазу и автоповтор —
+ * поздний `onPlaying` и событие `online` тишину не нарушают, играющий эфир
+ * и пауза не затрагиваются.
  */
 "use strict";
 
@@ -507,6 +510,96 @@ async function test(name, fn) {
     await sleep(500);
     assert.strictEqual(store.state.playback.status, "error");
     assert.strictEqual(store.state.playback.stationId, station.id);
+  });
+
+  await test("cancelPendingStart при connecting: поздний onPlaying не включает звук", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const station = addTestStation();
+
+    MR.audio.playStation(station.id);
+    const audio = lastAudio();
+    assert.strictEqual(store.state.playback.status, "connecting");
+    const pausesBefore = audio.pauseCount || 0;
+    assert.strictEqual(MR.audio.cancelPendingStart(), true, "отмена применена");
+    assert.strictEqual(store.state.playback.status, "idle");
+    assert.strictEqual(store.state.playback.isPlaying, false);
+    assert.strictEqual(store.state.playback.error, null);
+
+    // Поздний ответ потока после отмены: тишина до ручного ▶.
+    audio.emit("playing");
+    assert.strictEqual(store.state.playback.status, "idle", "поздний onPlaying игнорирован");
+    assert.strictEqual(store.state.playback.isPlaying, false);
+    assert.strictEqual(store.state.playback.stationId, station.id, "имя станции осталось на карточке");
+    assert.strictEqual(audio.src, "", "src снят — поток не грузится в фоне");
+    assert.ok((audio.pauseCount || 0) > pausesBefore, "элемент поставлен на паузу");
+
+    // Новый запуск сбрасывает отмену: эфир включается как обычно.
+    MR.audio.playStation(station.id);
+    assert.strictEqual(store.state.playback.status, "connecting");
+    lastAudio().emit("playing");
+    assert.strictEqual(store.state.playback.status, "playing");
+    MR.audio.stop();
+  });
+
+  await test("cancelPendingStart при error: событие online не включает звук", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const savedDelays = MR.config.audio.reconnectDelaysMs;
+    MR.config.audio.reconnectDelaysMs = [30, 60];
+    try {
+      const station = addTestStation();
+
+      MR.audio.playStation(station.id);
+      lastAudio().emit("error");
+      assert.strictEqual(store.state.playback.status, "error", "ошибка всех источников");
+      const playCountAfterError = lastAudio().playCount;
+
+      // Отмена во время отложенного автоповтора (reconnectTimer ещё живёт).
+      assert.strictEqual(MR.audio.cancelPendingStart(), true);
+      assert.strictEqual(store.state.playback.status, "idle");
+
+      await sleep(80);
+      assert.strictEqual(store.state.playback.status, "idle", "автоповтор отменён — эфир не включился");
+      assert.strictEqual(lastAudio().playCount, playCountAfterError, "play() не вызывался");
+
+      // Возврат сети при error не запускает onOnlineRetry после отмены
+      // (playback уже в idle) — тишина сохраняется.
+      MR.audio.playStation(station.id);
+      lastAudio().emit("error");
+      assert.strictEqual(store.state.playback.status, "error");
+      MR.audio.cancelPendingStart();
+      global.navigator.onLine = true;
+      dispatchOnline();
+      await sleep(500);
+      assert.strictEqual(store.state.playback.status, "idle", "online после отмены не включает звук");
+      MR.audio.stop();
+    } finally {
+      MR.config.audio.reconnectDelaysMs = savedDelays;
+    }
+  });
+
+  await test("cancelPendingStart не трогает играющий эфир и паузу", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    const station = addTestStation();
+
+    MR.audio.playStation(station.id);
+    const audio = lastAudio();
+    audio.emit("playing");
+    assert.strictEqual(store.state.playback.status, "playing");
+    assert.strictEqual(MR.audio.cancelPendingStart(), false, "играющий эфир не отменяется");
+    assert.strictEqual(store.state.playback.status, "playing");
+    assert.strictEqual(store.state.playback.isPlaying, true);
+
+    MR.audio.pause();
+    assert.strictEqual(store.state.playback.status, "paused");
+    assert.strictEqual(MR.audio.cancelPendingStart(), false, "пауза не отменяется");
+    assert.strictEqual(store.state.playback.status, "paused");
+    assert.strictEqual(audio.src, station.sources[0].url, "src паузы сохранён");
+
+    MR.audio.stop();
+    assert.strictEqual(MR.audio.cancelPendingStart(), true, "после stop отмена безопасна");
   });
 
   store.saveNow();

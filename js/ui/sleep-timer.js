@@ -64,16 +64,22 @@
 
   function stopAndNotify() {
     const playback = store.state.playback;
-    const hadAudio = playback.isPlaying || playback.status === "paused";
-    if (!hadAudio) {
-      render();
+    if (playback.isPlaying || playback.status === "paused") {
+      MR.audio.stop();
+      store.emit("notice", {
+        level: "success",
+        message: "Таймер сна: воспроизведение остановлено.",
+      });
       return;
     }
-    MR.audio.stop();
-    store.emit("notice", {
-      level: "success",
-      message: "Таймер сна: воспроизведение остановлено.",
-    });
+    // Радио не играет, но запуск мог остаться незавершённым: connect-фаза
+    // (connecting) или ожидающий автоповтор после ошибки (error). Отменяем их,
+    // чтобы поздний ответ потока или возврат сети не включили звук после
+    // таймера сна. Для idle это безопасный no-op без уведомления.
+    if (typeof MR.audio.cancelPendingStart === "function") {
+      MR.audio.cancelPendingStart();
+    }
+    render();
   }
 
   function fire() {
