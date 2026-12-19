@@ -13,6 +13,171 @@
   let nav = null;
   let toggle = null;
   let groups = [];
+  // Мобильный drawer: заморозка основного контента и focus-trap.
+  let contentRoot = null;
+  let inertSupported = null;   // null — ещё не проверяли поддержку inert
+  let lastFocusedInside = null; // последний сфокусированный элемент внутри drawer
+
+  function resolveContentRoot() {
+    if (contentRoot) return contentRoot;
+    try {
+      // Основной контент — <main id="main">; запасной селектор — сетка контента.
+      contentRoot = document.getElementById("main") || document.querySelector(".content-grid");
+    } catch (error) {
+      contentRoot = null;
+    }
+    return contentRoot;
+  }
+
+  function detectInertSupport(content) {
+    try {
+      return "inert" in content;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function trySetInert(content, value) {
+    try {
+      content.inert = value;
+      return true;
+    } catch (error) {
+      // Старый браузер без inert — тихий отказ, включится fallback.
+      return false;
+    }
+  }
+
+  /** Фокусируемое в drawer: кнопки групп и пункты только открытых меню. */
+  function isFocusableInDrawer(node) {
+    if (node.disabled) return false;
+    const group = node.closest(".nav-group");
+    if (!group || node.classList.contains("nav-btn")) return true;
+    return group.classList.contains("is-open");
+  }
+
+  function getDrawerFocusables() {
+    return dom.$$(".nav-btn, .nav-item", nav).filter(isFocusableInDrawer);
+  }
+
+  function focusDrawerNode(preferred) {
+    const focusables = getDrawerFocusables();
+    if (!focusables.length) return;
+    const target =
+      preferred && nav.contains(preferred) && focusables.indexOf(preferred) !== -1
+        ? preferred
+        : focusables[0];
+    try {
+      target.focus();
+    } catch (error) {
+      /* элемент мог исчезнуть — тихий отказ */
+    }
+  }
+
+  /**
+   * Пока drawer открыт, фокус не покидает панель меню: Tab/Shift+Tab
+   * зацикливаются внутри nav, а фокус, ушедший наружу (клик или
+   * fallback-режим без inert), возвращается в drawer.
+   */
+  function handleDrawerFocusIn(event) {
+    if (!isDrawerOpen()) return;
+    const target = event && event.target;
+    if (!target) return;
+    if (nav.contains(target)) {
+      lastFocusedInside = target;
+      return;
+    }
+    focusDrawerNode(lastFocusedInside);
+  }
+
+  function handleDrawerTabKeydown(event) {
+    if (!event || event.key !== "Tab" || !isDrawerOpen()) return;
+    const focusables = getDrawerFocusables();
+    if (!focusables.length) return;
+    const current = focusables.indexOf(event.target);
+    let next;
+    if (current === -1) {
+      next = event.shiftKey ? focusables.length - 1 : 0;
+    } else if (event.shiftKey) {
+      // Shift+Tab на первом элементе ведёт в последний.
+      next = (current - 1 + focusables.length) % focusables.length;
+    } else {
+      next = (current + 1) % focusables.length;
+    }
+    if (typeof event.preventDefault === "function") event.preventDefault();
+    try {
+      focusables[next].focus();
+    } catch (error) {
+      /* элемент мог исчезнуть — тихий отказ */
+    }
+  }
+
+  /**
+   * Заморозка основного контента при открытом drawer: свойство inert,
+   * при отсутствии поддержки — aria-hidden + перехват focusin выше.
+   */
+  function applyContentInert(open) {
+    const content = resolveContentRoot();
+
+    // Перехват фокуса держится, пока drawer открыт (любой режим).
+    if (open) {
+      document.addEventListener("focusin", handleDrawerFocusIn);
+    } else {
+      document.removeEventListener("focusin", handleDrawerFocusIn);
+    }
+
+    if (!content) return;
+
+    if (inertSupported === null) inertSupported = detectInertSupport(content);
+    const applied = inertSupported ? trySetInert(content, Boolean(open)) : false;
+
+    if (open && !applied) {
+      // Fallback без inert: контент скрыт от вспомогательных технологий,
+      // фокус не пускает перехват focusin (handleDrawerFocusIn).
+      try {
+        content.setAttribute("aria-hidden", "true");
+      } catch (error) {
+        /* тихий отказ */
+      }
+    } else {
+      try {
+        content.removeAttribute("aria-hidden");
+      } catch (error) {
+        /* тихий отказ */
+      }
+    }
+  }
+
+  function isDrawerOpen() {
+    return header.classList.contains("is-nav-open");
+  }
+
+  function setDrawer(open) {
+    header.classList.toggle("is-nav-open", open);
+    document.body.classList.toggle("nav-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "Закрыть меню" : "Открыть меню");
+
+    applyContentInert(open);
+
+    if (open) {
+      closeGroups();
+      lastFocusedInside = null;
+      const first = nav.querySelector(".nav-btn");
+      if (first) first.focus();
+      return;
+    }
+
+    // Фокус мог остаться внутри скрытого drawer — вернуть на переключатель.
+    let active = null;
+    try {
+      active = document.activeElement;
+    } catch (error) {
+      active = null;
+    }
+    if (active && nav.contains(active) && typeof toggle.focus === "function") {
+      toggle.focus();
+    }
+  }
 
   function setExpanded(group, expanded) {
     const button = group.querySelector(".nav-btn");
@@ -39,23 +204,6 @@
     if (!items.length) return;
     const target = items[(index + items.length) % items.length];
     target.focus();
-  }
-
-  function isDrawerOpen() {
-    return header.classList.contains("is-nav-open");
-  }
-
-  function setDrawer(open) {
-    header.classList.toggle("is-nav-open", open);
-    document.body.classList.toggle("nav-open", open);
-    toggle.setAttribute("aria-expanded", String(open));
-    toggle.setAttribute("aria-label", open ? "Закрыть меню" : "Открыть меню");
-
-    if (open) {
-      closeGroups();
-      const first = nav.querySelector(".nav-btn");
-      if (first) first.focus();
-    }
   }
 
   function closeAll(options) {
@@ -98,6 +246,10 @@
     toggle = dom.$("#nav-toggle");
     if (!header || !nav) return;
 
+    // <main id="main"> мог отсутствовать на момент предыдущей проверки.
+    contentRoot = null;
+    inertSupported = null;
+
     groups = dom.$$(".nav-group", nav);
 
     groups.forEach(function (group) {
@@ -123,6 +275,13 @@
     });
 
     nav.addEventListener("keydown", function (event) {
+      // Focus-trap drawer: Tab/Shift+Tab не выводят за пределы панели
+      // (drawer открыт — иначе обработчик ничего не делает).
+      if (event.key === "Tab") {
+        handleDrawerTabKeydown(event);
+        if (event.defaultPrevented) return;
+      }
+
       const button = event.target.closest(".nav-btn");
 
       if (button) {
@@ -234,8 +393,23 @@
     syncChecked();
   }
 
+  /** Диагностика: контент сейчас заморожен (inert или fallback). */
+  function isContentInert() {
+    const content = resolveContentRoot();
+    if (!content) return false;
+    if (inertSupported) return content.inert === true;
+    return content.getAttribute("aria-hidden") === "true";
+  }
+
+  /** Диагностика: работает fallback-режим (inert недоступен). */
+  function isFallbackActive() {
+    return inertSupported === false;
+  }
+
   MR.navUI = {
     init: init,
     closeAll: closeAll,
+    isContentInert: isContentInert,
+    isFallbackActive: isFallbackActive,
   };
 })(window);

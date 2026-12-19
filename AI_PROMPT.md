@@ -301,7 +301,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
         ui-drawer-css.test.js · boot-t6.test.js · stats-undo.test.js
-        stats-import.test.js
+        stats-import.test.js · ui-drawer-inert.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js
@@ -364,7 +364,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи» | `init`, `apply`, `set(view)` |
-| `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки | `init`, `closeAll` |
+| `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки, `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space` | `init`, `render` |
 | `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`) | `init`, `render` |
@@ -1799,6 +1799,7 @@ node tests/storage.test.js              # 5 passed — квота/память, 
 node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
 node tests/boot-t6.test.js              # 10 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
+node tests/ui-drawer-inert.test.js      # 6 passed — inert/focus-trap drawer, fallback, возврат фокуса на #nav-toggle
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -2013,9 +2014,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   отдельный переключатель) + слушатель `matchMedia`, аккуратно с `data-theme`,
   `state.ui.theme` и hydrate; проверить светлую тему и сохранение;
   `tests/store.test.js`, CDP.
-- [ ] **Мобильный drawer и безопасные зоны** — `css/layout.css`: `100dvh` с
-  fallback, `env(safe-area-inset-*)` для шапки/меню/футера, `inert`/focus-trap
-  для `#main` при открытом drawer (`ui/nav.js`); проверить 390×844 и клавиатуру.
 - [ ] **Адаптивное качество canvas** — `visualizer/background.js`/`mini.js`:
   DPR ≤1.5 на узких экранах/`saveData`, меньше частиц/колец, кеш градиентов
   (не создавать в кадре), кольцевой буфер `orbiter.trail`, не рисовать при
