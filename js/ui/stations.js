@@ -17,6 +17,107 @@
     "no-url": "нет адреса",
   };
 
+  /** Радиокнопки 1–9 (F15): цифра, назначенная станции, или null. */
+  function stationHotkeyDigit(stationId) {
+    const hotkeys = store.getStationHotkeys ? store.getStationHotkeys() : {};
+    const digits = Object.keys(hotkeys);
+    for (let i = 0; i < digits.length; i += 1) {
+      if (hotkeys[digits[i]] === stationId) return digits[i];
+    }
+    return null;
+  }
+
+  /** Станция, для которой открыто меню назначения цифры (null — меню закрыто). */
+  let hotkeyMenuStationId = null;
+
+  /**
+   * Меню строки «Радиокнопка 1–9»: кнопка в списке команд строки.
+   * Открывается отдельной кнопкой (клавиша/цифра), цифры перечислены
+   * в подписи — пользователь выбирает конкретную цифру нажатием 1–9
+   * (Esc/повторный клик — закрыть без изменений).
+   */
+  function openHotkeyMenu(stationId) {
+    const station = store.findStation(stationId);
+    if (!station) return;
+
+    hotkeyMenuStationId = stationId;
+    const currentDigit = stationHotkeyDigit(stationId);
+    const lines = ["Назначьте цифру для «" + station.name + "»: нажмите 1–9."];
+    if (currentDigit) {
+      lines.push("Сейчас закреплена цифра " + currentDigit + " — Esc снимает её.");
+    }
+    MR.toast.info(lines.join(" "), { timeout: 6000 });
+  }
+
+  /** Закрывает меню назначения цифры (снимая номер, если requested). */
+  function closeHotkeyMenu(clearSlot) {
+    if (!hotkeyMenuStationId) return;
+    const stationId = hotkeyMenuStationId;
+    hotkeyMenuStationId = null;
+    if (clearSlot) {
+      const digit = stationHotkeyDigit(stationId);
+      if (digit) store.setStationHotkey(digit, null);
+    }
+  }
+
+  /**
+   * Назначение цифры из UI: тост показывает прежнее имя, если слот
+   * был занят другой станцией (требование F15 «замена показывает
+   * прежнее имя»).
+   */
+  function assignHotkey(stationId, digit) {
+    const station = store.findStation(stationId);
+    if (!station || !digit) return;
+
+    const previous = store.setStationHotkey(digit, stationId);
+    if (previous === null || previous === undefined) {
+      MR.toast.error("Не удалось назначить цифру " + digit + ".");
+      return;
+    }
+
+    if (previous === station.id) {
+      MR.toast.info("Цифра " + digit + " уже закреплена за «" + station.name + "».");
+      return;
+    }
+
+    const previousStation = store.findStation(previous);
+    if (previousStation) {
+      MR.toast.success(
+        "Цифра " + digit + ": «" + station.name + "» (было: «" + previousStation.name + "»).",
+        { timeout: 3400 }
+      );
+    } else {
+      MR.toast.success("Цифра " + digit + ": «" + station.name + "».", { timeout: 3000 });
+    }
+  }
+
+  /**
+   * Цифра при открытом меню строки — назначение станции; без меню —
+   * запуск назначенной станции (гейты как у глобальных горячих клавиш).
+   * Вызывается из ui/shortcuts.js до общих действий.
+   * @returns {boolean} true, если цифра обработана здесь.
+   */
+  function handleHotkeyDigit(digit) {
+    if (!/^[1-9]$/.test(String(digit || ""))) return false;
+
+    // Открытое меню назначения: цифра выбирает слот для выбранной станции.
+    if (hotkeyMenuStationId) {
+      assignHotkey(hotkeyMenuStationId, String(digit));
+      hotkeyMenuStationId = null;
+      return true;
+    }
+
+    return false;
+  }
+
+  /** Esc закрывает меню назначения (снимая закреплённую цифру). */
+  function handleHotkeyEscape() {
+    if (!hotkeyMenuStationId) return false;
+    closeHotkeyMenu(true);
+    return true;
+  }
+
+
   let list = null;
   let favoritesList = null;
   let empty = null;
@@ -130,6 +231,7 @@
     const isFavorite = store.state.favorites.has(station.id);
     const group = store.getGroupOfStation(station.id);
     const health = healthInfo(station);
+    const hotkeyDigit = stationHotkeyDigit(station.id);
 
     const nameLine = dom.el("span", { class: "station-row__name" },
       dom.el("span", { text: station.name }),
@@ -151,6 +253,7 @@
           station.genre + " · " + bitrateSummary(station))
       )
     );
+
 
     const healthDot = dom.el("span", {
       class: "health-dot",
@@ -188,6 +291,19 @@
       title: "Ссылка на станцию",
     }, "🔗");
 
+    // Радиокнопка 1–9 (F15): назначение цифры станцией из строки списка.
+    // «⌗» — символ клавиши; при назначенной цифре показываем её рядом.
+    const hotkeyButton = dom.el("button", {
+      class: "icon-btn icon-btn--sm hotkey-btn",
+      type: "button",
+      "data-command": "station:assign-hotkey",
+      "data-station-id": station.id,
+      "aria-label": "Назначить цифру 1–9 для станции " + station.name,
+      title: hotkeyDigit
+        ? "Радиокнопка " + hotkeyDigit + " — изменить назначение"
+        : "Назначить радиокнопку 1–9",
+    }, hotkeyDigit ? "⌗" + hotkeyDigit : "⌗");
+
     const row = dom.el("li", {
       class: "station-row" + (isActive ? " is-active" : ""),
       "data-station-id": station.id,
@@ -195,9 +311,18 @@
       healthDot,
       favoriteButton,
       editButton,
-      shareButton
+      shareButton,
+      hotkeyButton,
+      hotkeyDigit
+        ? dom.el("span", {
+            class: "station-row__group station-row__hotkey",
+            text: hotkeyDigit,
+            role: "img",
+            "aria-label": "Радиокнопка " + hotkeyDigit,
+            title: "Включается клавишей " + hotkeyDigit,
+          })
+        : null
     ));
-
     return row;
   }
 
@@ -462,6 +587,10 @@
         const stationId = payload && payload.dataset ? payload.dataset.stationId : "";
         if (stationId) MR.stationForm.open({ mode: "edit", stationId: stationId });
       },
+      "station:assign-hotkey": function (payload) {
+        const stationId = payload && payload.dataset ? payload.dataset.stationId : "";
+        if (stationId) openHotkeyMenu(stationId);
+      },
       "filter:working": function () {
         store.setFilters({ workingOnly: !store.state.filters.workingOnly });
       },
@@ -508,5 +637,11 @@
   MR.stationsUI = {
     init: init,
     render: render,
+    /** F15: цифра при открытом меню строки назначает станцию (true — обработано). */
+    handleHotkeyDigit: handleHotkeyDigit,
+    /** F15: Esc закрывает меню назначения, снимая закреплённую цифру. */
+    handleHotkeyEscape: handleHotkeyEscape,
+    /** F15: станция с открытым меню назначения цифры (null — меню закрыто). */
+    isHotkeyMenuOpen: function () { return Boolean(hotkeyMenuStationId); },
   };
 })(window);

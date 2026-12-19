@@ -244,19 +244,29 @@
       ? store.getVisibleStations()
       : state.stations;
     const playback = state.playback || {};
+    // Радиокнопки 1–9 (F15): id станции → цифра, для подписи пункта.
+    const hotkeys = typeof store.getStationHotkeys === "function"
+      ? store.getStationHotkeys()
+      : {};
+    const digitById = {};
+    Object.keys(hotkeys).forEach(function (digit) {
+      digitById[hotkeys[digit]] = digit;
+    });
 
     return (stations || []).map(function (station) {
       const current = playback.stationId === station.id;
+      const digit = digitById[station.id];
       return {
         id: "station:" + station.id,
-        title: station.name,
+        title: digit ? digit + " · " + station.name : station.name,
         hint: [
           current ? "сейчас в плеере" : "",
           station.genre || "",
         ].filter(Boolean).join(" · "),
         icon: station.emoji || "📻",
         kind: "Станция",
-        keywords: [station.name, station.genre, "станция", "радио"].join(" "),
+        keywords: [station.name, station.genre, "станция", "радио",
+          digit ? digit + " цифра радиокнопка кнопка горячая" : ""].join(" "),
         run: function () {
           return MR.commands.run("station:play", {
             dataset: { stationId: station.id },
@@ -486,7 +496,6 @@
       });
     }
   }
-
   function dispose() {
     if (isOpen()) closePalette();
     offs.forEach(function (off) {

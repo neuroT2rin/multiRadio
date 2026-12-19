@@ -86,6 +86,11 @@
         autoHealthCheck: true,
         /** Производительный режим: только избранное и плеер, без визуализации и проверок. */
         perfMode: false,
+        /**
+         * Радиокнопки 1–9 (F15): цифра → id назначенной станции.
+         * Хранится в снимке (persist); неизвестные id отбрасываются при hydrate.
+         */
+        stationHotkeys: {},
       },
 
       loadedAt: Date.now(),
@@ -646,6 +651,9 @@
       getPresetBackgrounds().some(function (background) { return background.id === wallpaperId; })
     );
 
+    // Радиокнопки 1–9 (F15): неизвестные id отбрасываются, у станции один номер.
+    const stationHotkeys = normalizeStationHotkeys(ui.stationHotkeys, stationIds);
+
     state.stations = stations;
     state.groups = groups;
     state.backgrounds = backgrounds;
@@ -670,6 +678,7 @@
       bufferMinutes: bufferMinutes,
       autoHealthCheck: ui.autoHealthCheck !== false,
       perfMode: Boolean(ui.perfMode),
+      stationHotkeys: stationHotkeys,
     };
     state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
     state.health = {};
@@ -765,6 +774,8 @@
         bufferMinutes: state.ui.bufferMinutes,
         autoHealthCheck: state.ui.autoHealthCheck,
         perfMode: state.ui.perfMode,
+        // Радиокнопки 1–9 (F15): копия карты { "1": stationId }.
+        stationHotkeys: getStationHotkeys(),
       },
     };
   }
@@ -1190,6 +1201,20 @@
       state.recent = state.recent.filter(function (entry) { return entry.id !== id; });
     }
 
+    // Радиокнопки 1–9 (F15): удаление станции освобождает её слот.
+    let hadHotkey = false;
+    const hotkeys = {};
+    Object.keys(state.ui.stationHotkeys).forEach(function (digit) {
+      if (state.ui.stationHotkeys[digit] === id) {
+        hadHotkey = true;
+        return;
+      }
+      hotkeys[digit] = state.ui.stationHotkeys[digit];
+    });
+    if (hadHotkey) {
+      state.ui = Object.assign({}, state.ui, { stationHotkeys: hotkeys });
+    }
+
     if (state.playback.stationId === id) {
       setPlayback({
         status: "idle",
@@ -1208,6 +1233,7 @@
     emit("groups");
     emit("health");
     if (hadRecent) emit("recent");
+    if (hadHotkey) emit("ui");
     save();
     return true;
   }
@@ -2088,7 +2114,87 @@
     return state.ui.bufferMinutes;
   }
 
-  /** Включает/выключает автоматическую проверку станций. Возвращает фактическое значение. */
+  /** Радиокнопки 1–9 (F15): только строки "1"–"9" со станцией-владельцем. */
+  const HOTKEY_DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
+  function normalizeHotkeyDigit(digit) {
+    if (typeof digit === "number" && Number.isInteger(digit) && digit >= 1 && digit <= 9) {
+      return String(digit);
+    }
+    const text = typeof digit === "string" ? digit.trim() : "";
+    return /^[1-9]$/.test(text) ? text : null;
+  }
+
+  /**
+   * Радиокнопки 1–9 (F15): назначает станцию на цифру. stationId === null
+   * освобождает слот. Повторное назначение цифры другой станции
+   * перезаписывает слот (прежняя станция теряет номер). Возвращает
+   * прежнего владельца цифры (stationId | null) — тост в UI может
+   * показать прежнее имя.
+   */
+  function setStationHotkey(digit, stationId) {
+    const key = normalizeHotkeyDigit(digit);
+    if (!key) return null;
+
+    const next = {};
+    HOTKEY_DIGITS.forEach(function (item) {
+      if (state.ui.stationHotkeys[item]) next[item] = state.ui.stationHotkeys[item];
+    });
+
+    if (stationId === null || stationId === undefined || stationId === "") {
+      delete next[key];
+    } else {
+      if (!findStation(stationId)) return null;
+      // Назначение переносит номер: если станция уже занимала другую
+      // цифру, старый слот освобождается — у станции не может быть двух
+      // номеров, как и у цифры двух станций.
+      HOTKEY_DIGITS.forEach(function (item) {
+        if (item !== key && next[item] === stationId) delete next[item];
+      });
+      next[key] = stationId;
+    }
+
+    const previous = state.ui.stationHotkeys[key] || null;
+    state.ui = Object.assign({}, state.ui, { stationHotkeys: next });
+    emit("ui");
+    save();
+    return previous;
+  }
+
+  /** Копия карты радиокнопок: { "1": stationId, … } — только назначенные. */
+  function getStationHotkeys() {
+    const result = {};
+    HOTKEY_DIGITS.forEach(function (digit) {
+      if (state.ui.stationHotkeys[digit]) result[digit] = state.ui.stationHotkeys[digit];
+    });
+    return result;
+  }
+
+  /**
+   * Нормализация радиокнопок из снимка: только цифры "1"–"9", только id
+   * существующих станций, у станции — один номер (первая подходящая
+   * цифра сохраняется, повторные пропускаются).
+   */
+  function normalizeStationHotkeys(raw, stationIds) {
+    const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const result = {};
+    const used = new Set();
+
+    HOTKEY_DIGITS.forEach(function (digit) {
+      const value = source[digit];
+      if (typeof value !== "string" || !value) return;
+      const stationId = value.trim();
+      if (!stationIds.has(stationId) || used.has(stationId)) return;
+      used.add(stationId);
+      result[digit] = stationId;
+    });
+
+    return result;
+  }
+
+  /**
+   * Включает/выключает автоматическую проверку станций. Возвращает фактическое значение.
+   */
   function setAutoHealthCheck(enabled) {
     state.ui = Object.assign({}, state.ui, { autoHealthCheck: Boolean(enabled) });
     emit("ui");
@@ -2726,6 +2832,8 @@
     setBufferMinutes: setBufferMinutes,
     setAutoHealthCheck: setAutoHealthCheck,
     setPerfMode: setPerfMode,
+    setStationHotkey: setStationHotkey,
+    getStationHotkeys: getStationHotkeys,
 
     exportData: exportData,
     importData: importData,

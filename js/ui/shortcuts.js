@@ -14,6 +14,13 @@
 
   const VOLUME_STEP = 0.05;
 
+  /** Радиокнопки 1–9 (F15): Digit1..Digit9 → запуск назначенной станции. */
+  const DIGIT_CODES = {};
+  for (let digit = 1; digit <= 9; digit += 1) {
+    DIGIT_CODES["Digit" + digit] = String(digit);
+    DIGIT_CODES["Numpad" + digit] = String(digit);
+  }
+
   const CODE_ACTIONS = {
     KeyN: "next",
     KeyP: "prev",
@@ -47,6 +54,11 @@
 
     if (event.key === "?") return "help";
     if (event.code === "Slash") return event.shiftKey ? "help" : "search";
+
+    // Радиокнопки 1–9 (F15): только без Shift (Shift+1 — «!» и пр.).
+    if (DIGIT_CODES[event.code] && !event.shiftKey) {
+      return "station-" + DIGIT_CODES[event.code];
+    }
 
     return CODE_ACTIONS[event.code] || null;
   }
@@ -113,6 +125,51 @@
     }
   }
 
+  /**
+   * Радиокнопки 1–9 (F15): цифра запускает назначенную станцию.
+   * Если открыто меню назначения (кнопка в строке списка) — цифра
+   * закрепляется за этой станцией, станция не запускается.
+   * В производительном режиме назначенная станция обязана быть в
+   * видимом списке (избранное): иначе — тост, звук не включается.
+   */
+  function runHotkeyDigit(digit) {
+    const stationsUI = MR.stationsUI;
+    if (stationsUI && typeof stationsUI.handleHotkeyDigit === "function") {
+      if (stationsUI.handleHotkeyDigit(digit)) return true;
+    }
+
+    const hotkeys = store.getStationHotkeys ? store.getStationHotkeys() : {};
+    const stationId = hotkeys[digit];
+    if (!stationId) {
+      MR.toast.info("Цифра " + digit + " не закреплена ни за одной станцией.");
+      return true;
+    }
+
+    const station = store.findStation(stationId);
+    if (!station) {
+      MR.toast.info("Цифра " + digit + " больше не привязана к станции.");
+      return true;
+    }
+
+    if (store.state.ui && store.state.ui.perfMode) {
+      // В производительном режиме список видимых = избранное: не-★ станцию
+      // из пула запускать нельзя (гейт как у next/prev).
+      const visible = typeof store.getVisibleStations === "function"
+        ? store.getVisibleStations()
+        : [];
+      const visibleIds = new Set(visible.map(function (item) { return item.id; }));
+      if (!visibleIds.has(stationId)) {
+        MR.toast.info(
+          "Производительный режим: «" + station.name + "» не в избранном — цифра " + digit + " не включает её."
+        );
+        return true;
+      }
+    }
+
+    MR.audio.playStation(stationId);
+    return true;
+  }
+
   function runAction(action) {
     switch (action) {
       case "search":
@@ -147,6 +204,9 @@
       case "palette":
         return MR.commands.run("ui:command-palette");
       default:
+        if (action.indexOf("station-") === 0) {
+          return runHotkeyDigit(action.slice("station-".length));
+        }
         return false;
     }
   }
@@ -154,6 +214,18 @@
   function onKeydown(event) {
     if (!listening) return;
     if (event.defaultPrevented) return;
+
+    // Меню назначения радиокнопки (F15) живёт поверх страницы: Esc снимает
+    // закреплённую цифру и закрывает меню раньше остальных Esc-обработчиков
+    // (модалки, меню, визуализация). Проверка стоит до matchShortcut —
+    // Esc сам по себе не имеет действия в карте клавиш.
+    if (event.key === "Escape" && !event.repeat &&
+        MR.stationsUI &&
+        typeof MR.stationsUI.handleHotkeyEscape === "function" &&
+        MR.stationsUI.handleHotkeyEscape()) {
+      event.preventDefault();
+      return;
+    }
 
     const action = matchShortcut(event);
     if (!action) return;
@@ -189,6 +261,8 @@
     isTypingTarget: isTypingTarget,
     openHelp: openHelp,
     focusSearch: focusSearch,
+    /** F15: цифра 1–9 запускает назначенную станцию (или назначает при открытом меню). */
+    runHotkeyDigit: runHotkeyDigit,
     VOLUME_STEP: VOLUME_STEP,
   };
 })(window);

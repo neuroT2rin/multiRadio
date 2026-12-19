@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.47.0** · обновлено: 2026-12-19
+> Версия проекта: **2.48.0** · обновлено: 2026-12-19
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -187,6 +187,12 @@ MultiRadio — одностраничное интернет-радио **без
   громкость ±5%, `/` — перейти к поиску станций (фокус в поле), `?`/`F1` —
   окно подсказки «Горячие клавиши» (там же `V`, `Esc`, стрелки и
   `Home`/`End`, а также `Ctrl/⌘`+`↑`/`↓` — перестановка строки списка).
+  **Радиокнопки 1–9** (F15): цифра включает назначенную станцию; назначение —
+  кнопка ⌗ в строке списка (цифра закрепляется за станцией, повторное
+  назначение перезаписывает слот, тост называет прежнее имя; Esc снимает
+  номер), вызов — цифрой или пунктом `«N · Имя»` в командной палитре.
+  Номер виден только у назначенных станций (бейдж в строке), назначения
+  переживают reload и не зависят от порядка списка.
   В полях ввода, при открытом окне или меню клавиши не срабатывают.
   Перестановка клавиатурой зовёт `onDragStart`/`onDragEnd`, а новую позицию
   озвучивает живая область `#reorder-live` («имя: позиция N из M»).
@@ -295,6 +301,7 @@ js/
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings.test.js · background-catalog.test.js · backgrounds.test.js
         stats.test.js · media-session.test.js · shortcuts.test.js · palette.test.js
+        hotkeys-store.test.js · hotkeys-shortcuts.test.js · hotkeys-palette.test.js
         recent.test.js · audio.test.js · sleep-timer.test.js · playlist.test.js
         undo.test.js · timemachine.test.js
         eq-presets.test.js · storage.test.js · network.test.js · probe.test.js
@@ -367,13 +374,13 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки, `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space` | `init`, `render` |
-| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`) | `init`, `render` |
+| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры у назначенных, `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts | `init`, `render`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
 | `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
-| `js/ui/command-palette.js` | Командная палитра `Ctrl/⌘+K`: статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
-| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ctrl/⌘+K` для палитры; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `VOLUME_STEP` |
+| `js/ui/command-palette.js` | Командная палитра `Ctrl/⌘+K`: статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15) | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
+| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ctrl/⌘+K` для палитры; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций; радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit` (запуск назначенной станции, назначение при открытом меню, perfMode-гейт) | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление), индикаторы | `init`, `tick(analysis)`, `update` |
@@ -447,7 +454,8 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
         bufferEnabled, bufferMinutes,   // 1|2|3|5|10, по умолчанию 3
         autoHealthCheck,                // по умолчанию true
         panelOpacity: 'solid'|'soft'|'glass',   // по умолчанию 'soft'
-        perfMode }                      // производительный режим, по умолчанию false
+        perfMode,                       // производительный режим, по умолчанию false
+        stationHotkeys }                // радиокнопки 1–9 (F15): { "1": stationId, … }
 }
 ```
 
@@ -477,7 +485,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `applyEqPreset(key)`, `resetEq()`, `saveEqPreset(name) → {ok, preset?, updated?, errors}`, `removeEqPreset(id)` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
-| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)` |
+| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15) |
 | Данные | `exportData() → v2-объект`, `previewImport(obj)` и `importData(obj)` (replace и merge) проходят единую структурную проверку `validateSnapshot` до записи бэкапа и остановки звука: не-объект, неизвестная версия, `{version:2}` без списка станций и `stations:null` отклоняются; валидный v1 и пустой v2 (`stations:[]`) принимаются; `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null` (битая копия = отсутствие копии), `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
 ### 5.3 Входные данные
@@ -536,7 +544,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `health` | — | результат проверки |
 | `health:progress` | `state.healthProgress`* | старт/шаг/финиш проверки |
 | `network` | `state.network`* | смена сети |
-| `ui` | — | фон/режим/мини-режим/выбранный фон/панели/compat/буфер/автопроверка/производительный режим |
+| `ui` | — | фон/режим/мини-режим/выбранный фон/панели/compat/буфер/автопроверка/производительный режим/радиокнопки станций (F15) |
 | `timemachine` | — | позиция в буфере эфира (живой эфир / отмотка) |
 | `stats` | — | обновилась статистика прослушивания |
 | `record` | — | старт/стоп записи (кнопка REC) |
@@ -577,12 +585,19 @@ replace. Схема:
   recent: [{ id, at }],
   volume, muted, eq: { gains: [10], preset, customPresets: [{ id, name, gains }] }, view,
   ui: { bgEnabled, mode, miniMode, wallpaper, stationView, theme, compatMode,
-        bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode }
+        bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode,
+        stationHotkeys: { "1": stationId, … } }
 }
 ```
 
 `panelOpacity` проверяется по `MR.config.panelOpacities` (иначе `"soft"`),
 `perfMode` — булево. Оба поля пишутся в снимок и восстанавливаются.
+`ui.stationHotkeys` (радиокнопки 1–9, F15): при `hydrate` валидируется —
+ключи только `"1"`–`"9"`, значения только id существующих станций, у
+станции максимум один номер (первая подходящая цифра сохраняется);
+мусор отбрасывается. Удаление станции освобождает её слот; повторное
+назначение цифры другой станции перезаписывает слот (старый владелец
+теряет номер, `setStationHotkey` возвращает прежний id для тоста).
 `wallpaper` при загрузке проверяется по объединённому списку пресетов и своих
 фонов: неизвестный id сбрасывается в `""` (без фона). `backgrounds` при
 `hydrate` фильтруется: только `http(s)`, без дублей по URL, не больше
@@ -675,7 +690,7 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 |---|---|
 | `view:stations`, `view:favorites`, `view:equalizer`, `view:recordings` | `ui/views.js` |
 | `station:add` | `ui/station-form.js` |
-| `station:edit`, `station:play`, `station:favorite`, `filter:working`, `filter:recent`, `recent:clear`, `stations:view` | `ui/stations.js` |
+| `station:edit`, `station:play`, `station:favorite`, `station:assign-hotkey`, `filter:working`, `filter:recent`, `recent:clear`, `stations:view` | `ui/stations.js` (`station:assign-hotkey` — кнопка ⌗ в строке: меню назначения цифры 1–9, F15) |
 | `station:repair` | `ui/station-repair.js` (кнопка `#st-repair` в форме станции) |
 | `station:share` | `services/share.js` (кнопка в форме станции и 🔗 в строке списка) |
 | `group:create`, `group:edit`, `group:delete`, `group:filter`, `group:clear-filter`, `group:remove-station`, `group:toggle` | `ui/groups.js` |
@@ -822,7 +837,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Прогресс | `.health-progress`, `.is-active`, `.health-progress__track`, `__fill`, `__label` |
 | Карточки | `.card`, `.content-grid`, `.content-main`, `.content-side`, `.section-head`, `.section-title` |
 | Кнопки | `.btn`, `.btn-primary`, `.btn-outline`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.icon-btn`, `.icon-btn--sm` |
-| Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
+| Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `.station-row__hotkey` (бейдж цифры, виден только у назначенных; F15), `.hotkey-btn` (кнопка ⌗ — `station:assign-hotkey`), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
 | EQ | `.eq-controls`, `.eq-band`, `.eq-band__slider`, `.eq-meter__fill`, `.eq-preset[aria-pressed]`, `.eq-head__actions`, `.eq-save-row`, `.eq-preset-wrap`, `.eq-preset--custom`, `.eq-preset__remove` |
 | Группы | `.group-card`, `.is-filtered`, `.is-expanded`, `.group-card__head/__toggle/__chev/__stations/__actions`, `.group-station`, `.groups-search`, `.groups-list.is-scrollable` |
 | Модалки | `.modal`, `.modal__backdrop/__panel/__header/__body/__footer` |
@@ -1205,8 +1220,9 @@ VPN точно определить нельзя — не обещать это�
 | Задача | Читать | Править | Проверка |
 |---|---|---|---|
 | Меню, пункты, mobile drawer | `ui/nav.js`, `index.html` (header), `css/layout.css` | те же | клик/клавиатура, mobile resize |
-| Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, `Ctrl/⌘+K`, поля ввода/модалки, `Esc` |
-| Командная палитра | `ui/command-palette.js`, `ui/shortcuts.js`, `index.html` (`#modal-palette`, меню «Данные»), `css/palette.css` | те же + `main.js`, `ui/modal.js` | `tests/palette.test.js`, `tests/palette-smoke.js` (`ok: true`), `tests/shortcuts.test.js`, `Ctrl/⌘+K`, фильтр, стрелки/Enter/Esc, клик, perfMode, 390/1440 |
+| Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, `Ctrl/⌘+K`, поля ввода/модалки, `Esc`, цифры 1–9 |
+| Командная палитра | `ui/command-palette.js`, `ui/shortcuts.js`, `index.html` (`#modal-palette`, меню «Данные»), `css/palette.css` | те же + `main.js`, `ui/modal.js` | `tests/palette.test.js`, `tests/hotkeys-palette.test.js`, `tests/palette-smoke.js` (`ok: true`), `tests/shortcuts.test.js`, `Ctrl/⌘+K`, фильтр, стрелки/Enter/Esc, клик, perfMode, 390/1440 |
+| Радиокнопки станций 1–9 (F15) | `state.js` (`stationHotkeys`, `setStationHotkey`, `getStationHotkeys`), `ui/shortcuts.js` (`runHotkeyDigit`), `ui/command-palette.js`, `ui/stations.js` (кнопка ⌗, бейдж) | те же | `tests/hotkeys-store.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/hotkeys-palette.test.js`, назначение/замена/удаление, reload, perfMode |
 | Новая кнопка/действие | `ui/commands.js` + модуль-владелец | `index.html`, `init()` модуля | `commands.has(name)`, клик |
 | Список станций, поиск, фильтры, избранное | `ui/stations.js`, `store.getVisibleStations` | `ui/stations.js` | список/empty state/фильтр |
 | Недавние станции | `state.js` (`recent`, `markStationPlayed`, `clearRecent`, `getRecentStations`, `getVisibleStations`), `ui/stations.js`, `config/app.js` (`limits.recent`), `index.html` (чипы) | те же | `tests/recent.test.js`, `tests/recent-smoke.js` (`ok: true`), reload, perfMode, 390px |
@@ -1647,7 +1663,16 @@ VPN точно определить нельзя — не обещать это�
   громкость. `/` (без Shift) вызывает `focusSearch()`: переключает на раздел
   «Станции», в `requestAnimationFrame` ставит фокус и выделяет
   `#stations-search`; в производительном режиме показывает тост, потому что
-  поиск скрыт. Не дублируй в модуле `Space`, `V`/`М`, `Esc` и стрелки
+  поиск скрыт. **Радиокнопки 1–9 (F15)**: `Digit1..Digit9`/`Numpad1..9` без
+  Shift дают действие `station-N`; при открытом меню назначения (кнопка ⌗
+  в строке, `station:assign-hotkey`) цифра закрепляется за станцией через
+  `MR.stationsUI.handleHotkeyDigit()`, Esc снимает закреплённую цифру
+  (`handleHotkeyEscape()` — вызывается в `onKeydown` до `matchShortcut`,
+  потому что Esc не имеет собственного действия в карте). Запуск:
+  `MR.shortcuts.runHotkeyDigit(digit)` → `MR.audio.playStation`; в `perfMode`
+  назначенная станция обязана быть в видимом списке (избранное), иначе
+  info-тост без звука; свободная цифра и «висячая» привязка — тоже info-тост.
+  Не дублируй в модуле `Space`, `V`/`М`, `Esc` и стрелки
   вкладок/меню — они уже в `ui/player.js`, `visualizer/index.js`, `ui/nav.js`,
   `ui/views.js` и `ui/modal.js`. Кнопки-подсказки с названиями клавиш должны
   совпадать с окном `#modal-shortcuts` и README.
@@ -1656,7 +1681,9 @@ VPN точно определить нельзя — не обещать это�
   фокуса. `Ctrl/⌘+K` не должен перехватываться в полях ввода и при уже
   открытом окне (это проверяет `ui/shortcuts.js`). Список пересобирается из
   стора при вводе и событиях `stations`/`favorites`/`ui`; в `perfMode`
-  показывай только видимые станции. Пользовательские названия — только
+  показывай только видимые станции. Пункт станции с назначенной цифрой
+  (F15) получает заголовок `«N · Имя»` и ключевое слово-цифру для поиска;
+  выполняется той же командой `station:play`. Пользовательские названия — только
   `textContent`/`dom.el`, без `innerHTML`.
 - **Клик по строке станции** (`station:play`): если `playback.stationId`
   совпадает, вызывается `MR.audio.toggle()` — для текущей станции в любом
@@ -1769,7 +1796,15 @@ node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 10 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode)
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
-node tests/palette.test.js       # 8 passed — палитра, фильтр, MR.modal, клавиши
+node tests/palette.test.js       # 8 passed
+node tests/hotkeys-store.test.js     # 12 passed — F15: назначение/замена/снятие цифры,
+                                     #   удаление станции, снимок, hydrate-валидация,
+                                     #   событие ui, независимость от порядка списка
+node tests/hotkeys-shortcuts.test.js # 6 passed — F15: Digit/Numpad, Shift-гейт,
+                                     #   запуск станции, поля ввода/модалки/повторы,
+                                     #   меню назначения (цифра/Esc), perfMode-гейт
+node tests/hotkeys-palette.test.js   # 6 passed — F15: пункт «N · Имя», поиск по цифре,
+                                     #   переназначение, perfMode, перерисовка по ui — палитра, фильтр, MR.modal, клавиши
 node tests/recordings.test.js   # 10/10
 node tests/recordings-idb.test.js # 6/6 — схема v2, миграция, квота, getUsage
 node tests/station-form.test.js  # 6 passed — кнопка «Проверить», статус, perfMode, отмена
@@ -2174,11 +2209,3 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   Показывать неполный охват; без базы сравнения не выводить процент роста.
   Из рейтинга можно включить сохранившуюся станцию; удалённые учитывать в итоге,
   но не давать битую ссылку. Тест: 30 + 90 мин в два дня → 2 ч, 2 дня, 1 ч/день.
-
-#### Быстрые действия без новых панелей
-
-- [ ] **F15. Радиокнопки 1–9.** `ui/shortcuts.js`, `ui/command-palette.js`,
-  `core/state.js`: назначить станцию на цифру через меню строки, вызвать цифрой
-  или из палитры. Показывать номер только у назначенных станций. Перестановка
-  списка не меняет назначения, замена показывает прежнее имя, удаление освобождает
-  слот. Проверить ввод цифр в форме, reload и запрет запуска не-★ в `perfMode`.
