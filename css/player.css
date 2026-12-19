@@ -1261,8 +1261,9 @@ html[data-theme="light"] .mini-visualizer {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(11, 120, 168, 0.05));
 }
 
+/* Как у фонового canvas: инверсия превращает светящиеся линии в тёмные. */
 html[data-theme="light"] .mini-visualizer canvas {
-  filter: brightness(0.72) saturate(1.15);
+  filter: invert(1) hue-rotate(180deg) saturate(0.9);
 }
 
 html[data-theme="light"] .timemachine-lag,
@@ -1325,6 +1326,19 @@ html[data-theme="light"] .record-chip {
   color: #b8293f;
   background: rgba(194, 47, 69, 0.08);
   border-color: rgba(194, 47, 69, 0.25);
+}
+
+/* Статусные пары для светлой темы: тёмный красный вместо #fda4af/#f87171 */
+html[data-theme="light"] .voice-btn.is-listening {
+  color: var(--danger);
+  background: rgba(194, 47, 69, 0.1);
+  border-color: rgba(194, 47, 69, 0.5);
+}
+
+html[data-theme="light"] .record-btn.is-recording {
+  color: var(--danger);
+  background: rgba(194, 47, 69, 0.1);
+  border-color: rgba(194, 47, 69, 0.45);
 }
 
 html[data-theme="light"] .record-card {

@@ -36,6 +36,11 @@
   --accent-softer: rgba(56, 189, 248, 0.07);
   --danger-soft: rgba(248, 113, 113, 0.12);
 
+  /* Выделение текста и hover скроллбара (пара для светлой темы — ниже) */
+  --selection-bg: rgba(56, 189, 248, 0.35);
+  --selection-ink: #ffffff;
+  --scrollbar-thumb-hover: #47678f;
+
   /* Геометрия */
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -100,6 +105,12 @@ html[data-theme="light"] {
   --accent-soft: rgba(11, 120, 168, 0.12);
   --accent-softer: rgba(11, 120, 168, 0.07);
   --danger-soft: rgba(194, 47, 69, 0.1);
+
+  /* Выделение текста: светлый контрастный фон и тёмный текст */
+  --selection-bg: rgba(11, 120, 168, 0.24);
+  --selection-ink: #14223a;
+  /* Ползунок скроллбара при наведении: темнее базового --border-strong */
+  --scrollbar-thumb-hover: #2f4a6e;
 
   --shadow-sm: 0 1px 2px rgba(22, 40, 66, 0.08);
   --shadow-md: 0 12px 30px rgba(22, 40, 66, 0.12);
@@ -207,8 +218,8 @@ kbd {
 }
 
 ::selection {
-  background: rgba(56, 189, 248, 0.35);
-  color: #fff;
+  background: var(--selection-bg);
+  color: var(--selection-ink);
 }
 
 :focus-visible {
@@ -303,7 +314,7 @@ kbd {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #47678f;
+  background: var(--scrollbar-thumb-hover);
   background-clip: padding-box;
 }
 

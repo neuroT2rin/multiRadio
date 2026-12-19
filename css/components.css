@@ -2057,18 +2057,24 @@ html[data-theme="light"] .badge[data-state="pending"],
 html[data-theme="light"] .badge[data-state="connecting"],
 html[data-theme="light"] .badge[data-state="buffering"],
 html[data-theme="light"] .badge[data-state="restricted"] {
+  color: var(--warning);
   background: rgba(154, 100, 0, 0.1);
+  border-color: rgba(154, 100, 0, 0.32);
 }
 
 html[data-theme="light"] .badge[data-state="online"],
 html[data-theme="light"] .badge[data-state="playing"] {
+  color: var(--success);
   background: rgba(11, 122, 82, 0.1);
+  border-color: rgba(11, 122, 82, 0.32);
 }
 
 html[data-theme="light"] .badge[data-state="offline"],
 html[data-theme="light"] .badge[data-state="error"],
 html[data-theme="light"] .badge[data-state="blocked"] {
+  color: var(--danger);
   background: rgba(194, 47, 69, 0.1);
+  border-color: rgba(194, 47, 69, 0.32);
 }
 
 html[data-theme="light"] .chip {
