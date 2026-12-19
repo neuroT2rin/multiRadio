@@ -435,10 +435,18 @@ input[type="range"].range:focus-visible {
   margin-bottom: 12px;
 }
 
+/* B2: счётчик занимает фиксированную ячейку — «N станций» и «N из M станций»
+   не меняют ширину ячейки, поэтому кнопки и чипы тулбара не двигаются.
+   Резерв — по самому длинному тексту «NNN из NNN станций» (3-значные числа
+   с запасом; текст выравнивается по правому краю). */
 .toolbar__count {
   margin-left: auto;
+  min-width: 118px;
+  height: 28px;
   font-size: 0.71rem;
+  line-height: 28px;
   color: var(--text-dim);
+  text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -527,6 +535,9 @@ input[type="range"].range:focus-visible {
   max-height: 440px;
   padding-right: 2px;
   overflow-y: auto;
+  /* B1: полоса прогресса fixed внизу экрана — последняя строка списка
+     остаётся доступной под ней при прокрутке до конца. */
+  padding-bottom: 42px;
 }
 
 /* Строки не сжимаются, когда станций много: список прокручивается. */
@@ -540,6 +551,8 @@ input[type="range"].range:focus-visible {
   grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
   gap: 9px;
   max-height: 520px;
+  /* B1: запас на fixed-полосу прогресса внизу (как у спискового вида). */
+  padding-bottom: 42px;
 }
 
 .stations-list--grid .station-row {
@@ -710,6 +723,7 @@ input[type="range"].range:focus-visible {
 
 .recordings-head__actions .toolbar__count {
   margin-left: 0;
+  min-width: 0;
 }
 
 /* Панель поиска архива (F12): поле, сортировка и счётчик найденного. */
@@ -732,6 +746,9 @@ input[type="range"].range:focus-visible {
 
 .recordings-toolbar .toolbar__count {
   margin-left: 0;
+  /* Счётчик архива («Найдено: N … · X МБ») меняется свободно: здесь он
+     не толкает кнопки — элементы строки уже зафиксировали свои места. */
+  min-width: 0;
 }
 
 .recordings-fallback {

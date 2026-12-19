@@ -278,9 +278,14 @@ body.is-viz-mode {
 
 body.is-viz-mode .app-container,
 body.is-viz-mode .app-footer,
-body.is-viz-mode .app-header .health-progress,
 body.is-viz-mode .skip-link,
 body.is-viz-mode .brand {
+  display: none;
+}
+
+/* Полоса проверки станций теперь fixed (B1): в режиме визуализации она
+   скрывается напрямую, без шапки. */
+body.is-viz-mode .health-progress {
   display: none;
 }
 
@@ -344,27 +349,46 @@ body.is-viz-mode .viz-btn {
 }
 
 /* --------------------------------------------------------------------------
-   Полоса прогресса проверки станций
+   Полоса прогресса проверки станций (B1)
+
+   Полоса закреплена внизу экрана (fixed, поверх контента, ниже модалок):
+   появление/скрытие не сдвигает интерфейс, при прокрутке она всегда видна.
+   Полоса информационная и никогда не перехватывает клики — они проходят
+   сквозь неё к подвалу и списку.
    -------------------------------------------------------------------------- */
 
 .health-progress {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 300;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 14px;
   align-items: center;
-  height: 0;
+  height: 36px;
   padding: 0 max(24px, calc((100vw - 1240px) / 2 + 24px));
+  /* Жестовая полоса снизу на телефонах; на десктопе env() даёт 0. */
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   overflow: hidden;
   background: rgba(4, 8, 15, 0.92);
   border-top: 1px solid transparent;
   opacity: 0;
-  transition: height 0.28s var(--ease), opacity 0.24s, border-color 0.28s;
+  visibility: hidden;
+  transform: translateY(100%);
+  pointer-events: none;
+  transition: opacity 0.24s var(--ease), transform 0.28s var(--ease),
+    visibility 0s linear 0.28s, border-color 0.28s;
 }
 
 .health-progress.is-active {
-  height: 36px;
+  visibility: visible;
   opacity: 1;
+  transform: translateY(0);
   border-top-color: var(--border-soft);
+  transition: opacity 0.24s var(--ease), transform 0.28s var(--ease),
+    visibility 0s, border-color 0.28s;
 }
 
 .health-progress__track {
@@ -633,6 +657,7 @@ body.is-viz-mode .viz-btn {
 
   .health-progress {
     padding: 0 16px;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     gap: 10px;
   }
 

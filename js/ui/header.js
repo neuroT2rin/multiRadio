@@ -95,27 +95,25 @@
       }
 
       fill.style.width = percent + "%";
-      container.setAttribute("aria-valuenow", String(percent));
 
       const stationsDone = progress.stationsDone || 0;
       const stationsTotal = progress.stationsTotal || 0;
+      // Роль status + aria-live: живая область объявляет и прогресс,
+      // и итог проверки. Подпись компактная — на 390px треку остаётся место.
       const text = "Проверка станций · " + stationsDone + "/" + stationsTotal;
       label.textContent = text;
-      container.setAttribute("aria-valuetext", text + ", источников " + done + " из " + total);
       return;
     }
 
     if (!progress.finishedAt) return;
 
     fill.style.width = "100%";
-    container.setAttribute("aria-valuenow", "100");
 
     const summary = store.getHealthSummary();
     const text = "Проверено " + progress.stationsTotal + " " +
       utils.pluralRu(progress.stationsTotal, "station") + " · " +
       summary.online + " онлайн";
     label.textContent = text;
-    container.setAttribute("aria-valuetext", text);
 
     if (hideTimer) clearTimeout(hideTimer);
     hideTimer = setTimeout(function () {

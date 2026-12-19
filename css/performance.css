@@ -52,6 +52,10 @@ body.is-perf-mode .toolbar {
 body.is-perf-mode .toolbar__count {
   margin-left: 0;
   font-size: 0.78rem;
+  /* B2: в производительном режиме текст всегда «N из M станций» —
+     ячейка остаётся стабильной, как в обычном режиме. */
+  min-width: 0;
+  text-align: left;
 }
 
 /* Одна колонка: сайдбар скрыт. */

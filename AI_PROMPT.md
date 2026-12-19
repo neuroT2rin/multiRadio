@@ -93,7 +93,8 @@ MultiRadio — одностраничное интернет-радио **без
   найденный поток показывается с битрейтом, отмена сохраняет прежний URL,
   а «Сохранить» меняет ровно один источник без перестановки остальных.
 - Проверка станций без таймера: автоматически проверяются только станции,
-  которые ещё не проверялись (и новые/изменённые — сразу), прогресс в шапке.
+  которые ещё не проверялись (и новые/изменённые — сразу), прогресс —
+  fixed-полоса внизу экрана (не двигает интерфейс, B1).
 - Автоповтор после возвращения сети: если все источники станции не загрузились
   (`playback.status === "error"`), событие `online` через 0.4 с пробует включить
   ту же станцию заново и сообщает об этом; пауза, стоп и удаление станции
@@ -170,6 +171,8 @@ MultiRadio — одностраничное интернет-радио **без
   GF(256), без зависимостей); ссылка длиннее 271 байта даёт warning-тост
   «Слишком длинная ссылка для QR» вместо генерации.
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
+  Активная кнопка периода сводки «7/30/всё время» залита акцентом
+  (B3: `var(--accent)` + `var(--accent-ink)` — читается в обеих темах).
 - Статистика считает только реально звучавший эфир: ожидание потока
   (`buffering`, `isPlaying` остаётся истинным) секунды не наращивает,
   скрытая вкладка с продолжающимся эфиром — наращивает.
@@ -317,6 +320,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
         ui-drawer-css.test.js · boot-t6.test.js · stats-undo.test.js
         stats-import.test.js · ui-drawer-inert.test.js · focus-preserve.test.js
+        ui-fixes.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
@@ -380,7 +384,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи» | `init`, `apply`, `set(view)` |
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
-| `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки, `document.title` | `init` |
+| `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки (fixed-полоса внизу экрана, B1), `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space` | `init`, `render` |
 | `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры у назначенных, `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп; T1: сохранение фокуса при перерисовке — по `data-group-id`+command, соседняя карточка при исчезновении | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
@@ -408,7 +412,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
 | `js/main.js` | Инициализация, uptime, cleanup | — |
 | `css/base.css` | Сброс, токены, типографика, утилиты | `:root` переменные, `.sr-only`, `.skip-link` |
-| `css/layout.css` | Шапка, меню, прогресс, сетка, футер, адаптив | `.app-header`, `.main-nav`, `.health-progress`, `.app-container` |
+| `css/layout.css` | Шапка, меню, прогресс (fixed-полоса внизу, B1), сетка, футер, адаптив | `.app-header`, `.main-nav`, `.health-progress`, `.app-container` |
 | `css/components.css` | Кнопки, бейджи, формы, модалки, тосты, группы, настройки | `.btn`, `.badge`, `.modal`, `.toast`, `.group-card` |
 | `css/palette.css` | Командная палитра: размер панели, поле поиска, список результатов, активная строка, пустой результат; светлая пара для иконок | `.modal__panel--palette`, `.palette__input`, `.palette__list`, `.palette__empty`, `.palette-item`, `.palette-item__*` |
 | `css/player.css` | Плеер, вкладки, станции, EQ, мини-визуализатор, подсказка громкости | `.player-card`, `.station-row`, `.eq-band`, `.volume-wheel-hint` |
@@ -786,8 +790,9 @@ document.querySelector("#stations-list").appendChild(row);
 ```text
 Шапка:    app-header, main-nav, nav-toggle, viz-toggle, theme-toggle,
           theme-icon, perf-badge, sleep-timer, sleep-timer-label, network-badge,
-          network-badge-text, stream-status, health-progress,
-          health-progress-fill, health-progress-label
+          network-badge-text, stream-status
+Прогресс: health-progress (в конце body, fixed внизу экрана), health-progress-fill,
+          health-progress-label
 Плеер:    station-name, station-genre, station-bitrate-chip, station-source-chip,
           player-favorite-btn, player-favorite-icon, player-favorite-label,
           record-chip, player-art-emoji, play-pause-btn, play-pause-icon, stop-btn,
@@ -864,7 +869,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Блок | Классы |
 |---|---|
 | Каркас | `.app-header`, `.header-inner`, `.brand`, `.main-nav`, `.nav-group`, `.nav-btn`, `.nav-menu`, `.nav-item`, `.header-meta`, `.nav-toggle` |
-| Прогресс | `.health-progress`, `.is-active`, `.health-progress__track`, `__fill`, `__label` |
+| Прогресс | `.health-progress` (fixed внизу экрана, см. §1 B1), `.is-active`, `.health-progress__track`, `__fill`, `__label` |
 | Карточки | `.card`, `.content-grid`, `.content-main`, `.content-side`, `.section-head`, `.section-title` |
 | Кнопки | `.btn`, `.btn-primary`, `.btn-outline`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.icon-btn`, `.icon-btn--sm` |
 | Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `.station-row__hotkey` (бейдж цифры, виден только у назначенных; F15), `.hotkey-btn` (кнопка ⌗ — `station:assign-hotkey`), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
@@ -1225,9 +1230,14 @@ VPN точно определить нельзя — не обещать это�
 `generation`, снимает все слушатели и не оставляет `checking`. В
 производительном режиме запросы не выполняются.
 
-**Прогресс в шапке:** `health:progress` → `ui/header.js::renderProgress`:
-`hidden=false` + `.is-active`, ширина `done/total`, подпись
-«Проверка станций · X/Y», после финиша 1.5 с показывается сводка и полоса скрывается.
+**Прогресс проверки (fixed-полоса внизу):** `health:progress` →
+`ui/header.js::renderProgress`: `hidden=false` + `.is-active`, ширина
+`done/total`, подпись «Проверка станций · X/Y · источников A из B», после
+финиша 1.5 с показывается сводка и полоса скрывается. Полоса —
+`position: fixed` внизу экрана (B1): появление не сдвигает интерфейс, при
+прокрутке всегда видна, `pointer-events: none` (клики проходят к подвалу),
+`z-index` выше контента и ниже модалок; элемент живёт в конце `body`
+(не в шапке), роль `status` + `aria-live="polite"`.
 
 ### 10.1 Производительный режим (`ui.perfMode`)
 
@@ -1303,7 +1313,7 @@ VPN точно определить нельзя — не обещать это�
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
 | Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap`, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`) |
 | Режимы визуализации потока (мини) | `visualizer/mini.js`, `config/app.js`, `state.js` (`miniMode`), `index.html` (меню «Вид») | те же | переключение, отрисовка в каждом режиме, reload |
-| Прогресс/статусы в шапке | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса |
+| Прогресс/статусы проверки | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса; `tests/ui-fixes.test.js` (B1) |
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
 | Медиа-клавиши и метаданные ОС | `services/media-session.js`, `main.js`, `index.html` (порядок script) | те же | `tests/media-session.test.js`, кнопки play/pause/next/prev, `navigator.mediaSession.metadata` |
 | Настройки, export/import | `ui/settings.js`, `state.js::exportData/importData` | те же + `modal-settings`/`modal-import`/`components.css` | экспорт→импорт, v1-файл, замена, слияние, drop файла в любое место окна, буфер, автопроверка |
@@ -1935,6 +1945,11 @@ node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) 
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
 node tests/boot-t6.test.js              # 10 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
 node tests/ui-drawer-inert.test.js      # 6 passed — inert/focus-trap drawer, fallback, возврат фокуса на #nav-toggle
+node tests/ui-fixes.test.js             # 12 passed — B1–B3 (CSS-контракт): fixed-полоса прогресса
+                                        #   (z-index, pointer-events, safe-area, отсутствие height-анимации,
+                                        #   разметка вне шапки с role=status), стабильная ячейка счётчика
+                                        #   станций (min-width/высота/выравнивание), фон активной кнопки
+                                        #   периода статистики (accent + accent-ink, hover)
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
@@ -2165,6 +2180,12 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 #### Статистика — когда, сколько и что я слушал
 
 - [ ] **Свой легкий Canvas с кнопками для календарной тепловой карты прослушивания**. Все кнопки скругленный квадратики, вся тепловая карта помещается на панеле без скролбаров
+
+#### UX-баги интерфейса (от владельца)
+
+Выполнены и описаны в §1/§7/§10: B1 — полоса прогресса fixed внизу;
+B2 — стабильная ячейка счётчика станций; B3 — фон активной кнопки периода
+статистики. Тесты контракта — `tests/ui-fixes.test.js` (12 проверок).
 
 #### Сырые цели от главного лида:
 

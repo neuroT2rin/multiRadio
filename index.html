@@ -265,12 +265,6 @@
         </button>
       </div>
     </div>
-
-    <!-- Прогресс проверки станций на откликаемость -->
-    <div class="health-progress" id="health-progress" role="progressbar" aria-label="Проверка станций" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
-      <div class="health-progress__track"><span class="health-progress__fill" id="health-progress-fill"></span></div>
-      <span class="health-progress__label" id="health-progress-label">Проверка станций…</span>
-    </div>
   </header>
 
   <main class="app-container" id="main">
@@ -1197,6 +1191,13 @@
 
   <div class="toast-region" id="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
   <div class="sr-only" id="reorder-live" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Прогресс проверки станций на откликаемость (B1: fixed внизу экрана,
+       не двигает layout и всегда виден при прокрутке; клики проходят насквозь). -->
+  <div class="health-progress" id="health-progress" role="status" aria-live="polite" hidden>
+    <div class="health-progress__track"><span class="health-progress__fill" id="health-progress-fill"></span></div>
+    <span class="health-progress__label" id="health-progress-label">Проверка станций…</span>
+  </div>
 
   <!-- Ядро -->
   <script src="js/core/utils.js"></script>
