@@ -10,6 +10,7 @@
   const dom = MR.dom;
   const store = MR.store;
   const config = MR.config;
+  const utils = MR.utils;
 
   const FIELD_IDS = {
     name: "st-name",
@@ -415,6 +416,38 @@
     return list.length;
   }
 
+  /**
+   * Заменяет ровно один источник черновика (строку index) новым адресом и
+   * битрейтом, не трогая остальные строки и их порядок (F11). Store не
+   * меняется: сохранение — штатной кнопкой, как у appendSources. Возвращает
+   * true, если строка реально заменена.
+   */
+  function replaceSource(index, source) {
+    if (!sourcesList) return false;
+
+    const rows = sourceRows();
+    if (!Number.isInteger(index) || index < 0 || index >= rows.length) return false;
+
+    const data = source || {};
+    const url = String(data.url || "").trim();
+    if (!utils.isHttpUrl(url)) return false;
+
+    const row = rows[index];
+    const urlInput = row.querySelector('[data-field="url"]');
+    const bitrateInput = row.querySelector('[data-field="bitrate"]');
+    if (!urlInput || !bitrateInput) return false;
+
+    // Замена URL делает прежний статус проверки строки неактуальным.
+    cancelCheck(row, true);
+
+    urlInput.value = url;
+    bitrateInput.value = data.bitrate ? String(utils.normalizeBitrate(data.bitrate)) : "";
+
+    clearErrors();
+    reindexRows();
+    return true;
+  }
+
   function open(options) {
     const opts = options || {};
     const mode = opts.mode === "edit" ? "edit" : "add";
@@ -665,5 +698,6 @@
     open: open,
     getDraft: getDraft,
     appendSources: appendSources,
+    replaceSource: replaceSource,
   };
 })(window);

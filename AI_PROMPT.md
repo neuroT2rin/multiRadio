@@ -82,7 +82,10 @@ MultiRadio — одностраничное интернет-радио **без
   прежней группы уйдёт.
 - Корректировка станции: в форме редактирования кнопка «Найти потоки» ищет
   ту же станцию по всем каталогам и по согласию добавляет найденные потоки
-  в список источников.
+  в список источников; при заполненной станции (6 источников) окно предлагает
+  заменить конкретную строку: сломанный источник предвыбран по health,
+  найденный поток показывается с битрейтом, отмена сохраняет прежний URL,
+  а «Сохранить» меняет ровно один источник без перестановки остальных.
 - Проверка станций без таймера: автоматически проверяются только станции,
   которые ещё не проверялись (и новые/изменённые — сразу), прогресс в шапке.
 - Автоповтор после возвращения сети: если все источники станции не загрузились
@@ -381,9 +384,9 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/command-palette.js` | Командная палитра `Ctrl/⌘+K`: статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15) | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
 | `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ctrl/⌘+K` для палитры; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций; радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit` (запуск назначенной станции, назначение при открытом меню, perfMode-гейт) | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
-| `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия | `init`, `open`, `isOpen` |
+| `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия; при заполненной станции (maxSources) — режим замены: выбор заменяемой строки (радиокнопки `#repair-old`, сломанный по health предвыбран) и одного найденного потока, замена — через `MR.stationForm.replaceSource` (черновик) | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление), индикаторы | `init`, `tick(analysis)`, `update` |
-| `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки» и «Ссылка» | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)` |
+| `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки» и «Ссылка»; `replaceSource(index, {url, bitrate})` меняет ровно одну строку черновика без перестановки остальных (F11, режим замены «Найти потоки») | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)`, `replaceSource(index, source)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
 | `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`) | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
@@ -407,7 +410,7 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `css/wallpaper.css` | Слой фонового изображения, скрим, совместимость с canvas, галерея фонов в настройках | `.bg-wallpaper`, `html.has-wallpaper`, `.bg-gallery`, `.bg-tile` |
 | `css/panels.css` | Три уровня прозрачности панелей и общая кромка (карточки, модалки, меню, тосты); меню и модалки берут уровень на шаг плотнее режима | `html[data-panels]`, `--lvl-<уровень>-*` → `--panel-*`/`--sheet-*`/`--menu-*`, `--edge`, `--rim` |
 | `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle` |
-| `css/repair.css` | Окно «Корректировка станции» | `.repair-list`, `.repair-item`, `.repair-status` |
+| `css/repair.css` | Окно «Корректировка станции»: чек-лист найденных потоков и секция замены при заполненной станции | `.repair-list`, `.repair-item`, `.repair-status`, `.repair-replace`, `.repair-old`, `.repair-old__item` |
 | `css/reorder.css` | Призрак перетаскивания (карточка/папка), щель и подсветка группы-цели | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering`, `.group-card.is-reorder-target` |
 | `css/performance.css` | Производительный режим: скрытие тяжёлого UI, бейдж, пункт меню, заголовок «Избранные» вместо вкладок | `body.is-perf-mode`, `.perf-badge`, `.perf-favorites-label` |
 
@@ -788,7 +791,8 @@ document.querySelector("#stations-list").appendChild(row);
           bitrate-options, st-group, station-submit, station-delete, station-share,
           station-form-error
 Ремонт:   modal-repair, repair-modal-title, repair-modal-subtitle, repair-hint,
-          repair-status, repair-list, repair-submit
+          repair-replace, repair-replace-label, repair-old, repair-status,
+          repair-list, repair-submit
 Поиск:    modal-search, search-modal-title, search-query, search-country,
           search-genre, search-language, search-count, search-status,
           search-recheck, search-clear, search-error, search-results, search-empty
@@ -855,7 +859,7 @@ document.querySelector("#stations-list").appendChild(row);
 | Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]` |
 | Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--lvl-<уровень>-*` → `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-filter`, `--sheet-*`, `--menu-*`, `--edge`/`--rim` |
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
-| Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]` |
+| Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]`, `.repair-replace`, `.repair-old`, `.repair-old__item[.is-selected]`, `.repair-old__input/__body/__url/__bitrate` |
 | Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied/--over-group`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__head/__name/__meta/__meta-text/__chip/__dot`, `.reorder-ghost__target[.is-current]`, `.reorder-gap[--grid]`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied`, `body.is-reordering--over-group`, `.group-card.is-reorder-target[--current]` |
 | Производительный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle`, `.perf-favorites-label` |
 | Горячие клавиши | `#modal-shortcuts`, `.shortcuts-grid`, `.shortcuts-group`, `.shortcuts-group__title`, `.shortcuts-list`, `.shortcut-row`, `.kbd` |
@@ -1256,7 +1260,7 @@ VPN точно определить нельзя — не обещать это�
 | Настройки, export/import | `ui/settings.js`, `state.js::exportData/importData` | те же + `modal-settings`/`modal-import`/`components.css` | экспорт→импорт, v1-файл, замена, слияние, drop файла в любое место окна, буфер, автопроверка |
 | Импорт/экспорт плейлиста M3U/PLS/XSPF | `services/playlist.js`, `ui/settings.js` (`isPlaylistFile`, `handlePlaylistText`, `exportPlaylist`, `exportXspf`), `index.html` (`#import-file`, `#import-drop`, кнопки `playlist:export`, `playlist:export-xspf`) | те же | `tests/playlist.test.js`, `tests/playlist-smoke.js` (`ok: true`), drop M3U/PLS/XSPF, дубль URL, пустой плейлист, JSON-импорт не сломан, экспорт M3U/XSPF только `store.getPanelStations()`, round-trip XSPF |
 | Автопроверка станций | `services/health.js` (метки, триггеры), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js` | `tests/autocheck.test.js`, добавить/изменить станцию → проверяется только она, reload |
-| Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы |
+| Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`, `replaceSource`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы; F11: `tests/repair-replace.test.js` — режим замены при 6/6, отмена сохраняет прежний URL, замена ровно одного источника |
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
 | Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` | те же | плитка 3×2, сегменты, клавиатура, 390px drawer |
 | Производительный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное, вкладки заменены заголовком «Избранные», reload |
@@ -1705,8 +1709,14 @@ VPN точно определить нельзя — не обещать это�
   забирает станции, которые уже в других группах. Не убирай подтверждение
   удаления: «Вернуть» в тосте — дополнение к нему, а не замена.
 - «Корректировка станции» **не сохраняет** изменения сама: она добавляет
-  строки источников в форму (`MR.stationForm.appendSources`), сохранение —
-  штатной кнопкой, чтобы отработала валидация и правило «поток уже занят».
+  строки источников в форму (`MR.stationForm.appendSources`) или заменяет одну
+  строку черновика (`MR.stationForm.replaceSource` — режим замены при
+  заполненной станции, F11), сохранение — штатной кнопкой, чтобы отработала
+  валидация и правило «поток уже занят». Замена меняет ровно один источник
+  без перестановки остальных; отмена окна оставляет прежний URL. Замена URL
+  при сохранении идёт полным списком `sources` через `updateStation` (контракт
+  стора), health по старому URL не подставляется — сверка подписи уже в
+  `services/health.js` (A5).
 - `hydrate()` ограничивает объём данных (`config.limits.stations/groups`):
   раздутый JSON не должен завешивать интерфейс. Не убирай эти проверки.
 - Панельная прозрачность — атрибут `html[data-panels]` из `ui/panels.js`;
@@ -1808,6 +1818,10 @@ node tests/hotkeys-palette.test.js   # 6 passed — F15: пункт «N · Им�
 node tests/recordings.test.js   # 10/10
 node tests/rec-search-filter.test.js # 9/9 — поиск по архиву (F12): фильтрация без blob (get не вызывается), звучащая запись не прерывается, пустой архив ≠ пустая выдача, сортировка date/size, счётчик «Найдено»
 node tests/recordings-idb.test.js # 6/6 — схема v2, миграция, квота, getUsage
+node tests/repair-replace.test.js  # 8 passed — F11: замена потока при заполненной станции
+                                  #   (режим замены, предвыбор сломанного, отмена сохраняет URL,
+                                  #   ровно один источник без перестановки, полный sources в
+                                  #   updateStation, незаполненная станция — прежнее поведение)
 node tests/station-form.test.js  # 6 passed — кнопка «Проверить», статус, perfMode, отмена
 node tests/recorder.test.js     # 4 passed — двойной stop и dispose, сценарий D9 (persistent:false → warning + «Скачать», persistent:true → прежний текст)
 node tests/background-catalog.test.js   # 13 passed
@@ -2118,12 +2132,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 #### P1 — поведение, которое стоит исправить
 
 #### P2 — удобство ежедневного прослушивания
-
-- [ ] **F11. Заменять сломанный поток при заполненной станции.** Сейчас
-  `ui/station-repair.js` останавливает поиск при `maxSources`. Дать выбрать
-  конкретную строку для замены, показать старый и новый адрес с битрейтом.
-  Менять только черновик `ui/station-form.js`: отмена сохраняет прежний URL,
-  сохранение заменяет один источник без перестановки остальных. Проверить с A5.
 
 ### Дополнение к §17 — запись, отмена действий и возврат на страницу
 

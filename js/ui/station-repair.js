@@ -6,6 +6,13 @@
  * дополнительные потоки и с согласия пользователя дописывает их строками
  * в форму. В store ничего не пишется: сохранение делает штатная кнопка формы,
  * поэтому отрабатывает обычная проверка адресов, дублей и лимита источников.
+ *
+ * Если станция уже заполнена (config.audio.maxSources источников), окно
+ * предлагает режим замены (F11): пользователь выбирает конкретную строку
+ * существующего источника и один найденный поток. Выбранная замена меняет
+ * только черновик формы (station-form.js::replaceSource): отмена сохраняет
+ * прежний URL, сохранение заменяет ровно один источник без перестановки
+ * остальных. Порядок и health остальных источников не затрагиваются.
  */
 (function (global) {
   "use strict";
@@ -32,6 +39,8 @@
   let titleNode = null;
   let subtitleNode = null;
   let hintNode = null;
+  let replaceSection = null;
+  let oldList = null;
   let statusNode = null;
   let listNode = null;
   let submitButton = null;
@@ -41,6 +50,14 @@
     open: false,
     running: false,
     stationName: "",
+    /** id редактируемой станции (для health в выборе заменяемой строки). */
+    stationId: null,
+    /** Режим замены (F11): станция заполнена до maxSources. */
+    replaceMode: false,
+    /** Строки существующих источников черновика для выбора замены. */
+    oldSources: [],
+    /** Индекс выбранной для замены строки или null. */
+    replaceIndex: null,
     candidates: [],
     controller: null,
     probeDone: 0,
@@ -123,6 +140,11 @@
     return { formUrls: formUrls, foreign: foreign };
   }
 
+  /**
+   * Кандидаты для обоих режимов. Занятые адреса (в форме или у других станций)
+   * не предлагаются: в режиме замены (F11) замена на уже существующий адрес
+   * либо ничего не меняет, либо создаёт дубль и не пройдёт валидацию.
+   */
   function extractCandidates(records, context) {
     const candidates = [];
     const seen = new Set();
@@ -148,7 +170,8 @@
           domain: hostOf(url) || url,
           state: "unknown",
           title: STATE_LABELS.unknown,
-          selected: true,
+          // В режиме замены выбор делает пользователь (один поток).
+          selected: !state.replaceMode,
           node: null,
           checkbox: null,
           stateNode: null,
@@ -165,13 +188,114 @@
   }
 
   /* ------------------------------------------------------------------------
+     Режим замены: список существующих источников (F11)
+     ------------------------------------------------------------------------ */
+
+  /** Строки существующих источников черновика, пригодные для замены. */
+  function collectOldSources(draft) {
+    const rows = [];
+    (draft.sources || []).forEach(function (source, index) {
+      const url = String(source.url || "").trim();
+      if (!url) return;
+      const bitrate = utils.normalizeBitrate(source.bitrate);
+      rows.push({
+        index: index,
+        url: url,
+        bitrate: bitrate,
+        domain: hostOf(url) || url,
+        node: null,
+        input: null,
+      });
+    });
+    return rows;
+  }
+
+  function paintOldSelection() {
+    state.oldSources.forEach(function (row) {
+      if (row.input) row.input.checked = state.replaceIndex === row.index;
+      if (row.node) row.node.classList.toggle("is-selected", state.replaceIndex === row.index);
+    });
+  }
+
+  function createOldItem(row, position, total) {
+    const input = dom.el("input", {
+      class: "repair-old__input",
+      type: "radio",
+      name: "repair-replace-target",
+      attrs: {
+        "aria-label": "Заменить источник " + position + " из " + total + ": " + row.domain,
+      },
+    });
+    input.checked = state.replaceIndex === row.index;
+
+    const item = dom.el("label", {
+      class: "repair-old__item",
+      "data-replace-index": String(row.index),
+      title: row.url,
+    },
+      input,
+      dom.el("div", { class: "repair-old__body" },
+        dom.el("span", { class: "repair-old__url", text: row.domain }),
+        dom.el("span", { class: "repair-old__bitrate", text: bitrateLabel(row.bitrate) })
+      )
+    );
+
+    row.node = item;
+    row.input = input;
+    return item;
+  }
+
+  function renderOldList() {
+    if (!oldList) return;
+    oldList.innerHTML = "";
+    state.oldSources.forEach(function (row, position) {
+      oldList.appendChild(createOldItem(row, position + 1, state.oldSources.length));
+    });
+    paintOldSelection();
+  }
+
+  /** Индекс строки-цели замены: первый сбойный источник, иначе лучший. */
+  function defaultReplaceIndex() {
+    if (!state.oldSources.length) return null;
+
+    const health = state.stationId ? store.getHealth(state.stationId) : null;
+    const probes = health && Array.isArray(health.sources) ? health.sources : null;
+
+    // Сбойный источник — по health, в порядке ввода; при отсутствии данных — null.
+    if (probes) {
+      for (let i = 0; i < state.oldSources.length; i += 1) {
+        const row = state.oldSources[i];
+        const probe = probes[row.index];
+        if (probe && probe.ok === false) return row.index;
+      }
+    }
+
+    return null;
+  }
+
+  function onOldListChange(event) {
+    const input = event.target;
+    if (!input || input.type !== "radio") return;
+    const item = input.closest(".repair-old__item");
+    if (!item) return;
+    const index = Number(item.dataset.replaceIndex);
+    if (!Number.isFinite(index)) return;
+
+    state.replaceIndex = index;
+    paintOldSelection();
+    updateSubmitLabel();
+  }
+
+  /* ------------------------------------------------------------------------
      Модалка
      ------------------------------------------------------------------------ */
 
   function createItem(candidate) {
     const checkbox = dom.el("input", { type: "checkbox" });
     checkbox.checked = Boolean(candidate.selected);
-    checkbox.setAttribute("aria-label", "Добавить поток " + candidate.domain);
+    checkbox.setAttribute("aria-label", state.replaceMode
+      ? "Заменить выбранный поток на " + candidate.domain
+      : "Добавить поток " + candidate.domain);
 
     const stateNode = dom.el("div", {
       class: "repair-item__state",
@@ -252,7 +376,26 @@
     const item = checkbox.closest(".repair-item");
     if (!item) return;
     const candidate = findCandidate(item.dataset.repairUrl);
-    if (candidate) candidate.selected = checkbox.checked;
+    if (!candidate) return;
+
+    candidate.selected = checkbox.checked;
+    if (state.replaceMode) {
+      // Одиночный выбор: отмеченный поток снимает отметку с остальных.
+      state.candidates.forEach(function (other) {
+        if (other !== candidate) other.selected = false;
+        paintSelection(other);
+      });
+      updateSubmitLabel();
+    }
+  }
+
+  function updateSubmitLabel() {
+    if (!submitButton) return;
+    if (state.replaceMode) {
+      submitButton.textContent = "Заменить выбранный поток";
+    } else {
+      submitButton.textContent = "Добавить выбранные";
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -276,7 +419,9 @@
         candidate.state = result.state || "unknown";
         candidate.title = result.title || STATE_LABELS.unknown;
         if (candidate.state === "online" || candidate.state === "fallback") {
-          candidate.selected = true;
+          if (!state.replaceMode || !anyCandidateSelected()) {
+            candidate.selected = true;
+          }
         } else if (candidate.state === "offline") {
           candidate.selected = false;
         }
@@ -294,6 +439,11 @@
       updateStatus(state.probeDone >= state.probeTotal);
       if (state.probeDone >= state.probeTotal) finishProbing();
     });
+  }
+
+  /** Есть ли уже выбранный кандидат (режим замены). */
+  function anyCandidateSelected() {
+    return state.candidates.some(function (candidate) { return candidate.selected; });
   }
 
   function startProbing() {
@@ -330,6 +480,11 @@
      ------------------------------------------------------------------------ */
 
   function submitSelection() {
+    if (state.replaceMode) {
+      submitReplace();
+      return;
+    }
+
     if (typeof MR.stationForm.appendSources !== "function") return;
 
     const selected = state.candidates.filter(function (candidate) {
@@ -368,6 +523,40 @@
       " — проверьте и нажмите «Сохранить».");
   }
 
+  /** Замена ровно одного источника черновика (F11). */
+  function submitReplace() {
+    if (typeof MR.stationForm.replaceSource !== "function") {
+      MR.toast.error("Замена источника недоступна.");
+      return;
+    }
+
+    const candidate = state.candidates.find(function (item) { return item.selected; }) || null;
+
+    if (state.replaceIndex === null || state.replaceIndex === undefined) {
+      MR.toast.warning("Выберите источник, который нужно заменить.");
+      return;
+    }
+
+    if (!candidate) {
+      MR.toast.warning("Отметьте найденный поток для замены.");
+      return;
+    }
+
+    const index = state.replaceIndex;
+    const url = candidate.url;
+    const bitrate = candidate.bitrate;
+
+    closeRepair();
+
+    const replaced = MR.stationForm.replaceSource(index, { url: url, bitrate: bitrate });
+    if (!replaced) {
+      MR.toast.error("Не удалось заменить источник: строка не найдена или адрес неверен.");
+      return;
+    }
+
+    MR.toast.success("Источник " + (index + 1) + " заменён — проверьте и нажмите «Сохранить».");
+  }
+
   /* ------------------------------------------------------------------------
      Открытие и запуск
      ------------------------------------------------------------------------ */
@@ -379,9 +568,15 @@
       state.controller = null;
     }
     state.candidates = [];
+    state.replaceMode = false;
+    state.stationId = null;
+    state.oldSources = [];
+    state.replaceIndex = null;
     state.probeDone = 0;
     state.probeTotal = 0;
     if (listNode) listNode.innerHTML = "";
+    if (oldList) oldList.innerHTML = "";
+    if (replaceSection) replaceSection.hidden = true;
     if (statusNode) {
       statusNode.textContent = "";
       statusNode.hidden = true;
@@ -397,7 +592,9 @@
     state.open = true;
 
     if (titleNode) {
-      titleNode.textContent = "Дополнительные потоки станции «" + state.stationName + "»";
+      titleNode.textContent = state.replaceMode
+        ? "Замена потока станции «" + state.stationName + "»"
+        : "Дополнительные потоки станции «" + state.stationName + "»";
     }
 
     const providers = [];
@@ -410,11 +607,20 @@
     }
 
     if (hintNode) {
-      hintNode.textContent = "Отметьте потоки, которые нужно добавить. Они появятся строками " +
-        "в «Источниках потока» — сохраните станцию кнопкой «Сохранить», чтобы сработала " +
-        "обычная проверка адресов и дублей.";
+      hintNode.textContent = state.replaceMode
+        ? "Все " + config.audio.maxSources + " источников станции заняты. Сверху выберите " +
+          "заменяемую строку — виден старый адрес с битрейтом; ниже отметьте один найденный " +
+          "поток — его адрес и битрейт. Замена меняет только черновик формы: «Отмена» в окне " +
+          "станции сохранит прежний адрес, «Сохранить» заменит ровно один источник."
+        : "Отметьте потоки, которые нужно добавить. Они появятся строками " +
+          "в «Источниках потока» — сохраните станцию кнопкой «Сохранить», чтобы сработала " +
+          "обычная проверка адресов и дублей.";
     }
 
+    if (replaceSection) replaceSection.hidden = !state.replaceMode;
+    if (state.replaceMode) renderOldList();
+
+    updateSubmitLabel();
     renderList();
     updateStatus(false);
 
@@ -448,17 +654,23 @@
     }
 
     const maxSources = config.audio.maxSources;
-    if (draft.sources.length >= maxSources) {
-      MR.toast.warning("В станции уже " + maxSources +
-        " источников — удалите лишний, чтобы добавить найденные.");
-      return;
-    }
+    // Заполненная станция (F11): вместо отказа открываем режим замены.
+    state.replaceMode = draft.sources.length >= maxSources;
+    state.stationId = draft.id;
 
     state.running = true;
     state.stationName = name;
 
     const genre = String(draft.genre || "").trim();
     const context = collectContext(draft);
+
+    if (state.replaceMode) {
+      state.oldSources = collectOldSources(draft);
+      state.replaceIndex = defaultReplaceIndex();
+    } else {
+      state.oldSources = [];
+      state.replaceIndex = null;
+    }
 
     if (state.controller) state.controller.abort();
     state.controller = new AbortController();
@@ -525,11 +737,14 @@
     titleNode = dom.$("#repair-modal-title");
     subtitleNode = dom.$("#repair-modal-subtitle");
     hintNode = dom.$("#repair-hint");
+    replaceSection = dom.$("#repair-replace");
+    oldList = dom.$("#repair-old");
     statusNode = dom.$("#repair-status");
     listNode = dom.$("#repair-list");
     submitButton = dom.$("#repair-submit");
 
     if (listNode) listNode.addEventListener("change", onListChange);
+    if (oldList) oldList.addEventListener("change", onOldListChange);
     if (submitButton) submitButton.addEventListener("click", submitSelection);
   }
 

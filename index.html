@@ -438,19 +438,6 @@
                 <button class="btn btn-outline btn-sm" type="button" id="recordings-clear" data-command="recordings:clear" hidden>Очистить всё</button>
               </div>
             </div>
-            <div class="recordings-toolbar">
-              <div class="search rec-search">
-                <span class="search__icon" aria-hidden="true">⌕</span>
-                <label class="sr-only" for="rec-search">Поиск записей</label>
-                <input type="search" id="rec-search" placeholder="Поиск: название, станция…" autocomplete="off" />
-              </div>
-              <label class="sr-only" for="rec-sort">Сортировка записей</label>
-              <select class="input input--compact rec-sort" id="rec-sort">
-                <option value="date" selected>Сначала новые</option>
-                <option value="size">Крупные сначала</option>
-              </select>
-              <span class="toolbar__count" id="rec-found" aria-live="polite" hidden></span>
-            </div>
             <p class="recordings-fallback" id="recordings-fallback" hidden>Записи живут до перезагрузки: IndexedDB недоступен.</p>
             <p class="recordings-loading" id="recordings-loading" hidden>Загружаем архив…</p>
             <ul class="recordings-list" id="recordings-list" aria-label="Сохранённые записи эфира"></ul>
@@ -657,6 +644,10 @@
       </header>
       <div class="modal__body">
         <p class="repair-hint" id="repair-hint"></p>
+        <div class="repair-replace" id="repair-replace" hidden>
+          <p class="repair-replace__label" id="repair-replace-label">Заменить источник</p>
+          <div class="repair-old" id="repair-old" role="group" aria-labelledby="repair-replace-label"></div>
+        </div>
         <p class="repair-status" id="repair-status" role="status" hidden></p>
         <div class="checklist repair-list" id="repair-list" role="group" aria-label="Найденные потоки"></div>
       </div>

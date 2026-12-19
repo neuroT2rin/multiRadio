@@ -18,6 +18,76 @@
   color: var(--text-muted);
 }
 
+/* Секция выбора заменяемой строки (F11): показывается, когда станция
+   заполнена до максимума источников. */
+.repair-replace {
+  margin: -2px 0 12px;
+}
+
+.repair-replace__label {
+  margin-bottom: 6px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.repair-old {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Строка существующего источника: радиокнопка + адрес с битрейтом. */
+.repair-old__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  background: rgba(4, 8, 16, 0.35);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.repair-old__item:hover {
+  color: var(--text);
+}
+
+.repair-old__item.is-selected {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.repair-old__input {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+
+.repair-old__body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.repair-old__url {
+  font-weight: 600;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.repair-old__bitrate {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .repair-status {
   margin-bottom: 10px;
   font-size: 0.78rem;
@@ -94,4 +164,17 @@
   .repair-item__state {
     margin-left: 0;
   }
+
+  .repair-old__body {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+}
+
+/* Светлая тема: фон строки заменяемого источника, как у .checklist
+   (components.css), чтобы секция не оставалась тёмной. */
+html[data-theme="light"] .repair-old__item {
+  background: rgba(88, 103, 126, 0.12);
+  border-color: var(--border);
 }
