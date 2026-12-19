@@ -310,7 +310,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         recorder.test.js · backup.test.js · import-preview.test.js
         recordings-idb.test.js · station-form.test.js · ui-space-modal.test.js
         ui-drawer-css.test.js · boot-t6.test.js · stats-undo.test.js
-        stats-import.test.js · ui-drawer-inert.test.js
+        stats-import.test.js · ui-drawer-inert.test.js · focus-preserve.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
@@ -376,8 +376,8 @@ wallpaper → panels → nav-view → repair → reorder → performance`. `pale
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки, `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space` | `init`, `render` |
-| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры у назначенных, `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`) | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
-| `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
+| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры у назначенных, `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
+| `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп; T1: сохранение фокуса при перерисовке — по `data-group-id`+command, соседняя карточка при исчезновении | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
 | `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
@@ -1414,6 +1414,14 @@ VPN точно определить нельзя — не обещать это�
   с `sources`. Общий битрейт при миграции проставляется каждой ссылке.
 - Перерисовка списков уничтожает DOM-узлы; не сохраняй ссылки на строки
   между событиями.
+- **Сохранение фокуса при перерисовке списков (T1)**: `render()` в
+  `stations.js`/`groups.js` перед перестройкой снимает отпечаток фокуса
+  (id строки + `data-command` кнопки + индекс), после — возвращает фокус
+  тем же элементом (`focus({preventScroll: true})`); исчезнувшая строка
+  отдаёт фокус соседней (индекс ±1, затем первый/последний), не body.
+  Фокус в поле ввода (`INPUT/TEXTAREA/SELECT/isContentEditable`) и при
+  открытой модалке не перехватывается. Не обходится: rAF-коалесинг
+  (`scheduleRender`), троттлинг `scheduleHealthRender`.
 - `render()` в `stations.js`/`groups.js` вызывается через rAF-коалесинг;
   в тестах после действия нужно подождать кадр.
 - `audio.js` вызывает `crossOrigin` только при создании графа; не ставь его
@@ -1847,6 +1855,7 @@ node tests/repair-replace.test.js  # 8 passed — F11: замена потока
 node tests/station-form.test.js  # 6 passed — кнопка «Проверить», статус, perfMode, отмена
 node tests/recorder.test.js     # 5 passed — двойной stop и dispose, сценарий D9 (persistent:false → warning + «Скачать», persistent:true → прежний текст), isBusy (D10)
 node tests/rec-beforeunload.test.js # 6 passed — D10: предупреждение при записи/сохранении, отмена ухода не прерывает запись, после сохранения не блокирует, bfcache не трогает
+node tests/focus-preserve.test.js  # 14 passed — T1: фокус в списках при перерисовке/★/фильтрах (id+command, сосед при исчезновении, поле/модалка не трогаются)
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 27 passed
 node tests/stats.test.js                # 14 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается; срезы удалённой станции (D8)
@@ -2092,10 +2101,6 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 
 ### P3 — качество и сопровождение
 
-- [ ] **T1. Фокус в обновляемых списках.** `ui/stations.js`, `ui/groups.js`:
-  после обновления health и переключения ★ сохранять фокус по id и действию;
-  при исчезновении строки выбрать соседнюю. CDP: пройти список с Tab во время
-  проверки, не потерять фокус и не перехватить его из поиска или модалки.
 - [ ] **T2. Защита от конфликтов двух вкладок.** `core/storage.js`, `core/state.js`:
   обнаруживать чужую ревизию до отложенной записи. Две вкладки одного origin:
   A добавила станцию, B изменила громкость — станция не исчезает. Для конфликтующих

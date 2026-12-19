@@ -34,6 +34,110 @@
   /** Во время перетаскивания DOM под пальцем не перерисовываем. */
   let dragRenderPending = false;
 
+  /* ------------------------------------------------------------------------
+     Сохранение фокуса при перерисовке списка (T1)
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Можно ли трогать фокус после перерисовки. Если пользователь печатает
+   * в поле ввода (поиск и т.п.) или открыто модальное окно — фокус не наш:
+   * перерисовка списка не должна перехватывать его.
+   */
+  function canRestoreFocus() {
+    if (MR.modal && MR.modal.hasOpen) return false;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === list || active === favoritesList) {
+      return true;
+    }
+    if (active.isContentEditable) return false;
+    const tag = active.tagName;
+    return tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT";
+  }
+
+  /**
+   * «Отпечаток» фокуса: id станции, команда кнопки и позиция строки в списке.
+   * null — фокус не в строке списка (или его вообще нет).
+   */
+  function focusTokenFor(container) {
+    const active = document.activeElement;
+    if (!active || !active.getAttribute) return null;
+    if (!container || !container.contains(active)) return null;
+    const row = active.closest ? active.closest(".station-row") : null;
+    if (!row) return null;
+
+    let stationId = row.getAttribute("data-station-id");
+    let command = active.getAttribute("data-command");
+    let idAttr = "data-station-id";
+    let value = stationId;
+
+    // Кнопка внутри строки сама несёт data-station-id; строка может быть
+    // найдена и по кнопке (например, ✕ в списке группы).
+    if (!stationId && active.getAttribute("data-station-id")) {
+      stationId = active.getAttribute("data-station-id");
+      idAttr = "data-station-id";
+      value = stationId;
+    }
+    if (!stationId && !command) return null;
+    if (!value) {
+      // Строка без id не восстанавливается по id — только соседом.
+      value = null;
+    }
+
+    const rows = container.querySelectorAll(".station-row");
+    const index = Array.prototype.indexOf.call(rows, row);
+
+    return {
+      id: value,
+      command: command,
+      idAttr: idAttr,
+      rowIndex: index,
+      rowSelector: ".station-row",
+    };
+  }
+
+  /**
+   * Возвращает фокус после перестройки списка: ищем элемент с тем же
+   * id и командой; если строка исчезла — фокус на соседнюю строку
+   * (прежде по индексу, затем первую/последнюю), не на body.
+   */
+  function restoreFocus(container, token) {
+    if (!token || !container) return;
+    const rows = container.querySelectorAll(".station-row");
+    if (!rows || !rows.length) return;
+
+    if (token.id) {
+      const row = Array.prototype.find.call(rows, function (item) {
+        return item.getAttribute("data-station-id") === token.id;
+      });
+      if (row) {
+        const target = token.command
+          ? row.querySelector('[data-command="' + token.command + '"]')
+          : null;
+        (target || row.querySelector("button") || row).focus({ preventScroll: true });
+        return;
+      }
+    }
+
+    // Строки больше нет (фильтр «Только рабочие» скрыл её): выбираем соседнюю.
+    const total = rows.length;
+    let index = token.rowIndex;
+    if (typeof index !== "number" || index < 0) index = 0;
+    if (index >= total) index = total - 1;
+
+    // Сначала сосед по прежней позиции (после — раньше), затем первый/последний.
+    const candidates = [index, index - 1, index + 1, 0, total - 1];
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidate = candidates[i];
+      if (candidate < 0 || candidate >= total) continue;
+      const row = rows[candidate];
+      const target = token.command
+        ? row.querySelector('[data-command="' + token.command + '"]')
+        : null;
+      (target || row.querySelector("button") || row).focus({ preventScroll: true });
+      return;
+    }
+  }
+
   function isDragActive() {
     if (!MR.reorder) return false;
     if (MR.reorder.isBusy) return MR.reorder.isBusy();
@@ -228,6 +332,12 @@
       .map(function (stationId) { return store.findStation(stationId); })
       .filter(Boolean);
 
+    // T1: запоминаем фокус до перестройки DOM (по id станции и команде),
+    // чтобы вернуть его после — или перевести на соседнюю строку.
+    const restore = canRestoreFocus();
+    const mainToken = restore ? focusTokenFor(list) : null;
+    const favToken = restore && favoritesList ? focusTokenFor(favoritesList) : null;
+
     list.innerHTML = "";
     const fragment = document.createDocumentFragment();
     visible.forEach(function (station) { fragment.appendChild(createRow(station)); });
@@ -239,6 +349,11 @@
       favorites.forEach(function (station) { favFragment.appendChild(createRow(station)); });
       favoritesList.appendChild(favFragment);
     }
+
+    // T1: возвращаем фокус в перестроенный список (фокус в поле ввода
+    // или модалке не трогаем — там своя логика).
+    if (mainToken) restoreFocus(list, mainToken);
+    if (favToken) restoreFocus(favoritesList, favToken);
 
     let emptyMessage = { title: "Ничего не найдено", text: "Попробуйте изменить запрос или сбросить фильтры." };
     if (store.state.ui.perfMode) {

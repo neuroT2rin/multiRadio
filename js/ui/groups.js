@@ -37,6 +37,81 @@
   let dragRenderPending = false;
 
   /* ------------------------------------------------------------------------
+     Сохранение фокуса при перерисовке списка групп (T1)
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Можно ли возвращать фокус после перерисовки: пока пользователь печатает
+   * в поле ввода (поиск групп, редактор) или открыто модальное окно, фокус
+   * не принадлежит списку — не перехватываем его.
+   */
+  function canRestoreFocus() {
+    if (MR.modal && MR.modal.hasOpen) return false;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === container) return true;
+    if (active.isContentEditable) return false;
+    const tag = active.tagName;
+    return tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT";
+  }
+
+  /** «Отпечаток» фокуса: id группы, команда кнопки и позиция карточки. */
+  function focusTokenFor() {
+    const active = document.activeElement;
+    if (!active || !active.getAttribute) return null;
+    if (!container || !container.contains(active)) return null;
+    const card = active.closest ? active.closest(".group-card") : null;
+    if (!card) return null;
+
+    const groupId = card.getAttribute("data-group-id");
+    const command = active.getAttribute("data-command");
+    if (!groupId && !command) return null;
+
+    const cards = container.querySelectorAll(".group-card");
+    const index = Array.prototype.indexOf.call(cards, card);
+    return { id: groupId, command: command, rowIndex: index, rowSelector: ".group-card" };
+  }
+
+  /**
+   * Возвращает фокус после перестройки: тот же id и команда; если карточки
+   * больше нет — соседняя (по прежней позиции, затем первый/последний).
+   */
+  function restoreFocus(token) {
+    if (!token || !container) return;
+    const cards = container.querySelectorAll(".group-card");
+    if (!cards || !cards.length) return;
+
+    if (token.id) {
+      const card = Array.prototype.find.call(cards, function (item) {
+        return item.getAttribute("data-group-id") === token.id;
+      });
+      if (card) {
+        const target = token.command
+          ? card.querySelector('[data-command="' + token.command + '"]')
+          : null;
+        (target || card.querySelector("button") || card).focus({ preventScroll: true });
+        return;
+      }
+    }
+
+    const total = cards.length;
+    let index = token.rowIndex;
+    if (typeof index !== "number" || index < 0) index = 0;
+    if (index >= total) index = total - 1;
+
+    const candidates = [index, index - 1, index + 1, 0, total - 1];
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidate = candidates[i];
+      if (candidate < 0 || candidate >= total) continue;
+      const card = cards[candidate];
+      const target = token.command
+        ? card.querySelector('[data-command="' + token.command + '"]')
+        : null;
+      (target || card.querySelector("button") || card).focus({ preventScroll: true });
+      return;
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      Модальное окно
      ------------------------------------------------------------------------ */
 
@@ -327,6 +402,10 @@
       ? all.filter(function (group) { return group.name.toLowerCase().indexOf(query) !== -1; })
       : all;
 
+    // T1: запоминаем фокус до перестройки DOM, чтобы вернуть его после —
+    // или перевести на соседнюю карточку, если эта исчезла.
+    const token = canRestoreFocus() ? focusTokenFor() : null;
+
     container.innerHTML = "";
     container.style.maxHeight = "";
     container.classList.remove("is-scrollable");
@@ -346,13 +425,21 @@
       }
     }
 
-    if (groups.length === 0) return;
+    if (groups.length === 0) {
+      // T1: список опустел — фокус не теряем, переводим его на первый
+      // фокусируемый элемент панели (не на body).
+      if (token) restoreFocus(token);
+      return;
+    }
 
     const fragment = document.createDocumentFragment();
     groups.forEach(function (group) {
       fragment.appendChild(createGroupCard(group));
     });
     container.appendChild(fragment);
+
+    // T1: возвращаем фокус в перестроенный список.
+    if (token) restoreFocus(token);
 
     // Больше пяти групп — показываем пять и включаем прокрутку.
     // Измерение откладываем на кадр: к этому моменту браузер уже посчитал
