@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.1.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.2.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -68,11 +68,7 @@ MultiRadio — одностраничное интернет-радио **без
   предусиление под именем,
   одноимённый свой пресет обновляется, занятые имена встроенных отклоняются,
   свой пресет удаляется крестиком. Свои пресеты хранятся в снимке
-  (`state.eqCustomPresets`) и переживают reload/экспорт. В режиме
-   совместимости в шапке EQ появляется маленькая кнопка «Совместимость:
-   сбросить» (`#eq-compat-reset`, а в модалке EQ «Пульта» — `#pult-eq-compat-reset`;
-   обе видны только при `ui.compatMode`, команда `eq:compat-reset`):
-   сбрасывает флаги отказа графа и показывает info-тост.
+  (`state.eqCustomPresets`) и переживают reload/экспорт.
 - Группы станций и избранное, поиск и фильтры. Фильтр «Только рабочие»
   показывает лишь станции, у которых есть живой источник, и обновляется
   прямо во время проверки. Счётчик `#stations-count` занимает фиксированную
@@ -211,9 +207,10 @@ MultiRadio — одностраничное интернет-радио **без
   списков источников (уникальные URL, лимит `config.audio.maxSources`, лишние
   отбрасываются) через `store.updateStation` с сохранением группы и ★.
   Кнопка «QR-код» в окне «Поделиться» рисует QR на `<canvas>` (`services/qr.js`,
-  Model 2, byte mode, версии 1–10, уровень L, собственный Рид–Соломон по
-  GF(256), без зависимостей); ссылка длиннее 271 байта даёт warning-тост
-  «Слишком длинная ссылка для QR» вместо генерации.
+  Model 2, byte mode, версии 1–40, уровень L, собственный Рид–Соломон по
+  GF(256), без зависимостей); ссылка длиннее 2953 байт (предел v40-L) даёт
+  warning-тост «Слишком длинная ссылка для QR (лимит ~3 КБ)» вместо
+  генерации, масштаб канваса подбирается под версию (целые пиксели на модуль).
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
   Активная кнопка периода сводки «7/30/всё время» залита акцентом
   (B3: `var(--accent)` + `var(--accent-ink)` — читается в обеих темах).
@@ -379,7 +376,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         backgrounds.test.js · stats.test.js · media-session.test.js
         shortcuts.test.js · palette.test.js · recent.test.js · audio.test.js
         audio-watchdog.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
-        timemachine.test.js · t3-worklet.test.js · eq-presets.test.js · eq-compat-reset.test.js · storage.test.js
+        timemachine.test.js · t3-worklet.test.js · eq-presets.test.js · storage.test.js
         network.test.js · probe.test.js · recorder.test.js · backup.test.js
         import-preview.test.js · recordings-idb.test.js · station-form.test.js
         ui-space-modal.test.js · auto-theme.test.js · ui-drawer-css.test.js
@@ -447,7 +444,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/services/now-playing.js` | «Что сейчас в эфире» (F1): исполнитель и трек для подтверждённой играющей станции. Один каталог — SomaFM `https://api.somafm.com/songs/<channel>.json` (JSON, CORS `*`, без ключа); адаптер выбирается по домену потока (`ADAPTERS`), `config/stations.js` не меняется. Опрос только при `status==="playing"` и `playback.url` с адаптером; смена станции инкрементирует token — поздние ответы прежней станции игнорируются; в отмотке (`MR.timemachine.isBufferPlaying()`) подпись скрывается и каталог не опрашивается; пауза/стоп останавливают опрос; ошибка/CORS/нет данных → пусто. Интервал 30 с (`setTimeout`-цепочка, `rearmPoll` не перебивает свежий план), `perfMode` не гейтит; результат — событие стора `nowplaying` + `subscribe(fn)` | `init`, `dispose`, `sync`, `subscribe(fn) → off`, `get() → {stationId, artist, title}\|null`, `supports(url)` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext; неудачный `createPCMTap` повторяется одним отложенным таймером (снимается при выключении буфера и в `dispose`) | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
 | `js/services/share.js` | Ссылки `#share=`/`?share=` для станции/группы/фона, прямая ссылка `#bg=`; encode/decode, приём, тост о битой ссылке, добавление; окно share обслуживает он же; merge-импорт: совпавшая станция (имя без учёта регистра или общий URL) получает «Добавить источники» (`mergeStationSources` — полный `sources` через `store.updateStation`, сохраняя группу и ★; для группы слияние делает `applyGroup`, `findMergeSources` подбирает кандидата, `skipMerge` его отключает); QR-код ссылки на canvas; `clearLocation()` чистит только `share`/`bg`/`bgname`, сохраняя остальной query/hash | `init`, `processLocation`, `apply`, `mergeStationSources`, `findMergeSources`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
-| `js/services/qr.js` | Собственный QR Code Model 2 без зависимостей: byte mode, версии 1–10, уровень L, фиксированная маска 2; GF(256) (полином 0x11D), собственный Рид–Соломон, BCH-строки формата (0x537/0x5412) и версии (0x1F25), спиральное размещение; лимит 271 байт (версия 10), счётчик символов 8 бит до версии 9 | `MR.qr.encode(text) → {ok, size, modules} \| {ok:false, error}`, `MAX_VERSION` |
+| `js/services/qr.js` | Собственный QR Code Model 2 без зависимостей: byte mode, версии 1–40, уровень L, фиксированная маска 2; GF(256) (полином 0x11D), собственный Рид–Соломон (многоблочный: версии 6+ — 2+ блоков, v14+ — две группы разной длины, чередование по байтам), BCH-строки формата (0x537/0x5412) и версии (0x1F25, с 7-й), спиральное размещение; лимит 2953 байта (v40-L, `MAX_BYTES`), счётчик символов 8 бит до версии 9; таблицы `CAPACITY_L`/`RS_BLOCKS_L`/`ALIGNMENT` (канонические значения ISO 18004) выведены наружу для тестов | `MR.qr.encode(text) → {ok, size, modules} \| {ok:false, error}`, `MAX_VERSION`, `MAX_BYTES`, `CAPACITY_L`, `RS_BLOCKS_L`, `ALIGNMENT` |
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
@@ -841,7 +838,7 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 | `background:share` | `services/share.js` |
 | `search:open` | `ui/station-search.js` |
 | `playback:toggle`, `playback:stop`, `playback:next`, `playback:prev`, `playback:random`, `playback:mute`, `player:favorite` | `ui/player.js` |
-| `eq:reset`, `eq:compat-reset`, `eq:save-preset`, `eq:save-preset-confirm`, `eq:save-preset-cancel` | `ui/equalizer.js` (`eq:compat-reset` — кнопки `#eq-compat-reset` и `#pult-eq-compat-reset`: сброс `ui.compatMode`, видны только в compat-режиме) |
+| `eq:reset`, `eq:save-preset`, `eq:save-preset-confirm`, `eq:save-preset-cancel` | `ui/equalizer.js` |
 | `health:check` | `ui/info.js` |
 | `timer:start`, `timer:cancel` | `ui/sleep-timer.js` |
 | `search:voice` | `ui/voice-search.js` |
@@ -927,8 +924,6 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           filter-recent, filter-recent-clear, group-filter-chip, group-filter-name,
           stations-count, stations-list, stations-empty, favorites-list,
           favorites-empty, eq-presets, eq-preamp, eq-preamp-value, eq-controls, eq-hint, eq-save-preset,
-          eq-compat-reset (кнопка сброса compat в шапке EQ, hidden вне compat-режима;
-          в «Пульте» — pult-eq-compat-reset в действиях модалки EQ),
           eq-save-row, eq-preset-name, eq-preset-save, eq-preset-cancel, eq-preset-error,
           recordings-usage, recordings-count, recordings-list, recordings-empty,
           recordings-loading, recordings-fallback, recordings-clear,
@@ -976,8 +971,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           pult-info, pult-clock, pult-menu, pult-settings, pult-theme,
           pult-settings-modal, pult-settings-tabs, pult-settings-content,
           pult-settings-extra, pult-panel-modal, pult-panel-body,
-          pult-panel-title, pult-panel-subtitle, pult-panel-actions,
-          pult-eq-compat-reset
+          pult-panel-title, pult-panel-subtitle, pult-panel-actions
 Прочее:   modal-confirm, confirm-title, confirm-message, confirm-ok, confirm-cancel,
           modal-import, import-title, import-warning, import-merge, import-replace,
           import-cancel, import-drop, info-connection, info-connection-state,
@@ -1617,7 +1611,7 @@ VPN точно определить нельзя — не обещать это�
 | Фолбэки, CORS, compat | `services/audio.js`, `state.js::getPlaybackSources` | `audio.js` (+ `ui/settings.js`, если настройка) | аудио-тест/локальный WAV |
 | Возврат сети после ошибки потока | `services/audio.js` (`onOnlineRetry`, `clearOnlineRetry`, `init`/`dispose`), `tests/audio.test.js` | `audio.js` | `tests/audio.test.js`, `online` при error, офлайн, стоп/пауза, dispose |
 | Зависший поток (watchdog) | `services/audio.js` (`startStallTimer`, `clearStallTimer`, `onWaiting`, `onPlaying`), `config/app.js` (`audio.stallTimeoutMs`) | те же | `tests/audio.test.js`, `tests/audio-watchdog.test.js`, `waiting` → резерв, возврат `playing` отменяет; B6: спуриозные сигналы при живой позиции подавляются |
-| Эквалайзер, пресеты, полосы, предусиление | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq` (preamp-узел), `state.js` (`saveEqPreset`, `removeEqPreset`, `applyEqPreset`, `setEqPreamp`) | те же + `index.html` (`#eq-save-row`, `#eq-preamp`, `#eq-compat-reset`, `#pult-eq-compat-reset`), `player.css` | 10 полос, пресет, предусиление (P0: `tests/eq-preamp.test.js`), свои пресеты (`eq-presets.test.js`, `browser-smoke` `eqCustom`), метры; B21: сброс compat из шапки EQ и модалки «Пульта» (`tests/eq-compat-reset.test.js`) |
+| Эквалайзер, пресеты, полосы, предусиление | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq` (preamp-узел), `state.js` (`saveEqPreset`, `removeEqPreset`, `applyEqPreset`, `setEqPreamp`) | те же + `index.html` (`#eq-save-row`, `#eq-preamp`), `player.css` | 10 полос, пресет, предусиление (P0: `tests/eq-preamp.test.js`), свои пресеты (`eq-presets.test.js`, `browser-smoke` `eqCustom`), метры |
 | Визуализатор, режимы, canvas | `visualizer/*`, `analyser.js` | те же + `visualizer.css` | скриншот, `level>0`, нет ошибок, 6 режимов |
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layout.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
 | Таймер сна | `ui/sleep-timer.js`, меню в шапке, `services/audio.js` (`fadeOut`/`cancelFade`) | `sleep-timer.js`, `index.html`, `audio.js`, `main.js` | `tests/sleep-timer.test.js`, `tests/audio.test.js`, запуск/отмена, затухание 12 с, `Затухание…` |
@@ -1940,13 +1934,18 @@ VPN точно определить нельзя — не обещать это�
   (имя и URL указывают на разные станции), поэтому маппинг читается через
   `unionTargets.has(...)` — «нет цели» должно отбросить связь, а не подставить
   чужой входной id. Связи: `favorites` (★), `groups[].stationIds`, `recent`.
-  **QR:** генератор — `services/qr.js` (Model 2, byte mode, версии 1–10, уровень
-  L, маска 2, собственный Рид–Соломон); счётчик символов byte mode — 8 бит
-  **до версии 9 включительно**, 16 бит с 10-й (частая ошибка). Лимит данных —
-  271 байт (v10-L); всё, что больше, — warning-тост вместо генерации.
-  Канвас рисуется с белой подложкой и «тихой зоной» 4 модуля (сканеры требуют
-  контраста), `hidden` вне показа, сбрасывается в `onClose` модалки.
-- Записи: архив в IndexedDB `multiradio:recordings` (версия 2: `recordings` —
+     **QR:** генератор — `services/qr.js` (Model 2, byte mode, версии 1–40, уровень
+   L, маска 2, собственный Рид–Соломон); счётчик символов byte mode — 8 бит
+   **до версии 9 включительно**, 16 бит с 10-й (частая ошибка). Лимит данных —
+   2953 байта (v40-L, `MAX_BYTES`); всё, что больше, — warning-тост вместо
+   генерации. Версии 6+ делят данные на несколько блоков RS, с 14-й — две
+   группы разной длины (разница 1 байт): interleave идёт по байтам всех
+   блоков данных (лишний байт длинных — на своём месте), затем ECC всех
+   блоков; таблицы характеристик версий (сверяются тестом с формулами
+   ISO 18004) и alignment-координаты — инлайн-массивы в `qr.js`.
+   Канвас рисуется с белой подложкой и «тихой зоной» 4 модуля (сканеры требуют
+   контраста), масштаб подбирается под версию (целые px/модуль, канвас
+   ~232 px), hidden вне показа, сбрасывается в `onClose` модалки.- Записи: архив в IndexedDB `multiradio:recordings` (версия 2: `recordings` —
   метаданные, `blobs` — фрагменты; v1→v2 мигрирует в `onupgradeneeded`, старый
   вложенный blob читается в `get()` как запасной путь). `list()` не загружает
   blob — UI берёт его через `get(id)` лениво (▶/⤓/переименование). При
@@ -2334,7 +2333,7 @@ node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 11 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode), изоляция проб health и поиска
 node tests/health-queue.test.js # 11 passed — H1: планировщик (одна проба за раз с паузой, чередование, звучащий URL, perfMode/тумблер, паузы без всплеска, приоритет manual, A5, dispose)
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
-node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
+node tests/share.test.js        # 44 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR: версии 1–40, таблицы ISO, ссылка владельца 319 байт → v11, лимит 2953
 node tests/palette.test.js       # 8 passed
 node tests/pult.test.js         # 22 passed — U3: ui.layout/ui.pult (default/serialize/
                                   #   hydrate/setLayout/setPultPrefs), старые снимки → console,
@@ -2406,8 +2405,6 @@ node tests/backup.test.js               # 12 passed — копия перед с
                                         #   время фиксировано (Date.now) — флак savedAt исключён
 node tests/import-preview.test.js       # 9 passed — предпросмотр импорта, перенос связей дубликата (имя → id, конфликт), merge
 node tests/eq-presets.test.js           # 4 passed
-node tests/eq-compat-reset.test.js      # 3 passed — B21: кнопка сброса compat в EQ
-                                         #   (скрыта/видна, клик → setCompatMode(false), тост)
 node tests/storage.test.js              # 6 passed — квота/память, ok/persisted записи,
                                         #   status() и takeMemoryNotice(), peek без удаления (T2)
 node tests/tab-conflict.test.js         # 9 passed — T2: ревизии вкладок (random seed, рост

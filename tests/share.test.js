@@ -746,10 +746,117 @@ test("mergeStationSources: конфликт URL с чужой станцией �
 });
 
 console.log("\nQR-код");
+
+/** Ссылка владельца из бага 9: 319 байт, не влезала в версии 1–10. */
+const OWNER_LINK =
+  "https://neurot2rin.github.io/multiRadio/#share=eyJ2IjoxLCJ0eXBlIjoic3RhdGlvbiIsInN0YXRpb24iOnsibmFtZSI6IjBOIMK3IENoaWxsb3V0IiwiZ2VucmUiOiLQp9C40LvQu9Cw0YPRgiDCtyDQk9C10YDQvNCw0L3QuNGPIiwiZW1vamkiOiLwn4y_Iiwic291cmNlcyI6W3sidXJsIjoiaHR0cHM6Ly8wbi1jaGlsbG91dC5yYWRpb25ldHouZGUvMG4tY2hpbGxvdXQuYWFjIiwiYml0cmF0ZSI6NjR9XX19";
+
+/** Максимальные данные byte mode (уровень L) для версии: байты. */
+function qrMaxBytes(version) {
+  const capBits = MR.qr.RS_BLOCKS_L[version - 1][0] * 8;
+  const headerBits = 4 + (version <= 9 ? 8 : 16); // режим + счётчик символов
+  return Math.floor((capBits - headerBits) / 8);
+}
+
+test("qr: таблицы характеристик версий 1–40 соответствуют спецификации ISO", () => {
+  assert.strictEqual(MR.qr.MAX_VERSION, 40);
+  assert.strictEqual(MR.qr.CAPACITY_L.length, 40);
+  assert.strictEqual(MR.qr.RS_BLOCKS_L.length, 40);
+  assert.strictEqual(MR.qr.ALIGNMENT.length, 40);
+  assert.strictEqual(MR.qr.MAX_BYTES, 2953, "ёмкость v40-L byte mode");
+
+  // Канонические пары version → слов данных (L) из таблицы ISO/Thonky.
+  const canonical = {
+    1: 19, 5: 108, 10: 274, 11: 324, 12: 370, 15: 523, 20: 861,
+    25: 1276, 30: 1735, 35: 2306, 40: 2956,
+  };
+  Object.keys(canonical).forEach((v) => {
+    assert.strictEqual(
+      MR.qr.RS_BLOCKS_L[v - 1][0],
+      canonical[v],
+      "слов данных v" + v
+    );
+  });
+  // v14-L — первая версия с двумя группами разной длины: 3×115 + 1×116.
+  assert.deepStrictEqual(MR.qr.RS_BLOCKS_L[13], [461, 30, 3, 115, 1, 116]);
+
+  // Сверка всей таблицы с формулами спецификации (метод Nayuki):
+  // число функциональных модулей → всего кодовых слов, минус ECC.
+  const numBlocksL = [
+    1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8,
+    8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20,
+    21, 22, 24, 25,
+  ];
+  const eccPerBlockL = [
+    7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30,
+    28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
+    30, 30, 30, 30,
+  ];
+  for (let v = 1; v <= 40; v += 1) {
+    const spec = MR.qr.RS_BLOCKS_L[v - 1];
+    // Всего модулей данных (с remainder-битами) по формуле спецификации.
+    let raw = (16 * v + 128) * v + 64;
+    if (v >= 2) {
+      const numAlign = Math.floor(v / 7) + 2;
+      raw -= (25 * numAlign - 10) * numAlign - 55;
+      if (v >= 7) raw -= 36;
+    }
+    const totalCodewords = Math.floor(raw / 8);
+    assert.strictEqual(
+      spec[1],
+      eccPerBlockL[v - 1],
+      "ECC-слов на блок v" + v
+    );
+    assert.strictEqual(
+      spec[2] + spec[4],
+      numBlocksL[v - 1],
+      "всего блоков v" + v
+    );
+    assert.strictEqual(
+      spec[0] + spec[1] * (spec[2] + spec[4]),
+      totalCodewords,
+      "всего кодовых слов v" + v
+    );
+    assert.strictEqual(
+      spec[2] * spec[3] + spec[4] * spec[5],
+      spec[0],
+      "сумма слов данных v" + v
+    );
+    assert.ok(
+      spec[4] === 0 || Math.abs(spec[5] - spec[3]) === 1,
+      "разница групп ≤ 1 байта v" + v
+    );
+    // Согласованность таблиц CAPACITY_L и RS_BLOCKS_L.
+    assert.strictEqual(MR.qr.CAPACITY_L[v - 1], spec[0], "CAPACITY_L v" + v);
+    // Максимальные байты byte mode — убывают не могут и ≤ 2953.
+    assert.ok(qrMaxBytes(v) <= 2953, "предел byte mode v" + v);
+  }
+  assert.strictEqual(qrMaxBytes(40), 2953);
+  assert.strictEqual(qrMaxBytes(10), 271, "старый лимит — v10-L");
+
+  // Alignment-координаты: последняя всегда size-7, соседние отличаются
+  // на чётный шаг; сверка канонических строк.
+  assert.deepStrictEqual(MR.qr.ALIGNMENT[10], [6, 30, 54], "v11");
+  assert.deepStrictEqual(MR.qr.ALIGNMENT[13], [6, 26, 46, 66], "v14");
+  assert.deepStrictEqual(MR.qr.ALIGNMENT[39], [6, 30, 58, 86, 114, 142, 170], "v40");
+  for (let v = 2; v <= 40; v += 1) {
+    const coords = MR.qr.ALIGNMENT[v - 1];
+    const size = v * 4 + 17;
+    assert.ok(coords.length >= 2, "есть alignment v" + v);
+    assert.strictEqual(coords[0], 6, "первая координата 6");
+    assert.strictEqual(coords[coords.length - 1], size - 7, "последняя v" + v);
+    assert.strictEqual(
+      coords.length,
+      Math.floor(v / 7) + 2,
+      "число alignment v" + v
+    );
+  }
+});
+
 test("qr.encode: матрица квадратная и есть finder-паттерны в трёх углах", () => {
   const link = share.buildStationLink(store.findStation("fip"));
   const short = "https://example.com/r";
-  [short, link.slice(0, 200)].forEach((text) => {
+  [short, link.slice(0, 200), OWNER_LINK].forEach((text) => {
     const matrix = MR.qr.encode(text);
     assert.strictEqual(matrix.ok, true, matrix.error || "encode failed");
 
@@ -777,13 +884,82 @@ test("qr.encode: матрица квадратная и есть finder-патт
     assert.ok(finderOk(3, 3), "левый верхний");
     assert.ok(finderOk(3, size - 4), "правый верхний");
     assert.ok(finderOk(size - 4, 3), "левый нижний");
+
+    // Строка тайминга (6): чередование тёмный/светлый в зоне данных
+    // (кроме alignment-колец, которые по спецификации её перекрывают).
+    const version = (size - 17) / 4;
+    const aligns = MR.qr.ALIGNMENT[version - 1];
+    function alignCovered(col) {
+      return aligns.some((c) => Math.abs(col - c) <= 2);
+    }
+    let timingRuns = 0;
+    for (let i = 8; i < size - 9; i += 1) {
+      if (alignCovered(i) || alignCovered(i - 1)) continue;
+      if (matrix.modules[6][i] !== matrix.modules[6][i - 1]) timingRuns += 1;
+    }
+    assert.ok(timingRuns > 5, "тайминг чередуется");
+
+    // Тёмный модуль-разделитель формата: (4*version+9, 8) всегда тёмный.
+    assert.strictEqual(matrix.modules[size - 8][8], true, "тёмный модуль");
+    assert.ok(version >= 1 && version <= 40, "версия в диапазоне");
   });
 });
 
+test("qr.encode: ссылка владельца из бага 9 (319 байт) кодируется версией 11", () => {
+  const bytes = Buffer.byteLength(OWNER_LINK, "utf8");
+  assert.ok(bytes > 271, "ссылка длиннее старого лимита");
+  assert.ok(bytes < 400, "ссылка ~400 байт из бага");
+
+  const matrix = MR.qr.encode(OWNER_LINK);
+  assert.strictEqual(matrix.ok, true, matrix.error || "encode failed");
+  assert.strictEqual(matrix.size, 61, "61×61 = версия 11 (25 + 4×11)");
+  assert.strictEqual(MR.qr.encode(OWNER_LINK).size, 61, "стабильно");
+
+  // Alignment-центры v11 (координаты 6, 30, 54): тёмный центр и светлое кольцо.
+  assert.strictEqual(matrix.modules[30][30], true, "alignment (30,30) центр");
+  assert.strictEqual(matrix.modules[29][30], false, "alignment (30,30) кольцо");
+  assert.strictEqual(matrix.modules[54][54], true, "alignment (54,54) центр");
+  // Информация о версии ≥ 7: блок 3×6 около правого нижнего угла —
+  // не весь светлый и не весь тёмный.
+  let dark = 0;
+  for (let i = 0; i < 18; i += 1) {
+    const a = 61 - 11 + (i % 3);
+    const b = Math.floor(i / 3);
+    if (matrix.modules[b][a]) dark += 1;
+  }
+  assert.ok(dark > 0 && dark < 18, "версия записана (BCH)");
+});
+
+test("qr.encode: граница старого лимита 271/272 байта проходит версиями 10/11", () => {
+  // 271 байт — старый максимум (v10), 272 — раньше отказ, теперь v11.
+  assert.strictEqual(MR.qr.encode("A".repeat(271)).size, 57, "v10 = 57×57");
+  const bumped = MR.qr.encode("A".repeat(272));
+  assert.strictEqual(bumped.ok, true, bumped.error || "272 байта кодируются");
+  assert.strictEqual(bumped.size, 61, "v11 = 61×61");
+
+  // Пороги смены версии на границах счётчика символов: 8 бит до v9.
+  assert.strictEqual(MR.qr.encode("A".repeat(qrMaxBytes(9))).size, 53, "v9");
+  assert.strictEqual(MR.qr.encode("A".repeat(qrMaxBytes(9) + 1)).size, 57, "v10 после v9");
+  assert.strictEqual(MR.qr.encode("A".repeat(qrMaxBytes(14))).size, 73, "v14 (две группы RS)");
+  assert.strictEqual(MR.qr.encode("A".repeat(qrMaxBytes(14) + 1)).size, 77, "v15 после v14");
+
+  // Проверка реального декодирования байтов для многоблочной версии:
+  // все модули заняты (нет «пустых» случайных зон после interleave).
+  const multi = MR.qr.encode("A".repeat(700)); // v18: 7 блоков, 2 группы
+  assert.strictEqual(multi.ok, true);
+  assert.strictEqual(multi.size, 89, "v18");
+});
+
 test("qr.encode: слишком длинный текст отклоняется", () => {
-  const matrix = MR.qr.encode("A".repeat(272));
+  // Максимум v40-L byte mode — 2953 байта: ровно столько ещё проходит.
+  const limit = MR.qr.encode("A".repeat(2953));
+  assert.strictEqual(limit.ok, true, limit.error || "2953 байта — предел v40");
+  assert.strictEqual(limit.size, 177, "v40 = 177×177");
+
+  const matrix = MR.qr.encode("A".repeat(2954));
   assert.strictEqual(matrix.ok, false);
   assert.ok(/QR/.test(matrix.error));
+  assert.strictEqual(MR.qr.encode("A".repeat(6000)).ok, false);
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

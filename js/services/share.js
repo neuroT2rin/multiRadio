@@ -1042,7 +1042,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     QR-код ссылки (services/qr.js, Model 2, версии 1–10, уровень L)
+     QR-код ссылки (services/qr.js, Model 2, версии 1–40, уровень L)
      ------------------------------------------------------------------------ */
 
   /** Рисует матрицу QR на квадратный canvas с рамкой «тихой зоны». */
@@ -1050,12 +1050,17 @@
     if (!qrCanvas || !MR.qr) return;
     const matrix = MR.qr.encode(text);
     if (!matrix.ok) {
-      MR.toast.warning(matrix.error || "Слишком длинная ссылка для QR");
+      MR.toast.warning(
+        "Слишком длинная ссылка для QR (лимит ~3 КБ). Скопируйте её вручную."
+      );
       return;
     }
 
     const modules = matrix.modules;
-    const scale = 6;
+    // Большие версии плотнее: масштаб подбирается так, чтобы канвас
+    // оставался ~232×232 px с целым числом пикселей на модуль (иначе
+    // билинейное сглаживание размывает модули и сканеры с трудом читают).
+    const scale = Math.max(2, Math.min(8, Math.floor(240 / (matrix.size + 8))));
     const quietZone = 4;
     const side = (matrix.size + quietZone * 2) * scale;
 
