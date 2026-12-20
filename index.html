@@ -418,6 +418,7 @@
                 <p class="section-subtitle">Настройте звучание или выберите готовый пресет.</p>
               </div>
               <div class="eq-head__actions">
+                <button class="btn btn-ghost btn-sm" type="button" id="eq-compat-reset" data-command="eq:compat-reset" hidden title="Отключить режим совместимости и снова попробовать собрать Web Audio">Совместимость: сбросить</button>
                 <button class="btn btn-outline btn-sm" type="button" id="eq-save-preset" data-command="eq:save-preset">💾 Сохранить пресет</button>
                 <button class="btn btn-outline btn-sm" type="button" data-command="eq:reset">Сбросить полосы</button>
               </div>
@@ -572,7 +573,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v3.0.0</span>
+        <span id="footer-version" class="footer-version">v3.1.0</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -909,7 +910,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">3.0.0</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">3.1.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -1462,6 +1463,7 @@
             <p class="modal__subtitle" id="pult-panel-subtitle"></p>
           </div>
           <div class="pult-panel__actions" id="pult-panel-actions" hidden>
+            <button class="pult-btn pult-btn--outline" type="button" id="pult-eq-compat-reset" data-command="eq:compat-reset" hidden title="Отключить режим совместимости и снова попробовать собрать Web Audio">Совместимость: сбросить</button>
             <button class="pult-btn pult-btn--outline" type="button" id="pult-eq-save" data-command="eq:save-preset">Сохранить пресет</button>
             <button class="pult-btn pult-btn--outline" type="button" id="pult-eq-reset" data-command="eq:reset">Сбросить полосы</button>
           </div>

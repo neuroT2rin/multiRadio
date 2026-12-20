@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.0.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.1.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -68,7 +68,11 @@ MultiRadio — одностраничное интернет-радио **без
   предусиление под именем,
   одноимённый свой пресет обновляется, занятые имена встроенных отклоняются,
   свой пресет удаляется крестиком. Свои пресеты хранятся в снимке
-  (`state.eqCustomPresets`) и переживают reload/экспорт.
+  (`state.eqCustomPresets`) и переживают reload/экспорт. В режиме
+   совместимости в шапке EQ появляется маленькая кнопка «Совместимость:
+   сбросить» (`#eq-compat-reset`, а в модалке EQ «Пульта» — `#pult-eq-compat-reset`;
+   обе видны только при `ui.compatMode`, команда `eq:compat-reset`):
+   сбрасывает флаги отказа графа и показывает info-тост.
 - Группы станций и избранное, поиск и фильтры. Фильтр «Только рабочие»
   показывает лишь станции, у которых есть живой источник, и обновляется
   прямо во время проверки. Счётчик `#stations-count` занимает фиксированную
@@ -375,7 +379,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         backgrounds.test.js · stats.test.js · media-session.test.js
         shortcuts.test.js · palette.test.js · recent.test.js · audio.test.js
         audio-watchdog.test.js · sleep-timer.test.js · playlist.test.js · undo.test.js
-        timemachine.test.js · t3-worklet.test.js · eq-presets.test.js · storage.test.js
+        timemachine.test.js · t3-worklet.test.js · eq-presets.test.js · eq-compat-reset.test.js · storage.test.js
         network.test.js · probe.test.js · recorder.test.js · backup.test.js
         import-preview.test.js · recordings-idb.test.js · station-form.test.js
         ui-space-modal.test.js · auto-theme.test.js · ui-drawer-css.test.js
@@ -837,7 +841,7 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 | `background:share` | `services/share.js` |
 | `search:open` | `ui/station-search.js` |
 | `playback:toggle`, `playback:stop`, `playback:next`, `playback:prev`, `playback:random`, `playback:mute`, `player:favorite` | `ui/player.js` |
-| `eq:reset`, `eq:save-preset`, `eq:save-preset-confirm`, `eq:save-preset-cancel` | `ui/equalizer.js` |
+| `eq:reset`, `eq:compat-reset`, `eq:save-preset`, `eq:save-preset-confirm`, `eq:save-preset-cancel` | `ui/equalizer.js` (`eq:compat-reset` — кнопки `#eq-compat-reset` и `#pult-eq-compat-reset`: сброс `ui.compatMode`, видны только в compat-режиме) |
 | `health:check` | `ui/info.js` |
 | `timer:start`, `timer:cancel` | `ui/sleep-timer.js` |
 | `search:voice` | `ui/voice-search.js` |
@@ -923,6 +927,8 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           filter-recent, filter-recent-clear, group-filter-chip, group-filter-name,
           stations-count, stations-list, stations-empty, favorites-list,
           favorites-empty, eq-presets, eq-preamp, eq-preamp-value, eq-controls, eq-hint, eq-save-preset,
+          eq-compat-reset (кнопка сброса compat в шапке EQ, hidden вне compat-режима;
+          в «Пульте» — pult-eq-compat-reset в действиях модалки EQ),
           eq-save-row, eq-preset-name, eq-preset-save, eq-preset-cancel, eq-preset-error,
           recordings-usage, recordings-count, recordings-list, recordings-empty,
           recordings-loading, recordings-fallback, recordings-clear,
@@ -970,7 +976,8 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           pult-info, pult-clock, pult-menu, pult-settings, pult-theme,
           pult-settings-modal, pult-settings-tabs, pult-settings-content,
           pult-settings-extra, pult-panel-modal, pult-panel-body,
-          pult-panel-title, pult-panel-subtitle, pult-panel-actions
+          pult-panel-title, pult-panel-subtitle, pult-panel-actions,
+          pult-eq-compat-reset
 Прочее:   modal-confirm, confirm-title, confirm-message, confirm-ok, confirm-cancel,
           modal-import, import-title, import-warning, import-merge, import-replace,
           import-cancel, import-drop, info-connection, info-connection-state,
@@ -1610,7 +1617,7 @@ VPN точно определить нельзя — не обещать это�
 | Фолбэки, CORS, compat | `services/audio.js`, `state.js::getPlaybackSources` | `audio.js` (+ `ui/settings.js`, если настройка) | аудио-тест/локальный WAV |
 | Возврат сети после ошибки потока | `services/audio.js` (`onOnlineRetry`, `clearOnlineRetry`, `init`/`dispose`), `tests/audio.test.js` | `audio.js` | `tests/audio.test.js`, `online` при error, офлайн, стоп/пауза, dispose |
 | Зависший поток (watchdog) | `services/audio.js` (`startStallTimer`, `clearStallTimer`, `onWaiting`, `onPlaying`), `config/app.js` (`audio.stallTimeoutMs`) | те же | `tests/audio.test.js`, `tests/audio-watchdog.test.js`, `waiting` → резерв, возврат `playing` отменяет; B6: спуриозные сигналы при живой позиции подавляются |
-| Эквалайзер, пресеты, полосы, предусиление | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq` (preamp-узел), `state.js` (`saveEqPreset`, `removeEqPreset`, `applyEqPreset`, `setEqPreamp`) | те же + `index.html` (`#eq-save-row`, `#eq-preamp`), `player.css` | 10 полос, пресет, предусиление (P0: `tests/eq-preamp.test.js`), свои пресеты (`eq-presets.test.js`, `browser-smoke` `eqCustom`), метры |
+| Эквалайзер, пресеты, полосы, предусиление | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq` (preamp-узел), `state.js` (`saveEqPreset`, `removeEqPreset`, `applyEqPreset`, `setEqPreamp`) | те же + `index.html` (`#eq-save-row`, `#eq-preamp`, `#eq-compat-reset`, `#pult-eq-compat-reset`), `player.css` | 10 полос, пресет, предусиление (P0: `tests/eq-preamp.test.js`), свои пресеты (`eq-presets.test.js`, `browser-smoke` `eqCustom`), метры; B21: сброс compat из шапки EQ и модалки «Пульта» (`tests/eq-compat-reset.test.js`) |
 | Визуализатор, режимы, canvas | `visualizer/*`, `analyser.js` | те же + `visualizer.css` | скриншот, `level>0`, нет ошибок, 6 режимов |
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layout.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
 | Таймер сна | `ui/sleep-timer.js`, меню в шапке, `services/audio.js` (`fadeOut`/`cancelFade`) | `sleep-timer.js`, `index.html`, `audio.js`, `main.js` | `tests/sleep-timer.test.js`, `tests/audio.test.js`, запуск/отмена, затухание 12 с, `Затухание…` |
@@ -2399,6 +2406,8 @@ node tests/backup.test.js               # 12 passed — копия перед с
                                         #   время фиксировано (Date.now) — флак savedAt исключён
 node tests/import-preview.test.js       # 9 passed — предпросмотр импорта, перенос связей дубликата (имя → id, конфликт), merge
 node tests/eq-presets.test.js           # 4 passed
+node tests/eq-compat-reset.test.js      # 3 passed — B21: кнопка сброса compat в EQ
+                                         #   (скрыта/видна, клик → setCompatMode(false), тост)
 node tests/storage.test.js              # 6 passed — квота/память, ok/persisted записи,
                                         #   status() и takeMemoryNotice(), peek без удаления (T2)
 node tests/tab-conflict.test.js         # 9 passed — T2: ревизии вкладок (random seed, рост

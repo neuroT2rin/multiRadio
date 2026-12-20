@@ -26,6 +26,8 @@
   /** Ползунок предусиления (P0): #eq-preamp и его подпись значения. */
   let preampSlider = null;
   let preampValue = null;
+  /** Кнопки сброса режима совместимости: шапка EQ и действия модалки «Пульта». */
+  let compatResetButtons = [];
 
   function appendPresetButton(key, label, custom) {
     const button = dom.el("button", {
@@ -231,6 +233,10 @@
     const gains = store.state.eqGains;
     const disabled = Boolean(store.state.ui.compatMode);
 
+    if (compatResetButtons.length) {
+      compatResetButtons.forEach(function (button) { button.hidden = !disabled; });
+    }
+
     sliders.forEach(function (slider, index) {
       const gain = gains[index] || 0;
       slider.value = String(gain);
@@ -281,6 +287,9 @@
     saveButton = dom.$("#eq-save-preset");
     preampSlider = dom.$("#eq-preamp");
     preampValue = dom.$("#eq-preamp-value");
+    compatResetButtons = ["#eq-compat-reset", "#pult-eq-compat-reset"]
+      .map(function (selector) { return dom.$(selector); })
+      .filter(Boolean);
     if (!presetsBar || !controls) return;
 
     if (preampSlider) {
@@ -292,6 +301,13 @@
       "eq:reset": function () {
         store.resetEq();
         hideSaveRow();
+      },
+      "eq:compat-reset": function () {
+        if (!store.state.ui.compatMode) return;
+        store.setCompatMode(false);
+        MR.toast.info(
+          "Режим совместимости сброшен — граф будет пересобран при следующем запуске."
+        );
       },
       "eq:save-preset": showSaveRow,
       "eq:save-preset-confirm": confirmSavePreset,
