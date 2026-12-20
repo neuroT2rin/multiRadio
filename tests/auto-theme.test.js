@@ -327,12 +327,17 @@ test("setTheme('dark') игнорирует matchMedia (светлая сист�
   assert.strictEqual(store.state.ui.theme, "dark");
 });
 
-test("кнопка циклит dark → light → auto → dark", () => {
+test("кнопка переключает только тёмную и светлую (auto — из настроек)", () => {
   store.setTheme("dark");
   MR.commands.run("ui:theme");
   assert.strictEqual(store.state.ui.theme, "light");
   MR.commands.run("ui:theme");
-  assert.strictEqual(store.state.ui.theme, "auto");
+  assert.strictEqual(store.state.ui.theme, "dark");
+  MR.commands.run("ui:theme");
+  assert.strictEqual(store.state.ui.theme, "light",
+    "цикл остаётся двухшаговым: auto через кнопку не выбирается");
+  // Из auto кнопка уходит в ручной режим (dark), а не «прыгает» по системе.
+  store.setTheme("auto");
   MR.commands.run("ui:theme");
   assert.strictEqual(store.state.ui.theme, "dark");
 });
