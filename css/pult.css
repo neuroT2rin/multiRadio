@@ -72,7 +72,10 @@ html[data-theme="light"][data-layout="console"] {
   color-scheme: light;
 }
 
-/* Палитры «Пульта». «Из фона» меняет выбранный акцент на палитру обоев. */
+/* Палитры «Пульта». «Из фона» меняет выбранный акцент на палитру обоев.
+   Контракт (B14): выбор акцента красит ТОЛЬКО акцентные элементы — фон
+   (--pult-bg) и поверхности здесь не переопределяются и зависят лишь от
+   темы; «Из фона» берёт палитру обоев для акцента, но не для фона. */
 html[data-layout="console"][data-pult-accent="auto"].has-wallpaper {
   --pult-accent: var(--accent);
   --pult-accent-soft: var(--accent-soft);
@@ -316,9 +319,16 @@ html[data-layout="console"] .bg-visualizer {
 }
 
 /* Только для узкого экрана; держим после .pult-iconbtn, иначе его display
-   перебьёт скрытие. */
+   перебьёт скрытие. На десктопе (>900px) в правом верхнем углу остаются
+   только тема и настройки: «меню» и «библиотека» скрыты. */
 .pult-iconbtn.pult-topbar__mobile {
   display: none;
+}
+
+@media (min-width: 901px) {
+  .pult-iconbtn.pult-topbar__mobile {
+    display: none !important;
+  }
 }
 
 .pult-iconbtn.pult-sidebar__close {
@@ -1009,10 +1019,12 @@ html[data-layout="console"] .bg-visualizer {
   grid-template-columns: minmax(170px, 0.85fr) auto minmax(120px, 1.2fr) minmax(150px, 0.8fr);
   align-items: center;
   gap: 12px;
-  height: 62px;
-  padding: 0 12px;
+  height: 72px;
+  padding: 0 14px;
   background: var(--pult-player);
-  border-top: 1px solid var(--pult-line);
+  /* Акцентная кромка сверху: плеер чуть выделен на общем фоне (B12). */
+  border-top: 1px solid color-mix(in srgb, var(--pult-accent) 30%, transparent);
+  box-shadow: 0 -12px 32px color-mix(in srgb, var(--pult-accent) 10%, transparent);
 }
 
 .pult-player__now {
@@ -2203,13 +2215,13 @@ html[data-layout="console"] .health-progress__label {
 
 @media (max-width: 900px) {
   html[data-layout="console"] .health-progress {
-    bottom: calc(88px + 23px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(98px + 23px + env(safe-area-inset-bottom, 0px));
   }
 }
 
 @media (max-width: 600px) {
   html[data-layout="console"] .health-progress {
-    bottom: calc(82px + 23px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(92px + 23px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -2266,8 +2278,8 @@ html[data-layout="console"] .health-progress__label {
       "now controls"
       "wave volume";
     gap: 5px 10px;
-    height: 88px;
-    padding: 6px 10px;
+    height: 98px;
+    padding: 7px 10px;
   }
 
   .pult-player__now {
@@ -2384,8 +2396,8 @@ html[data-layout="console"] .health-progress__label {
 
   .pult-player {
     grid-template-columns: minmax(0, 1fr) auto;
-    height: 82px;
-    padding: 5px 8px;
+    height: 92px;
+    padding: 6px 8px;
   }
 
   .pult-player__transport .pult-iconbtn {

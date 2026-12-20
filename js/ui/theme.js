@@ -7,6 +7,8 @@
  * API), а слушатель переключает тему на лету при смене системной схемы.
  * Кнопка в шапке циклит dark → light → auto → dark и показывает текущий
  * режим (иконка и подпись). Выбор сохраняется в localStorage.
+ * Кнопка «Пульта» (#pult-theme) получает SVG-иконку текущего режима:
+ * луна (moon) / солнце (theme) / половинка (half) — через MR.pultIcons.
  */
 (function (global) {
   "use strict";
@@ -25,8 +27,16 @@
     auto: { icon: "◐", title: "Как в системе", next: "Тёмная тема" },
   };
 
+  /** Иконка «Пульта» для кнопки темы: тёмная — луна, светлая — солнце, авто — половинка. */
+  const PULT_ICONS = {
+    dark: "moon",
+    light: "theme",
+    auto: "half",
+  };
+
   let button = null;
   let icon = null;
+  let pultButton = null;
   let media = null;
   let mediaListener = null;
   let offUi = null;
@@ -65,13 +75,30 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", isLight ? "#eef3f9" : "#060a14");
 
-    if (!button) return;
-    // Режим `auto` — не «нажатая» кнопка: это третий выбор, а не переключатель.
-    button.setAttribute("aria-pressed", mode === "light" ? "true" : "false");
     const label = LABELS[mode] || LABELS.dark;
-    button.setAttribute("aria-label", "Переключить тему (" + label.title + ")");
-    button.title = label.title + " · далее: " + label.next;
-    if (icon) icon.textContent = label.icon;
+
+    if (button) {
+      // Режим `auto` — не «нажатая» кнопка: это третий выбор, а не переключатель.
+      button.setAttribute("aria-pressed", mode === "light" ? "true" : "false");
+      button.setAttribute("aria-label", "Переключить тему (" + label.title + ")");
+      button.title = label.title + " · далее: " + label.next;
+      if (icon) icon.textContent = label.icon;
+    }
+
+    // Кнопка темы «Пульта» получает свою SVG-иконку и те же подписи.
+    if (pultButton) {
+      pultButton.setAttribute("aria-pressed", mode === "light" ? "true" : "false");
+      pultButton.setAttribute("aria-label", "Переключить тему (" + label.title + ")");
+      pultButton.title = label.title + " · далее: " + label.next;
+      if (MR.pultIcons && typeof MR.pultIcons.set === "function") {
+        const iconName = PULT_ICONS[mode] || PULT_ICONS.dark;
+        // pultIcons.set обновляет data-pult-icon — пропускаем лишнюю перерисовку.
+        if (pultButton.querySelector("[data-pult-icon]") &&
+            pultButton.querySelector("[data-pult-icon]").getAttribute("data-pult-icon") !== iconName) {
+          MR.pultIcons.set(pultButton.querySelector("[data-pult-icon]"), iconName);
+        }
+      }
+    }
   }
 
   function toggle() {
@@ -121,6 +148,7 @@
   function init() {
     button = dom.$("#theme-toggle");
     icon = dom.$("#theme-icon");
+    pultButton = dom.$("#pult-theme");
     if (button) MR.commands.register("ui:theme", toggle);
 
     watchSystemScheme();
@@ -138,6 +166,7 @@
     unwatchSystemScheme();
     button = null;
     icon = null;
+    pultButton = null;
   }
 
   MR.themeUI = {
