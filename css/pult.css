@@ -43,7 +43,7 @@ html[data-layout="console"] {
 
   /* B03: высоты закреплённых низа для позиционирования тостов над ними
      (72px плеер + 23px статус; медиа-блоки ниже меняют под свои высоты). */
-  --pult-player-offset: 72px;
+  --pult-player-offset: 93px;
   --pult-status-offset: 23px;
 
   color-scheme: dark;
@@ -1145,12 +1145,12 @@ html[data-layout="console"] .bg-visualizer {
   grid-template-columns: minmax(170px, 0.85fr) auto minmax(120px, 1.2fr) minmax(150px, 0.8fr);
   align-items: center;
   gap: 12px;
-  height: 72px;
-  padding: 0 14px;
-  background: var(--pult-player);
-  /* Акцентная кромка сверху: плеер чуть выделен на общем фоне (B12). */
-  border-top: 1px solid color-mix(in srgb, var(--pult-accent) 30%, transparent);
-  box-shadow: 0 -12px 32px color-mix(in srgb, var(--pult-accent) 10%, transparent);
+  /* B12: плеер в 1.5× выше (62→93px) и залит полупрозрачной акцентной
+     плёнкой — без свечения, кромка усилена. */
+  height: 93px;
+  padding: 0 18px;
+  background: color-mix(in srgb, var(--pult-accent) 22%, var(--pult-bg));
+  border-top: 1px solid color-mix(in srgb, var(--pult-accent) 55%, transparent);
 }
 
 .pult-player__now {
@@ -1165,11 +1165,11 @@ html[data-layout="console"] .bg-visualizer {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
-  color: var(--pult-text-muted);
-  background: var(--pult-active);
-  border: 1px solid var(--pult-line);
+  width: 44px;
+  height: 44px;
+  color: var(--pult-accent-ink);
+  background: var(--pult-accent);
+  border: 0;
   border-radius: 2px;
 }
 
@@ -1194,14 +1194,16 @@ html[data-layout="console"] .bg-visualizer {
 .pult-player__line,
 .pult-player__track {
   overflow: hidden;
-  color: var(--pult-text-dim);
-  font-size: 10.5px;
+  color: var(--pult-text-muted);
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* Трек на акцентном фоне плеера: цвет — чернила акцента, они
+   контрастны к акценту в обеих темах (B12). */
 .pult-player__track {
-  color: var(--pult-accent);
+  color: var(--pult-accent-ink);
 }
 
 .pult-player__transport {
@@ -1211,21 +1213,21 @@ html[data-layout="console"] .bg-visualizer {
 }
 
 .pult-player__transport .pult-iconbtn {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
 }
 
 .pult-playbtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   margin: 0 2px;
   padding: 0;
-  color: var(--pult-accent-ink);
-  background: var(--pult-accent);
-  border: 0;
+  color: var(--pult-accent);
+  background: var(--pult-accent-ink);
+  border: 1px solid color-mix(in srgb, var(--pult-accent) 55%, transparent);
   border-radius: 50%;
   cursor: pointer;
 }
@@ -1244,9 +1246,11 @@ html[data-layout="console"] .bg-visualizer {
 }
 
 .pult-player__wave {
-  height: 38px;
+  height: 44px;
   min-width: 0;
-  color: var(--pult-accent);
+  /* Полоса живёт на акцентном фоне плеера: акцентные волны слились бы,
+     поэтому цвет — контрастные к акценту чернила. */
+  color: var(--pult-accent-ink);
 }
 
 .pult-player__wave canvas {
@@ -2348,21 +2352,21 @@ html[data-layout="console"] .health-progress__label {
 
 @media (max-width: 900px) {
   html[data-layout="console"] {
-    --pult-player-offset: 98px;
+    --pult-player-offset: 132px;
   }
 
   html[data-layout="console"] .health-progress {
-    bottom: calc(98px + 23px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(132px + 23px + env(safe-area-inset-bottom, 0px));
   }
 }
 
 @media (max-width: 600px) {
   html[data-layout="console"] {
-    --pult-player-offset: 92px;
+    --pult-player-offset: 123px;
   }
 
   html[data-layout="console"] .health-progress {
-    bottom: calc(92px + 23px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(123px + 23px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -2434,8 +2438,8 @@ html[data-layout="console"] .health-progress__label {
       "now controls"
       "wave volume";
     gap: 5px 10px;
-    height: 98px;
-    padding: 7px 10px;
+    height: 132px;
+    padding: 9px 10px;
   }
 
   .pult-player__now {
@@ -2552,8 +2556,8 @@ html[data-layout="console"] .health-progress__label {
 
   .pult-player {
     grid-template-columns: minmax(0, 1fr) auto;
-    height: 92px;
-    padding: 6px 8px;
+    height: 123px;
+    padding: 8px 8px;
   }
 
   .pult-player__transport .pult-iconbtn {

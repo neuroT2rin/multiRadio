@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.4.1** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.5.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -460,12 +460,12 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/ui/pip.js` | Мини-плеер поверх других окон (Document Picture-in-Picture API, U4): пульт того же `MR.audio` (▶/пауза, ⏭, громкость, mute) в отдельном PiP-окне 320×160; кнопки зовут те же публичные методы (`MR.audio.toggle/next`, `store.setVolume/toggleMute`), второй поток не создаётся; двустороннее обновление по событиям стора (`playback`/`volume`/`stations`); тема фиксируется при открытии (тёмная/светлая), стили — инлайн-строкой `<style>` внутри PiP-документа (окно чужое, внешние css не подключаются); закрытие (pagehide/unload) чистит слушатели, повторное открытие пересоздаёт окно без дублей (счётчик сессии отбрасывает устаревший resolve `requestWindow`); без API пункт меню/палитры скрыт, `toggle()` — no-op с info-тостом | `init`, `dispose`, `isOpen`, `toggle`, `open`, `close`, getter `supported` |
 | `js/ui/command-palette.js` | Командная палитра `Ctrl/⌘+K`: статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд и станций рисуются собственными SVG-иконками (`MR.pultIcons.forCommand`) вместо эмодзи | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
 | `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ctrl/⌘+K` для палитры; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций (в «Пультах» — `#pult-search` через `MR.pultUI.focusSearch`); радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit` (запуск назначенной станции, назначение при открытом меню, perfMode-гейт); `isOverlayOpen` учитывает открытые меню строки и библиотеку «Пульта» | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
-| `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
+| `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант; отдельная переменная `--wallpaper-accent` (палитра обоев как есть) питает свотч «Из фона» в настройках «Пульта», не завися от выбранного акцента (B14) | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия; при заполненной станции (maxSources) — режим замены: выбор заменяемой строки (радиокнопки `#repair-old`, сломанный по health предвыбран) и одного найденного потока, замена — через `MR.stationForm.replaceSource` (черновик) | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы | `init`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки» и «Ссылка»; `replaceSource(index, {url, bitrate})` меняет ровно одну строку черновика без перестановки остальных (F11, режим замены «Найти потоки») | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)`, `replaceSource(index, source)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
-| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), компоновка (`#setting-layout` → `store.setLayout`), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); в «Пультах» `settings:open` открывает собственные настройки (`MR.pultUI.openSettings`), старое окно — только по `settings:open-legacy`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии | `init`, `open` |
+| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), компоновка (`#setting-layout` → `store.setLayout`), визуализация потока «Карточек» (`#setting-mini-mode` → `setMiniMode`, B13), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); в «Пультах» `settings:open` открывает собственные настройки (`MR.pultUI.openSettings`), старое окно — только по `settings:open-legacy`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
@@ -478,10 +478,10 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима); адаптивное качество: DPR-лимит и число искр от профиля (`qualityProfile`) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме; в «Пультах» `showBackground()` false, фоновая визуализация и полноэкранный режим запрещены (info-тост), а анализ рисует полосу `#pult-wave` через `MR.pultUI.drawWave`; `bgEnabled`/`vizMode` не сбрасываются | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
-| `js/ui/pult/icons.js` | Минималистичные SVG-иконки «Пульта» (`currentColor`, без эмодзи и внешних библиотек; для кнопки темы — `theme`/`moon`/`half`), карта команд палитры (`COMMAND_ICONS`, `forCommand(id)`), заполнение `[data-pult-icon]` | `MR.pultIcons`: `create`, `apply`, `set`, `forCommand` |
+| `js/ui/pult/icons.js` | Минималистичные SVG-иконки «Пульта» (`currentColor`, без эмодзи и внешних библиотек; для кнопки темы — `theme`/`moon`, при `auto` показывается фактическая тема), карта команд палитры (`COMMAND_ICONS`, `forCommand(id)`), заполнение `[data-pult-icon]` | `MR.pultIcons`: `create`, `apply`, `set`, `forCommand` |
 | `js/ui/pult/library.js` | Левая библиотека: категории, счётчики, группы, активные состояния, заголовок/мета; клики по `data-pult-category`/`data-pult-group` | `MR.pult.library`: `init`, `render` |
 | `js/ui/pult/table.js` | Таблица станций: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием (`pult-empty-action`), без перетаскивания; фокус при перерисовке (`captureFocus`/`restoreFocus`) | `MR.pult.table`: `init`, `render`, `sortStations` |
-| `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; без своего rAF | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
+| `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; полоса потока рисуется в девяти режимах `ui.pult.waveMode` (B13): базовые `wave`/`ribbon`/`sparkle` (те же имена, что у мини-визуализатора «Карточек») плюс `spectrum`/`aurora`/`orbit`/`tunnel`/`spiral`/`voice`, переосмысленные под горизонтальную полосу в минималистичном стиле «Пульта» (адаптация математики mini.js: 72 точки, косинусная выборка, Catmull-Rom, ATTACK/RELEASE; буферы без аллокаций в кадре); без своего rAF | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
 | `js/ui/pult/settings.js` | Собственные настройки «Пульта»: вкладки «Интерфейс/Панели/Таблица/Фон/Акцент», панели/колонки/акцент/тема/компоновка; «Фон» временно переносит `#bg-gallery` (`mountBackground`/`releaseBackground`); «Дополнительные настройки» → `settings:open-legacy` | `MR.pult.settings`: `init`, `open(tab)`, `close`, `sync` |
 | `js/ui/pult/menus.js` | Верхние меню и меню строки: `app/view/playback/library/help/mobile`, подменю «Переместить в группу», фокус/стрелки/Esc/клик-вне, `aria-checked`; DOM только через `dom.el`/`textContent`, команды и стор | `MR.pult.menus`: `init`, `openTop`, `openRow`, `openMobile`, `closeAll`, `closeRow`, `isOpen`, `isRowOpen` |
 | `js/ui/pult/index.js` | Контроллер представления: активация по `ui.layout`, `html[data-layout="console"]`, маршрутизация `view:*` (`openView`), категории ↔ фильтры, панели/модалки, мобильная библиотека (`inert`/focus trap), отложенный рендер таблицы при открытом меню строки (`tableRenderPending`/`flushDeferredTableRender`), контентный слой основной панели `#pult-panel-layer` (B03: немодальный слой поверх `#pult-main` — шапка/таблица скрыты классом `.pult-main--layered`, плеер и статус остаются кликабельными; `#pult-info` → «Источники и сеть» через перенос `#info-card`, Esc/«Назад»/категория/perfMode закрывают, фокус возвращается на источник; повторный `openPanel` с тем же id переиспользует слой без mount), публичный API и команды `pult:show-all`/`pult:clear-search` | `MR.pultUI`: `init`, `dispose`, `apply`, `isActive`, `isOverlayOpen`, `openView`, `openSettings`, `selectCategory`, `focusSearch`, `drawWave`, `openPanel({id, title, subtitle?, mount, onClose?, closable?})`, `closePanel()`, `isPanelOpen(id?)` |
@@ -968,7 +968,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           pult-play-icon, pult-record, pult-wave, pult-mute, pult-volume,
           pult-volume-value, pult-status, pult-net, pult-net-dot,
           pult-playback-status, pult-bitrate, pult-count, pult-sleep, pult-rec,
-          pult-info, pult-clock, pult-menu, pult-settings, pult-theme,
+          pult-info, pult-clock, pult-menu, pult-theme,
           pult-settings-modal, pult-settings-tabs, pult-settings-content,
           pult-settings-extra, pult-panel-modal, pult-panel-body,
           pult-panel-title, pult-panel-subtitle, pult-panel-actions,
@@ -1007,13 +1007,15 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 «Карточек» и в собственных настройках). В этой компоновке:
 
 - `#pult-topbar` — своя тонкая строка: бренд, меню «Пульт / Вид / Плеер /
-  Библиотека / Справка», переключатель темы (`#pult-theme`, SVG-иконка
-  текущего режима: `moon`/`theme`/`half`, обновляется в `ui/theme.js`
-  через `MR.pultIcons.set`) и кнопка настроек. На ≤900 px меню
-  сворачивается в `#pult-menu-mobile`, `#pult-sidebar-toggle` открывает
-  библиотеку (обе кнопки `.pult-topbar__mobile` скрыты на десктопе —
-  в правом углу только тема и настройки); `#pult-settings` открывает
-  собственный диалог.
+  Библиотека / Справка» и переключатель темы (`#pult-theme`, две SVG-иконки:
+  `moon` — тёмная, `theme` — светлая; при `auto` показывается фактическая
+  тема, обновляется в `ui/theme.js` через `MR.pultIcons.set`). Кнопки
+  настроек в топбаре НЕТ — дубль (B8): настройки открываются из левой
+  панели (`data-pult-open="settings"` в `#pult-sidebar`) и из меню
+  «Пульт → Настройки пульта…». На ≤900 px меню сворачивается в
+  `#pult-menu-mobile`, `#pult-sidebar-toggle` открывает библиотеку
+  (обе кнопки `.pult-topbar__mobile` скрыты на десктопе — справа только
+  кнопка темы).
 - `#pult-sidebar` — «Все станции / Избранные / Недавние» (`data-pult-category`),
   группы `#pult-groups` (клик — фильтр, карандаш — `group:edit`), ссылки
   «Эквалайзер / Записи / Статистика / Настройки» (`data-pult-open`).
@@ -1026,7 +1028,11 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
   `pult:clear-search`).
 - `#pult-player` — закреплённый плеер: станция/жанр/трек, транспорт, запись,
   `#pult-wave` (canvas), громкость; волну рисует единственный rAF-цикл
-  `visualizer/index.js` через `MR.pultUI.drawWave`.
+  `visualizer/index.js` через `MR.pultUI.drawWave`. B12: высота 93px
+  (1.5× от прежних 62px; 132px ≤900px, 123px ≤600px), фон — акцентная
+  поверхность `color-mix(--pult-accent 22%, --pult-bg)`, без свечения,
+  элементы плеера перекрашены под акцентный фон (трек/волна/ползунок —
+  `--pult-accent-ink`, play — «чернильная» кнопка на акцентном фоне).
 - `#pult-status` — сеть, статус плеера, битрейт, число станций, таймер сна
   (`#pult-sleep`, «Сон MM:SS»/«Затухание…», обновляется сразу по событию
   стора `ui` из `sleep-timer.js`, не только своим секундным интервалом),

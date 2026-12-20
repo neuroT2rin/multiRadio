@@ -855,7 +855,8 @@ async function main() {
       heading: document.querySelector("#pult-heading").textContent,
       activeCategory: document.querySelector('[data-pult-category="all"]').classList.contains("is-active"),
       menus: document.querySelectorAll("#pult-menubar .pult-menubar__btn").length,
-      settingsButton: Boolean(document.querySelector("#pult-settings")),
+      settingsEntry: Boolean(document.querySelector('[data-pult-open="settings"]')),
+      topbarSettings: Boolean(document.querySelector("#pult-topbar #pult-settings")),
       viewMenuOldHidden: style(".nav-group--view").display === "none",
       filters: MR.store.state.filters,
       view: MR.store.state.view,
@@ -1009,7 +1010,7 @@ async function main() {
   await evaluate(`MR.store.setPultPrefs({ panels: { sidebar: true } })`);
   await sleep(180);
 
-  await evaluate(`document.querySelector("#pult-settings").click()`);
+  await evaluate(`document.querySelector('[data-pult-open="settings"]').click()`);
   await sleep(220);
   results.pultSettings = await evaluate(`(() => ({
     open: !document.querySelector("#pult-settings-modal").hidden,
@@ -1139,7 +1140,7 @@ async function main() {
   await evaluate(`(() => {
     const modal = document.querySelector("#pult-settings-modal");
     if (modal && !modal.hidden) MR.modal.close(modal);
-    document.querySelector("#pult-settings").click();
+    document.querySelector('[data-pult-open="settings"]').click();
   })()`);
   await sleep(200);
   await evaluate(`document.querySelector('[data-pult-settings-tab="interface"]').click()`);
@@ -2975,7 +2976,8 @@ async function main() {
       results.pultLayout.heading === "Все станции" &&
       results.pultLayout.activeCategory === true &&
       results.pultLayout.menus === 5 &&
-      results.pultLayout.settingsButton === true &&
+      results.pultLayout.settingsEntry === true &&
+      results.pultLayout.topbarSettings === false &&
       results.pultLayout.filters.favoritesOnly === false &&
       results.pultLayout.filters.recentOnly === false &&
       results.pultLayout.filters.groupId === null &&

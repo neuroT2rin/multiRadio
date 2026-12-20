@@ -27,6 +27,17 @@
     status: ["Строка состояния", "Сеть, битрейт, счётчик и часы"],
     groups: ["Группы", "Список групп в левой панели"],
   };
+  const WAVE_MODE_LABELS = {
+    wave: "Волна",
+    ribbon: "Ленты",
+    sparkle: "Искры",
+    spectrum: "Спектр",
+    aurora: "Сияние",
+    orbit: "Орбита",
+    tunnel: "Туннель",
+    spiral: "Спираль",
+    voice: "Голос",
+  };
   const COLUMN_LABELS = {
     genre: ["Жанр", "Показывать колонку жанра"],
     bitrate: ["Битрейт", "Показывать колонку битрейта"],
@@ -148,6 +159,20 @@
       controls.panels[key] = control.input;
       section.appendChild(control.wrapper);
     });
+
+    // Режим полосы потока — отдельная настройка «Пульта» (ui.pult.waveMode),
+    // независимая от мини-визуализатора «Карточек» (ui.miniMode). Три
+    // базовых режима + шесть «больших» визуализаций в минималистичном
+    // стиле «Пульта» (только акцентный цвет, без цветных градиентов).
+    const waveModeSpec = (MR.config && MR.config.pult && MR.config.pult.waveModes) ||
+      ["wave", "ribbon", "sparkle"];
+    const waveMode = segmented(waveModeSpec.map(function (value) {
+      return { value: value, label: WAVE_MODE_LABELS[value] || value };
+    }), ctx.store.state.ui.pult.waveMode || "wave", function (value) {
+      ctx.store.setPultPrefs({ waveMode: value });
+    });
+    section.appendChild(row("Полоса потока", "Визуализация звука в панели плеера: от Волны до Голоса.", waveMode));
+    controls.waveMode = Array.prototype.slice.call(waveMode.querySelectorAll("[data-value]"));
 
     section.appendChild(dom.el("p", {
       class: "pult-settings__note",
@@ -282,7 +307,7 @@
   }
 
   function build() {
-    controls = { layout: [], theme: [], panels: {}, columns: {}, accents: [] };
+    controls = { layout: [], theme: [], panels: {}, columns: {}, accents: [], waveMode: [] };
 
     tabsHost.textContent = "";
     contentHost.textContent = "";
@@ -347,6 +372,9 @@
     }
     (controls.accents || []).forEach(function (button) {
       button.setAttribute("aria-pressed", String(button.dataset.accent === ui.pult.accent));
+    });
+    (controls.waveMode || []).forEach(function (button) {
+      button.setAttribute("aria-pressed", String(button.dataset.value === (ui.pult.waveMode || "wave")));
     });
 
     if (controls.panels && controls.panels.groups) {

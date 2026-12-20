@@ -455,18 +455,18 @@ test("B6: панель info «Пульта» указывает на сущес�
   assert.ok(playerJs.includes('openPanel("info")'));
 });
 
-test("B7: у кнопки темы «Пульта» три различимые SVG-иконки", () => {
-  // icons.js: иконки moon (луна) и half (половинка) существуют.
+test("B7: у кнопки темы «Пульта» две различимые SVG-иконки (луна/солнце)", () => {
+  // icons.js: иконки moon (луна) и theme (солнце) существуют; half удалён.
   assert.ok(/moon:\s*\{/.test(iconsJs), "нет иконки moon");
-  assert.ok(/half:\s*\{/.test(iconsJs), "нет иконки half");
   assert.ok(/theme:\s*\{/.test(iconsJs), "нет иконки theme");
-  assert.ok(iconsJs.includes("moon") && iconsJs.includes("half"));
-  // theme.js: применяет pultIcons.set и знает все три имени.
+  assert.ok(!/half:\s*\{/.test(iconsJs), "иконка half должна быть удалена");
+  // theme.js: применяет pultIcons.set, знает оба имени и берёт
+  // фактическую тему (effectiveTheme) — при auto показывается луна/солнце.
   const themeJs = read("js/ui/theme.js");
   assert.ok(themeJs.includes("MR.pultIcons.set"));
   assert.ok(themeJs.includes('"moon"'));
-  assert.ok(themeJs.includes('"half"'));
   assert.ok(themeJs.includes('"theme"'));
+  assert.ok(themeJs.includes("PULT_ICONS[theme]"), "иконка выбирается по фактической теме");
   // Подписи кнопки тоже синхронизируются.
   assert.ok(themeJs.includes('pultButton.setAttribute("aria-label"'));
   // Пропуск лишней перерисовки: проверяем текущий data-pult-icon перед set.
@@ -504,23 +504,26 @@ test("B11: таймер сна сообщает «Пульту» о старте
   assert.ok(index.includes('id="pult-sleep"'));
 });
 
-test("B12: плеер «Пульта» выше и несёт акцентную подсветку", () => {
+test("B12: плеер «Пульта» в 1.5× выше и залит акцентом", () => {
   const playerBlock = pultCss.match(/\.pult-player \{[\s\S]*?\n\}/);
   assert.ok(playerBlock, "нет правила .pult-player");
   const block = playerBlock[0];
-  assert.ok(/height:\s*72px/.test(block), "высота плеера не увеличена (72px)");
-  assert.ok(/padding:\s*0 14px/.test(block), "паддинги плеера не увеличены");
+  assert.ok(/height:\s*93px/.test(block), "высота плеера не увеличена до 93px (1.5×)");
+  assert.ok(/padding:\s*0 18px/.test(block), "паддинги плеера не увеличены");
+  // Фон — полупрозрачная акцентная плёнка поверх базового фона.
   assert.ok(
-    /border-top:\s*1px solid color-mix\(in srgb, var\(--pult-accent\) 30%, transparent\)/.test(block),
+    /background:\s*color-mix\(in srgb, var\(--pult-accent\) 22%, var\(--pult-bg\)\)/.test(block),
+    "нет акцентного фона плеера (color-mix 22%)"
+  );
+  // Свечения больше нет — только усиленная кромка.
+  assert.ok(
+    /border-top:\s*1px solid color-mix\(in srgb, var\(--pult-accent\) 55%, transparent\)/.test(block),
     "нет акцентной кромки border-top"
   );
-  assert.ok(
-    /box-shadow:\s*0 -12px 32px color-mix\(in srgb, var\(--pult-accent\) 10%, transparent\)/.test(block),
-    "нет мягкого свечения box-shadow"
-  );
-  // Внешняя полоса прогресса учитывает новую высоту плеера.
-  assert.ok(pultCss.includes("calc(98px + 23px"));
-  assert.ok(pultCss.includes("calc(92px + 23px"));
+  assert.ok(!/box-shadow/.test(block), "свечение box-shadow должно быть убрано");
+  // Внешняя полоса прогресса учитывает новую высоту плеера (132/123 в медиа).
+  assert.ok(pultCss.includes("calc(132px + 23px"));
+  assert.ok(pultCss.includes("calc(123px + 23px"));
 });
 
 test("B14: выбор акцента не перекрашивает фон «Пульта»", () => {
@@ -1042,13 +1045,13 @@ test("B03 css: слой панели, скрытие шапки/таблицы �
   assert.ok(pultCss.includes(".pult-layer__title"));
   assert.ok(pultCss.includes(".pult-layer__subtitle"));
 
-  // Тосты поднимаются над закреплённым плеером (72px) и статусом (23px);
-  // высоты согласованы с .pult-player: 98px на ≤900px, 92px на ≤600px.
+  // Тосты поднимаются над закреплённым плеером (93px, B12: 1.5×) и статусом
+  // (23px); высоты согласованы с .pult-player: 132px на ≤900px, 123px на ≤600px.
   assert.ok(pultCss.includes("--pult-player-offset"));
   assert.ok(pultCss.includes("--pult-status-offset"));
-  assert.ok(/--pult-player-offset:\s*72px/.test(pultCss));
-  assert.ok(/--pult-player-offset:\s*98px/.test(pultCss));
-  assert.ok(/--pult-player-offset:\s*92px/.test(pultCss));
+  assert.ok(/--pult-player-offset:\s*93px/.test(pultCss));
+  assert.ok(/--pult-player-offset:\s*132px/.test(pultCss));
+  assert.ok(/--pult-player-offset:\s*123px/.test(pultCss));
   assert.ok(/--pult-status-offset:\s*23px/.test(pultCss));
   assert.ok(/\.toast-region\s*\{[\s\S]*?bottom:\s*calc\(/.test(pultCss));
   // Оверлей мобильной библиотеки выше тостов.

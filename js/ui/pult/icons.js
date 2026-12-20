@@ -78,7 +78,6 @@
     mute: { body: '<path d="M4 9.5h3l4-3.5v12l-4-3.5H4z"/><path d="M15 9.5l5 5M20 9.5l-5 5"/>' },
     theme: { body: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/>' },
     moon: { fill: true, body: '<path d="M15.5 3.2a8.8 8.8 0 1 0 5.3 15.9A9.5 9.5 0 0 1 15.5 3.2z"/>' },
-    half: { body: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5z" fill="currentColor" stroke="none"/>' },
     edit: { body: '<path d="M4 20l4.2-1 10.5-10.5-3.2-3.2L5 15.8zM14 6.3l3.2 3.2"/>' },
     link: { body: '<path d="M9.5 14.5l5-5M7.5 12.5l-1.6 1.6a3.5 3.5 0 0 0 5 5l1.6-1.6M16.5 11.5l1.6-1.6a3.5 3.5 0 0 0-5-5l-1.6 1.6"/>' },
     move: { body: '<path d="M4 12h14M13 7l5 5-5 5"/>' },

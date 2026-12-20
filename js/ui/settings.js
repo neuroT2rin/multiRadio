@@ -13,6 +13,7 @@
   let modal = null;
   let bgCheckbox = null;
   let modeSelect = null;
+  let miniModeSelect = null;
   let layoutSelect = null;
   let panelOpacitySelect = null;
   let compatCheckbox = null;
@@ -167,6 +168,7 @@
   function syncControls() {
     if (bgCheckbox) bgCheckbox.checked = Boolean(store.state.ui.bgEnabled);
     if (modeSelect) modeSelect.value = store.state.ui.mode;
+    if (miniModeSelect) miniModeSelect.value = store.state.ui.miniMode;
     if (layoutSelect) layoutSelect.value = store.state.ui.layout;
     if (panelOpacitySelect) panelOpacitySelect.value = store.state.ui.panelOpacity;
     if (compatCheckbox) compatCheckbox.checked = Boolean(store.state.ui.compatMode);
@@ -1028,6 +1030,7 @@
     modal = dom.$("#modal-settings");
     bgCheckbox = dom.$("#setting-bg");
     modeSelect = dom.$("#setting-mode");
+    miniModeSelect = dom.$("#setting-mini-mode");
     layoutSelect = dom.$("#setting-layout");
     panelOpacitySelect = dom.$("#setting-panel-opacity");
     compatCheckbox = dom.$("#setting-compat");
@@ -1110,6 +1113,13 @@
     if (modeSelect) {
       modeSelect.addEventListener("change", function () {
         store.setVisualizerMode(modeSelect.value);
+      });
+    }
+
+    // Визуализация потока (мини-визуализатор «Карточек», ui.miniMode, B13).
+    if (miniModeSelect) {
+      miniModeSelect.addEventListener("change", function () {
+        store.setMiniMode(miniModeSelect.value);
       });
     }
 
@@ -1261,6 +1271,7 @@
     store.on("ui", function () {
       if (bgCheckbox) bgCheckbox.checked = Boolean(store.state.ui.bgEnabled);
       if (modeSelect) modeSelect.value = store.state.ui.mode;
+      if (miniModeSelect) miniModeSelect.value = store.state.ui.miniMode;
       if (layoutSelect) layoutSelect.value = store.state.ui.layout;
       if (panelOpacitySelect) panelOpacitySelect.value = store.state.ui.panelOpacity;
       if (compatCheckbox) compatCheckbox.checked = Boolean(store.state.ui.compatMode);

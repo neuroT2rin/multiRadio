@@ -40,6 +40,7 @@
     "--accent-soft",
     "--accent-softer",
     "--glow-accent",
+    "--wallpaper-accent",
   ];
 
   const SAMPLE_SIZE = 32;          // offscreen-canvas для разбора картинки
@@ -455,6 +456,9 @@
     style.setProperty("--accent-soft", "rgba(" + r + ", " + g + ", " + b + ", 0.12)");
     style.setProperty("--accent-softer", "rgba(" + r + ", " + g + ", " + b + ", 0.07)");
     style.setProperty("--glow-accent", "0 0 32px rgba(" + r + ", " + g + ", " + b + ", 0.28)");
+    // Отдельный канал палитры обоев: свотч «Из фона» в настройках «Пульта»
+    // показывает именно палитру фона, а не текущий акцент (B14).
+    style.setProperty("--wallpaper-accent", rgbToHex(accent));
 
     appliedPalette = {
       accent: rgbToHex(accent),

@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "3.4.1",
+    version: "3.5.0",
     storageKey: "multiradio:state:v2",
     /** Слот резервной копии перед «Заменить», «Сбросить всё» и возвратом станций. */
     backupKey: "multiradio:backup:v1",
@@ -44,6 +44,17 @@
       columns: ["genre", "bitrate", "favorite"],
       sorts: ["name", "genre", "bitrate", "favorite"],
       accents: ["auto", "warm", "graphite", "green"],
+      /**
+       * Режимы полосы потока (#pult-wave): три базовых (wave/ribbon/sparkle,
+       * те же имена, что у мини-визуализатора «Карточек») плюс шесть
+       * «больших» визуализаций, адаптированных под горизонтальную полосу
+       * в новом минималистичном стиле «Пульта» — только акцентный цвет,
+       * без многоцветных градиентов. Выбор независим от «Карточек».
+       */
+      waveModes: [
+        "wave", "ribbon", "sparkle",
+        "spectrum", "aurora", "orbit", "tunnel", "spiral", "voice",
+      ],
     },
 
     /**

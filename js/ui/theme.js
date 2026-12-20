@@ -27,11 +27,10 @@
     auto: { icon: "◐", title: "Как в системе", next: "Тёмная тема" },
   };
 
-  /** Иконка «Пульта» для кнопки темы: тёмная — луна, светлая — солнце, авто — половинка. */
+  /** Иконка «Пульта» для кнопки темы: тёмная — луна, светлая — солнце. */
   const PULT_ICONS = {
     dark: "moon",
     light: "theme",
-    auto: "half",
   };
 
   let button = null;
@@ -86,12 +85,14 @@
     }
 
     // Кнопка темы «Пульта» получает свою SVG-иконку и те же подписи.
+    // Иконок две: луна (тёмная) и солнце (светлая); при авто показываем
+    // фактическую тему (effectiveTheme), а не третий значок.
     if (pultButton) {
       pultButton.setAttribute("aria-pressed", mode === "light" ? "true" : "false");
       pultButton.setAttribute("aria-label", "Переключить тему (" + label.title + ")");
       pultButton.title = label.title + " · далее: " + label.next;
       if (MR.pultIcons && typeof MR.pultIcons.set === "function") {
-        const iconName = PULT_ICONS[mode] || PULT_ICONS.dark;
+        const iconName = PULT_ICONS[theme] || PULT_ICONS.dark;
         // pultIcons.set обновляет data-pult-icon — пропускаем лишнюю перерисовку.
         if (pultButton.querySelector("[data-pult-icon]") &&
             pultButton.querySelector("[data-pult-icon]").getAttribute("data-pult-icon") !== iconName) {

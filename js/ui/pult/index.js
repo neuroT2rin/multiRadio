@@ -855,12 +855,8 @@
       });
     }
 
-    const settingsButton = dom.$("#pult-settings", root);
-    if (settingsButton) {
-      settingsButton.addEventListener("click", function () {
-        openSettings();
-      });
-    }
+    // B8: отдельной кнопки настроек в топбаре больше нет — настройки
+    // открываются ссылкой библиотеки, меню «Пульт» и командой settings:open.
 
     const sidebarToggle = dom.$("#pult-sidebar-toggle", root);
     if (sidebarToggle) {

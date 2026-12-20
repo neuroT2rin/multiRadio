@@ -581,7 +581,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v3.4.1</span>
+        <span id="footer-version" class="footer-version">v3.5.0</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -774,6 +774,17 @@
               <option value="voice">Голос</option>
             </select>
           </label>
+          <label class="settings-row" for="setting-mini-mode">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Визуализация потока</span>
+              <span class="settings-row__hint">Полоса в плеере «Карточек»: волна, ленты или искры. Режим полосы «Пульта» настраивается отдельно в его настройках.</span>
+            </span>
+            <select class="input input--compact" id="setting-mini-mode">
+              <option value="wave">Волна</option>
+              <option value="ribbon">Ленты</option>
+              <option value="sparkle">Искры</option>
+            </select>
+          </label>
           <label class="settings-row" for="setting-panel-opacity">
             <span class="settings-row__text">
               <span class="settings-row__title">Прозрачность панелей</span>
@@ -936,7 +947,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">3.4.1</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">3.5.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -1282,9 +1293,9 @@
       <button class="pult-iconbtn" type="button" id="pult-theme" data-command="ui:theme" aria-label="Переключить тему" title="Тема">
         <span class="pult-icon" data-pult-icon="theme" aria-hidden="true"></span>
       </button>
-      <button class="pult-iconbtn" type="button" id="pult-settings" aria-label="Настройки пульта" title="Настройки пульта">
-        <span class="pult-icon" data-pult-icon="settings" aria-hidden="true"></span>
-      </button>
+      <!-- B8: отдельной кнопки настроек в топбаре нет — настройки открываются
+           ссылкой в библиотеке (data-pult-open="settings"), меню «Пульт»,
+           командой settings:open и палитрой; в правом углу только тема. -->
     </header>
 
     <div class="pult-layout">

@@ -181,6 +181,8 @@
           columns: { genre: true, bitrate: true, favorite: true },
           sort: { key: "name", dir: "asc" },
           accent: "auto",
+          /** Режим полосы потока (B13): wave/ribbon/sparkle + «большие». */
+          waveMode: "wave",
         },
         /**
          * Качество и экономия трафика (F2): режим «Лучшее» (как раньше,
@@ -3001,6 +3003,10 @@
         dir: sortRaw.dir === "desc" ? "desc" : "asc",
       },
       accent: spec.accents.indexOf(source.accent) !== -1 ? source.accent : "auto",
+      // Режим полосы потока «Пульта» (B13) — из config.pult.waveModes
+      // (те же имена, что у мини-визуализатора «Карточек», плюс
+      // «большие» визуализации в стиле «Пульта»).
+      waveMode: spec.waveModes.indexOf(source.waveMode) !== -1 ? source.waveMode : "wave",
     };
   }
 
@@ -3020,6 +3026,7 @@
       sort: Object.assign({}, current.sort,
         source.sort && typeof source.sort === "object" ? source.sort : {}),
       accent: source.accent !== undefined ? source.accent : current.accent,
+      waveMode: source.waveMode !== undefined ? source.waveMode : current.waveMode,
     };
     const next = normalizePultPrefs(merged);
     if (JSON.stringify(next) === JSON.stringify(current)) {
