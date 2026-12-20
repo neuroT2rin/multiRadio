@@ -1,6 +1,9 @@
 /**
  * ui/sleep-timer.js — таймер сна: останавливает радио через заданное время.
  * Кнопка с оставшимся временем живёт в шапке, меню — обычный nav-group.
+ * При старте/отмене эмитится событие стора «ui»: строка состояния «Пульта»
+ * (#pult-sleep, renderSleep) обновляется сразу, не дожидаясь своего
+ * секундного интервала.
  */
 (function (global) {
   "use strict";
@@ -152,6 +155,10 @@
     }, 1000);
     render();
 
+    // Пульт узнаёт об отсчёте не по своему секундному интервалу, а сразу:
+    // событие «ui» перерисовывает его строку состояния (renderSleep).
+    if (store && typeof store.emit === "function") store.emit("ui");
+
     store.emit("notice", {
       level: "info",
       message: "Таймер сна: радио остановится через " + value + " мин.",
@@ -166,6 +173,8 @@
     }
     if (!endAt && !wasFading) return;
     clear();
+    // Мгновенно снимаем «Сон MM:SS»/«Затухание…» в строке состояния «Пульта».
+    if (store && typeof store.emit === "function") store.emit("ui");
     store.emit("notice", { level: "info", message: "Таймер сна отменён." });
   }
 
