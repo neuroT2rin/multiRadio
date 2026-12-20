@@ -808,6 +808,145 @@ async function main() {
   await evaluate(`document.querySelector('#theme-toggle').click()`);
   results.themeBack = await evaluate(`document.documentElement.dataset.theme`);
 
+  // Пульт (U3): переключение компоновки в «Настройках → Внешний вид».
+  // Проверяем сам путь пользователя (select + change), а не только store.
+  await evaluate(`(() => {
+    MR.modal.closeAll();
+    MR.commands.run("view:stations");
+    MR.store.clearFilters();
+    MR.store.setTheme("dark");
+    MR.commands.run("settings:open");
+    const select = document.querySelector("#setting-layout");
+    select.value = "console";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await sleep(450);
+  results.consoleLayout = await evaluate(`(() => {
+    const status = document.querySelector(".status-bar");
+    const style = (selector) => getComputedStyle(document.querySelector(selector));
+    const settingsSelect = document.querySelector("#setting-layout");
+    const result = {
+      root: document.documentElement.dataset.layout,
+      state: MR.store.state.ui.layout,
+      selectValue: settingsSelect ? settingsSelect.value : null,
+      settingRowVisible: settingsSelect ? settingsSelect.closest(".settings-row").getBoundingClientRect().height > 0 : false,
+      statusParent: status.parentElement && status.parentElement.id,
+      statusInConsole: Boolean(status.closest("#console-status")),
+      statusVisible: style(".status-bar").display !== "none",
+      menuViewHidden: style(".nav-group--view").display === "none",
+      tabsHidden: style(".view-tabs").display === "none",
+      libraryVisible: style(".console-nav").display !== "none",
+      tableHeadVisible: style("#panel-stations .console-table-head").display !== "none",
+      rowMenuVisible: Array.from(document.querySelectorAll(".row-menu-btn"))
+        .some((button) => getComputedStyle(button).display !== "none"),
+      bgVisualizerHidden: style("#bg-visualizer").display === "none",
+      miniVisualizerVisible: style(".mini-visualizer").display !== "none",
+      tabsDetached: document.querySelector("#tab-stations").getClientRects().length === 0,
+      columns: style(".content-grid").gridTemplateColumns.split(" ").length,
+      statusText: document.querySelector("#console-status-count").textContent,
+      storedLayout: (JSON.parse(localStorage.getItem(MR.config.storageKey) || "{}").ui || {}).layout || null,
+    };
+    MR.modal.closeAll();
+    return result;
+  })()`);
+
+  // Левая библиотека: «Избранные» и «Недавние» — категории одной таблицы.
+  results.consoleLibrary = await evaluate(`(() => {
+    const nav = (name) => document.querySelector('.console-nav__item[data-console-nav="' + name + '"]');
+    nav("favorites").click();
+    const favoritesSelected = {
+      view: MR.store.state.view,
+      favoritesOnly: MR.store.state.filters.favoritesOnly,
+      recentOnly: MR.store.state.filters.recentOnly,
+      active: nav("favorites").classList.contains("is-active"),
+      ariaCurrent: nav("favorites").getAttribute("aria-current"),
+    };
+    nav("recent").click();
+    const recentSelected = {
+      view: MR.store.state.view,
+      favoritesOnly: MR.store.state.filters.favoritesOnly,
+      recentOnly: MR.store.state.filters.recentOnly,
+      active: nav("recent").classList.contains("is-active"),
+    };
+    nav("all").click();
+    const allSelected = {
+      favoritesOnly: MR.store.state.filters.favoritesOnly,
+      recentOnly: MR.store.state.filters.recentOnly,
+      groupId: MR.store.state.filters.groupId,
+      active: nav("all").classList.contains("is-active"),
+    };
+    return { favoritesSelected, recentSelected, allSelected };
+  })()`);
+
+  // Меню строки: правка/ссылка/радиокнопка и перенос в группу.
+  results.consoleRowMenu = await evaluate(`(() => {
+    const station = MR.store.state.stations.find((item) => !MR.store.getGroupOfStation(item.id)) ||
+      MR.store.state.stations[0];
+    const beforeGroup = MR.store.getGroupOfStation(station.id);
+    const targetGroup = MR.store.state.groups.find((group) => !beforeGroup || group.id !== beforeGroup.id) || null;
+    const button = document.querySelector('.row-menu-btn[data-station-id="' + station.id + '"]');
+    if (!button) return { found: false };
+    button.click();
+    const menu = document.querySelector("#row-menu");
+    const opened = {
+      hidden: menu.hidden,
+      title: menu.querySelector(".row-menu__title") ? menu.querySelector(".row-menu__title").textContent : "",
+      edit: Boolean(menu.querySelector('[data-command="station:edit"]')),
+      share: Boolean(menu.querySelector('[data-command="station:share"]')),
+      hotkey: Boolean(menu.querySelector('[data-command="station:assign-hotkey"]')),
+      move: Boolean(menu.querySelector('[data-row-action="move"]')),
+      expanded: button.getAttribute("aria-expanded"),
+      focusInMenu: menu.contains(document.activeElement),
+    };
+    const moveItem = menu.querySelector('[data-row-action="move"]');
+    if (moveItem) moveItem.click();
+    const movePane = {
+      title: menu.querySelector(".row-menu__title") ? menu.querySelector(".row-menu__title").textContent : "",
+      back: Boolean(menu.querySelector('[data-row-action="back"]')),
+      groupOptions: menu.querySelectorAll('[data-command="console:row-move"]').length,
+    };
+    let moved = false;
+    if (targetGroup) {
+      const target = menu.querySelector('[data-command="console:row-move"][data-group-id="' + targetGroup.id + '"]');
+      if (target) {
+        target.click();
+        const now = MR.store.getGroupOfStation(station.id);
+        moved = Boolean(now && now.id === targetGroup.id && menu.hidden);
+      }
+    }
+    // Возвращаем станцию в исходную группу, чтобы не менять следующие сценарии.
+    MR.consoleUI.closeRowMenu({ restoreFocus: false });
+    MR.store.assignStationToGroup(station.id, beforeGroup ? beforeGroup.id : null);
+    return {
+      found: true,
+      stationId: station.id,
+      targetGroup: targetGroup ? targetGroup.id : null,
+      opened,
+      movePane,
+      moved,
+      restored: (MR.store.getGroupOfStation(station.id) || {}).id === (beforeGroup ? beforeGroup.id : undefined),
+    };
+  })()`);
+
+  // Возврат в «Карточки»: прежний DOM и статусы в шапке.
+  await evaluate(`MR.store.setLayout("cards")`);
+  await sleep(350);
+  results.consoleBack = await evaluate(`(() => {
+    const style = (selector) => getComputedStyle(document.querySelector(selector));
+    const status = document.querySelector(".status-bar");
+    return {
+      layout: document.documentElement.dataset.layout,
+      state: MR.store.state.ui.layout,
+      statusInHeader: Boolean(status.closest(".header-meta")),
+      tabsVisible: style(".view-tabs").display !== "none",
+      tabsDetached: document.querySelector("#tab-stations").getClientRects().length === 0,
+      consoleHeadHidden: style(".console-lib-head").display === "none",
+      tableHeadHidden: style(".console-table-head").display === "none",
+      menuButtonHidden: style(".row-menu-btn").display === "none",
+      viewMenuVisible: style(".nav-group--view").display !== "none",
+    };
+  })()`);
+
   // Голосовой поиск: локальный матчер без микрофона
   results.voiceSearch = await evaluate(`(() => ({
     supported: MR.voiceSearch.supported,
@@ -878,6 +1017,41 @@ async function main() {
     };
   })()`);
   await screenshot("playing.png");
+
+  // Смена компоновки на ходу не обрывает звук: тот же <audio>, тот же поток.
+  results.consoleAudio = await evaluate(`(async () => {
+    const before = {
+      status: MR.store.state.playback.status,
+      isPlaying: Boolean(MR.store.state.playback.isPlaying),
+      level: Number(MR.analyser.read(performance.now()).level.toFixed(3)),
+      playerPlaying: document.querySelector(".player-card").classList.contains("is-playing"),
+    };
+    MR.store.setLayout("console");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const during = {
+      layout: document.documentElement.dataset.layout,
+      status: MR.store.state.playback.status,
+      isPlaying: Boolean(MR.store.state.playback.isPlaying),
+      level: Number(MR.analyser.read(performance.now()).level.toFixed(3)),
+      playerPlaying: document.querySelector(".player-card").classList.contains("is-playing"),
+      miniVisible: getComputedStyle(document.querySelector(".mini-visualizer")).display !== "none",
+      bgHidden: getComputedStyle(document.querySelector("#bg-visualizer")).display === "none",
+      statusBarInConsole: Boolean(document.querySelector(".status-bar").closest("#console-status")),
+    };
+    MR.store.setLayout("cards");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return {
+      before,
+      during,
+      after: {
+        layout: document.documentElement.dataset.layout,
+        status: MR.store.state.playback.status,
+        isPlaying: Boolean(MR.store.state.playback.isPlaying),
+        playbackBitrate: MR.store.state.playback.bitrate,
+        playerPlaying: document.querySelector(".player-card").classList.contains("is-playing"),
+      },
+    };
+  })()`);
 
   // Карточка «Источники и сеть»: список источников с битрейтами и состоянием.
   results.infoSourcesLayout = await evaluate(`(() => {
@@ -2401,6 +2575,99 @@ async function main() {
   })()`);
   await evaluate(`document.querySelector('#theme-toggle').click()`);
 
+  // Пульт на телефоне: список на всю ширину, плеер закреплён, библиотека
+  // раскрывается поверх и закрывается по Esc с возвратом фокуса.
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 390, height: 844, deviceScaleFactor: 2, mobile: true,
+  });
+  await sleep(350);
+  await evaluate(`window.scrollTo(0, 0); MR.store.setLayout("console")`);
+  await sleep(350);
+  results.consoleMobile = await evaluate(`(async () => {
+    const toggle = document.querySelector("#console-lib-toggle");
+    const toggleVisible = toggle.getBoundingClientRect().width > 0 &&
+      getComputedStyle(toggle).display !== "none";
+    toggle.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const side = document.querySelector("#content-side");
+    const rect = side.getBoundingClientRect();
+    const close = document.querySelector("#console-lib-close");
+    const open = {
+      bodyClass: document.body.classList.contains("console-lib-open"),
+      expanded: toggle.getAttribute("aria-expanded"),
+      sideVisible: getComputedStyle(side).visibility !== "hidden",
+      sideCoversLeft: rect.left >= -1 && rect.top >= -1 && rect.width > 200,
+      sideWidth: Math.round(rect.width),
+      closeVisible: getComputedStyle(close).display !== "none",
+      scrimVisible: !document.querySelector("#console-lib-scrim").hidden,
+      focusOnClose: document.activeElement === close,
+      headerInert: document.querySelector("#app-header").inert === true,
+      mainInert: document.querySelector(".content-main").inert === true,
+      noOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+      playerSticky: getComputedStyle(document.querySelector(".player-card")).position !== "static",
+    };
+    // Tab-ловушка: Shift+Tab с первого пункта уходит на последний, Tab с
+    // последнего — на первый (синтетические события, поэтому проверяем
+    // именно границы, где обработчик вызывает focus()).
+    const focusables = Array.from(side.querySelectorAll('button:not([disabled]), input:not([disabled])'))
+      .filter((node) => node.getClientRects().length > 0);
+    const last = focusables[focusables.length - 1];
+    close.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
+    const shiftWrap = document.activeElement === last;
+    last.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    const tabWrap = document.activeElement === close;
+    open.tabWrap = shiftWrap && tabWrap;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const closed = {
+      bodyClass: document.body.classList.contains("console-lib-open"),
+      expanded: toggle.getAttribute("aria-expanded"),
+      scrimHidden: document.querySelector("#console-lib-scrim").hidden,
+      focusOnToggle: document.activeElement === toggle,
+      headerInert: document.querySelector("#app-header").inert === true,
+      mainInert: document.querySelector(".content-main").inert === true,
+    };
+    return { toggleVisible, open, closed };
+  })()`);
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
+  });
+  await sleep(300);
+  await evaluate(`MR.store.setLayout("cards")`);
+  await sleep(300);
+
+  // Масштаб 200%: 1440×900 CSS-пикселей превращаются в 720×450. «Пульт»
+  // должен перейти в одну колонку без горизонтального скролла и сохранить
+  // плеер, поиск, таблицу и строку состояния.
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 720, height: 450, deviceScaleFactor: 2, mobile: false,
+  });
+  await sleep(300);
+  await evaluate(`MR.store.setLayout("console")`);
+  await sleep(350);
+  results.consoleZoom = await evaluate(`(() => {
+    const style = (selector) => getComputedStyle(document.querySelector(selector));
+    return {
+      viewport: window.innerWidth,
+      noOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+      columns: style(".content-grid").gridTemplateColumns.split(" ").length,
+      libraryToggleVisible: style("#console-lib-toggle").display !== "none",
+      tableHeadVisible: style(".console-table-head").display !== "none",
+      rows: document.querySelectorAll("#stations-list .station-row").length,
+      playerControlsVisible: document.querySelector(".player-controls").getBoundingClientRect().width > 0,
+      statusVisible: style("#console-status").display !== "none",
+      statusBarInConsole: Boolean(document.querySelector(".status-bar").closest("#console-status")),
+    };
+  })()`);
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
+  });
+  await sleep(300);
+  await evaluate(`MR.store.setLayout("cards")`);
+  await sleep(250);
+
   // Сводка по новым проверкам: сбой одной фичи не должен молча пройти.
   // Поиск/фолбэк каталога — внешние факторы, поэтому запись ищем «best effort».
   results.newChecks = {
@@ -2442,6 +2709,113 @@ async function main() {
         results.searchPreview.stop.paused === true &&
         results.searchPreview.stop.pressed === "false" &&
         results.searchPreview.stop.label.indexOf("Прослушать поток") === 0),
+    consoleLayout:
+      results.consoleLayout &&
+      results.consoleLayout.root === "console" &&
+      results.consoleLayout.state === "console" &&
+      results.consoleLayout.selectValue === "console" &&
+      results.consoleLayout.settingRowVisible === true &&
+      results.consoleLayout.storedLayout === "console" &&
+      results.consoleLayout.statusParent === "console-status-slot" &&
+      results.consoleLayout.statusInConsole === true &&
+      results.consoleLayout.statusVisible === true &&
+      results.consoleLayout.menuViewHidden === true &&
+      results.consoleLayout.tabsHidden === true &&
+      results.consoleLayout.tabsDetached === true &&
+      results.consoleLayout.libraryVisible === true &&
+      results.consoleLayout.tableHeadVisible === true &&
+      results.consoleLayout.rowMenuVisible === true &&
+      results.consoleLayout.bgVisualizerHidden === true &&
+      results.consoleLayout.miniVisualizerVisible === true &&
+      results.consoleLayout.columns === 2,
+    consoleLibrary:
+      results.consoleLibrary &&
+      results.consoleLibrary.favoritesSelected.view === "stations" &&
+      results.consoleLibrary.favoritesSelected.favoritesOnly === true &&
+      results.consoleLibrary.favoritesSelected.recentOnly === false &&
+      results.consoleLibrary.favoritesSelected.active === true &&
+      results.consoleLibrary.favoritesSelected.ariaCurrent === "page" &&
+      results.consoleLibrary.recentSelected.view === "stations" &&
+      results.consoleLibrary.recentSelected.favoritesOnly === false &&
+      results.consoleLibrary.recentSelected.recentOnly === true &&
+      results.consoleLibrary.recentSelected.active === true &&
+      results.consoleLibrary.allSelected.favoritesOnly === false &&
+      results.consoleLibrary.allSelected.recentOnly === false &&
+      results.consoleLibrary.allSelected.groupId === null &&
+      results.consoleLibrary.allSelected.active === true,
+    consoleRowMenu:
+      results.consoleRowMenu &&
+      results.consoleRowMenu.found === true &&
+      results.consoleRowMenu.opened.hidden === false &&
+      results.consoleRowMenu.opened.edit === true &&
+      results.consoleRowMenu.opened.share === true &&
+      results.consoleRowMenu.opened.hotkey === true &&
+      results.consoleRowMenu.opened.move === true &&
+      results.consoleRowMenu.opened.expanded === "true" &&
+      results.consoleRowMenu.opened.focusInMenu === true &&
+      results.consoleRowMenu.movePane.back === true &&
+      results.consoleRowMenu.movePane.groupOptions > 0 &&
+      results.consoleRowMenu.moved === true &&
+      results.consoleRowMenu.restored === true,
+    consoleBack:
+      results.consoleBack &&
+      results.consoleBack.layout === "cards" &&
+      results.consoleBack.state === "cards" &&
+      results.consoleBack.statusInHeader === true &&
+      results.consoleBack.tabsVisible === true &&
+      results.consoleBack.tabsDetached === false &&
+      results.consoleBack.consoleHeadHidden === true &&
+      results.consoleBack.tableHeadHidden === true &&
+      results.consoleBack.menuButtonHidden === true &&
+      results.consoleBack.viewMenuVisible === true,
+    consoleAudio:
+      results.consoleAudio &&
+      results.consoleAudio.before.status === "playing" &&
+      results.consoleAudio.before.isPlaying === true &&
+      results.consoleAudio.before.playerPlaying === true &&
+      results.consoleAudio.during.layout === "console" &&
+      results.consoleAudio.during.status === "playing" &&
+      results.consoleAudio.during.isPlaying === true &&
+      results.consoleAudio.during.playerPlaying === true &&
+      results.consoleAudio.during.level > 0.01 &&
+      results.consoleAudio.during.miniVisible === true &&
+      results.consoleAudio.during.bgHidden === true &&
+      results.consoleAudio.during.statusBarInConsole === true &&
+      results.consoleAudio.after.layout === "cards" &&
+      results.consoleAudio.after.status === "playing" &&
+      results.consoleAudio.after.isPlaying === true &&
+      results.consoleAudio.after.playerPlaying === true,
+    consoleMobile:
+      results.consoleMobile &&
+      results.consoleMobile.toggleVisible === true &&
+      results.consoleMobile.open.bodyClass === true &&
+      results.consoleMobile.open.expanded === "true" &&
+      results.consoleMobile.open.sideVisible === true &&
+      results.consoleMobile.open.sideCoversLeft === true &&
+      results.consoleMobile.open.closeVisible === true &&
+      results.consoleMobile.open.scrimVisible === true &&
+      results.consoleMobile.open.focusOnClose === true &&
+      results.consoleMobile.open.headerInert === true &&
+      results.consoleMobile.open.mainInert === true &&
+      results.consoleMobile.open.noOverflow === true &&
+      results.consoleMobile.open.tabWrap === true &&
+      results.consoleMobile.closed.bodyClass === false &&
+      results.consoleMobile.closed.expanded === "false" &&
+      results.consoleMobile.closed.scrimHidden === true &&
+      results.consoleMobile.closed.focusOnToggle === true &&
+      results.consoleMobile.closed.headerInert === false &&
+      results.consoleMobile.closed.mainInert === false,
+    consoleZoom:
+      results.consoleZoom &&
+      results.consoleZoom.viewport === 720 &&
+      results.consoleZoom.noOverflow === true &&
+      results.consoleZoom.columns === 1 &&
+      results.consoleZoom.libraryToggleVisible === true &&
+      results.consoleZoom.tableHeadVisible === true &&
+      results.consoleZoom.rows > 0 &&
+      results.consoleZoom.playerControlsVisible === true &&
+      results.consoleZoom.statusVisible === true &&
+      results.consoleZoom.statusBarInConsole === true,
   };
   results.newChecks.searchPreviewFound =
     results.searchPreview && results.searchPreview.found === true;

@@ -10,12 +10,18 @@
     // Тема применяется до отрисовки, чтобы не было вспышки тёмного фона.
     (function () {
       try {
+        // Компоновка по умолчанию — «Карточки»; «Пульт» включается сразу,
+        // до первой отрисовки, чтобы не было вспышки прежнего вида.
+        document.documentElement.dataset.layout = "cards";
         var raw = localStorage.getItem("multiradio:state:v2");
         if (!raw) return;
         var saved = JSON.parse(raw);
         if (saved && saved.ui && saved.ui.theme === "light") {
           document.documentElement.dataset.theme = "light";
           document.documentElement.style.colorScheme = "light";
+        }
+        if (saved && saved.ui && saved.ui.layout === "console") {
+          document.documentElement.dataset.layout = "console";
         }
       } catch (error) { /* некорректный localStorage — остаёмся на тёмной */ }
     })();
@@ -32,6 +38,7 @@
   <link rel="stylesheet" href="css/nav-view.css" />
   <link rel="stylesheet" href="css/repair.css" />
   <link rel="stylesheet" href="css/reorder.css" />
+  <link rel="stylesheet" href="css/console.css" />
   <link rel="stylesheet" href="css/performance.css" />
 </head>
 <body>
@@ -246,6 +253,7 @@
           <span class="perf-badge__dot" aria-hidden="true"></span>
           <span class="perf-badge__label">Производительный</span>
         </button>
+        <button class="icon-btn console-lib-toggle" type="button" id="console-lib-toggle" data-command="console:toggle-library" aria-controls="content-side" aria-expanded="false" aria-label="Открыть библиотеку станций" title="Библиотека">▤</button>
         <button class="icon-btn theme-btn" type="button" id="theme-toggle" data-command="ui:theme" aria-pressed="false" aria-label="Включить светлую тему" title="Светлая тема">
           <span id="theme-icon" aria-hidden="true">☀</span>
         </button>
@@ -323,6 +331,11 @@
 
       <div class="mini-visualizer">
         <canvas id="mini-canvas" aria-hidden="true"></canvas>
+        <div class="console-strip-modes" role="group" aria-label="Вид полосы потока">
+          <button type="button" data-command="ui:mini-mode" data-mini-mode="wave" aria-pressed="true" aria-label="Полоса потока: волна" title="Волна">〰</button>
+          <button type="button" data-command="ui:mini-mode" data-mini-mode="ribbon" aria-pressed="false" aria-label="Полоса потока: ленты" title="Ленты">🎗</button>
+          <button type="button" data-command="ui:mini-mode" data-mini-mode="sparkle" aria-pressed="false" aria-label="Полоса потока: искры" title="Искры">✨</button>
+        </div>
         <span class="mini-visualizer__hint" id="mini-hint" aria-hidden="true">визуализация потока</span>
         <div class="timemachine-live-wrap">
           <button class="timemachine-live" type="button" id="timemachine-live" hidden>LIVE</button>
@@ -388,6 +401,12 @@
               <span class="toolbar__count" id="stations-count">0 станций</span>
             </div>
 
+            <div class="console-table-head" aria-hidden="true">
+              <span class="console-table-head__ico"></span>
+              <span class="console-table-head__name">Название</span>
+              <span class="console-table-head__genre">Жанр</span>
+              <span class="console-table-head__star">★</span>
+            </div>
             <ul class="stations-list" id="stations-list" aria-label="Список радиостанций"></ul>
             <div class="empty-state" id="stations-empty" hidden>
               <p class="empty-state__title">Станции не найдены</p>
@@ -397,6 +416,12 @@
           </div>
 
           <div class="view-panel" id="panel-favorites" role="tabpanel" aria-labelledby="tab-favorites" hidden>
+            <div class="console-table-head" aria-hidden="true">
+              <span class="console-table-head__ico"></span>
+              <span class="console-table-head__name">Название</span>
+              <span class="console-table-head__genre">Жанр</span>
+              <span class="console-table-head__star">★</span>
+            </div>
             <ul class="stations-list" id="favorites-list" aria-label="Избранные станции"></ul>
             <div class="empty-state" id="favorites-empty" hidden>
               <p class="empty-state__title">В избранном пока пусто</p>
@@ -466,7 +491,7 @@
         </section>
 
         <!-- Сеть и источники -->
-        <section class="card info-card" aria-labelledby="info-title">
+        <section class="card info-card" id="info-card" aria-labelledby="info-title">
           <div class="section-head">
             <div>
               <h2 class="section-title" id="info-title">Источники и сеть</h2>
@@ -511,7 +536,31 @@
         </section>
       </div>
 
-      <aside class="content-side">
+      <aside class="content-side" id="content-side">
+        <!-- Пульт: библиотека станций. В «Карточках» скрыта, в «Пульте» —
+             левая панель; на узком экране раскрывается кнопкой в шапке. -->
+        <div class="console-lib-head">
+          <span class="console-lib-title">Библиотека</span>
+          <button class="icon-btn console-lib-close" type="button" id="console-lib-close" data-command="console:toggle-library" aria-label="Скрыть библиотеку" title="Скрыть библиотеку">✕</button>
+        </div>
+        <nav class="console-nav" aria-label="Разделы библиотеки">
+          <button class="console-nav__item" type="button" data-command="view:stations" data-console-nav="all">
+            <span class="console-nav__ico" aria-hidden="true">☰</span>
+            <span class="console-nav__label">Все станции</span>
+            <span class="console-nav__count" id="console-count-all">0</span>
+          </button>
+          <button class="console-nav__item" type="button" data-command="view:favorites" data-console-nav="favorites">
+            <span class="console-nav__ico" aria-hidden="true">★</span>
+            <span class="console-nav__label">Избранные</span>
+            <span class="console-nav__count" id="console-count-favorites">0</span>
+          </button>
+          <button class="console-nav__item" type="button" data-command="console:show-recent" data-console-nav="recent">
+            <span class="console-nav__ico" aria-hidden="true">🕘</span>
+            <span class="console-nav__label">Недавние</span>
+            <span class="console-nav__count" id="console-count-recent">0</span>
+          </button>
+        </nav>
+
         <!-- Быстрые действия -->
         <section class="card quick-card" aria-labelledby="quick-title">
           <h2 class="section-title" id="quick-title">Быстрые действия</h2>
@@ -557,6 +606,26 @@
           </div>
         </section>
 
+        <!-- Пульт: разделы по запросу — в них нет дублей быстрых действий. -->
+        <div class="console-lib-actions" aria-label="Разделы">
+          <button class="console-nav__item" type="button" data-command="view:equalizer" data-console-nav="equalizer">
+            <span class="console-nav__ico" aria-hidden="true">🎛</span>
+            <span class="console-nav__label">Эквалайзер</span>
+          </button>
+          <button class="console-nav__item" type="button" data-command="view:recordings" data-console-nav="recordings">
+            <span class="console-nav__ico" aria-hidden="true">🗂</span>
+            <span class="console-nav__label">Записи</span>
+          </button>
+          <button class="console-nav__item" type="button" data-command="stats:open">
+            <span class="console-nav__ico" aria-hidden="true">📊</span>
+            <span class="console-nav__label">Статистика</span>
+          </button>
+          <button class="console-nav__item" type="button" data-command="settings:open">
+            <span class="console-nav__ico" aria-hidden="true">⚙</span>
+            <span class="console-nav__label">Настройки</span>
+          </button>
+        </div>
+
       </aside>
     </div>
   </main>
@@ -566,7 +635,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v2.49.0</span>
+        <span id="footer-version" class="footer-version">v2.50.0</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -584,6 +653,24 @@
       <span id="uptime">Время работы: 00:00:00</span>
     </div>
   </footer>
+
+  <!-- Пульт: слой-подложка раскрываемой библиотеки и строка состояния.
+       Строка состояния видна только в «Пульте»; сюда же переносится
+       .status-bar из шапки, чтобы не дублировать статусы сети и плеера. -->
+  <div class="console-lib-scrim" id="console-lib-scrim" hidden></div>
+  <div class="console-status" id="console-status" aria-label="Строка состояния">
+    <div class="console-status__slot" id="console-status-slot"></div>
+    <span class="console-status__sep" aria-hidden="true"></span>
+    <span class="console-status__item console-status__item--bitrate">Битрейт: <span class="console-status__value" id="console-status-bitrate">—</span></span>
+    <span class="console-status__item console-status__item--count" id="console-status-count">0 станций</span>
+    <span class="console-status__spacer" aria-hidden="true"></span>
+    <button class="console-status__btn" type="button" id="console-info-toggle" data-command="console:toggle-info" aria-expanded="false" aria-controls="info-card" aria-label="Источники и сеть" title="Источники и сеть">ℹ</button>
+    <span class="console-status__clock" id="console-clock" title="Текущее время">00:00</span>
+  </div>
+
+  <!-- Пульт: всплывающее меню строки станции (правка, ссылка, перенос,
+       радиокнопка). Наполняется ui/console.js по data-station-id. -->
+  <div class="row-menu" id="row-menu" role="menu" aria-label="Действия со станцией" hidden></div>
 
   <!-- ===================== Модальные окна ===================== -->
 
@@ -725,6 +812,16 @@
       <div class="modal__body">
         <section class="settings-section" aria-labelledby="settings-appearance">
           <h3 class="settings-section__title" id="settings-appearance">Внешний вид</h3>
+          <label class="settings-row" for="setting-layout">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Компоновка</span>
+              <span class="settings-row__hint">«Карточки» — текущий вид. «Пульт» — плотный интерфейс в духе настольного проигрывателя: строка меню, плеер, библиотека слева и таблица станций справа. Полоса потока остаётся, фон и разделы доступны в настройках.</span>
+            </span>
+            <select class="input input--compact" id="setting-layout">
+              <option value="cards">Карточки</option>
+              <option value="console">Пульт</option>
+            </select>
+          </label>
           <label class="settings-row" for="setting-bg">
             <span class="settings-row__text">
               <span class="settings-row__title">Фоновая визуализация</span>
@@ -1259,6 +1356,7 @@
   <script src="js/ui/panels.js"></script>
   <script src="js/ui/wallpaper.js"></script>
   <script src="js/ui/performance.js"></script>
+  <script src="js/ui/console.js"></script>
   <script src="js/ui/pip.js"></script>
   <script src="js/ui/command-palette.js"></script>
   <script src="js/ui/shortcuts.js"></script>

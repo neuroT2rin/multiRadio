@@ -13,6 +13,7 @@
   let modal = null;
   let bgCheckbox = null;
   let modeSelect = null;
+  let layoutSelect = null;
   let panelOpacitySelect = null;
   let compatCheckbox = null;
   let bufferCheckbox = null;
@@ -163,6 +164,7 @@
   function syncControls() {
     if (bgCheckbox) bgCheckbox.checked = Boolean(store.state.ui.bgEnabled);
     if (modeSelect) modeSelect.value = store.state.ui.mode;
+    if (layoutSelect) layoutSelect.value = store.state.ui.layout;
     if (panelOpacitySelect) panelOpacitySelect.value = store.state.ui.panelOpacity;
     if (compatCheckbox) compatCheckbox.checked = Boolean(store.state.ui.compatMode);
 
@@ -1003,6 +1005,7 @@
     modal = dom.$("#modal-settings");
     bgCheckbox = dom.$("#setting-bg");
     modeSelect = dom.$("#setting-mode");
+    layoutSelect = dom.$("#setting-layout");
     panelOpacitySelect = dom.$("#setting-panel-opacity");
     compatCheckbox = dom.$("#setting-compat");
     bufferCheckbox = dom.$("#setting-buffer");
@@ -1072,6 +1075,23 @@
     if (modeSelect) {
       modeSelect.addEventListener("change", function () {
         store.setVisualizerMode(modeSelect.value);
+      });
+    }
+
+    if (layoutSelect) {
+      // Подписи — из единого места (config.layoutLabels): «Карточки» / «Пульт».
+      Array.prototype.forEach.call(layoutSelect.options, function (option) {
+        if (config.layoutLabels[option.value]) {
+          option.textContent = config.layoutLabels[option.value];
+        }
+      });
+      layoutSelect.addEventListener("change", function () {
+        const applied = store.setLayout(layoutSelect.value);
+        if (applied === "console") {
+          MR.toast.info("Пульт включён. Меню «Вид» заменено полосой потока в плеере; фон и остальные разделы — в настройках и «Данных».");
+        } else if (applied === "cards") {
+          MR.toast.info("Вернули «Карточки».");
+        }
       });
     }
 
@@ -1169,6 +1189,7 @@
     store.on("ui", function () {
       if (bgCheckbox) bgCheckbox.checked = Boolean(store.state.ui.bgEnabled);
       if (modeSelect) modeSelect.value = store.state.ui.mode;
+      if (layoutSelect) layoutSelect.value = store.state.ui.layout;
       if (panelOpacitySelect) panelOpacitySelect.value = store.state.ui.panelOpacity;
       if (compatCheckbox) compatCheckbox.checked = Boolean(store.state.ui.compatMode);
       if (bufferCheckbox) bufferCheckbox.checked = store.state.ui.bufferEnabled !== false;

@@ -1,0 +1,2161 @@
+/* ==========================================================================
+   console.css — «Пульт» (U3): альтернативная компоновка всего приложения.
+
+   Стили включаются только при `html[data-layout="console"]` (ui/console.js и
+   скрипт в <head> выставляют атрибут до первой отрисовки). Базовый вид
+   «Карточки» не затрагивается, кроме скрытия элементов, существующих
+   только в «Пульте» (библиотека, строка состояния, меню строки и т. д.).
+
+   Принципы:
+     • прямые углы, стыкующиеся панели с общими границами;
+     • один акцент (--accent из темы/фона), без свечения и тяжёлых теней;
+     • плотная сетка «меню → плеер → библиотека/таблица → строка состояния»;
+     • тема и фон меняют только токены; компоновка от них не зависит;
+     • в производительном режиме остаются его правила (performance.css
+       подключается после этого файла).
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Служебные элементы «Пульта» скрыты в «Карточках»
+   -------------------------------------------------------------------------- */
+
+.console-lib-head,
+.console-nav,
+.console-lib-actions,
+.console-lib-toggle,
+.console-lib-scrim,
+.console-table-head,
+.console-strip-modes,
+.console-status,
+.row-menu,
+.row-menu-btn {
+  display: none;
+}
+
+/* Меню строки используется только в «Пульте»; общие правила здесь, чтобы
+   ui/console.js мог наполнять его и в тестовой среде без стилей. */
+.row-menu {
+  position: fixed;
+  z-index: 350;
+  width: max-content;
+  min-width: 210px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: min(380px, calc(100vh - 16px));
+  padding: 4px;
+  overflow-y: auto;
+  font-size: 0.78rem;
+  color: var(--c-text, var(--text));
+  background: var(--c-panel-3, var(--surface-2));
+  border: 1px solid var(--c-border-strong, var(--border-strong));
+  border-radius: 0;
+  box-shadow: var(--c-shadow, var(--shadow-lg));
+}
+
+html[data-layout="console"] .row-menu {
+  display: block;
+}
+
+.row-menu__title {
+  padding: 5px 8px 5px;
+  overflow: hidden;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--c-text-dim, var(--text-dim));
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.row-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 0.78rem;
+  color: var(--c-text, var(--text));
+  text-align: left;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.row-menu__item:hover,
+.row-menu__item:focus-visible {
+  color: var(--c-text, var(--text));
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.row-menu__item-ico {
+  flex: 0 0 16px;
+  width: 16px;
+  color: var(--c-text-muted, var(--text-muted));
+  text-align: center;
+}
+
+.row-menu__item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-menu__item-arrow {
+  flex: 0 0 auto;
+  color: var(--c-text-dim, var(--text-dim));
+}
+
+.row-menu__item.is-current {
+  color: var(--accent);
+}
+
+.row-menu__item.is-current .row-menu__item-ico {
+  color: var(--accent);
+}
+
+.row-menu__sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--c-border-soft, var(--border-soft));
+}
+
+.row-menu__empty {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--c-text-dim, var(--text-dim));
+}
+
+/* --------------------------------------------------------------------------
+   Токены «Пульта»
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] {
+  /* Каркас «Пульта» прокручивается внутри панелей, поэтому резерв под
+     внешнюю полосу прокрутки страницы не нужен — окно занимает всю ширину. */
+  scrollbar-gutter: auto;
+
+  --c-base: #0c1117;
+  /* Оболочка и большие поверхности чуть просвечивают: фон-обои остаётся
+     оформлением «Пульта», а панели инструментов и меню плотные. */
+  --c-shell: rgba(14, 19, 26, 0.84);
+  --c-panel: rgba(15, 21, 29, 0.82);
+  --c-panel-2: #111821;
+  --c-panel-3: #171f2b;
+  --c-border: #263341;
+  --c-border-soft: #1c2531;
+  --c-border-strong: #3d4d60;
+  --c-text: #e2eaf2;
+  --c-text-muted: #97a6b8;
+  --c-text-dim: #687789;
+  --c-input-bg: #0c1118;
+  --c-row-hover: rgba(255, 255, 255, 0.04);
+  --c-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
+  --c-actions-width: 112px;
+  --c-menu-height: 34px;
+  --c-status-height: 27px;
+
+  /* Прямые углы у всех компонентов: переменные заодно закрывают
+     панели/меню/модалки/тосты, которые читают --panel-radius и т. п. */
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-pill: 0px;
+  --panel-radius: 0px;
+  --sheet-radius: 0px;
+  --menu-radius: 0px;
+  --toast-radius: 0px;
+
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: var(--c-shadow);
+  --glow-accent: none;
+  --header-height: 34px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="light"][data-layout="console"] {
+  --c-base: #eef2f6;
+  --c-shell: rgba(247, 250, 253, 0.86);
+  --c-panel: rgba(251, 253, 255, 0.84);
+  --c-panel-2: #eef2f7;
+  --c-panel-3: #e2e8f0;
+  --c-border: #c4cfdb;
+  --c-border-soft: #dbe2ea;
+  --c-border-strong: #8fa1b5;
+  --c-text: #152131;
+  --c-text-muted: #46586c;
+  --c-text-dim: #6f7f92;
+  --c-input-bg: #ffffff;
+  --c-row-hover: rgba(21, 33, 49, 0.04);
+  --c-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);
+
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-pill: 0px;
+  --panel-radius: 0px;
+  --sheet-radius: 0px;
+  --menu-radius: 0px;
+  --toast-radius: 0px;
+}
+
+/* --------------------------------------------------------------------------
+   Каркас окна: меню, плеер, рабочая область, строка состояния
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(1100px 480px at 20% -18%, var(--accent-softer), transparent 62%),
+    var(--c-base);
+}
+
+html[data-layout="console"] .skip-link {
+  z-index: 400;
+}
+
+html[data-layout="console"] .bg-visualizer {
+  display: none !important;
+}
+
+/* Обои остаются оформлением «Пульта»: слой под панелями, скрим мягче. */
+html[data-layout="console"] .bg-wallpaper::after {
+  background:
+    radial-gradient(circle at 50% 40%, transparent 0%, rgba(7, 10, 15, 0.5) 60%, rgba(7, 10, 15, 0.86) 100%),
+    linear-gradient(180deg, rgba(7, 10, 15, 0.55) 0%, transparent 28%, transparent 70%, rgba(7, 10, 15, 0.72) 100%);
+}
+
+html[data-theme="light"][data-layout="console"] .bg-wallpaper::after {
+  background:
+    radial-gradient(circle at 50% 40%, transparent 0%, rgba(238, 242, 246, 0.52) 60%, rgba(238, 242, 246, 0.9) 100%),
+    linear-gradient(180deg, rgba(238, 242, 246, 0.55) 0%, transparent 28%, transparent 70%, rgba(238, 242, 246, 0.8) 100%);
+}
+
+html[data-layout="console"] .app-header {
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 100;
+  background: var(--c-shell);
+  border-bottom: 1px solid var(--c-border);
+  box-shadow: none;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+html[data-layout="console"] .header-inner {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  min-height: var(--c-menu-height);
+  margin: 0;
+  padding: env(safe-area-inset-top, 0px) calc(10px + env(safe-area-inset-right, 0px)) 0 calc(10px + env(safe-area-inset-left, 0px));
+}
+
+html[data-layout="console"] .brand {
+  gap: 7px;
+  font-size: 0.88rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+html[data-layout="console"] .brand__mark {
+  width: 22px;
+  height: 22px;
+  font-size: 0.78rem;
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+  background: var(--c-panel-2);
+  box-shadow: none;
+}
+
+html[data-layout="console"] .brand__text span {
+  color: var(--accent);
+}
+
+html[data-layout="console"] .main-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  margin-left: 4px;
+}
+
+html[data-layout="console"] .nav-group {
+  position: relative;
+}
+
+html[data-layout="console"] .nav-group--view {
+  display: none;
+}
+
+html[data-layout="console"] .nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--c-menu-height);
+  padding: 0 9px;
+  font-size: 0.79rem;
+  font-weight: 500;
+  color: var(--c-text-muted);
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+html[data-layout="console"] .nav-btn:hover {
+  color: var(--c-text);
+  background: var(--c-panel-2);
+}
+
+html[data-layout="console"] .nav-group.is-open > .nav-btn {
+  color: var(--c-text);
+  background: var(--c-panel-2);
+  border: 0;
+}
+
+html[data-layout="console"] .nav-btn__chev {
+  font-size: 0.58rem;
+  opacity: 0.55;
+}
+
+html[data-layout="console"] .nav-menu {
+  top: 100%;
+  left: 0;
+  min-width: 232px;
+  padding: 4px;
+  background: var(--c-panel-2);
+  border: 1px solid var(--c-border-strong);
+  border-radius: 0;
+  box-shadow: var(--c-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-layout="console"] .nav-menu__label {
+  padding: 6px 8px 3px;
+  font-size: 0.58rem;
+  letter-spacing: 0.08em;
+  color: var(--c-text-dim);
+}
+
+html[data-layout="console"] .nav-item {
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 0.79rem;
+  color: var(--c-text-muted);
+  border-radius: 0;
+}
+
+html[data-layout="console"] .nav-item:hover {
+  color: var(--c-text);
+  background: var(--c-row-hover);
+}
+
+html[data-layout="console"] .nav-item[aria-checked="true"] {
+  color: var(--accent);
+  background: var(--accent-softer);
+}
+
+html[data-layout="console"] .nav-item__ico {
+  width: 18px;
+  font-size: 0.85rem;
+}
+
+html[data-layout="console"] .nav-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--c-border-soft);
+}
+
+html[data-layout="console"] .header-meta {
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* Статусы перенесены в нижнюю строку состояния (ui/console.js). Пока
+   перенос не выполнен, в шапке их не показываем — не мигают «дважды». */
+html[data-layout="console"] .header-meta > .status-bar {
+  display: none;
+}
+
+html[data-layout="console"] #viz-toggle {
+  display: none;
+}
+
+html[data-layout="console"] .icon-btn {
+  width: 30px;
+  height: 30px;
+  font-size: 0.9rem;
+  color: var(--c-text-muted);
+  border: 1px solid transparent;
+  border-radius: 0;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+html[data-layout="console"] .icon-btn:hover {
+  color: var(--c-text);
+  background: var(--c-panel-2);
+  border-color: var(--c-border-soft);
+}
+
+html[data-layout="console"] .nav-toggle {
+  width: 30px;
+  height: 30px;
+  color: var(--c-text-muted);
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+}
+
+html[data-layout="console"] .nav-toggle:hover {
+  color: var(--c-text);
+  background: var(--c-panel-2);
+}
+
+html[data-layout="console"] .perf-badge {
+  gap: 5px;
+  padding: 5px 7px;
+  font-size: 0.68rem;
+  color: var(--success);
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-layout="console"] .perf-badge:hover {
+  background: var(--c-panel-2);
+  border-color: var(--c-border-strong);
+}
+
+html[data-layout="console"] .perf-badge__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* --------------------------------------------------------------------------
+   Основная область
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .app-container {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  /* Не создаём свой stacking context: раскрываемая библиотека на узком
+     экране должна перекрывать шапку и подложку (z-index 160 > 150 > 100). */
+  z-index: auto;
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+html[data-layout="console"] .app-footer {
+  display: none;
+}
+
+/* Все карточки в «Пульте» — плоские панели без скруглений и ореолов. */
+html[data-layout="console"] .card {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-layout="console"] .card::before {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Плеер (строка управления эфиром)
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .player-card {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  padding: 8px 12px 0;
+  background: var(--c-shell);
+  border-bottom: 1px solid var(--c-border);
+}
+
+html[data-layout="console"] .player-top {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: center;
+}
+
+html[data-layout="console"] .player-now {
+  gap: 10px;
+}
+
+html[data-layout="console"] .player-art {
+  width: 48px;
+  height: 48px;
+  font-size: 1.3rem;
+  background: var(--c-panel-2);
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-layout="console"] .player-art__pulse {
+  display: none;
+}
+
+html[data-layout="console"] .player-card.is-playing .player-art {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+html[data-layout="console"] .player-art__emoji {
+  filter: none;
+}
+
+html[data-layout="console"] .player-card .eyebrow {
+  display: none;
+}
+
+html[data-layout="console"] .station-name {
+  margin-top: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+html[data-layout="console"] .station-genre {
+  margin-top: 1px;
+  font-size: 0.74rem;
+  color: var(--c-text-muted);
+}
+
+html[data-layout="console"] .station-track {
+  margin-top: 1px;
+  font-size: 0.74rem;
+  color: var(--accent);
+}
+
+html[data-layout="console"] .chips {
+  gap: 4px;
+  margin-top: 4px;
+}
+
+html[data-layout="console"] #station-bitrate-chip,
+html[data-layout="console"] #station-source-chip {
+  display: none;
+}
+
+html[data-layout="console"] .player-controls {
+  gap: 4px;
+}
+
+html[data-layout="console"] .player-controls .icon-btn,
+html[data-layout="console"] .volume-control .icon-btn {
+  width: 30px;
+  height: 30px;
+}
+
+html[data-layout="console"] .btn-play {
+  width: 38px;
+  height: 38px;
+  padding: 0 0 0 2px;
+  font-size: 1rem;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-layout="console"] .btn-play:hover {
+  filter: brightness(1.08);
+  transform: none;
+}
+
+html[data-layout="console"] .btn-play:active {
+  transform: translateY(1px);
+}
+
+html[data-layout="console"] .player-card.is-playing .btn-play {
+  box-shadow: none;
+}
+
+html[data-layout="console"] .record-btn.is-recording {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+html[data-layout="console"] .volume-control {
+  gap: 6px;
+  min-width: 150px;
+}
+
+html[data-layout="console"] input[type="range"].range {
+  width: 112px;
+  height: 4px;
+  background: linear-gradient(90deg, var(--accent) 0 var(--range-progress, 80%), var(--c-border) var(--range-progress, 80%) 100%);
+  border-radius: 0;
+}
+
+html[data-layout="console"] input[type="range"].range::-webkit-slider-thumb {
+  width: 10px;
+  height: 14px;
+  background: var(--accent);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-layout="console"] input[type="range"].range::-moz-range-thumb {
+  width: 10px;
+  height: 14px;
+  background: var(--accent);
+  border: 0;
+  border-radius: 0;
+}
+
+html[data-layout="console"] input[type="range"].range:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 4px;
+}
+
+html[data-layout="console"] .volume-value {
+  min-width: 34px;
+  font-size: 0.68rem;
+  color: var(--c-text-dim);
+}
+
+/* Полоса потока — единственная визуализация «Пульта». */
+html[data-layout="console"] .mini-visualizer {
+  height: 46px;
+  margin-top: 8px;
+  background: var(--c-panel-2);
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+}
+
+html[data-layout="console"] .mini-visualizer__hint {
+  display: none;
+}
+
+html[data-layout="console"] .console-strip-modes {
+  position: absolute;
+  right: 5px;
+  bottom: 14px;
+  z-index: 4;
+  display: flex;
+  gap: 2px;
+}
+
+html[data-layout="console"] .console-strip-modes button {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  font-size: 0.68rem;
+  line-height: 1;
+  color: var(--c-text-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+html[data-layout="console"] .console-strip-modes button:hover {
+  color: var(--c-text);
+  background: var(--c-panel-3);
+  border-color: var(--c-border-soft);
+}
+
+html[data-layout="console"] .console-strip-modes button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-softer);
+  border-color: var(--c-border-strong);
+}
+
+html[data-layout="console"] .timemachine-live,
+html[data-layout="console"] .timemachine-lag,
+html[data-layout="console"] .timemachine-export,
+html[data-layout="console"] .timemachine-clip {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* --------------------------------------------------------------------------
+   Левая библиотека
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .content-grid {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  min-height: 0;
+}
+
+html[data-layout="console"] .content-main {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+html[data-layout="console"] .content-side {
+  display: flex;
+  grid-column: 1;
+  grid-row: 1;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--c-panel);
+  border-right: 1px solid var(--c-border);
+}
+
+html[data-layout="console"] .console-lib-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--c-border-soft);
+}
+
+html[data-layout="console"] .console-lib-title {
+  font-size: 0.61rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--c-text-dim);
+  text-transform: uppercase;
+}
+
+html[data-layout="console"] .console-lib-close {
+  display: none;
+}
+
+html[data-layout="console"] .console-nav {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  padding: 4px 0;
+}
+
+html[data-layout="console"] .console-lib-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  margin-top: auto;
+  padding: 4px 0;
+  border-top: 1px solid var(--c-border-soft);
+}
+
+html[data-layout="console"] .console-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 5px 10px;
+  font-size: 0.79rem;
+  color: var(--c-text-muted);
+  text-align: left;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+html[data-layout="console"] .console-nav__item:hover {
+  color: var(--c-text);
+  background: var(--c-row-hover);
+}
+
+html[data-layout="console"] .console-nav__item.is-active {
+  color: var(--c-text);
+  background: var(--accent-softer);
+  border-left-color: var(--accent);
+}
+
+html[data-layout="console"] .console-nav__ico {
+  flex: 0 0 18px;
+  width: 18px;
+  font-size: 0.82rem;
+  text-align: center;
+  opacity: 0.9;
+}
+
+html[data-layout="console"] .console-nav__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-layout="console"] .console-nav__count {
+  flex: 0 0 auto;
+  min-width: 18px;
+  font-size: 0.63rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text-dim);
+  text-align: right;
+}
+
+/* Быстрые действия в «Пульте» не нужны: те же команды есть в меню и
+   левой библиотеке. */
+html[data-layout="console"] .quick-card {
+  display: none;
+}
+
+html[data-layout="console"] .groups-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  padding: 4px 0 2px;
+  overflow-y: auto;
+  background: transparent;
+  border-top: 1px solid var(--c-border-soft);
+}
+
+html[data-layout="console"] .groups-card .section-head {
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 10px;
+}
+
+html[data-layout="console"] .groups-card .section-title {
+  font-size: 0.61rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--c-text-dim);
+  text-transform: uppercase;
+}
+
+html[data-layout="console"] .groups-card .section-subtitle {
+  display: none;
+}
+
+html[data-layout="console"] .groups-card .btn {
+  padding: 2px 6px;
+  font-size: 0.65rem;
+  color: var(--c-text-muted);
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-layout="console"] .groups-card .btn:hover {
+  color: var(--c-text);
+  background: var(--c-panel-2);
+  border-color: var(--c-border-strong);
+}
+
+html[data-layout="console"] .groups-search {
+  width: calc(100% - 20px);
+  margin: 0 10px 4px;
+  padding: 4px 6px;
+  font-size: 0.72rem;
+  border-radius: 0;
+}
+
+html[data-layout="console"] .groups-list {
+  max-height: none !important;
+  padding: 0;
+  overflow: visible !important;
+}
+
+html[data-layout="console"] .groups-list .group-card {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-layout="console"] .groups-list .group-card.is-filtered {
+  background: var(--accent-softer);
+  border-left-color: var(--accent);
+}
+
+html[data-layout="console"] .group-card__head {
+  min-height: 28px;
+  padding: 0;
+}
+
+html[data-layout="console"] .group-card__toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 10px;
+  font-size: 0.77rem;
+  color: var(--c-text-muted);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+html[data-layout="console"] .group-card__toggle:hover {
+  color: var(--c-text);
+  background: var(--c-row-hover);
+}
+
+html[data-layout="console"] .group-card.is-filtered .group-card__toggle {
+  color: var(--c-text);
+}
+
+html[data-layout="console"] .group-card__chev {
+  display: none;
+}
+
+html[data-layout="console"] .group-card__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-layout="console"] .group-card__count {
+  flex: 0 0 auto;
+  font-size: 0.62rem;
+  color: var(--c-text-dim);
+}
+
+html[data-layout="console"] .group-card__actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0;
+  padding-right: 4px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+html[data-layout="console"] .group-card:hover .group-card__actions,
+html[data-layout="console"] .group-card:focus-within .group-card__actions {
+  opacity: 1;
+}
+
+html[data-layout="console"] .group-card__actions .icon-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 0.72rem;
+}
+
+/* В «Пульте» группа выбирается кликом по названию: список внутри
+   карточки не раскрывается, а фильтр уже показан в таблице справа. */
+html[data-layout="console"] .group-card__actions [data-command="group:filter"] {
+  display: none;
+}
+
+html[data-layout="console"] .group-card__stations,
+html[data-layout="console"] .group-card__empty {
+  display: none !important;
+}
+
+html[data-layout="console"] .groups-card .empty-state {
+  padding: 14px 10px;
+}
+
+/* --------------------------------------------------------------------------
+   Правая область: панель раздела, поиск, таблица станций
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .views-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--c-panel);
+}
+
+html[data-layout="console"] .view-tabs {
+  display: none;
+}
+
+html[data-layout="console"] .view-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  animation: none;
+}
+
+html[data-layout="console"] .view-panel#panel-stations,
+html[data-layout="console"] .view-panel#panel-favorites {
+  overflow: hidden;
+}
+
+html[data-layout="console"] .view-panel#panel-equalizer,
+html[data-layout="console"] .view-panel#panel-recordings {
+  padding: 14px;
+  overflow-y: auto;
+}
+
+html[data-layout="console"] .perf-favorites-label {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--c-text-dim);
+  text-transform: uppercase;
+}
+
+html[data-layout="console"] .toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  margin: 0;
+  padding: 6px 10px;
+  overflow-x: auto;
+  background: var(--c-panel-2);
+  border-bottom: 1px solid var(--c-border);
+}
+
+/* В библиотеке «Пульта» категории и группы — в левой панели, поэтому
+   дублирующие чипы поиска и переключатель списка/плитки не нужны. */
+html[data-layout="console"] .toolbar .view-switch,
+html[data-layout="console"] .toolbar #filter-recent,
+html[data-layout="console"] .toolbar #filter-recent-clear,
+html[data-layout="console"] .toolbar #group-filter-chip,
+html[data-layout="console"] .toolbar .toolbar__count {
+  display: none;
+}
+
+html[data-layout="console"] .search {
+  flex: 1 1 auto;
+  min-width: 120px;
+}
+
+html[data-layout="console"] .search input {
+  width: 100%;
+  height: 28px;
+  padding: 4px 8px 4px 26px;
+  font-size: 0.78rem;
+  color: var(--c-text);
+  background: var(--c-input-bg);
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+}
+
+html[data-layout="console"] .search input:focus {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+html[data-layout="console"] .search__icon {
+  left: 8px;
+  font-size: 0.85rem;
+  color: var(--c-text-dim);
+}
+
+html[data-layout="console"] .toolbar .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+html[data-layout="console"] .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  font-size: 0.68rem;
+  color: var(--c-text-muted);
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+}
+
+html[data-layout="console"] .chip:hover {
+  color: var(--c-text);
+  border-color: var(--c-border-strong);
+}
+
+html[data-layout="console"] .chip--active,
+html[data-layout="console"] .chip[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-softer);
+  border-color: var(--c-border-strong);
+}
+
+html[data-layout="console"] .console-table-head {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: 26px minmax(0, 1.3fr) minmax(0, 1fr) var(--c-actions-width);
+  gap: 10px;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px 0 10px;
+  font-size: 0.61rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--c-text-dim);
+  text-transform: uppercase;
+  background: var(--c-panel-2);
+  border-bottom: 1px solid var(--c-border);
+  user-select: none;
+}
+
+html[data-layout="console"] .console-table-head__star {
+  text-align: center;
+}
+
+html[data-layout="console"] .stations-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  max-height: none;
+  min-height: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+html[data-layout="console"] .stations-list > .station-row {
+  flex: 0 0 auto;
+}
+
+html[data-layout="console"] .station-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--c-actions-width);
+  gap: 10px;
+  align-items: center;
+  min-height: 33px;
+  padding: 0 8px 0 10px;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--c-border-soft);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-layout="console"] .station-row:hover {
+  background: var(--c-row-hover);
+  border-color: var(--c-border-soft);
+}
+
+html[data-layout="console"] .station-row.is-active {
+  background: var(--accent-softer);
+  border-color: var(--c-border-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+html[data-layout="console"] .station-row__main {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+html[data-layout="console"] .station-row__main:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+html[data-layout="console"] .station-row__emoji {
+  width: 22px;
+  height: 22px;
+  font-size: 0.86rem;
+  background: transparent;
+  border-radius: 0;
+}
+
+html[data-layout="console"] .station-row__body {
+  display: contents;
+}
+
+html[data-layout="console"] .station-row__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.79rem;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-layout="console"] .station-row__meta {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.72rem;
+  color: var(--c-text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-layout="console"] .station-row__group {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  font-size: 0.56rem;
+  font-weight: 600;
+  color: var(--c-text-muted);
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+}
+
+html[data-layout="console"] .station-row__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0;
+  width: var(--c-actions-width);
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+html[data-layout="console"] .station-row__actions .icon-btn {
+  width: 26px;
+  height: 26px;
+  font-size: 0.8rem;
+}
+
+/* Правка, ссылка и радиокнопка — в меню строки; в строке остаются
+   здоровье, ★ и «⋯». Само меню строит ui/console.js. */
+html[data-layout="console"] .station-row__actions > .icon-btn:not(.fav-btn):not(.row-menu-btn) {
+  display: none;
+}
+
+html[data-layout="console"] .station-row__actions .row-menu-btn {
+  display: inline-grid;
+}
+
+html[data-layout="console"] .station-row__actions .fav-btn[aria-pressed="true"] {
+  color: var(--accent);
+  text-shadow: none;
+}
+
+html[data-layout="console"] .station-row__hotkey {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  margin-left: 0;
+  font-size: 0.56rem;
+  border-radius: 0;
+}
+
+html[data-layout="console"] .station-row__hotkey.is-assigned {
+  color: var(--accent);
+  background: transparent;
+  border-color: var(--c-border);
+}
+
+html[data-layout="console"] .health-dot {
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-layout="console"] .health-dot[data-health="online"],
+html[data-layout="console"] .health-dot[data-health="fallback"],
+html[data-layout="console"] .health-dot[data-health="offline"] {
+  box-shadow: none;
+}
+
+/* Пустые состояния в таблице — компактно и без «плавающих» карточек. */
+html[data-layout="console"] .empty-state {
+  gap: 4px;
+  padding: 24px 14px;
+  color: var(--c-text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-layout="console"] .empty-state__title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--c-text);
+}
+
+html[data-layout="console"] .empty-state__text {
+  max-width: 46ch;
+  font-size: 0.72rem;
+  color: var(--c-text-dim);
+}
+
+/* --------------------------------------------------------------------------
+   Разделы по запросу: эквалайзер, записи, формы
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .eq-head,
+html[data-layout="console"] .recordings-head {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--c-border-soft);
+}
+
+html[data-layout="console"] .section-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+html[data-layout="console"] .section-subtitle {
+  font-size: 0.72rem;
+  color: var(--c-text-dim);
+}
+
+html[data-layout="console"] .btn {
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  color: var(--c-text);
+  background: var(--c-panel-3);
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+}
+
+html[data-layout="console"] .btn:hover {
+  background: var(--c-panel-2);
+  border-color: var(--c-border-strong);
+}
+
+html[data-layout="console"] .btn:active {
+  transform: translateY(1px);
+}
+
+html[data-layout="console"] .btn-primary {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+html[data-layout="console"] .btn-primary:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  filter: brightness(1.08);
+}
+
+html[data-layout="console"] .btn-outline {
+  background: transparent;
+  border-color: var(--c-border-strong);
+}
+
+html[data-layout="console"] .btn-outline:hover {
+  background: var(--accent-softer);
+  border-color: var(--accent);
+}
+
+html[data-layout="console"] .btn-ghost {
+  color: var(--c-text-muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+html[data-layout="console"] .btn-ghost:hover {
+  color: var(--c-text);
+  background: var(--c-panel-2);
+}
+
+html[data-layout="console"] .btn-danger {
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+html[data-layout="console"] .btn-danger.btn-ghost {
+  color: var(--danger);
+  background: transparent;
+  border-color: var(--c-border-strong);
+}
+
+html[data-layout="console"] .btn-sm {
+  padding: 4px 8px;
+  font-size: 0.72rem;
+}
+
+html[data-layout="console"] .input,
+html[data-layout="console"] .input--compact {
+  padding: 6px 9px;
+  font-size: 0.78rem;
+  color: var(--c-text);
+  background: var(--c-input-bg);
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+}
+
+html[data-layout="console"] .input--compact {
+  padding-right: 28px;
+}
+
+html[data-layout="console"] .input:focus {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+html[data-layout="console"] select.input {
+  background-position: right 8px center;
+}
+
+html[data-layout="console"] .checklist {
+  gap: 2px;
+  padding: 4px;
+  background: var(--c-input-bg);
+  border: 1px solid var(--c-border);
+  border-radius: 0;
+}
+
+html[data-layout="console"] .check-item {
+  padding: 5px 6px;
+  font-size: 0.76rem;
+  border-radius: 0;
+}
+
+html[data-layout="console"] .check-item:hover {
+  background: var(--c-row-hover);
+}
+
+html[data-layout="console"] .eq-preset,
+html[data-layout="console"] .record-card,
+html[data-layout="console"] .search-card,
+html[data-layout="console"] .bg-tile,
+html[data-layout="console"] .quick-action,
+html[data-layout="console"] .source-row,
+html[data-layout="console"] .repair-item,
+html[data-layout="console"] .repair-old__item,
+html[data-layout="console"] .search-add-menu,
+html[data-layout="console"] .info-source,
+html[data-layout="console"] .share-source,
+html[data-layout="console"] .share-station,
+html[data-layout="console"] .stats-block,
+html[data-layout="console"] .share-preview__image {
+  border-radius: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Строка состояния
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .console-status {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0;
+  min-height: var(--c-status-height);
+  padding: 0 calc(10px + env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) calc(10px + env(safe-area-inset-left, 0px));
+  overflow: hidden;
+  font-size: 0.67rem;
+  color: var(--c-text-muted);
+  background: var(--c-panel-2);
+  border-top: 1px solid var(--c-border);
+}
+
+html[data-layout="console"] .console-status__slot {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+html[data-layout="console"] .console-status .status-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+html[data-layout="console"] .console-status .badge {
+  gap: 4px;
+  max-width: none;
+  padding: 2px 5px;
+  font-size: 0.67rem;
+  font-weight: 500;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+html[data-layout="console"] .console-status .badge__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* В «Карточках» на узком экране сетевой бейдж скрыт; в строке состояния
+   связь должна оставаться на виду. */
+html[data-layout="console"] #network-badge {
+  display: inline-flex;
+}
+
+html[data-layout="console"] .console-status__sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 12px;
+  margin: 0 8px;
+  background: var(--c-border);
+}
+
+html[data-layout="console"] .console-status__item {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+html[data-layout="console"] .console-status__item + .console-status__item {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--c-border);
+}
+
+html[data-layout="console"] .console-status__value {
+  color: var(--c-text);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-layout="console"] .console-status__spacer {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+
+html[data-layout="console"] .console-status__btn {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 4px;
+  padding: 0;
+  font-size: 0.72rem;
+  color: var(--c-text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+html[data-layout="console"] .console-status__btn:hover,
+html[data-layout="console"] .console-status__btn[aria-expanded="true"] {
+  color: var(--c-text);
+  background: var(--c-panel-3);
+  border-color: var(--c-border);
+}
+
+html[data-layout="console"] .console-status__clock {
+  min-width: 42px;
+  margin-left: 6px;
+  padding-left: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text);
+  text-align: right;
+  border-left: 1px solid var(--c-border);
+}
+
+/* Полоса проверки B1 не должна перекрывать строку состояния и левую
+   библиотеку: в «Пульте» она живёт в правой области над строкой статуса.
+   z-index ниже подложки/библиотеки (150/160), чтобы раскрытая библиотека
+   на телефоне оставалась поверх неё. */
+html[data-layout="console"] .health-progress {
+  right: 0;
+  bottom: calc(var(--c-status-height) + env(safe-area-inset-bottom, 0px));
+  left: 232px;
+  z-index: 140;
+  height: 28px;
+  padding: 0 12px;
+  gap: 10px;
+  background: var(--c-panel-2);
+}
+
+html[data-layout="console"] .health-progress__track {
+  height: 3px;
+  border-radius: 0;
+  background: var(--c-border);
+}
+
+html[data-layout="console"] .health-progress__fill {
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--accent);
+}
+
+html[data-layout="console"] .health-progress__fill::after {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Панель «Источники и сеть» (по запросу из строки состояния)
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .info-card {
+  display: none;
+}
+
+html[data-layout="console"] body.console-info-open .info-card {
+  position: fixed;
+  right: 12px;
+  bottom: calc(var(--c-status-height) + 10px + env(safe-area-inset-bottom, 0px));
+  z-index: 140;
+  display: flex;
+  width: min(380px, calc(100vw - 24px));
+  max-height: min(62vh, 430px);
+  padding: 10px 12px;
+  overflow-y: auto;
+  background: var(--c-panel-2);
+  border: 1px solid var(--c-border-strong);
+  box-shadow: var(--c-shadow);
+}
+
+html[data-layout="console"] body.console-info-open .info-card .section-head {
+  margin-bottom: 4px;
+}
+
+html[data-layout="console"] body.console-info-open .info-card .section-subtitle {
+  display: none;
+}
+
+html[data-layout="console"] .info-grid {
+  margin-top: 6px;
+}
+
+html[data-layout="console"] .info-row {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--c-border-soft);
+}
+
+/* --------------------------------------------------------------------------
+   Меню, формы, модалки, тосты, переключатели
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .modal {
+  padding: 12px;
+}
+
+html[data-layout="console"] .modal__backdrop {
+  background: rgba(3, 6, 10, 0.62);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+html[data-layout="console"] .modal__panel {
+  width: min(92vw, 560px);
+  max-height: min(90vh, 920px);
+  background: var(--c-panel-2);
+  border: 1px solid var(--c-border-strong);
+  border-radius: 0;
+  box-shadow: var(--c-shadow);
+  animation: modal-in 0.18s var(--ease);
+}
+
+html[data-layout="console"] .modal__header {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--c-border);
+}
+
+html[data-layout="console"] .modal__title {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+html[data-layout="console"] .modal__subtitle {
+  font-size: 0.72rem;
+  color: var(--c-text-dim);
+}
+
+html[data-layout="console"] .modal__close {
+  width: 26px;
+  height: 26px;
+  margin: -3px -4px 0 0;
+  font-size: 0.8rem;
+}
+
+html[data-layout="console"] .modal__body {
+  padding: 12px 14px;
+}
+
+html[data-layout="console"] .modal__footer {
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--c-border);
+}
+
+html[data-layout="console"] .modal__panel--wide {
+  width: min(94vw, 760px);
+}
+
+html[data-layout="console"] .modal__panel--palette {
+  width: min(94vw, 600px);
+}
+
+html[data-layout="console"] .settings-section + .settings-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--c-border-soft);
+}
+
+html[data-layout="console"] .settings-section__title {
+  margin-bottom: 6px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--c-text-dim);
+  text-transform: uppercase;
+}
+
+html[data-layout="console"] .settings-row {
+  gap: 12px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 0;
+}
+
+html[data-layout="console"] .settings-row:hover {
+  background: var(--c-row-hover);
+  border-color: var(--c-border-soft);
+}
+
+html[data-layout="console"] .settings-row__title {
+  font-size: 0.79rem;
+}
+
+html[data-layout="console"] .settings-row__hint {
+  max-width: 58ch;
+  font-size: 0.69rem;
+  color: var(--c-text-dim);
+}
+
+/* В «Пульте» из «Внешнего вида» не работают фоновая визуализация, её
+   режимы и прозрачность панелей: оставляем компоновку, тему, фон
+   (раздел «Фон»), производительность и совместимость. */
+html[data-layout="console"] .settings-row[for="setting-bg"],
+html[data-layout="console"] .settings-row[for="setting-mode"],
+html[data-layout="console"] .settings-row[for="setting-panel-opacity"] {
+  display: none;
+}
+
+html[data-layout="console"] .switch__track {
+  background: var(--c-panel-3);
+  border-color: var(--c-border);
+  border-radius: 0;
+}
+
+html[data-layout="console"] .switch__knob {
+  width: 16px;
+  height: 16px;
+  background: var(--c-text-muted);
+  border-radius: 0;
+}
+
+html[data-layout="console"] .switch input:checked + .switch__track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+html[data-layout="console"] .switch input:checked + .switch__track .switch__knob {
+  background: var(--accent-ink);
+}
+
+html[data-layout="console"] .toast-region {
+  right: 12px;
+  bottom: calc(var(--c-status-height) + 10px + env(safe-area-inset-bottom, 0px));
+  gap: 6px;
+  width: min(92vw, 350px);
+}
+
+html[data-layout="console"] .toast {
+  gap: 8px;
+  padding: 9px 10px;
+  background: var(--c-panel-3);
+  border: 1px solid var(--c-border-strong);
+  border-left-width: 3px;
+  border-radius: 0;
+  box-shadow: var(--c-shadow);
+}
+
+html[data-layout="console"] .toast__text {
+  font-size: 0.77rem;
+  color: var(--c-text);
+}
+
+html[data-layout="console"] .toast__action {
+  padding: 4px 7px;
+  font-size: 0.71rem;
+  border-radius: 0;
+}
+
+html[data-layout="console"] .palette__input,
+html[data-layout="console"] .palette__list,
+html[data-layout="console"] .palette-item,
+html[data-layout="console"] .palette__empty {
+  border-radius: 0;
+}
+
+html[data-layout="console"] .shortcuts-grid,
+html[data-layout="console"] .shortcut-row {
+  gap: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   Пульт: узкий экран
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  html[data-layout="console"] .content-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-layout="console"] .content-main {
+    grid-column: 1;
+  }
+
+  html[data-layout="console"] .content-side {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 160;
+    width: min(320px, 86vw);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--c-panel-2);
+    border-right: 1px solid var(--c-border-strong);
+    box-shadow: 10px 0 34px rgba(0, 0, 0, 0.45);
+    visibility: hidden;
+    transform: translateX(-104%);
+    /* Открытие: видимость сразу, чтобы кнопка закрытия получила фокус;
+       закрытие: видимость снимается только после уезда панели. */
+    transition: transform 0.2s var(--ease), visibility 0s linear 0.2s;
+  }
+
+  html[data-layout="console"] body.console-lib-open .content-side {
+    visibility: visible;
+    transform: none;
+    transition: transform 0.2s var(--ease), visibility 0s;
+  }
+
+  html[data-layout="console"] .console-lib-head {
+    padding-top: env(safe-area-inset-top, 0px);
+    min-height: calc(28px + env(safe-area-inset-top, 0px));
+  }
+
+  html[data-layout="console"] .console-lib-close {
+    display: inline-grid;
+  }
+
+  html[data-layout="console"] .console-lib-toggle {
+    display: inline-grid;
+  }
+
+  html[data-layout="console"] .console-lib-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 150;
+    background: rgba(3, 6, 10, 0.5);
+  }
+
+  /* Верхнее меню остаётся доступным в мобильном drawer из layout.css. */
+  html[data-layout="console"] .main-nav {
+    background: var(--c-panel);
+    border-bottom: 1px solid var(--c-border);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  html[data-layout="console"] .nav-group {
+    border-bottom-color: var(--c-border-soft);
+  }
+
+  html[data-layout="console"] .nav-btn {
+    height: auto;
+    padding: 12px 8px;
+    font-size: 0.9rem;
+    justify-content: space-between;
+  }
+
+  html[data-layout="console"] .nav-menu {
+    min-width: 0;
+    padding: 0 0 8px;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  html[data-layout="console"] .nav-item {
+    padding: 9px 8px;
+    font-size: 0.86rem;
+  }
+
+  html[data-layout="console"] .health-progress {
+    left: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  html[data-layout="console"] .header-inner {
+    gap: 8px;
+  }
+
+  html[data-layout="console"] .brand {
+    font-size: 0.82rem;
+  }
+
+  html[data-layout="console"] .player-card {
+    padding: 7px 10px 0;
+  }
+
+  html[data-layout="console"] .player-top {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "now controls"
+      "volume volume";
+    gap: 5px 8px;
+  }
+
+  html[data-layout="console"] .player-now {
+    grid-area: now;
+    gap: 8px;
+  }
+
+  html[data-layout="console"] .player-controls {
+    grid-area: controls;
+  }
+
+  html[data-layout="console"] .volume-control {
+    grid-area: volume;
+    width: 100%;
+    min-width: 0;
+  }
+
+  html[data-layout="console"] .volume-control input[type="range"].range {
+    flex: 1 1 auto;
+    width: auto;
+  }
+
+  html[data-layout="console"] .player-art {
+    width: 42px;
+    height: 42px;
+    font-size: 1.1rem;
+  }
+
+  html[data-layout="console"] .station-name {
+    font-size: 1rem;
+  }
+
+  html[data-layout="console"] .mini-visualizer {
+    height: 40px;
+  }
+
+  html[data-layout="console"] .toolbar {
+    min-height: 36px;
+    padding: 5px 8px;
+  }
+
+  html[data-layout="console"] .console-status {
+    font-size: 0.63rem;
+  }
+
+  html[data-layout="console"] .console-status__item--bitrate {
+    display: none;
+  }
+
+  html[data-layout="console"] .console-status__sep {
+    display: none;
+  }
+
+  html[data-layout="console"] .console-nav__item {
+    min-height: 32px;
+  }
+}
+
+@media (max-width: 600px) {
+  html[data-layout="console"] {
+    --c-actions-width: 76px;
+  }
+
+  html[data-layout="console"] .console-table-head {
+    grid-template-columns: 22px minmax(0, 1fr) var(--c-actions-width);
+  }
+
+  html[data-layout="console"] .console-table-head__genre {
+    display: none;
+  }
+
+  html[data-layout="console"] .station-row__main {
+    grid-template-columns: 22px minmax(0, 1fr);
+  }
+
+  html[data-layout="console"] .station-row__meta {
+    display: none;
+  }
+
+  html[data-layout="console"] .station-row__hotkey {
+    display: none;
+  }
+
+  html[data-layout="console"] .player-art {
+    display: none;
+  }
+
+  html[data-layout="console"] .player-now {
+    min-width: 0;
+  }
+
+  html[data-layout="console"] .station-name {
+    font-size: 0.94rem;
+  }
+
+  html[data-layout="console"] .station-genre,
+  html[data-layout="console"] .station-track {
+    font-size: 0.68rem;
+  }
+
+  html[data-layout="console"] .player-controls .icon-btn {
+    width: 27px;
+    height: 27px;
+    font-size: 0.82rem;
+  }
+
+  html[data-layout="console"] .btn-play {
+    width: 34px;
+    height: 34px;
+    font-size: 0.9rem;
+  }
+
+  html[data-layout="console"] .volume-value {
+    min-width: 30px;
+    font-size: 0.62rem;
+  }
+
+  html[data-layout="console"] .console-status__item--count {
+    font-size: 0.6rem;
+  }
+
+  html[data-layout="console"] .console-status__clock {
+    min-width: 34px;
+    padding-left: 6px;
+  }
+}
+
+@media (max-width: 430px) {
+  html[data-layout="console"] .brand__text {
+    display: none;
+  }
+
+  html[data-layout="console"] .header-meta {
+    gap: 2px;
+  }
+
+  html[data-layout="console"] .console-status__item--count {
+    margin-left: 5px;
+    padding-left: 5px;
+    font-size: 0.58rem;
+  }
+
+  html[data-layout="console"] .console-status__btn {
+    margin-left: 0;
+  }
+}
+
+/* На устройствах без hover действия группы не прячем. */
+@media (hover: none) {
+  html[data-layout="console"] .group-card__actions {
+    opacity: 1;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Производительный режим (правила performance.css имеют приоритет выше,
+   здесь только то, что касается элементов «Пульта»)
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] body.is-perf-mode .console-lib-toggle,
+html[data-layout="console"] body.is-perf-mode #console-info-toggle {
+  display: none !important;
+}
+
+html[data-layout="console"] body.is-perf-mode .content-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html[data-layout="console"] body.is-perf-mode .content-main {
+  grid-column: 1;
+}
+
+/* --------------------------------------------------------------------------
+   Уменьшение движения
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-layout="console"] .content-side,
+  html[data-layout="console"] .group-card__actions {
+    transition: none;
+  }
+}

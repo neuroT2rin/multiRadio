@@ -141,6 +141,7 @@
     if (MR.wallpaper) MR.wallpaper.dispose();
     if (MR.themeUI) MR.themeUI.dispose();
     if (MR.pip) MR.pip.dispose();
+    if (MR.consoleUI && typeof MR.consoleUI.dispose === "function") MR.consoleUI.dispose();
     MR.visualizer.dispose();
     MR.infoUI.dispose();
   }
@@ -210,6 +211,7 @@
     MR.wallpaper.init();
     MR.visualizer.init();
     MR.performance.init();
+    if (MR.consoleUI && typeof MR.consoleUI.init === "function") MR.consoleUI.init();
     MR.pip.init();
     MR.commandPalette.init();
     MR.shortcuts.init();

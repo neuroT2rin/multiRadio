@@ -145,8 +145,18 @@
     updateHints(analysis);
   }
 
+  /**
+   * Пульт (U3): в этой компоновке из оформления остаётся только полоса
+   * потока в плеере и фоны-обои; фоновая визуализация и полноэкранный
+   * режим выключены, но состояние bgEnabled/vizMode сохраняется для
+   * возврата в «Карточки».
+   */
+  function isConsoleLayout() {
+    return store.state.ui.layout === "console";
+  }
+
   function showBackground() {
-    return !perfMode && (bgEnabled || vizMode);
+    return !perfMode && (bgEnabled || vizMode) && !isConsoleLayout();
   }
 
   function applyUi() {
@@ -195,6 +205,14 @@
       return;
     }
 
+    if (willEnable && isConsoleLayout()) {
+      store.emit("notice", {
+        level: "info",
+        message: "В «Пульте» остаётся только полоса потока — фоновая визуализация недоступна.",
+      });
+      return;
+    }
+
     vizMode = willEnable;
     document.body.classList.toggle("is-viz-mode", vizMode);
 
@@ -237,6 +255,8 @@
 
   function isOverlayOpen() {
     if (MR.modal && MR.modal.hasOpen) return true;
+    if (MR.consoleUI && typeof MR.consoleUI.isOverlayOpen === "function" &&
+        MR.consoleUI.isOverlayOpen()) return true;
     const header = dom.$("#app-header");
     return Boolean(
       (header && header.classList.contains("is-nav-open")) ||

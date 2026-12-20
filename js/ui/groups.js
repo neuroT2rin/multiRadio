@@ -479,9 +479,10 @@
       return;
     }
 
-    // Фильтр имеет смысл только на вкладке станций.
+    // Фильтр имеет смысл только на вкладке станций. Категории библиотеки
+    // («Избранные»/«Недавние») взаимоисключающие: выбор группы снимает их.
     store.setView("stations");
-    store.setFilters({ favoritesOnly: false, groupId: groupId });
+    store.setFilters({ favoritesOnly: false, recentOnly: false, groupId: groupId });
   }
 
   /** Пока идёт перетаскивание, не перерисовываем список под указателем. */
@@ -546,6 +547,13 @@
       "group:toggle": function (payload) {
         const groupId = payload && payload.dataset ? payload.dataset.groupId : "";
         if (!groupId || !store.getGroup(groupId)) return;
+        // Пульт (U3): левая панель — библиотека, поэтому клик по группе
+        // выбирает фильтр, а не раскрывает список внутри неё. В «Карточках»
+        // поведение прежнее — раскрытие состава группы.
+        if (store.state.ui.layout === "console") {
+          toggleGroupFilter(groupId);
+          return;
+        }
         // Одновременно раскрыта не более чем одна группа.
         expandedGroupId = expandedGroupId === groupId ? null : groupId;
         render();

@@ -424,6 +424,19 @@
       hotkeyBadge.title = "Включается клавишей " + hotkeyDigit;
     }
 
+    // Пульт (U3): кнопка меню строки. В «Карточках» скрыта CSS, правка,
+    // ссылка, перенос и радиокнопка остаются отдельными кнопками строки.
+    // Меню строки строит ui/console.js по data-station-id.
+    const rowMenuButton = dom.el("button", {
+      class: "icon-btn icon-btn--sm row-menu-btn",
+      type: "button",
+      dataset: { command: "console:row-menu", stationId: station.id },
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      "aria-label": "Действия со станцией " + station.name,
+      title: "Действия: правка, ссылка, перенос",
+    }, "⋯");
+
     const row = dom.el("li", {
       class: "station-row" + (isActive ? " is-active" : ""),
       "data-station-id": station.id,
@@ -433,7 +446,8 @@
       editButton,
       shareButton,
       hotkeyButton,
-      hotkeyBadge
+      hotkeyBadge,
+      rowMenuButton
     ));
     return row;
   }

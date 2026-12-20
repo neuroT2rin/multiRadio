@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "2.49.0",
+    version: "2.50.0",
     storageKey: "multiradio:state:v2",
     /** Слот резервной копии перед «Заменить», «Сбросить всё» и возвратом станций. */
     backupKey: "multiradio:backup:v1",
@@ -18,6 +18,12 @@
 
     views: ["stations", "favorites", "equalizer", "recordings"],
     stationViews: ["list", "grid"],
+    /**
+     * Компоновки интерфейса (ui.layout): «Карточки» — прежний вид,
+     * «Пульт» — плотный интерфейс в духе настольного проигрывателя.
+     * Компоновка не зависит от темы и производительного режима.
+     */
+    layouts: ["cards", "console"],
     /**
      * Режимы темы (ui.theme): тёмная, светлая и «как в системе» —
      * при `auto` фактическая тема берётся из `prefers-color-scheme`.
@@ -110,5 +116,11 @@
     solid: "Плотные",
     soft: "Полупрозрачные",
     glass: "Стекло",
+  };
+
+  /** Подписи компоновок интерфейса (ui.layout). */
+  MR.config.layoutLabels = {
+    cards: "Карточки",
+    console: "Пульт",
   };
 })(window);

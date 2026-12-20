@@ -71,6 +71,8 @@
 
   function isOverlayOpen() {
     if (MR.modal && MR.modal.hasOpen) return true;
+    if (MR.consoleUI && typeof MR.consoleUI.isOverlayOpen === "function" &&
+        MR.consoleUI.isOverlayOpen()) return true;
     const dom = MR.dom;
     if (!dom) return false;
 

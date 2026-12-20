@@ -144,6 +144,11 @@
          * отсутствии API); в сторе хранится именно режим.
          */
         theme: "dark",
+        /**
+         * Компоновка интерфейса: cards — «Карточки» (по умолчанию, прежний
+         * вид), console — «Пульт». Старые снимки без поля открывают «Карточки».
+         */
+        layout: "cards",
         panelOpacity: "soft",
         compatMode: false,
         bufferEnabled: true,
@@ -720,6 +725,9 @@
     const panelOpacity = config.panelOpacities.indexOf(ui.panelOpacity) !== -1
       ? ui.panelOpacity
       : "soft";
+    // Компоновка интерфейса: неизвестное значение (в т.ч. старый снимок
+    // без поля) открывает «Карточки».
+    const layout = config.layouts.indexOf(ui.layout) !== -1 ? ui.layout : "cards";
     const bufferMinutesValue = Number(ui.bufferMinutes);
     const bufferMinutes = config.timemachine.options.indexOf(bufferMinutesValue) !== -1
       ? bufferMinutesValue
@@ -756,6 +764,7 @@
       wallpaper: wallpaperKnown ? wallpaperId : "",
       stationView: stationView,
       theme: theme,
+      layout: layout,
       panelOpacity: panelOpacity,
       compatMode: Boolean(ui.compatMode),
       bufferEnabled: ui.bufferEnabled !== false,
@@ -988,6 +997,8 @@
         wallpaper: state.ui.wallpaper,
         stationView: state.ui.stationView,
         theme: state.ui.theme,
+        // Компоновка интерфейса: cards | console (U3 / «Пульт»).
+        layout: state.ui.layout,
         panelOpacity: state.ui.panelOpacity,
         compatMode: state.ui.compatMode,
         bufferEnabled: state.ui.bufferEnabled,
@@ -2741,6 +2752,20 @@
     return theme;
   }
 
+  /**
+   * Компоновка интерфейса (U3): cards — «Карточки», console — «Пульт».
+   * Компоновка независима от темы и производительного режима: ни один
+   * из переключателей не меняет это поле, звук при смене не трогается.
+   */
+  function setLayout(value) {
+    if (config.layouts.indexOf(value) === -1) return state.ui.layout;
+    if (state.ui.layout === value) return value;
+    state.ui = Object.assign({}, state.ui, { layout: value });
+    emit("ui");
+    save();
+    return value;
+  }
+
   /** Уровень прозрачности панелей: solid | soft | glass. */
   function setPanelOpacity(value) {
     if (config.panelOpacities.indexOf(value) === -1) return state.ui.panelOpacity;
@@ -3606,6 +3631,7 @@
     setMiniMode: setMiniMode,
     setStationView: setStationView,
     setTheme: setTheme,
+    setLayout: setLayout,
     setPanelOpacity: setPanelOpacity,
     setCompatMode: setCompatMode,
     setBufferEnabled: setBufferEnabled,

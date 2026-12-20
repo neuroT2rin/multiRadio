@@ -58,9 +58,24 @@
     tabs = dom.$$(".view-tab");
     panels = dom.$$(".view-panel");
 
+    // Пульт (U3): «Все станции / Избранные / Недавние» — категории одной
+    // библиотеки. В «Карточках» «Избранные» остаются отдельной вкладкой,
+    // поэтому маршрутизация команд зависит от компоновки.
     MR.commands.registerMany({
-      "view:stations": function () { store.setView("stations"); },
-      "view:favorites": function () { store.setView("favorites"); },
+      "view:stations": function () {
+        if (store.state.ui.layout === "console") {
+          store.setFilters({ favoritesOnly: false, recentOnly: false, groupId: null });
+        }
+        store.setView("stations");
+      },
+      "view:favorites": function () {
+        if (store.state.ui.layout === "console") {
+          store.setFilters({ favoritesOnly: true, recentOnly: false, groupId: null });
+          store.setView("stations");
+          return;
+        }
+        store.setView("favorites");
+      },
       "view:equalizer": function () { store.setView("equalizer"); },
       "view:recordings": function () { store.setView("recordings"); },
     });
