@@ -115,6 +115,9 @@ MR.toast = {
 const clickedLinks = [];
 const createdObjectUrls = [];
 const revokedObjectUrls = [];
+// Клик-делегат команд (js/ui/commands.js) слушает document:
+// запоминаем обработчик, чтобы тест мог «нажать» кнопку Пульта.
+const documentClickHandlers = [];
 global.document = {
   createElement(tag) {
     return {
@@ -128,6 +131,22 @@ global.document = {
     appendChild() {},
     removeChild() {},
   },
+  addEventListener(type, handler) {
+    if (type === "click") documentClickHandlers.push(handler);
+  },
+  removeEventListener() {},
+};
+// делегат проверяет event.target instanceof Element — нужен класс.
+global.Element = class FakeElement {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.dataset = {};
+    this.disabled = false;
+    this.type = "button";
+  }
+  closest(selector) {
+    return selector === "[data-command]" && this.dataset.command ? this : null;
+  }
 };
 try {
   let urlSeq = 0;
@@ -143,6 +162,74 @@ try {
 
 require(path.join(root, "js/services/recorder.js"));
 const recorder = MR.recorder;
+
+/* --------------------------------------------------------------------------
+   B20: запись из «Пульта» — общий сценарий для шины команд.
+   js/ui/commands.js (клик-делегат) и js/ui/recorder.js (владелец record:toggle)
+   грузятся с DOM-стабами: кнопка Пульта #pult-record живёт в отдельном
+   представлении, старого #record-btn в разметке может не быть.
+   -------------------------------------------------------------------------- */
+
+// DOM-стаб «Пульта»: только элементы, которые спрашивает ui/recorder.js
+// и тест. MR.dom.$ перекрываем ДО загрузки модуля (он захватит MR.dom).
+function makeStubButton(id) {
+  const node = new global.Element("button");
+  node.id = id;
+  node.dataset.command = "record:toggle";
+  node.classList = {
+    classes: new Set(),
+    toggle(name, force) {
+      const on = force === undefined ? !this.classes.has(name) : Boolean(force);
+      if (on) this.classes.add(name); else this.classes.delete(name);
+    },
+  };
+  node.setAttribute = function (name, value) { node[name] = String(value); };
+  node.hidden = false;
+  node.title = "";
+  node.textContent = "";
+  return node;
+}
+
+const pultRecordButton = makeStubButton("pult-record");
+const pultRecIndicator = { hidden: true, textContent: "" };
+const domStubs = {
+  "#pult-record": pultRecordButton,
+  "#pult-rec": pultRecIndicator,
+};
+MR.dom = Object.assign({}, MR.dom, {
+  $: (selector) => domStubs[selector] || null,
+});
+
+// «Пульт» активен — как MR.pultUI.isActive() в браузере.
+MR.pultUI = {
+  isActive: () => true,
+  isOverlayOpen: () => false,
+};
+
+require(path.join(root, "js/ui/commands.js"));
+require(path.join(root, "js/ui/recorder.js"));
+const recorderUI = MR.recorderUI;
+const commands = MR.commands;
+
+commands.init();
+// main.js в тесте не грузится: инициализируем UI записи вручную, как boot().
+recorderUI.init();
+
+/** Синтетический клик по кнопке Пульта через делегат команд. */
+function clickPultRecord() {
+  documentClickHandlers.forEach((handler) => {
+    handler({
+      target: pultRecordButton,
+      preventDefault() {},
+    });
+  });
+}
+
+function resetRecordingUIState() {
+  pultRecordButton.classList.classes.clear();
+  pultRecordButton["aria-pressed"] = "false";
+  pultRecIndicator.hidden = true;
+}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -326,6 +413,94 @@ async function recordOnce(chunkSize) {
     } finally {
       MR.recordings.save = realSave;
     }
+  });
+
+  await test("B20: клик #pult-record в «Пульте» запускает запись без ошибки", async () => {
+    saved.length = 0;
+    notices.length = 0;
+    recordSavedEvents.length = 0;
+    toastCalls.length = 0;
+    saveResult = { ok: true, persistent: true };
+    FakeMediaRecorder.instances = [];
+    resetRecordingUIState();
+
+    // Команда зарегистрирована, даже если старого #record-btn в DOM нет:
+    // assert фиксирует регрессию, когда init() выходил раньше регистрации.
+    assert.strictEqual(commands.has("record:toggle"), true,
+      "команда record:toggle зарегистрирована без кнопки «Карточек»");
+
+    store.resetAll();
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+
+    // Клик по кнопке Пульта — как из реального представления (layout=console).
+    clickPultRecord();
+    assert.strictEqual(recorder.isRecording(), true,
+      "запись началась по клику #pult-record");
+    assert.ok(notices.some((notice) => notice.level === "success" &&
+      /Запись эфира началась/.test(notice.message)),
+      "пришёл тост об успешном старте");
+    assert.ok(!notices.some((notice) => notice.level === "error"),
+      "ошибок записи нет при валидном стабе getCaptureStream");
+
+    const media = FakeMediaRecorder.instances[0];
+    assert.ok(media, "MediaRecorder создан");
+    media.emit("dataavailable", { data: new Blob([new Uint8Array(4)]) });
+
+    // Повторный клик — стоп: toggle работает из Пульта в обе стороны.
+    clickPultRecord();
+    media.emit("stop");
+    await sleep(10);
+    assert.strictEqual(recorder.isRecording(), false, "повторный клик остановил запись");
+    assert.strictEqual(saved.length, 1, "запись сохранена в архив");
+  });
+
+  await test("B20: запись из Пульта без #record-btn — команда и событие record живут", async () => {
+    saved.length = 0;
+    notices.length = 0;
+    recordSavedEvents.length = 0;
+    toastCalls.length = 0;
+    saveResult = { ok: true, persistent: true };
+    FakeMediaRecorder.instances = [];
+    resetRecordingUIState();
+
+    // «Пульт» без старого плеера: MR.dom.$ не находит #record-btn/#record-chip
+    // (их нет в стабах) — команда всё равно обязана работать.
+    store.resetAll();
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+
+    const recordEvents = [];
+    const off = store.on("record", () => recordEvents.push(Date.now()));
+    try {
+      clickPultRecord();
+      assert.strictEqual(recorder.isRecording(), true, "запись идёт");
+      assert.ok(recordEvents.length >= 1, "событие «record» пришло (для #pult-rec и #pult-record)");
+
+      const media = FakeMediaRecorder.instances[0];
+      media.emit("stop");
+      await sleep(10);
+      assert.strictEqual(recorder.isRecording(), false);
+    } finally {
+      off();
+    }
+  });
+
+  await test("B20: perfMode отказывает штатно (§10.1 п.4) и без кнопки «Карточек»", async () => {
+    saved.length = 0;
+    notices.length = 0;
+    FakeMediaRecorder.instances = [];
+    resetRecordingUIState();
+
+    store.resetAll();
+    store.setPerfMode(true);
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+
+    clickPultRecord();
+    assert.strictEqual(recorder.isRecording(), false, "в perfMode запись не начинается");
+    assert.ok(notices.some((notice) => notice.level === "info" &&
+      /производительном режиме запись отключена/.test(notice.message)),
+      "штатный info-тост об отключённой записи");
+
+    store.setPerfMode(false);
   });
 
   console.log("\n" + passed + " passed, " + failures.length + " failed\n");

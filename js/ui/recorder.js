@@ -62,8 +62,12 @@
   function init() {
     button = dom.$("#record-btn");
     chip = dom.$("#record-chip");
-    if (!button) return;
 
+    // Команда записи принадлежит сервису, а не DOM «Карточек»: кнопка Пульта
+    // (#pult-record), меню «Плеер», клавиша R и палитра используют ту же шину
+    // record:toggle, поэтому регистрируем её всегда — даже если кнопки
+    // старого плеера в разметке нет (B20). render() null-safe: без #record-btn
+    // он лишь не обновляет чип «Карточек», событие "record" остаётся.
     MR.commands.register("record:toggle", toggle);
     store.on("record", render);
     render();

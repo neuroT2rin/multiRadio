@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.2.2** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.2.3** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -207,10 +207,9 @@ MultiRadio — одностраничное интернет-радио **без
   списков источников (уникальные URL, лимит `config.audio.maxSources`, лишние
   отбрасываются) через `store.updateStation` с сохранением группы и ★.
   Кнопка «QR-код» в окне «Поделиться» рисует QR на `<canvas>` (`services/qr.js`,
-  Model 2, byte mode, версии 1–40, уровень L, собственный Рид–Соломон по
-  GF(256), без зависимостей); ссылка длиннее 2953 байт (предел v40-L) даёт
-  warning-тост «Слишком длинная ссылка для QR (лимит ~3 КБ)» вместо
-  генерации, масштаб канваса подбирается под версию (целые пиксели на модуль).
+  Model 2, byte mode, версии 1–10, уровень L, собственный Рид–Соломон по
+  GF(256), без зависимостей); ссылка длиннее 271 байта даёт warning-тост
+  «Слишком длинная ссылка для QR» вместо генерации.
 - Панель статистики, настройка автопроверки станций, визуализация «Голос».
   Активная кнопка периода сводки «7/30/всё время» залита акцентом
   (B3: `var(--accent)` + `var(--accent-ink)` — читается в обеих темах).
@@ -444,7 +443,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/services/now-playing.js` | «Что сейчас в эфире» (F1): исполнитель и трек для подтверждённой играющей станции. Один каталог — SomaFM `https://api.somafm.com/songs/<channel>.json` (JSON, CORS `*`, без ключа); адаптер выбирается по домену потока (`ADAPTERS`), `config/stations.js` не меняется. Опрос только при `status==="playing"` и `playback.url` с адаптером; смена станции инкрементирует token — поздние ответы прежней станции игнорируются; в отмотке (`MR.timemachine.isBufferPlaying()`) подпись скрывается и каталог не опрашивается; пауза/стоп останавливают опрос; ошибка/CORS/нет данных → пусто. Интервал 30 с (`setTimeout`-цепочка, `rearmPoll` не перебивает свежий план), `perfMode` не гейтит; результат — событие стора `nowplaying` + `subscribe(fn)` | `init`, `dispose`, `sync`, `subscribe(fn) → off`, `get() → {stationId, artist, title}\|null`, `supports(url)` |
 | `js/services/timemachine.js` | Буфер последних минут, непрерывная перемотка через шину AudioContext, экспорт записанного PCM в WAV (PCM16, моно 16 кГц) без второго AudioContext; неудачный `createPCMTap` повторяется одним отложенным таймером (снимается при выключении буфера и в `dispose`) | `init`, `availableSeconds`, `prepare`, `playFrom`, `seek`, `resume`, `returnLive`, `isEnabled`, `isBufferPlaying`, `maxSeconds`, `exportClip(secondsBack?, durationSeconds?) → {ok, buffer, filename, seconds, sampleRate, channels} \| {ok:false, error}`, `buildWav(samples) → ArrayBuffer`, `applyVolume` (громкость шины × `audio.getFadeFactor()`), `dispose` |
 | `js/services/share.js` | Ссылки `#share=`/`?share=` для станции/группы/фона, прямая ссылка `#bg=`; encode/decode, приём, тост о битой ссылке, добавление; окно share обслуживает он же; merge-импорт: совпавшая станция (имя без учёта регистра или общий URL) получает «Добавить источники» (`mergeStationSources` — полный `sources` через `store.updateStation`, сохраняя группу и ★; для группы слияние делает `applyGroup`, `findMergeSources` подбирает кандидата, `skipMerge` его отключает); QR-код ссылки на canvas; `clearLocation()` чистит только `share`/`bg`/`bgname`, сохраняя остальной query/hash | `init`, `processLocation`, `apply`, `mergeStationSources`, `findMergeSources`, `buildStationLink`, `buildGroupLink`, `buildBackgroundLink`, `copy`, `clearLocation` |
-| `js/services/qr.js` | Собственный QR Code Model 2 без зависимостей: byte mode, версии 1–40, уровень L, фиксированная маска 2; GF(256) (полином 0x11D), собственный Рид–Соломон (многоблочный: версии 6+ — 2+ блоков, v14+ — две группы разной длины, чередование по байтам), BCH-строки формата (0x537/0x5412) и версии (0x1F25, с 7-й), спиральное размещение; лимит 2953 байта (v40-L, `MAX_BYTES`), счётчик символов 8 бит до версии 9; таблицы `CAPACITY_L`/`RS_BLOCKS_L`/`ALIGNMENT` (канонические значения ISO 18004) выведены наружу для тестов | `MR.qr.encode(text) → {ok, size, modules} \| {ok:false, error}`, `MAX_VERSION`, `MAX_BYTES`, `CAPACITY_L`, `RS_BLOCKS_L`, `ALIGNMENT` |
+| `js/services/qr.js` | Собственный QR Code Model 2 без зависимостей: byte mode, версии 1–10, уровень L, фиксированная маска 2; GF(256) (полином 0x11D), собственный Рид–Соломон, BCH-строки формата (0x537/0x5412) и версии (0x1F25), спиральное размещение; лимит 271 байт (версия 10), счётчик символов 8 бит до версии 9 | `MR.qr.encode(text) → {ok, size, modules} \| {ok:false, error}`, `MAX_VERSION` |
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
@@ -472,13 +471,13 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/ui/stats-heatmap.js` | Календарная тепловая карта прослушивания на Canvas (S2): рисует годовую решётку 53 недели × 7 дней из модели `statsUI.buildHeatmapModel` — клетки-скруглённые квадраты (radius ~3–4px при клетке 11–13px), уровни акцента через `--accent-3` + прозрачность (0.38/0.58/0.8/1), off-дни — тонкая рамка; подписи месяцев сверху и дней недели слева (Пн/Ср/Пт) рисуются в canvas; геометрия без скролла: клетка = (ширина − подписи) / 53 недели, зажата 7–14px, высота canvas вычислена — вся карта видна целиком; DPR ≤2, `setTransform` после resize (ResizeObserver с fallback на window resize); интерактивность: клик по клетке → hit-test (координаты → клетка → dateKey) → `onSelect(dateKey)`, canvas — единственная точка Tab (`tabindex="0"`, `role="grid"`), стрелки двигают выделение, Enter — детали, Esc — `onEscape`; выбранная клетка рисуется с рамкой акцента, сегодня — пунктиром; цвета читаются из CSS-переменных через `getComputedStyle` (светлая тема по `html[data-theme]`); рисование по событию, без rAF-цикла | `init`, `dispose`, `render(model, {selected, onSelect, onEscape})`, `computeLayout(availableWidth)`, `getLayout`, `hitTest(x, y)`, `hitCell`, `cellCenter`, `cellDateKey`, `findCellByKey`, `moveSelection(step)`, `onKeydown`, `onPointer`, `readThemeColors`, `isLightTheme`, `WEEKS`, `DAYS`, `CELL_MIN`, `CELL_MAX` |
 | `js/ui/stats.js` | Панель статистики (модалка «Статистика»), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*`; календарная тепловая карта прослушивания (S2): модель `buildHeatmapModel(days, todayMs)` строит полную годовую решётку из 53 недель (как год активности GitHub, столбец-неделя с понедельника), рисование делегирует в `MR.statsHeat.render(model, {selected, onSelect, onEscape})` — клетки, подписи и выделение на canvas, клик мапится в dateKey hit-test'ом модуля; детали дня по клику/Enter (итог `days`, станции по `lastAt`, жанры станций дня) в `#stats-heatmap-detail` (aria-live); 4 уровня акцента (0 / до 15 мин / 15–59 мин / 1–3 ч / от 3 ч), дни до начала учёта и будущее — off-клетки с тонкой рамкой; клавиатура (стрелки/Enter/Esc) обслуживает canvas через колбэки `onSelect`/`onEscape`; пересборка по подписи `days` только при открытой панели; сводка за период (S3): сегмент «7/30/всё время», показатели, сравнение при полной базе, неполный охват помечен, жанры только за «всё время» (поминутной разбивки нет), клик по живой строке рейтинга включает станцию (`playStation`/`toggle`), удалённые — без ссылки | `init`, `render`, `open`, `exportJson`, `exportCsv`, `buildHeatmapModel(days, todayMs)`, `heatLevelOf`, `renderHeatmap(force?)`, `selectHeatmapDay(dateKey)`, `renderSummary()`, `setSummaryPeriod()`, `playPeriodStation()` |
 | `js/ui/theme.js` | Тема: тёмная/светлая/«как в системе» (`auto` из `prefers-color-scheme`); фактическая тема — атрибут `data-theme` на `<html>`, слушатель `matchMedia` переключает на лету (и пересчитывает акценты фона через `MR.wallpaper.apply`), кнопка в шапке циклит dark → light → auto; `colorScheme` и `meta theme-color` следуют фактической теме | `init`, `apply`, `dispose`, `mode()`, `effectiveTheme()`, `systemTheme()` |
-| `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
+| `js/ui/recorder.js` | Владелец команды `record:toggle` (кнопки `#record-btn` «Карточек» и `#pult-record` «Пульта», меню «Плеер», клавиша R, палитра — одна шина) и чип REC в старом плеере; B20: команда и подписка `store.on("record")` регистрируются всегда, даже если `#record-btn`/`#record-chip` в разметке нет — `render()` null-safe, без кнопки обновляется только событие | `init`, `render`, `dispose` |
 | `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка `#rec-sort` по дате/размеру, счётчик «Найдено: N … · X МБ» в `#rec-found`; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено») | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound` |
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера; режим выбора фрагмента (F3): кнопка `#timemachine-clip` (`timemachine:clip`) поднимает слой `#timemachine-clip-layer` с ручками начала/конца и подсветкой диапазона, границы — отступы от живого края (`clipStart` ≥ `clipEnd` + 1), тянуть/кликать по шкале (два клика)/стрелки/Esc; экспорт диапазона — `exportClip(clipEnd, duration)`, вытесненное начало → warning без скачивания, позиция прослушивания не меняется | `init`, `render`, `exportClip`, `dispose`, `toggleClipMode(force)`, `isClipMode`, `setClipBounds(start, end)`, `getClipBounds`, `clipStartDisplaced`, `exportClipRange` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима); адаптивное качество: DPR-лимит и число искр от профиля (`qualityProfile`) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме; в «Пультах» `showBackground()` false, фоновая визуализация и полноэкранный режим запрещены (info-тост), а анализ рисует полосу `#pult-wave` через `MR.pultUI.drawWave`; `bgEnabled`/`vizMode` не сбрасываются | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
-| `js/ui/pult/icons.js` | Минималистичные SVG-иконки «Пульта» (`currentColor`, без эмодзи и внешних библиотек), карта команд палитры (`COMMAND_ICONS`, `forCommand(id)`), заполнение `[data-pult-icon]` | `MR.pultIcons`: `create`, `apply`, `set`, `forCommand` |
+| `js/ui/pult/icons.js` | Минималистичные SVG-иконки «Пульта» (`currentColor`, без эмодзи и внешних библиотек; для кнопки темы — `theme`/`moon`/`half`), карта команд палитры (`COMMAND_ICONS`, `forCommand(id)`), заполнение `[data-pult-icon]` | `MR.pultIcons`: `create`, `apply`, `set`, `forCommand` |
 | `js/ui/pult/library.js` | Левая библиотека: категории, счётчики, группы, активные состояния, заголовок/мета; клики по `data-pult-category`/`data-pult-group` | `MR.pult.library`: `init`, `render` |
 | `js/ui/pult/table.js` | Таблица станций: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием (`pult-empty-action`), без перетаскивания; фокус при перерисовке (`captureFocus`/`restoreFocus`) | `MR.pult.table`: `init`, `render`, `sortStations` |
 | `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; без своего rAF | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
@@ -974,7 +973,8 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           pult-panel-title, pult-panel-subtitle, pult-panel-actions
 Прочее:   modal-confirm, confirm-title, confirm-message, confirm-ok, confirm-cancel,
           modal-import, import-title, import-warning, import-merge, import-replace,
-          import-cancel, import-drop, info-connection, info-connection-state,
+          import-cancel, import-drop, info-card (панель «Источники и сеть»,
+          переносится в Пульт), info-connection, info-connection-state,
           info-source, info-bitrate, info-sources,
           info-playback, info-health, recheck-btn, recheck-label,
           bg-visualizer, bg-canvas, bg-wallpaper, uptime, toast-region,
@@ -1004,9 +1004,13 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 «Карточек» и в собственных настройках). В этой компоновке:
 
 - `#pult-topbar` — своя тонкая строка: бренд, меню «Пульт / Вид / Плеер /
-  Библиотека / Справка», переключатель темы и кнопка настроек. На ≤900 px меню
+  Библиотека / Справка», переключатель темы (`#pult-theme`, SVG-иконка
+  текущего режима: `moon`/`theme`/`half`, обновляется в `ui/theme.js`
+  через `MR.pultIcons.set`) и кнопка настроек. На ≤900 px меню
   сворачивается в `#pult-menu-mobile`, `#pult-sidebar-toggle` открывает
-  библиотеку; `#pult-settings` открывает собственный диалог.
+  библиотеку (обе кнопки `.pult-topbar__mobile` скрыты на десктопе —
+  в правом углу только тема и настройки); `#pult-settings` открывает
+  собственный диалог.
 - `#pult-sidebar` — «Все станции / Избранные / Недавние» (`data-pult-category`),
   группы `#pult-groups` (клик — фильтр, карандаш — `group:edit`), ссылки
   «Эквалайзер / Записи / Статистика / Настройки» (`data-pult-open`).
@@ -1020,8 +1024,11 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 - `#pult-player` — закреплённый плеер: станция/жанр/трек, транспорт, запись,
   `#pult-wave` (canvas), громкость; волну рисует единственный rAF-цикл
   `visualizer/index.js` через `MR.pultUI.drawWave`.
-- `#pult-status` — сеть, статус плеера, битрейт, число станций, таймер сна,
-  REC, источники (`#pult-info`) и часы.
+- `#pult-status` — сеть, статус плеера, битрейт, число станций, таймер сна
+  (`#pult-sleep`, «Сон MM:SS»/«Затухание…», обновляется сразу по событию
+  стора `ui` из `sleep-timer.js`, не только своим секундным интервалом),
+  REC, источники (`#pult-info` → панель «Источники и сеть», узел `#info-card`
+  в разметке «Карточек») и часы.
 - `#pult-menu` — верхние меню и меню строки `⋯` (воспроизведение, ★, правка,
   ссылка, радиокнопка, «Переместить в группу»); «Вид → Панели» и «Вид → Фон…»
   показывают/скрывают панели и открывают вкладку фона. Все строки пользователя
@@ -1622,7 +1629,7 @@ VPN точно определить нельзя — не обещать это�
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
 | Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`) |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
-| Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
+| Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` (B20: `record:toggle` и событие `record` живут без `#record-btn` — работает в обоих представлениях) | те же + `player.css` | старт/стоп, файл, CORS-режим, запись из «Пульта» (`tests/recorder.test.js`) |
 | Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap` — AudioWorklet с fallback, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`), worklet-захват PCM и fallback (`tests/t3-worklet.test.js`) |
 | Режимы визуализации потока (мини) | `visualizer/mini.js`, `config/app.js`, `state.js` (`miniMode`), `index.html` (меню «Вид») | те же | переключение, отрисовка в каждом режиме, reload |
 | Прогресс/статусы проверки | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса; `tests/ui-fixes.test.js` (B1) |
@@ -1934,18 +1941,13 @@ VPN точно определить нельзя — не обещать это�
   (имя и URL указывают на разные станции), поэтому маппинг читается через
   `unionTargets.has(...)` — «нет цели» должно отбросить связь, а не подставить
   чужой входной id. Связи: `favorites` (★), `groups[].stationIds`, `recent`.
-     **QR:** генератор — `services/qr.js` (Model 2, byte mode, версии 1–40, уровень
-   L, маска 2, собственный Рид–Соломон); счётчик символов byte mode — 8 бит
-   **до версии 9 включительно**, 16 бит с 10-й (частая ошибка). Лимит данных —
-   2953 байта (v40-L, `MAX_BYTES`); всё, что больше, — warning-тост вместо
-   генерации. Версии 6+ делят данные на несколько блоков RS, с 14-й — две
-   группы разной длины (разница 1 байт): interleave идёт по байтам всех
-   блоков данных (лишний байт длинных — на своём месте), затем ECC всех
-   блоков; таблицы характеристик версий (сверяются тестом с формулами
-   ISO 18004) и alignment-координаты — инлайн-массивы в `qr.js`.
-   Канвас рисуется с белой подложкой и «тихой зоной» 4 модуля (сканеры требуют
-   контраста), масштаб подбирается под версию (целые px/модуль, канвас
-   ~232 px), hidden вне показа, сбрасывается в `onClose` модалки.- Записи: архив в IndexedDB `multiradio:recordings` (версия 2: `recordings` —
+  **QR:** генератор — `services/qr.js` (Model 2, byte mode, версии 1–10, уровень
+  L, маска 2, собственный Рид–Соломон); счётчик символов byte mode — 8 бит
+  **до версии 9 включительно**, 16 бит с 10-й (частая ошибка). Лимит данных —
+  271 байт (v10-L); всё, что больше, — warning-тост вместо генерации.
+  Канвас рисуется с белой подложкой и «тихой зоной» 4 модуля (сканеры требуют
+  контраста), `hidden` вне показа, сбрасывается в `onClose` модалки.
+- Записи: архив в IndexedDB `multiradio:recordings` (версия 2: `recordings` —
   метаданные, `blobs` — фрагменты; v1→v2 мигрирует в `onupgradeneeded`, старый
   вложенный blob читается в `get()` как запасной путь). `list()` не загружает
   blob — UI берёт его через `get(id)` лениво (▶/⤓/переименование). При
@@ -2333,7 +2335,7 @@ node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 11 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode), изоляция проб health и поиска
 node tests/health-queue.test.js # 11 passed — H1: планировщик (одна проба за раз с паузой, чередование, звучащий URL, perfMode/тумблер, паузы без всплеска, приоритет manual, A5, dispose)
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
-node tests/share.test.js        # 44 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR: версии 1–40, таблицы ISO, ссылка владельца 319 байт → v11, лимит 2953
+node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 8 passed
 node tests/pult.test.js         # 22 passed — U3: ui.layout/ui.pult (default/serialize/
                                   #   hydrate/setLayout/setPultPrefs), старые снимки → console,
@@ -2360,7 +2362,7 @@ node tests/repair-replace.test.js  # 8 passed — F11: замена потока
                                   #   ровно один источник без перестановки, полный sources в
                                   #   updateStation, незаполненная станция — прежнее поведение)
 node tests/station-form.test.js  # 6 passed — кнопка «Проверить», статус, perfMode, отмена
-node tests/recorder.test.js     # 5 passed — двойной stop и dispose, сценарий D9 (persistent:false → warning + «Скачать», persistent:true → прежний текст), isBusy (D10)
+node tests/recorder.test.js     # 8 passed — двойной stop и dispose, сценарий D9 (persistent:false → warning + «Скачать», persistent:true → прежний текст), isBusy (D10); B20: запись из «Пульта» (команда и событие live без #record-btn, клик #pult-record через шину команд, perfMode-отказ)
 node tests/rec-beforeunload.test.js # 6 passed — D10: предупреждение при записи/сохранении, отмена ухода не прерывает запись, после сохранения не блокирует, bfcache не трогает
 node tests/rec-quota.test.js       # 7 passed — D3: постоянная квота — отмена сохраняет все прежние записи и скачивание, выбор удаляет выбранное и сохраняет
 node tests/focus-preserve.test.js  # 14 passed — T1: фокус в списках при перерисовке/★/фильтрах (id+command, сосед при исчезновении, поле/модалка не трогаются)
