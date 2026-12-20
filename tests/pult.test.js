@@ -13,7 +13,10 @@
  *  5. модули js/ui/pult/*: таблица с сортировкой (без перетаскивания),
  *     собственные меню и настройки, общие данные через MR.pultUI;
  *  6. связки visualizer/shortcuts/main/visualizer и удаление прежней
- *     Pult-надстройки из «Карточек».
+ *     Pult-надстройки из «Карточек»;
+ *  7. поведение меню строки (баг 1): прокрутка внутри подменю не закрывает,
+ *     клик/Esc вне закрывают, выбор группы перемещает станцию, а рендер
+ *     таблицы при открытом меню отложен до его закрытия.
  */
 "use strict";
 
@@ -430,6 +433,110 @@ test("интеграция: палитра, разделы, поиск и нас
 });
 
 /* --------------------------------------------------------------------------
+   4.5. Контракты точечных правок (B6/B7/B8/B11/B12/B14)
+   -------------------------------------------------------------------------- */
+
+test("B6: панель info «Пульта» указывает на существующий в index.html id", () => {
+  // Контроллер ссылается на узел панели «Источники и сеть»…
+  const m = pultIndexJs.match(/info:\s*\{\s*node:\s*"([^"]+)"/);
+  assert.ok(m, "в panels нет описания info");
+  const id = m[1].replace(/^#/, "");
+  // …и этот id реально есть в разметке (секция «Сеть и источники»).
+  assert.ok(
+    new RegExp('id="' + id + '"').test(index),
+    "#" + id + " отсутствует в index.html"
+  );
+  // Сама кнопка #pult-info ведёт в openPanel("info").
+  assert.ok(index.includes('id="pult-info"'));
+  assert.ok(playerJs.includes('openPanel("info")'));
+});
+
+test("B7: у кнопки темы «Пульта» три различимые SVG-иконки", () => {
+  // icons.js: иконки moon (луна) и half (половинка) существуют.
+  assert.ok(/moon:\s*\{/.test(iconsJs), "нет иконки moon");
+  assert.ok(/half:\s*\{/.test(iconsJs), "нет иконки half");
+  assert.ok(/theme:\s*\{/.test(iconsJs), "нет иконки theme");
+  assert.ok(iconsJs.includes("moon") && iconsJs.includes("half"));
+  // theme.js: применяет pultIcons.set и знает все три имени.
+  const themeJs = read("js/ui/theme.js");
+  assert.ok(themeJs.includes("MR.pultIcons.set"));
+  assert.ok(themeJs.includes('"moon"'));
+  assert.ok(themeJs.includes('"half"'));
+  assert.ok(themeJs.includes('"theme"'));
+  // Подписи кнопки тоже синхронизируются.
+  assert.ok(themeJs.includes('pultButton.setAttribute("aria-label"'));
+  // Пропуск лишней перерисовки: проверяем текущий data-pult-icon перед set.
+  assert.ok(themeJs.includes('getAttribute("data-pult-icon")'));
+});
+
+test("B8: мобильные кнопки топбара скрыты на десктопе", () => {
+  // Базовое скрытие…
+  assert.ok(
+    /\.pult-iconbtn\.pult-topbar__mobile\s*\{[^}]*display:\s*none/.test(pultCss),
+    "нет базового display: none для .pult-topbar__mobile"
+  );
+  // …и явное правило для широкого экрана (>900px).
+  assert.ok(
+    /@media \(min-width:\s*901px\)\s*\{[^@]*\.pult-iconbtn\.pult-topbar__mobile\s*\{[^}]*display:\s*none/.test(pultCss),
+    "нет media (min-width: 901px) со скрытием .pult-topbar__mobile"
+  );
+  // На узком экране меню остаётся доступным.
+  assert.ok(
+    /@media \(max-width:\s*900px\)\s*\{[^@]*\.pult-iconbtn\.pult-topbar__mobile\s*\{[^}]*display:\s*inline-flex/.test(pultCss),
+    "нет показа .pult-topbar__mobile на ≤900px"
+  );
+});
+
+test("B11: таймер сна сообщает «Пульту» о старте через событие стора", () => {
+  const sleepJs = read("js/ui/sleep-timer.js");
+  // Старт и отмена таймера эмитят «ui» — renderSleep срабатывает сразу,
+  // а не по секундному интервалу плеера.
+  assert.ok(sleepJs.includes('store.emit("ui")'), "sleep-timer не эмитит ui");
+  assert.ok(/function start[\s\S]*?store\.emit\("ui"\)/.test(sleepJs), "start() не эмитит ui");
+  assert.ok(/function cancel[\s\S]*?store\.emit\("ui"\)/.test(sleepJs), "cancel() не эмитит ui");
+  // Плеер «Пульта» рисует таймер сна в строке состояния.
+  assert.ok(playerJs.includes("function renderSleep"));
+  assert.ok(playerJs.includes("remainingMs"));
+  assert.ok(index.includes('id="pult-sleep"'));
+});
+
+test("B12: плеер «Пульта» выше и несёт акцентную подсветку", () => {
+  const playerBlock = pultCss.match(/\.pult-player \{[\s\S]*?\n\}/);
+  assert.ok(playerBlock, "нет правила .pult-player");
+  const block = playerBlock[0];
+  assert.ok(/height:\s*72px/.test(block), "высота плеера не увеличена (72px)");
+  assert.ok(/padding:\s*0 14px/.test(block), "паддинги плеера не увеличены");
+  assert.ok(
+    /border-top:\s*1px solid color-mix\(in srgb, var\(--pult-accent\) 30%, transparent\)/.test(block),
+    "нет акцентной кромки border-top"
+  );
+  assert.ok(
+    /box-shadow:\s*0 -12px 32px color-mix\(in srgb, var\(--pult-accent\) 10%, transparent\)/.test(block),
+    "нет мягкого свечения box-shadow"
+  );
+  // Внешняя полоса прогресса учитывает новую высоту плеера.
+  assert.ok(pultCss.includes("calc(98px + 23px"));
+  assert.ok(pultCss.includes("calc(92px + 23px"));
+});
+
+test("B14: выбор акцента не перекрашивает фон «Пульта»", () => {
+  // Вырезаем все блоки [data-pult-accent=...] и проверяем, что они не
+  // трогают --pult-bg / --pult-surface: фон зависит только от темы.
+  // Селектор выглядит как html[a][b][data-pult-accent="x"] { ... } —
+  // поэтому матчим цепочку атрибутных селекторов целиком.
+  const re = /html(?:\[[^\]]*\])*\[data-pult-accent[^\]]*\]\s*\{[^}]*\}/g;
+  const blocks = pultCss.match(re) || [];
+  assert.ok(blocks.length >= 6, "мало блоков data-pult-accent: " + blocks.length);
+  blocks.forEach(function (block) {
+    assert.ok(!/--pult-bg\s*:/.test(block), "акцент переопределяет --pult-bg: " + block);
+    assert.ok(!/--pult-surface\s*:/.test(block), "акцент переопределяет --pult-surface: " + block);
+  });
+  // Фон задаётся только базовыми блоками темы (тёмная/светлая).
+  const bgAssignments = pultCss.match(/--pult-bg\s*:[^;]+;/g) || [];
+  assert.ok(bgAssignments.length === 2, "ожидаются ровно 2 определения --pult-bg (dark/light), найдено " + bgAssignments.length);
+});
+
+/* --------------------------------------------------------------------------
    5. Общие модули и чистота «Карточек»
    -------------------------------------------------------------------------- */
 
@@ -469,6 +576,429 @@ test("старые Pult-файлы удалены, остался только �
   assert.strictEqual(fs.existsSync(path.join(root, "tests/console.test.js")), false);
   assert.ok(fs.existsSync(path.join(root, "css/pult.css")));
   assert.ok(fs.existsSync(path.join(root, "js/ui/pult/index.js")));
+});
+
+/* --------------------------------------------------------------------------
+   6. Меню строки: прокрутка внутри подменю не закрывает (баг 1)
+   -------------------------------------------------------------------------- */
+
+/* --- FakeNode-DOM (паттерн tests/ui-drawer-inert.test.js) --- */
+
+class FakeClassList {
+  constructor() { this.set = new Set(); }
+  add(name) { this.set.add(String(name)); }
+  remove(name) { this.set.delete(String(name)); }
+  toggle(name, force) {
+    const key = String(name);
+    const has = this.set.has(key);
+    const next = force === undefined ? !has : Boolean(force);
+    if (next) this.set.add(key); else this.set.delete(key);
+    return next;
+  }
+  contains(name) { return this.set.has(String(name)); }
+}
+
+/** Разбор селекторов: #id, .class, [attr], [attr="v"], :not([attr]), запятые. */
+function parseSelector(selector) {
+  return String(selector).split(",").map(function (part) {
+    const tokens = [];
+    let match;
+    // :not([attr]) вырезаем заранее, чтобы [attr] внутри не распарсился дважды.
+    const notRe = /:not\(\s*\[\s*([A-Za-z0-9_-]+)\s*\]\s*\)/g;
+    while ((match = notRe.exec(part))) tokens.push({ type: "notAttr", name: match[1] });
+    const rest = part.replace(notRe, " ");
+
+    const id = rest.match(/#([A-Za-z0-9_-]+)/);
+    if (id) tokens.push({ type: "id", name: id[1] });
+
+    const classRe = /\.([A-Za-z0-9_-]+)/g;
+    while ((match = classRe.exec(rest))) tokens.push({ type: "class", name: match[1] });
+
+    const attrRe = /\[\s*([A-Za-z0-9_-]+)\s*(?:(~?=)\s*"([^"]*)"\s*)?\]/g;
+    while ((match = attrRe.exec(rest))) {
+      tokens.push({ type: "attr", name: match[1], op: match[2], value: match[3] });
+    }
+    return tokens;
+  });
+}
+
+function matchesTokens(node, tokens) {
+  return tokens.every(function (token) {
+    if (token.type === "id") return node.getAttribute("id") === token.name;
+    if (token.type === "class") return node.classList.contains(token.name);
+    if (token.type === "notAttr") return node.getAttribute(token.name) === null;
+    const value = node.getAttribute(token.name);
+    if (value === null) return false;
+    if (!token.op) return true;
+    if (token.op === "=") return value === token.value;
+    if (token.op === "^=") return value.indexOf(token.value) === 0;
+    return false;
+  });
+}
+
+let fakeActiveNode = null;
+
+class FakeNode {
+  constructor(tagName) {
+    this.tagName = String(tagName || "div").toUpperCase();
+    this.children = [];
+    this.parentNode = null;
+    this.classList = new FakeClassList();
+    this.attrs = {};
+    this.dataset = {};
+    this.style = {};
+    this.hidden = false;
+    this.disabled = false;
+    this.inert = false;
+    this._text = "";
+    this._listeners = {};
+  }
+
+  get textContent() { return this._text; }
+  set textContent(value) {
+    // Меню пересобирается через menuEl.textContent = "": дети сбрасываются.
+    this._text = value == null ? "" : String(value);
+    this.children.forEach(function (child) { child.parentNode = null; });
+    this.children = [];
+  }
+
+  get className() { return Array.from(this.classList.set).join(" "); }
+  set className(value) {
+    this.classList = new FakeClassList();
+    String(value).split(/\s+/).filter(Boolean).forEach((name) => this.classList.add(name));
+  }
+
+  appendChild(node) { node.parentNode = this; this.children.push(node); return node; }
+  insertBefore(node, ref) {
+    node.parentNode = this;
+    const index = this.children.indexOf(ref);
+    if (index === -1) this.children.push(node);
+    else this.children.splice(index, 0, node);
+    return node;
+  }
+  removeChild(node) {
+    const index = this.children.indexOf(node);
+    if (index !== -1) { this.children.splice(index, 1); node.parentNode = null; }
+    return node;
+  }
+
+  contains(node) {
+    let current = node;
+    while (current) {
+      if (current === this) return true;
+      current = current.parentNode;
+    }
+    return false;
+  }
+
+  matches(selector) {
+    return parseSelector(selector).some((tokens) => matchesTokens(this, tokens));
+  }
+
+  closest(selector) {
+    let node = this;
+    while (node) {
+      if (node.matches(selector)) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  querySelectorAll(selector) {
+    const found = [];
+    (function walk(node) {
+      node.children.forEach((child) => {
+        if (child.matches(selector)) found.push(child);
+        walk(child);
+      });
+    })(this);
+    return found;
+  }
+
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+  }
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  removeAttribute(name) { delete this.attrs[name]; }
+
+  addEventListener(type, handler) {
+    (this._listeners[type] = this._listeners[type] || []).push(handler);
+  }
+  removeEventListener(type, handler) {
+    const list = this._listeners[type] || [];
+    const index = list.indexOf(handler);
+    if (index !== -1) list.splice(index, 1);
+  }
+
+  getBoundingClientRect() {
+    return { left: 0, top: 0, right: 320, bottom: 240, width: 320, height: 240 };
+  }
+  getClientRects() { return [this.getBoundingClientRect()]; }
+
+  focus() {
+    if (this.disabled) return;
+    fakeActiveNode = this;
+  }
+}
+
+class FakeDocument {
+  constructor(nodes) {
+    this._docListeners = {};
+    this.documentElement = nodes.documentElement;
+    this.body = nodes.body;
+  }
+
+  addEventListener(type, handler) {
+    (this._docListeners[type] = this._docListeners[type] || []).push(handler);
+  }
+  removeEventListener(type, handler) {
+    const list = this._docListeners[type] || [];
+    const index = list.indexOf(handler);
+    if (index !== -1) list.splice(index, 1);
+  }
+
+  createElement(tag) { return new FakeNode(tag); }
+  createTextNode(text) {
+    const node = new FakeNode("#text");
+    node.textContent = text;
+    return node;
+  }
+  createDocumentFragment() { return new FakeNode("#fragment"); }
+
+  get activeElement() { return fakeActiveNode; }
+  get clientWidth() { return 1280; }
+  get clientHeight() { return 800; }
+
+  querySelectorAll(selector) {
+    const found = [];
+    (function walk(node) {
+      if (node.matches(selector)) found.push(node);
+      node.children.forEach((child) => walk(child));
+    })(this.documentElement);
+    return found;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+}
+
+function makeEvent(type, target, extra) {
+  const event = Object.assign(
+    { type: type, target: target, key: "", shiftKey: false, defaultPrevented: false },
+    extra || {}
+  );
+  event.preventDefault = function () { event.defaultPrevented = true; };
+  event.stopPropagation = function () { /* noop */ };
+  return event;
+}
+
+/** Доставка события с всплытием: узел → предки (document слушает отдельно). */
+function fire(node, type, event) {
+  let current = node;
+  while (current) {
+    (current._listeners[type] || []).slice().forEach((handler) => handler(event));
+    current = current.parentNode;
+  }
+}
+
+/** Доставка события напрямую слушателям документа (scroll/keydown/…). */
+function fireDoc(doc, type, event) {
+  (doc._docListeners[type] || []).slice().forEach((handler) => handler(event));
+}
+
+/** Пункт меню по тексту его подписи (.pult-menu__label). */
+function findMenuItem(menu, label) {
+  const items = menu.querySelectorAll(".pult-menu__item");
+  for (let i = 0; i < items.length; i += 1) {
+    const labelNode = items[i].querySelector(".pult-menu__label");
+    if (labelNode && labelNode.textContent === label) return items[i];
+  }
+  return null;
+}
+
+function buildFakeDocument(parts) {
+  const body = new FakeNode("body");
+  const documentElement = new FakeNode("html");
+  parts.forEach(function (part) { body.appendChild(part); });
+  documentElement.appendChild(body);
+  fakeActiveNode = null;
+  return new FakeDocument({ documentElement: documentElement, body: body });
+}
+
+/* --- Заглушки браузерного окружения, которых нет в Node --- */
+global.Node = FakeNode;
+global.addEventListener = global.addEventListener || function () {};
+global.removeEventListener = global.removeEventListener || function () {};
+MR.commands = MR.commands || {
+  register() {}, registerMany() {}, run() {}, has() { return false; },
+};
+MR.toast = MR.toast || {
+  show() {}, success() {}, error() {}, warning() {}, info() {},
+};
+
+/* --- Тесты A: menus.js поверх FakeNode-DOM (docA) --- */
+
+const envA = (function () {
+  const root = new FakeNode("div");
+  root.setAttribute("id", "pult-root");
+  const menu = new FakeNode("div");
+  menu.setAttribute("id", "pult-menu");
+  menu.classList.add("pult-menu");
+  root.appendChild(menu);
+  const outside = new FakeNode("div");
+  const anchor = new FakeNode("button");
+  anchor.setAttribute("type", "button");
+  anchor.setAttribute("aria-haspopup", "menu");
+  anchor.setAttribute("aria-expanded", "false");
+  const doc = buildFakeDocument([root, outside, anchor]);
+  return { doc: doc, root: root, menu: menu, outside: outside, anchor: anchor };
+})();
+
+global.document = envA.doc;
+require(path.join(root, "js/core/dom.js"));
+require(path.join(root, "js/ui/pult/menus.js"));
+const menus = MR.pult.menus;
+
+menus.init({
+  root: envA.root,
+  store: store,
+  state: { category: "all", groupId: null, query: "", workingOnly: false },
+  actions: {
+    selectCategory() {}, selectGroup() {}, syncFilters() {}, sortBy() {},
+    toggleFavorite() {}, playStation() {}, openRowMenu() {}, openSettings() {},
+    openLegacySettings() {}, openPanel() {}, closeSidebar() {},
+  },
+});
+
+const rowStation = store.state.stations[0];
+const rowGroup = store.addGroup({ name: "Тестовая группа" });
+
+console.log("\nМеню строки: прокрутка внутри подменю не закрывает (баг 1)");
+
+test("T1: меню строки открывается и переходит в подменю групп", () => {
+  assert.ok(rowGroup.ok, "тестовая группа не создана");
+  menus.openRow(envA.anchor, rowStation.id);
+
+  assert.strictEqual(envA.menu.hidden, false);
+  assert.strictEqual(menus.isRowOpen(), true);
+  assert.strictEqual(envA.anchor.getAttribute("aria-expanded"), "true");
+
+  const moveItem = findMenuItem(envA.menu, "Переместить в группу");
+  assert.ok(moveItem, "нет пункта «Переместить в группу»");
+  fire(moveItem, "click", makeEvent("click", moveItem));
+
+  assert.ok(findMenuItem(envA.menu, "Назад"), "нет пункта «Назад»");
+  assert.ok(findMenuItem(envA.menu, "Тестовая группа"), "нет имени группы в подменю");
+  assert.strictEqual(menus.isRowOpen(), true);
+});
+
+test("T2: прокрутка внутри подменю не закрывает меню (баг 1)", () => {
+  fireDoc(envA.doc, "scroll", makeEvent("scroll", envA.menu));
+  assert.strictEqual(menus.isRowOpen(), true);
+
+  const backItem = findMenuItem(envA.menu, "Назад");
+  assert.ok(backItem, "подменю групп не открыто");
+  fireDoc(envA.doc, "scroll", makeEvent("scroll", backItem));
+  assert.strictEqual(menus.isRowOpen(), true);
+});
+
+test("T3: прокрутка/клик вне закрывают меню", () => {
+  fireDoc(envA.doc, "scroll", makeEvent("scroll", envA.outside));
+  assert.strictEqual(envA.menu.hidden, true);
+  assert.strictEqual(menus.isRowOpen(), false);
+
+  menus.openRow(envA.anchor, rowStation.id);
+  const moveItem = findMenuItem(envA.menu, "Переместить в группу");
+  fire(moveItem, "click", makeEvent("click", moveItem));
+  fireDoc(envA.doc, "scroll", makeEvent("scroll", envA.doc));
+  assert.strictEqual(envA.menu.hidden, true);
+  assert.strictEqual(menus.isRowOpen(), false);
+
+  menus.openRow(envA.anchor, rowStation.id);
+  fireDoc(envA.doc, "pointerdown", makeEvent("pointerdown", envA.outside));
+  assert.strictEqual(envA.menu.hidden, true);
+  assert.strictEqual(menus.isRowOpen(), false);
+});
+
+test("T4: Esc закрывает меню строки", () => {
+  menus.openRow(envA.anchor, rowStation.id);
+  assert.strictEqual(menus.isRowOpen(), true);
+
+  fireDoc(envA.doc, "keydown", makeEvent("keydown", envA.doc.body, { key: "Escape" }));
+
+  assert.strictEqual(envA.menu.hidden, true);
+  assert.strictEqual(envA.anchor.getAttribute("aria-expanded"), "false");
+  assert.strictEqual(menus.isRowOpen(), false);
+});
+
+test("T5: выбор группы в подменю перемещает станцию", () => {
+  menus.openRow(envA.anchor, rowStation.id);
+  const moveItem = findMenuItem(envA.menu, "Переместить в группу");
+  fire(moveItem, "click", makeEvent("click", moveItem));
+
+  const groupItem = findMenuItem(envA.menu, "Тестовая группа");
+  assert.ok(groupItem, "нет пункта группы в подменю");
+  fire(groupItem, "click", makeEvent("click", groupItem));
+
+  const group = store.getGroupOfStation(rowStation.id);
+  assert.ok(group, "станция не попала в группу");
+  assert.strictEqual(group.id, rowGroup.group.id);
+  assert.strictEqual(envA.menu.hidden, true);
+  assert.strictEqual(menus.isRowOpen(), false);
+});
+
+/* --- Тест B: отложенный рендер таблицы (index.js + заглушки Pult.*) --- */
+
+let pultRenderCount = 0;
+MR.pult.library = { init() {}, render() {} };
+MR.pult.table = { init() {}, render() { pultRenderCount += 1; } };
+MR.pult.player = {
+  init() {}, render() {}, start() {}, stop() {}, dispose() {}, drawWave() {},
+};
+MR.pult.settings = { init() {}, sync() {}, open() {}, close() {} };
+
+const envB = (function () {
+  const root = new FakeNode("div");
+  root.setAttribute("id", "pult-root");
+  const menu = new FakeNode("div");
+  menu.setAttribute("id", "pult-menu");
+  root.appendChild(menu);
+  const doc = buildFakeDocument([root]);
+  return { doc: doc, root: root, menu: menu, body: doc.body };
+})();
+
+require(path.join(root, "js/ui/pult/index.js"));
+global.document = envB.doc;
+
+test("T6: рендер таблицы при открытом меню строки отложен", () => {
+  store.setLayout("console");
+
+  const added = store.addStation({
+    name: "Станция отложенного рендера",
+    genre: "Тест",
+    sources: [{ url: "https://example.com/live", bitrate: 128 }],
+  });
+  assert.ok(added.ok, "станция для теста B не добавлена");
+  const stationB = added.station;
+
+  MR.pultUI.init();
+  assert.strictEqual(pultRenderCount, 1, "init → renderAll → один рендер таблицы");
+
+  const anchorB = new FakeNode("button");
+  anchorB.setAttribute("type", "button");
+  anchorB.setAttribute("data-pult-row-menu", stationB.id);
+  MR.pult.menus.openRow(anchorB, stationB.id);
+  assert.strictEqual(MR.pult.menus.isRowOpen(), true);
+
+  store.toggleFavorite(stationB.id);
+  assert.strictEqual(pultRenderCount, 1, "рендер отложен, пока меню строки открыто");
+  assert.strictEqual(MR.pult.menus.isRowOpen(), true);
+  assert.strictEqual(envB.menu.hidden, false);
+
+  fireDoc(envB.doc, "keydown", makeEvent("keydown", envB.body, { key: "Escape" }));
+  assert.strictEqual(envB.menu.hidden, true);
+  assert.strictEqual(MR.pult.menus.isRowOpen(), false);
+  assert.strictEqual(pultRenderCount, 2, "закрытие меню дорисовало таблицу");
 });
 
 /* --------------------------------------------------------------------------

@@ -490,6 +490,13 @@
     if (opts.restoreFocus && anchor && typeof anchor.focus === "function") {
       try { anchor.focus({ preventScroll: true }); } catch (error) { /* noop */ }
     }
+
+    // Внешнее закрытие (не переключение на другое меню) сообщает контроллеру,
+    // что пора дорисовать отложенный рендер таблицы (ui/pult/index.js).
+    if (!opts.internal && ctx && ctx.actions &&
+        typeof ctx.actions.menuClosed === "function") {
+      ctx.actions.menuClosed();
+    }
   }
 
   function openTop(name, anchor) {
@@ -497,7 +504,7 @@
       closeAll({ restoreFocus: false });
       return;
     }
-    closeAll({ restoreFocus: false });
+    closeAll({ restoreFocus: false, internal: true });
     state.type = name === "mobile" ? "mobile" : "top";
     state.name = name;
     state.anchor = anchor;
@@ -515,7 +522,7 @@
       closeAll({ restoreFocus: false });
       return;
     }
-    closeAll({ restoreFocus: false });
+    closeAll({ restoreFocus: false, internal: true });
     state.type = "row";
     state.name = "row";
     state.anchor = anchor;
@@ -539,8 +546,14 @@
     closeAll({ restoreFocus: false });
   }
 
-  function onDocumentScroll() {
-    if (menuEl && !menuEl.hidden) closeAll({ restoreFocus: false });
+  // Прокрутка внутри самого меню (большой список групп и т.п.) не закрывает
+  // его: улавливаем scroll в capture-фазе на document, но проверяем, что
+  // прокручивается сам #pult-menu, а не страница/таблица.
+  function onDocumentScroll(event) {
+    if (!menuEl || menuEl.hidden) return;
+    const target = event && event.target ? event.target : null;
+    if (target && menuEl.contains(target)) return;
+    closeAll({ restoreFocus: false });
   }
 
   function onDocumentKeydown(event) {

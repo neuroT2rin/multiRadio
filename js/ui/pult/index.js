@@ -36,6 +36,10 @@
   let documentKeydownHandler = null;
   let resizeHandler = null;
 
+  // Рендер таблицы, отложенный на время открытого меню строки: пересборка
+  // tbody убила бы строку-якорь, а безусловный closeRow — само меню (баг 1).
+  let tableRenderPending = false;
+
   const localState = {
     category: "all",
     groupId: null,
@@ -323,6 +327,13 @@
     if (working) working.setAttribute("aria-pressed", String(Boolean(localState.workingOnly)));
   }
 
+  /** Дорисовка отложенного рендера таблицы (вызывается menus.js menuClosed). */
+  function flushDeferredTableRender() {
+    if (!tableRenderPending) return;
+    tableRenderPending = false;
+    if (active && Pult.table) Pult.table.render();
+  }
+
   function renderAll() {
     if (!active || !ctx) return;
 
@@ -333,9 +344,12 @@
     if (Pult.library) Pult.library.render();
     if (Pult.table) {
       if (Pult.menus && Pult.menus.isRowOpen && Pult.menus.isRowOpen()) {
-        Pult.menus.closeRow();
+        // Меню строки открыто: не рендерим таблицу (и не закрываем меню),
+        // а откладываем рендер до закрытия — паттерн MR.reorder.isBusy().
+        tableRenderPending = true;
+      } else {
+        Pult.table.render();
       }
-      Pult.table.render();
     }
     if (Pult.player) Pult.player.render();
     if (Pult.settings) Pult.settings.sync();
@@ -506,7 +520,7 @@
     if (!active) return;
     active = false;
 
-    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false, internal: true });
     if (Pult.player) Pult.player.stop();
     closeSidebar(false);
     closePultModals();
@@ -706,6 +720,7 @@
         openLegacySettings: openLegacySettings,
         openPanel: openPanel,
         closeSidebar: closeSidebar,
+        menuClosed: flushDeferredTableRender,
       },
     };
 
@@ -746,7 +761,7 @@
       resizeHandler = null;
     }
 
-    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false, internal: true });
     if (Pult.player) {
       Pult.player.stop();
       Pult.player.dispose();
@@ -754,6 +769,7 @@
     closeSidebar(false);
     closePultModals();
     setBackgroundInert(false);
+    tableRenderPending = false;
     active = false;
   }
 
