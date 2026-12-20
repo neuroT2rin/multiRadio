@@ -581,7 +581,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v3.3.0</span>
+        <span id="footer-version" class="footer-version">v3.4.0</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -893,6 +893,24 @@
               <span class="switch__track" aria-hidden="true"><span class="switch__knob"></span></span>
             </span>
           </label>
+          <div class="settings-row settings-row--plain" id="setting-autocheck-mode-row">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Степень проверки</span>
+              <span class="settings-row__hint">«Относительная» — проверять только видимые станции каждые N сек. «Абсолютная» — проверять все станции каждые N сек. «Отключено» — без периодической проверки. Непроверенные станции, которые вы видите, проверяются сразу.</span>
+            </span>
+            <div class="settings-segments" role="group" aria-label="Степень периодической проверки" id="setting-autocheck-mode">
+              <button class="btn btn-outline btn-sm settings-segments__btn" type="button" data-autocheck-mode="visible" aria-pressed="true">Относительная</button>
+              <button class="btn btn-outline btn-sm settings-segments__btn" type="button" data-autocheck-mode="all" aria-pressed="false">Абсолютная</button>
+              <button class="btn btn-outline btn-sm settings-segments__btn" type="button" data-autocheck-mode="off" aria-pressed="false">Отключено</button>
+            </div>
+          </div>
+          <label class="settings-row" for="setting-autocheck-interval">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Интервал проверки, сек</span>
+              <span class="settings-row__hint">Как часто повторять периодическую проверку: от 10 до 600 секунд, с шагом 5.</span>
+            </span>
+            <input class="input input--compact" id="setting-autocheck-interval" type="number" min="10" max="600" step="5" value="30" inputmode="numeric" />
+          </label>
         </section>
 
         <section class="settings-section" aria-labelledby="settings-data">
@@ -918,7 +936,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">3.3.0</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">3.4.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>

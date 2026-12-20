@@ -155,6 +155,15 @@
         bufferEnabled: true,
         bufferMinutes: config.timemachine.defaultMinutes,
         autoHealthCheck: true,
+        /**
+         * Степень периодической проверки станций (B22):
+         * visible — только видимые строки (по умолчанию), all — все станции,
+         * off — периодической проверки нет. Непроверенные станции, которые
+         * стали видимыми, проверяются сразу, без интервалов.
+         */
+        autocheckMode: config.autocheckModes[0],
+        /** Интервал периодической проверки, секунды (целое 10..600). */
+        autocheckIntervalSec: config.autocheckIntervalSecDefault,
         /** Производительный режим: только избранное и плеер, без визуализации и проверок. */
         perfMode: false,
         /**
@@ -737,6 +746,12 @@
     const panelOpacity = config.panelOpacities.indexOf(ui.panelOpacity) !== -1
       ? ui.panelOpacity
       : "soft";
+    // Степень периодической проверки (B22): mode — только из config.autocheckModes
+    // (иначе «visible»), интервал — целое в диапазоне, иначе дефолт.
+    const autocheckMode = config.autocheckModes.indexOf(ui.autocheckMode) !== -1
+      ? ui.autocheckMode
+      : config.autocheckModes[0];
+    const autocheckIntervalSec = normalizeAutocheckInterval(ui.autocheckIntervalSec);
     // Компоновка интерфейса: неизвестное значение (в т.ч. старый снимок
     // без поля) открывает основную компоновку из config.layouts.
     const layout = config.layouts.indexOf(ui.layout) !== -1 ? ui.layout : config.layouts[0];
@@ -784,6 +799,8 @@
       bufferEnabled: ui.bufferEnabled !== false,
       bufferMinutes: bufferMinutes,
       autoHealthCheck: ui.autoHealthCheck !== false,
+      autocheckMode: autocheckMode,
+      autocheckIntervalSec: autocheckIntervalSec,
       perfMode: Boolean(ui.perfMode),
       stationHotkeys: stationHotkeys,
       pult: pult,
@@ -1019,6 +1036,8 @@
         bufferEnabled: state.ui.bufferEnabled,
         bufferMinutes: state.ui.bufferMinutes,
         autoHealthCheck: state.ui.autoHealthCheck,
+        autocheckMode: state.ui.autocheckMode,
+        autocheckIntervalSec: state.ui.autocheckIntervalSec,
         perfMode: state.ui.perfMode,
         // Радиокнопки 1–9 (F15): копия карты { "1": stationId }.
         stationHotkeys: getStationHotkeys(),
@@ -2904,6 +2923,20 @@
   }
 
   /**
+   * Нормализация интервала периодической проверки (B22): целое в диапазоне
+   * config.health.autocheckIntervalMinSec..MaxSec, иначе дефолт.
+   */
+  function normalizeAutocheckInterval(value) {
+    const numeric = Number(value);
+    const min = config.health.autocheckIntervalMinSec || 10;
+    const max = config.health.autocheckIntervalMaxSec || 600;
+    if (!Number.isFinite(numeric) || numeric < min || numeric > max) {
+      return config.autocheckIntervalSecDefault || 30;
+    }
+    return Math.round(numeric);
+  }
+
+  /**
    * Нормализация качества воспроизведения из снимка (F2):
    *  • mode — только "auto" | "limit" | "manual" (иначе "auto");
    *  • limitKbps — положительное целое (0 и мусор → 0, лимит не задан),
@@ -3006,6 +3039,32 @@
     emit("ui");
     save();
     return state.ui.autoHealthCheck;
+  }
+
+  /**
+   * Степень периодической проверки станций (B22): visible | all | off.
+   * Возвращает фактическое значение (мусор не меняет текущее).
+   */
+  function setAutocheckMode(value) {
+    if (config.autocheckModes.indexOf(value) === -1) return state.ui.autocheckMode;
+    if (state.ui.autocheckMode === value) return value;
+    state.ui = Object.assign({}, state.ui, { autocheckMode: value });
+    emit("ui");
+    save();
+    return value;
+  }
+
+  /**
+   * Интервал периодической проверки станций (B22), секунды. Вне диапазона
+   * 10..600 или нечисловое → значение по умолчанию (30). Возвращает фактическое.
+   */
+  function setAutocheckIntervalSec(value) {
+    const normalized = normalizeAutocheckInterval(value);
+    if (normalized === state.ui.autocheckIntervalSec) return normalized;
+    state.ui = Object.assign({}, state.ui, { autocheckIntervalSec: normalized });
+    emit("ui");
+    save();
+    return normalized;
   }
 
   /**
@@ -3714,6 +3773,8 @@
     setBufferEnabled: setBufferEnabled,
     setBufferMinutes: setBufferMinutes,
     setAutoHealthCheck: setAutoHealthCheck,
+    setAutocheckMode: setAutocheckMode,
+    setAutocheckIntervalSec: setAutocheckIntervalSec,
     setPerfMode: setPerfMode,
     setPultPrefs: setPultPrefs,
     setStationHotkey: setStationHotkey,

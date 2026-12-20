@@ -1864,6 +1864,26 @@ body.modal-open {
   border-color: transparent;
 }
 
+/* Степень периодической проверки станций (B22): сегменты выбора.
+   Активная кнопка — заливка акцентом (образец — периоды сводки статистики). */
+.settings-segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settings-segments__btn[aria-pressed="true"] {
+  color: var(--accent-ink, var(--text));
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.settings-segments__btn[aria-pressed="true"]:hover {
+  color: var(--accent-ink, var(--text));
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 /* Ручной выбор источника (F2): радио-кнопки источников станции. */
 .quality-manual {
   margin-top: 6px;

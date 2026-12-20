@@ -15,14 +15,22 @@
  *     активной панели: список строк сообщает ui/stations.js через
  *     IntersectionObserver. Ушедшие с экрана строки снимают ожидающие
  *     повторы; возврат на экран не обнуляет срок и не копит повторы.
- *  3. Один планировщик: таймеров на строку нет, фоновая проба URL — одна
+ *  3. B22: периодическая проверка по настраиваемому интервалу
+ *     (ui.autocheckIntervalSec, по умолчанию 30 с) со степенями:
+ *     «Относительная» (ui.autocheckMode === "visible", по умолчанию) —
+ *     каждые N секунд в очередь повторов попадают только видимые строки;
+ *     «Абсолютная» ("all") — все станции стора; «Отключено» ("off") —
+ *     периодической проверки нет. Один interval-таймер на сервис,
+ *     пересоздаётся при смене режима/интервала, снимается в dispose().
+ *     Непроверенная станция, ставшая видимой, стартует первичную проверку
+ *     сразу (noteStationVisible), без ожидания интервалов.
+ *  4. Один планировщик: таймеров на строку нет, фоновая проба URL — одна
  *     за раз (config.health.backgroundConcurrency) с паузой между стартами
  *     (config.health.backgroundPauseMs). Первичные и повторные задачи
  *     чередуются, совпадающие и звучащий URL не дублируются, перед стартом
  *     сверяется актуальность очереди. Статусы пишутся пакетно (прогон
  *     завершается одним setHealthBatch; точечные setHealth — по ходу).
- *     Полного обхода коллекции по таймеру нет.
- *  4. В производительном режиме или при выключенной автопроверке планировщик
+ *  5. В производительном режиме или при выключенной автопроверке планировщик
  *     снят: таймеры очищены, новые фоновые пробы не стартуют. При скрытой
  *     вкладке, офлайне, подключении/буферизации эфира новые фоновые запросы
  *     приостанавливаются; после паузы очередь пересчитывается без всплеска.
@@ -71,6 +79,12 @@
   /** Ближайший срок повторной проверки видимых строк. */
   let recheckTimer = null;
   let recheckDueAt = 0;
+  /**
+   * B22: единый таймер периодической проверки (setInterval). «off» — снят;
+   * «visible»/«all» — каждые ui.autocheckIntervalSec секунд ставит задачи
+   * в повторную очередь планировщика. Смена режима/интервала пересоздаёт его.
+   */
+  let autocheckTimer = null;
   /** Чередование первичных и повторных задач. */
   let preferPrimary = true;
   /** url -> Set<stationId>: первичные задачи (станции без отметки). */
@@ -102,6 +116,23 @@
 
   function backgroundConcurrency() {
     return healthConfig().backgroundConcurrency || 1;
+  }
+
+  /** B22: текущая степень периодической проверки из стора. */
+  function autocheckMode() {
+    const ui = store.state.ui || {};
+    return config.autocheckModes.indexOf(ui.autocheckMode) !== -1
+      ? ui.autocheckMode
+      : config.autocheckModes[0];
+  }
+
+  /** B22: интервал периодической проверки в миллисекундах. */
+  function autocheckIntervalMs() {
+    const seconds = Number(store.state.ui.autocheckIntervalSec);
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      return (config.autocheckIntervalSecDefault || 30) * 1000;
+    }
+    return seconds * 1000;
   }
 
   /** Автопроверки в фоне выполняются, только если пользователь их не выключил. */
@@ -289,6 +320,82 @@
     recheckDueAt = 0;
   }
 
+  /** B22: снимает единый интервал-таймер периодической проверки. */
+  function clearAutocheckTimer() {
+    if (autocheckTimer) {
+      clearInterval(autocheckTimer);
+      autocheckTimer = null;
+    }
+  }
+
+  /**
+   * B22: единый интервал-таймер периодической проверки. mode «off» и
+   * снятый планировщик — таймера нет; смена режима/интервала пересоздаёт его.
+   */
+  function syncAutocheckTimer() {
+    if (!schedulerOn) {
+      clearAutocheckTimer();
+      return;
+    }
+    if (autocheckMode() === "off") {
+      clearAutocheckTimer();
+      return;
+    }
+    const ms = autocheckIntervalMs();
+    // Пересоздание только при смене интервала: лишних тиков не плодим.
+    if (autocheckTimer) {
+      if (autocheckTimer.ms === ms) return;
+      clearAutocheckTimer();
+    }
+    const timer = setInterval(function () { onAutocheckInterval(); }, ms);
+    timer.ms = ms;
+    autocheckTimer = timer;
+  }
+
+  /** B22: истёк интервал периодической проверки — ставим задачи. */
+  function onAutocheckInterval() {
+    if (!schedulerOn || paused) return;
+    if (!backgroundAllowed()) return; // perfMode, hidden, офлайн, тумблер
+    const mode = autocheckMode();
+    if (mode === "off") return;
+
+    const playback = store.state.playback;
+    const playingUrl = playback.isPlaying && playback.url ? playback.url : "";
+    let addedAny = false;
+
+    if (mode === "all") {
+      // «Абсолютная»: периодическая проверка всех станций стора.
+      store.state.stations.forEach(function (station) {
+        store.getStationUrls(station).forEach(function (url) {
+          if (url === playingUrl) return;
+          if (!utils.isHttpUrl(url)) return;
+          if (isUrlQueued(url)) return;
+          enqueue(url, [station.id], "recheck");
+          addedAny = true;
+        });
+      });
+    } else {
+      // «Относительная»: только реально видимые строки активной панели.
+      const visibleIds = [];
+      store.state.stations.forEach(function (station) {
+        if (isRowVisible(station.id)) visibleIds.push(station.id);
+      });
+      visibleIds.forEach(function (stationId) {
+        const station = store.findStation(stationId);
+        if (!station) return;
+        store.getStationUrls(station).forEach(function (url) {
+          if (url === playingUrl) return;
+          if (!utils.isHttpUrl(url)) return;
+          if (isUrlQueued(url)) return;
+          enqueue(url, [stationId], "recheck");
+          addedAny = true;
+        });
+      });
+    }
+
+    if (addedAny) ensureBackgroundRun("autocheck-" + mode);
+  }
+
   /**
    * Единственная точка старта фоновых проб: одна за раз, с паузой между
    * стартами. Повторная задача перед стартом сверяется с актуальным
@@ -328,10 +435,12 @@
       const who = (primary ? primaryUrls : recheckUrls).get(url) || new Set();
 
       if (!primary) {
-        // Повторная проверка: строка должна оставаться реально видимой,
-        // иначе снимаем задачу (ушедшие с экрана строки не проверяются).
+        // Повторная проверка: в режиме visible строка должна оставаться
+        // реально видимой (ушедшие с экрана снимаются); в режиме all
+        // проверяются все станции независимо от видимости.
+        const requireVisible = autocheckMode() !== "all";
         const alive = Array.from(who).filter(function (stationId) {
-          return isRowVisible(stationId);
+          return !requireVisible || isRowVisible(stationId);
         });
         if (alive.length === 0) {
           removeFromQueue(url);
@@ -612,9 +721,11 @@
 
     if (!fresh) {
       if (!mark || mark.sig !== sourcesSignature(station)) {
-        // Непроверенная станция: её проверит первичная очередь.
+        // B22: непроверенная видимая станция — первичная проверка сразу,
+        // без ожидания интервалов. URL уже в очереди/в работе не дублируем.
         recheckDue.delete(stationId);
-        return false;
+        enqueueUnverifiedVisible(station);
+        return true;
       }
       // Срок истёк — повторная проверка прямо сейчас.
       recheckDue.set(stationId, Date.now());
@@ -624,6 +735,25 @@
     }
     syncRecheckTimer();
     return true;
+  }
+
+  /**
+   * B22: ставит URL непроверенной станции в первичную очередь планировщика
+   * (без дублирования уже стоящих/звучащих). Возвращает число новых URL.
+   */
+  function enqueueUnverifiedVisible(station) {
+    const playback = store.state.playback;
+    const playingUrl = playback.isPlaying && playback.url ? playback.url : "";
+    let added = 0;
+    store.getStationUrls(station).forEach(function (url) {
+      if (url === playingUrl) return;
+      if (!utils.isHttpUrl(url)) return;
+      if (isUrlQueued(url)) return;
+      enqueue(url, [station.id], "primary");
+      added += 1;
+    });
+    if (added > 0) ensureBackgroundRun("visible-unverified");
+    return added;
   }
 
   /** Строка ушла с экрана: снимаем ожидающий повтор и очередь повтора. */
@@ -686,10 +816,12 @@
     if (!schedulerOn) return;
     if (!running && (primaryUrls.size > 0 || recheckUrls.size > 0)) {
       ensureBackgroundRun("resumed");
+      syncAutocheckTimer();
       return;
     }
     kick();
     syncRecheckTimer();
+    syncAutocheckTimer();
   }
 
   /** Планировщик включён, только пока автопроверка включена и не perfMode. */
@@ -699,11 +831,13 @@
       schedulerOn = true;
       kick();
       syncRecheckTimer();
+      syncAutocheckTimer();
     } else if (!should && schedulerOn) {
       // Снять таймер и наблюдение; очередь сохраняется до возврата режима.
       schedulerOn = false;
       clearProbeTimer();
       clearRecheckTimer();
+      clearAutocheckTimer();
       observable.clear();
       registeredFallback.clear();
       releaseDrainWaiters();
@@ -720,7 +854,9 @@
       recheck: recheckUrls.size,
       inFlight: schedulerInFlight(),
       pendingRecheck: recheckDue.size,
-      timers: (probeTimer ? 1 : 0) + (recheckTimer ? 1 : 0),
+      timers: (probeTimer ? 1 : 0) + (recheckTimer ? 1 : 0) + (autocheckTimer ? 1 : 0),
+      autocheckMode: autocheckMode(),
+      autocheckTimerMs: autocheckTimer ? autocheckTimer.ms : 0,
     };
   }
 
@@ -1265,6 +1401,8 @@
   }
 
   function onUiChange() {
+    // B22: смена режима/интервала — пересоздать единый интервал-таймер.
+    syncAutocheckTimer();
     gateScheduler();
     if (!schedulerOn || paused) return;
     if (primaryUrls.size > 0 || recheckUrls.size > 0) kick();
@@ -1326,6 +1464,7 @@
     pauseReason = "";
     clearProbeTimer();
     clearRecheckTimer();
+    clearAutocheckTimer();
     primaryUrls.clear();
     recheckUrls.clear();
     inFlight.clear();
@@ -1393,8 +1532,13 @@
     _test: {
       pause: function (reason) { pauseScheduler(reason || "test"); },
       resume: function () { resumeScheduler(); },
-      /** Снимает таймеры ожидания повторной проверки (клон тестовых часов). */
+      /** Снимает таймеры ожидания повторной проверки (клон тестовых часов).
+       *  Интервальный таймер B22 не трогает — для него есть отдельный крюк. */
       clearTimers: function () { clearProbeTimer(); clearRecheckTimer(); },
+      /** B22: интервал-таймер периодической проверки (снимается тестами). */
+      clearAutocheckTimer: function () { clearAutocheckTimer(); },
+      /** B22: пересоздаёт интервал-таймер по текущим mode/interval. */
+      syncAutocheckTimer: function () { syncAutocheckTimer(); },
     },
   };
 })(window);

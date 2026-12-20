@@ -19,6 +19,9 @@
   let bufferCheckbox = null;
   let bufferMinutesSelect = null;
   let autoHealthCheckbox = null;
+  // B22: степень периодической проверки и интервал (сек).
+  let autocheckModeBox = null;
+  let autocheckIntervalInput = null;
   let fileInput = null;
   let restoreBackupBtn = null;
   let versionLabel = null;
@@ -175,8 +178,28 @@
       bufferMinutesSelect.disabled = !bufferEnabled;
     }
     if (autoHealthCheckbox) autoHealthCheckbox.checked = store.state.ui.autoHealthCheck !== false;
+    syncAutocheckControls();
 
     renderStorage();
+  }
+
+  /** B22: сегменты степени и поле интервала из store. */
+  function syncAutocheckControls() {
+    if (autocheckModeBox) {
+      Array.prototype.forEach.call(
+        autocheckModeBox.querySelectorAll("[data-autocheck-mode]"),
+        function (button) {
+          button.setAttribute(
+            "aria-pressed",
+            String(button.getAttribute("data-autocheck-mode") === store.state.ui.autocheckMode)
+          );
+        }
+      );
+    }
+    if (autocheckIntervalInput) {
+      autocheckIntervalInput.value = String(store.state.ui.autocheckIntervalSec);
+      autocheckIntervalInput.disabled = store.state.ui.autocheckMode === "off";
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -1011,6 +1034,8 @@
     bufferCheckbox = dom.$("#setting-buffer");
     bufferMinutesSelect = dom.$("#setting-buffer-minutes");
     autoHealthCheckbox = dom.$("#setting-auto-health");
+    autocheckModeBox = dom.$("#setting-autocheck-mode");
+    autocheckIntervalInput = dom.$("#setting-autocheck-interval");
     qualityModeSelect = dom.$("#setting-quality-mode");
     qualityLimitRow = dom.$("#setting-quality-limit-row");
     qualityLimitSelect = dom.$("#setting-quality-limit");
@@ -1157,6 +1182,43 @@
       });
     }
 
+    if (autocheckModeBox) {
+      // B22: сегментированный выбор степени периодической проверки.
+      autocheckModeBox.addEventListener("click", function (event) {
+        const button = event.target.closest
+          ? event.target.closest("[data-autocheck-mode]")
+          : null;
+        if (!button || !autocheckModeBox.contains(button)) return;
+        const applied = store.setAutocheckMode(button.getAttribute("data-autocheck-mode"));
+        if (applied !== button.getAttribute("data-autocheck-mode")) return;
+        if (applied === "off") {
+          MR.toast.info("Периодическая проверка отключена: непроверенные видимые станции проверяются сразу.");
+        } else if (applied === "all") {
+          MR.toast.info("Абсолютная проверка: все станции проверяются каждые " + store.state.ui.autocheckIntervalSec + " сек.");
+        } else {
+          MR.toast.info("Относительная проверка: видимые станции проверяются каждые " + store.state.ui.autocheckIntervalSec + " сек.");
+        }
+      });
+    }
+
+    if (autocheckIntervalInput) {
+      // B22: интервал периодической проверки, сек (10..600, шаг 5).
+      const applyInterval = function () {
+        const applied = store.setAutocheckIntervalSec(autocheckIntervalInput.value);
+        if (String(applied) !== autocheckIntervalInput.value) {
+          autocheckIntervalInput.value = String(applied);
+        }
+      };
+      autocheckIntervalInput.addEventListener("change", applyInterval);
+      // input — живое обновление поля, запись — по change (и Enter).
+      autocheckIntervalInput.addEventListener("input", function () {
+        if (autocheckIntervalInput.value === "") return;
+        const numeric = Number(autocheckIntervalInput.value);
+        if (!Number.isFinite(numeric)) return;
+      });
+      autocheckIntervalInput.addEventListener("blur", applyInterval);
+    }
+
     if (qualityModeSelect) {
       qualityModeSelect.addEventListener("change", function () {
         const mode = qualityModeSelect.value;
@@ -1208,6 +1270,7 @@
         bufferMinutesSelect.disabled = store.state.ui.bufferEnabled === false;
       }
       if (autoHealthCheckbox) autoHealthCheckbox.checked = store.state.ui.autoHealthCheck !== false;
+      syncAutocheckControls();
       syncQualityControls();
       syncSelection();
     });

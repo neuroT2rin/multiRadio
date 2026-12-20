@@ -383,17 +383,31 @@ test("setAutoHealthCheck сохраняется и сбрасывается", ()
 
 console.log("\nАвтопроверка: триггеры без таймера");
 
-test("нет периодического таймера: init не создаёт ни одного интервала", async () => {
+test("периодический таймер B22: интервал есть в режиме visible, «off» — нет", async () => {
   resetEnvironment();
   bootHealth();
-  assert.strictEqual(fakeTimers.intervals.length, 0, "setInterval не используется");
+  // B22: единый интервал-таймер периодической проверки (по умолчанию visible).
+  assert.strictEqual(fakeTimers.intervals.length, 1, "setInterval создан (mode=visible)");
+  assert.strictEqual(fakeTimers.intervals[0].ms, MR.config.autocheckIntervalSecDefault * 1000,
+    "интервал — autocheckIntervalSec секунд");
 
   await pumpBackground();
   assert.ok(probed.length > 0, "стартовая проверка выполняется один раз");
-  const afterStart = probed.length;
 
-  await pumpBackground(); // пять минут виртуального времени — задач нет
-  assert.strictEqual(probed.length, afterStart, "повторных прогонов по таймеру нет");
+  // Без видимых строк периодический тик не порождает задач (нечего
+  // проверять повторно — контракт H1 сохранён), но интервал жив.
+  probed.length = 0;
+  await tick(5 * 60 * 1000);
+  await drain();
+  assert.strictEqual(probed.length, 0,
+    "повторных прогонов без видимых строк нет (прежний контракт H1)");
+
+  // mode=off: интервала нет.
+  store.setAutocheckMode("off");
+  await drain();
+  await drain();
+  assert.strictEqual(fakeTimers.intervals.filter((t) => !t.cleared).length, 0,
+    "при mode=off активных интервалов нет");
 });
 
 test("станция без отметки попадает в автопроверку", async () => {

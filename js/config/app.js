@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "3.3.0",
+    version: "3.4.0",
     storageKey: "multiradio:state:v2",
     /** Слот резервной копии перед «Заменить», «Сбросить всё» и возвратом станций. */
     backupKey: "multiradio:backup:v1",
@@ -46,6 +46,14 @@
       accents: ["auto", "warm", "graphite", "green"],
     },
 
+    /**
+     * Степени периодической проверки станций (ui.autocheckMode):
+     * visible — только видимые строки, all — все станции, off — без повтора.
+     */
+    autocheckModes: ["visible", "all", "off"],
+    /** Интервал периодической проверки видимых станций, секунды. */
+    autocheckIntervalSecDefault: 30,
+
     /** «Машина времени»: сколько минут эфира держать в памяти. */
     timemachine: {
       defaultMinutes: 3,
@@ -63,6 +71,9 @@
       autocheckLimit: 200,
       /** Интервал повторной проверки видимой станции (мс с последней проверки). */
       recheckIntervalMs: 1800000,
+      /** Диапазон интервала периодической проверки (сек, целые). */
+      autocheckIntervalMinSec: 10,
+      autocheckIntervalMaxSec: 600,
       /** Пауза между стартами фоновых проб планировщика (мс). */
       backgroundPauseMs: 350,
       /** Сколько фоновых проб URL может идти одновременно (по одной на старте). */
@@ -133,5 +144,12 @@
   MR.config.layoutLabels = {
     console: "Пульт",
     cards: "Карточки",
+  };
+
+  /** Подписи степеней периодической проверки станций (ui.autocheckMode). */
+  MR.config.autocheckModeLabels = {
+    visible: "Относительная",
+    all: "Абсолютная",
+    off: "Отключено",
   };
 })(window);
