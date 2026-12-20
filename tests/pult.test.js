@@ -16,7 +16,10 @@
  *     Pult-надстройки из «Карточек»;
  *  7. поведение меню строки (баг 1): прокрутка внутри подменю не закрывает,
  *     клик/Esc вне закрывают, выбор группы перемещает станцию, а рендер
- *     таблицы при открытом меню отложен до его закрытия.
+ *     таблицы при открытом меню отложен до его закрытия;
+ *  8. панельные слои (B03): API MR.pultUI.openPanel/closePanel/isPanelOpen,
+ *     CSS-контракт #pult-panel-layer/.pult-main--layered/.pult-layer__*,
+ *     тосты над плеером, #pult-info → слой с #info-card (FakeNode-DOM).
  */
 "use strict";
 
@@ -437,10 +440,11 @@ test("интеграция: палитра, разделы, поиск и нас
    -------------------------------------------------------------------------- */
 
 test("B6: панель info «Пульта» указывает на существующий в index.html id", () => {
-  // Контроллер ссылается на узел панели «Источники и сеть»…
-  const m = pultIndexJs.match(/info:\s*\{\s*node:\s*"([^"]+)"/);
-  assert.ok(m, "в panels нет описания info");
-  const id = m[1].replace(/^#/, "");
+  // B03: «info» открывается контентным слоем openInfoLayer() — узел
+  // ищется как dom.$("#info-card"); в panels модалки его больше нет.
+  const m = pultIndexJs.match(/openInfoLayer[\s\S]{0,400}dom\.\$\("#([^"]+)"\)/);
+  assert.ok(m, "openInfoLayer не ищет узел панели info");
+  const id = m[1];
   // …и этот id реально есть в разметке (секция «Сеть и источники»).
   assert.ok(
     new RegExp('id="' + id + '"').test(index),
@@ -999,6 +1003,212 @@ test("T6: рендер таблицы при открытом меню стро�
   assert.strictEqual(envB.menu.hidden, true);
   assert.strictEqual(MR.pult.menus.isRowOpen(), false);
   assert.strictEqual(pultRenderCount, 2, "закрытие меню дорисовало таблицу");
+});
+
+/* --------------------------------------------------------------------------
+   8. Панельные слои (B03): контракт API, CSS и поведение
+   -------------------------------------------------------------------------- */
+
+test("B03 api: MR.pultUI.openPanel/closePanel/isPanelOpen объявлены в контроллере", () => {
+  [
+    "openPanel: openPanelLayerApi",
+    "closePanel: closePanelApi",
+    "isPanelOpen: isPanelOpenApi",
+    "function openPanelLayerApi",
+    "function closePanelApi",
+    "function isPanelOpenApi",
+    "pult-panel-layer",
+    "pult-main--layered",
+    "pult-layer__back",
+    "openInfoLayer",
+  ].forEach(function (needle) {
+    assert.ok(pultIndexJs.includes(needle), "api: нет " + needle);
+  });
+  // Слой закрывается при переходе в категорию/группу и в perfMode.
+  assert.ok(pultIndexJs.includes("if (layerState.id) closePanelLayer(false)"));
+  // Esc закрывает слой раньше сайдбара/меню.
+  assert.ok(/Escape[\s\S]{0,120}layerState\.id[\s\S]{0,80}closePanelLayer\(true\)/.test(pultIndexJs));
+  // Иконка «Назад».
+  assert.ok(iconsJs.includes("arrowLeft"));
+});
+
+test("B03 css: слой панели, скрытие шапки/таблицы и тосты над плеером", () => {
+  assert.ok(pultCss.includes(".pult-panel-layer"));
+  assert.ok(pultCss.includes(".pult-main--layered"));
+  assert.ok(pultCss.includes(".pult-main--layered .pult-main__head"));
+  assert.ok(pultCss.includes(".pult-layer__head"));
+  assert.ok(pultCss.includes(".pult-layer__body"));
+  assert.ok(pultCss.includes(".pult-layer__actions"));
+  assert.ok(pultCss.includes(".pult-layer__title"));
+  assert.ok(pultCss.includes(".pult-layer__subtitle"));
+
+  // Тосты поднимаются над закреплённым плеером (72px) и статусом (23px);
+  // высоты согласованы с .pult-player: 98px на ≤900px, 92px на ≤600px.
+  assert.ok(pultCss.includes("--pult-player-offset"));
+  assert.ok(pultCss.includes("--pult-status-offset"));
+  assert.ok(/--pult-player-offset:\s*72px/.test(pultCss));
+  assert.ok(/--pult-player-offset:\s*98px/.test(pultCss));
+  assert.ok(/--pult-player-offset:\s*92px/.test(pultCss));
+  assert.ok(/--pult-status-offset:\s*23px/.test(pultCss));
+  assert.ok(/\.toast-region\s*\{[\s\S]*?bottom:\s*calc\(/.test(pultCss));
+  // Оверлей мобильной библиотеки выше тостов.
+  assert.ok(/\.pult--sidebar-open \.pult-sidebar\s*\{[\s\S]*?z-index:\s*1000/.test(pultCss));
+});
+
+/* --- Поведение слоя (B03): свой env + перезагрузка контроллера --- */
+
+const envC = (function () {
+  const root = new FakeNode("div");
+  root.setAttribute("id", "pult-root");
+  const menu = new FakeNode("div");
+  menu.setAttribute("id", "pult-menu");
+  root.appendChild(menu);
+  const topbar = new FakeNode("header");
+  topbar.setAttribute("id", "pult-topbar");
+  root.appendChild(topbar);
+  const main = new FakeNode("main");
+  main.setAttribute("id", "pult-main");
+  root.appendChild(main);
+  const head = new FakeNode("div");
+  head.setAttribute("id", "pult-main-head");
+  main.appendChild(head);
+  const tablewrap = new FakeNode("div");
+  tablewrap.setAttribute("id", "pult-tablewrap");
+  main.appendChild(tablewrap);
+  const sidebar = new FakeNode("aside");
+  sidebar.setAttribute("id", "pult-sidebar");
+  root.appendChild(sidebar);
+  const sidebarToggle = new FakeNode("button");
+  sidebarToggle.setAttribute("id", "pult-sidebar-toggle");
+  topbar.appendChild(sidebarToggle);
+  const player = new FakeNode("footer");
+  player.setAttribute("id", "pult-player");
+  root.appendChild(player);
+  const status = new FakeNode("footer");
+  status.setAttribute("id", "pult-status");
+  root.appendChild(status);
+  const search = new FakeNode("input");
+  search.setAttribute("id", "pult-search");
+  head.appendChild(search);
+
+  // #info-card живёт вне #pult-root (в скрытом старом экране «Карточек»).
+  const infoCard = new FakeNode("section");
+  infoCard.setAttribute("id", "info-card");
+  const cardsHome = new FakeNode("div");
+  cardsHome.appendChild(infoCard);
+
+  const doc = buildFakeDocument([root, cardsHome]);
+  return {
+    doc: doc, root: root, main: main, infoCard: infoCard, cardsHome: cardsHome,
+    body: doc.body,
+  };
+})();
+
+function bootLayerUI() {
+  global.document = envC.doc;
+  // Контроллер захватывает MR.store при загрузке: перезагружаем модуль
+  // при живом реальном сторе (layout уже console от T6).
+  delete require.cache[require.resolve(path.join(root, "js/ui/pult/index.js"))];
+  require(path.join(root, "js/ui/pult/index.js"));
+  MR.pultUI.dispose();
+  MR.pultUI.init();
+  return MR.pultUI;
+}
+
+test("B03 поведение: openPanel строит слой, mount получает body/actions, closePanel зовёт onClose", () => {
+  const pultUI = bootLayerUI();
+  assert.strictEqual(store.state.ui.layout, "console", "«Пульт» должен быть активен");
+  assert.strictEqual(pultUI.isPanelOpen("x"), false);
+
+  let mountBody = null;
+  let mountActions = null;
+  let mountCalls = 0;
+  let closeCalls = 0;
+
+  const opened = pultUI.openPanel({
+    id: "x",
+    title: "Тест",
+    subtitle: "подзаголовок",
+    mount: function (body, actions) {
+      mountCalls += 1;
+      mountBody = body;
+      mountActions = actions;
+      body.appendChild(new FakeNode("p"));
+    },
+    onClose: function () { closeCalls += 1; },
+  });
+
+  assert.strictEqual(opened, true);
+  assert.strictEqual(mountCalls, 1);
+  assert.ok(mountBody, "mount не получил body");
+  assert.ok(mountActions, "mount не получил actions");
+  assert.strictEqual(pultUI.isPanelOpen("x"), true);
+  assert.strictEqual(pultUI.isPanelOpen(), true);
+  assert.strictEqual(pultUI.isPanelOpen("y"), false);
+
+  const layer = envC.main.querySelector("#pult-panel-layer");
+  assert.ok(layer, "слой #pult-panel-layer не создан");
+  assert.strictEqual(layer.hidden, false);
+  assert.strictEqual(envC.main.classList.contains("pult-main--layered"), true);
+
+  // Повторное открытие с тем же id — переиспользование, без mount.
+  pultUI.openPanel({ id: "x", title: "Тест", mount: function () { mountCalls += 1; } });
+  assert.strictEqual(mountCalls, 1, "повторный openPanel не должен звать mount");
+
+  // Закрытие: onClose вызван, слой скрыт, класс снят, фокус вернулся.
+  assert.strictEqual(pultUI.closePanel(), true);
+  assert.strictEqual(closeCalls, 1);
+  assert.strictEqual(layer.hidden, true);
+  assert.strictEqual(envC.main.classList.contains("pult-main--layered"), false);
+  assert.strictEqual(pultUI.isPanelOpen("x"), false);
+  assert.strictEqual(pultUI.closePanel(), false, "повторное закрытие — false");
+
+  // Тело слоя очищено, чтобы следующий mount начинал с пустого body.
+  assert.strictEqual(mountBody.children.length, 0);
+});
+
+test("B03 поведение: #pult-info открывает слой, #info-card переносится и возвращается", () => {
+  const pultUI = bootLayerUI();
+
+  // Клик по #pult-info идёт через ctx.actions.openPanel("info") →
+  // openInfoLayer(): тот же контракт, что и прямой pultUI.openPanel.
+  assert.strictEqual(envC.infoCard.parentNode, envC.cardsHome);
+  assert.strictEqual(pultUI.isPanelOpen("info"), false);
+
+  pultUI.openPanel({
+    id: "info",
+    title: "Источники и сеть",
+    subtitle: "Как приложение выбрало текущий поток",
+    mount: function (body) {
+      envC.infoCard.classList.add("pult-embedded-panel");
+      body.appendChild(envC.infoCard);
+    },
+    onClose: function () { envC.cardsHome.appendChild(envC.infoCard); },
+  });
+
+  // bootLayerUI перезагружает модуль: в #pult-main может остаться скрытый
+  // слой от прошлой загрузки — берём последний (видимый) экземпляр.
+  const layers = envC.main.querySelectorAll("#pult-panel-layer");
+  assert.ok(layers.length > 0, "слой не создан");
+  const layer = layers[layers.length - 1];
+  assert.strictEqual(layer.hidden, false);
+  assert.strictEqual(pultUI.isPanelOpen("info"), true);
+  const layerBody = layer.querySelector("#pult-layer-body");
+  assert.strictEqual(envC.infoCard.parentNode, layerBody);
+
+  // Повторный openPanel с тем же id — слой уже открыт, mount не вызывается.
+  let secondMount = 0;
+  pultUI.openPanel({
+    id: "info",
+    title: "Источники и сеть",
+    mount: function () { secondMount += 1; },
+  });
+  assert.strictEqual(secondMount, 0, "повторное открытие не должно звать mount");
+  assert.strictEqual(envC.infoCard.parentNode, layerBody, "#info-card не дублируется");
+
+  pultUI.closePanel();
+  assert.strictEqual(envC.infoCard.parentNode, envC.cardsHome, "#info-card не вернулся на место");
+  assert.strictEqual(pultUI.isPanelOpen("info"), false);
 });
 
 /* --------------------------------------------------------------------------

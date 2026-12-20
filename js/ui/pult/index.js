@@ -7,7 +7,8 @@
  *
  * Здесь: активность представления, связка фильтров с общим стором,
  * видимость панелей, боковая панель на телефоне, перенос общих панелей
- * (эквалайзер/записи/источники) по запросу и публичный API MR.pultUI.
+ * (эквалайзер/записи/источники) по запросу, контентный слой основной
+ * панели (MR.pultUI.openPanel/closePanel/isPanelOpen) и публичный API.
  */
 (function (global) {
   "use strict";
@@ -21,7 +22,8 @@
   const panels = {
     equalizer: { node: "#panel-equalizer", title: "Эквалайзер", subtitle: "10 полос и предусиление" },
     recordings: { node: "#panel-recordings", title: "Записи эфира", subtitle: "Личные копии фрагментов" },
-    info: { node: "#info-card", title: "Источники и сеть", subtitle: "Как приложение выбрало текущий поток" },
+    // «info» (Источники и сеть) открывается контентным слоем openInfoLayer(),
+    // не модалкой: плеер и строка состояния остаются доступными (B03).
   };
 
   let root = null;
@@ -71,6 +73,7 @@
     if (["all", "favorites", "recent"].indexOf(category) === -1) return;
     localState.category = category;
     localState.groupId = null;
+    if (layerState.id) closePanelLayer(false);
     closeSidebar(true);
     syncFilters();
   }
@@ -82,6 +85,7 @@
     }
     localState.category = "group";
     localState.groupId = groupId;
+    if (layerState.id) closePanelLayer(false);
     closeSidebar(true);
     syncFilters();
   }
@@ -130,6 +134,7 @@
       case "recordings":
       case "stats":
       case "settings":
+        if (layerState.id) closePanelLayer(false);
         openPanel(name);
         return true;
       default:
@@ -199,8 +204,62 @@
       MR.commands.run("stats:open");
       return;
     }
+    if (kind === "info") {
+      openInfoLayer();
+      return;
+    }
     if (!panels[kind]) return;
     openPanelModal(kind);
+  }
+
+  /**
+   * «Источники и сеть»: контентный слой #pult-panel-layer с физическим
+   * переносом #info-card (паттерн mountBackground/releaseBackground).
+   * Плеер и строка состояния остаются доступными — это не модалка (B03).
+   */
+  function openInfoLayer() {
+    const source = dom.$("#info-card");
+    if (!source) {
+      MR.toast.error("Панель «Источники и сеть» недоступна.");
+      return;
+    }
+
+    if (isPanelOpenApi("info")) {
+      // Слой уже открыт — переиспользуем, повторного mount не будет.
+      return;
+    }
+
+    let home = null;
+
+    openPanelLayerApi({
+      id: "info",
+      title: "Источники и сеть",
+      subtitle: "Как приложение выбрало текущий поток",
+      mount: function (body) {
+        home = {
+          parent: source.parentNode,
+          next: source.nextSibling,
+          hidden: source.hidden,
+        };
+        source.hidden = false;
+        source.classList.add("pult-embedded-panel");
+        body.appendChild(source);
+      },
+      onClose: function () {
+        if (!home) return;
+        if (source.parentNode) source.parentNode.removeChild(source);
+        if (home.parent) {
+          if (home.next && home.next.parentNode === home.parent) {
+            home.parent.insertBefore(source, home.next);
+          } else {
+            home.parent.appendChild(source);
+          }
+        }
+        source.hidden = home.hidden;
+        source.classList.remove("pult-embedded-panel");
+        home = null;
+      },
+    });
   }
 
   function openPanelModal(kind) {
@@ -273,6 +332,178 @@
   }
 
   /* ------------------------------------------------------------------------ */
+  /* Контентный слой основной панели (#pult-panel-layer, B03)                  */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * Немодальный слой ПОВЕРХ #pult-main (плеер и строка состояния остаются
+   * доступными — отличие от модалки #pult-panel-modal). Один активный слой;
+   * повторный openPanel с тем же id переиспользует его без повторного mount.
+   */
+  const layerState = {
+    id: null,
+    spec: null,
+    nodes: null,
+    mountCalled: false,
+    source: null,
+  };
+
+  function ensureLayerNodes() {
+    if (layerState.nodes || !root) return layerState.nodes;
+    const main = dom.$("#pult-main", root);
+    if (!main) return null;
+
+    const back = dom.el("button", {
+      type: "button",
+      class: "pult-layer__back",
+      attrs: { "aria-label": "Назад к списку станций" },
+    },
+      dom.el("span", { class: "pult-icon", attrs: { "aria-hidden": "true" }, dataset: { pultIcon: "arrowLeft" } }),
+      dom.el("span", { class: "pult-layer__back-label", text: "Назад" })
+    );
+
+    const close = dom.el("button", {
+      type: "button",
+      class: "pult-iconbtn pult-iconbtn--tiny pult-layer__close",
+      attrs: { "aria-label": "Закрыть панель" },
+    },
+      dom.el("span", { class: "pult-icon", attrs: { "aria-hidden": "true" }, dataset: { pultIcon: "close" } })
+    );
+
+    const layer = dom.el("div", {
+      class: "pult-panel-layer",
+      id: "pult-panel-layer",
+      attrs: { role: "region", "aria-label": "Панель" },
+    },
+      dom.el("header", { class: "pult-layer__head" },
+        back,
+        dom.el("div", { class: "pult-layer__titles" },
+          dom.el("h2", { class: "pult-layer__title", id: "pult-layer-title", text: "" }),
+          dom.el("p", { class: "pult-layer__subtitle", id: "pult-layer-subtitle", text: "" })
+        ),
+        close
+      ),
+      dom.el("div", { class: "pult-layer__body", id: "pult-layer-body" }),
+      dom.el("footer", { class: "pult-layer__actions", id: "pult-layer-actions", attrs: { hidden: "" } })
+    );
+
+    layer.hidden = true;
+    main.appendChild(layer);
+    if (ctx && ctx.icons) ctx.icons.apply(layer);
+
+    back.addEventListener("click", function () { closePanelApi(); });
+    close.addEventListener("click", function () { closePanelApi(); });
+
+    layerState.nodes = {
+      main: main,
+      layer: layer,
+      back: back,
+      close: close,
+      title: dom.$("#pult-layer-title", layer),
+      subtitle: dom.$("#pult-layer-subtitle", layer),
+      body: dom.$("#pult-layer-body", layer),
+      actions: dom.$("#pult-layer-actions", layer),
+    };
+    return layerState.nodes;
+  }
+
+  function openPanelLayer(spec) {
+    const nodes = ensureLayerNodes();
+    if (!nodes) return false;
+
+    // Снимок фокуса до открытия: сюда вернём его при закрытии.
+    if (!layerState.id) {
+      layerState.source = document.activeElement &&
+        root.contains(document.activeElement) ? document.activeElement : null;
+    }
+
+    const sameLayer = layerState.id === spec.id;
+    if (!sameLayer) {
+      // Другой слой открыт — закрываем его без возврата фокуса.
+      if (layerState.id) closePanelLayer(false);
+      layerState.id = spec.id;
+      layerState.spec = spec;
+      layerState.mountCalled = false;
+    }
+
+    nodes.title.textContent = spec.title || "";
+    if (nodes.subtitle) {
+      nodes.subtitle.textContent = spec.subtitle || "";
+      nodes.subtitle.hidden = !spec.subtitle;
+    }
+
+    const closable = spec.closable !== false;
+    nodes.back.hidden = !closable;
+    nodes.close.hidden = !closable;
+
+    nodes.main.classList.add("pult-main--layered");
+    nodes.layer.hidden = false;
+    nodes.layer.setAttribute("aria-label", spec.title || "Панель");
+
+    if (!layerState.mountCalled && typeof spec.mount === "function") {
+      layerState.mountCalled = true;
+      spec.mount(nodes.body, nodes.actions);
+      if (ctx && ctx.icons) ctx.icons.apply(nodes.layer);
+    }
+
+    // Фокус: «Назад» (или шапка) — первый интерактивный элемент слоя.
+    if (closable) nodes.back.focus();
+    return true;
+  }
+
+  function closePanelLayer(restoreFocus) {
+    if (!layerState.id) return;
+    const nodes = layerState.nodes;
+    const spec = layerState.spec;
+    layerState.id = null;
+    layerState.spec = null;
+    layerState.mountCalled = false;
+
+    if (nodes) {
+      nodes.layer.hidden = true;
+      nodes.main.classList.remove("pult-main--layered");
+      if (nodes.body) nodes.body.textContent = "";
+      if (nodes.actions) nodes.actions.textContent = "";
+    }
+
+    if (typeof spec.onClose === "function") spec.onClose();
+
+    if (restoreFocus !== false && layerState.source &&
+        typeof layerState.source.focus === "function" &&
+        root.contains(layerState.source)) {
+      try { layerState.source.focus({ preventScroll: true }); }
+      catch (error) { layerState.source.focus(); }
+    }
+    layerState.source = null;
+  }
+
+  /** Публичный API слоя: контентная панель поверх основной области. */
+  function openPanelLayerApi(options) {
+    const opts = options || {};
+    const id = String(opts.id || "");
+    if (!id || !active || !root) return false;
+    return openPanelLayer({
+      id: id,
+      title: opts.title,
+      subtitle: opts.subtitle,
+      mount: typeof opts.mount === "function" ? opts.mount : null,
+      onClose: typeof opts.onClose === "function" ? opts.onClose : null,
+      closable: opts.closable !== false,
+    });
+  }
+
+  function closePanelApi() {
+    if (!layerState.id) return false;
+    closePanelLayer(true);
+    return true;
+  }
+
+  function isPanelOpenApi(id) {
+    if (!layerState.id) return false;
+    return id === undefined ? true : layerState.id === String(id);
+  }
+
+  /* ------------------------------------------------------------------------ */
   /* Панели «Пульта»                                                            */
   /* ------------------------------------------------------------------------ */
 
@@ -293,6 +524,7 @@
     // в «Пультах» убираем библиотеку и поиск, оставляя таблицу избранного.
     root.classList.toggle("pult--perf", Boolean(ui.perfMode));
     if (ui.perfMode && sidebarOpen) closeSidebar(false);
+    if (ui.perfMode && layerState.id) closePanelLayer(false);
 
     const sidebarToggle = dom.$("#pult-sidebar-toggle", root);
     if (sidebarToggle) sidebarToggle.hidden = prefs.panels.sidebar === false;
@@ -451,6 +683,12 @@
     if (MR.modal && MR.modal.hasOpen) return;
 
     if (event.key === "Escape") {
+      // Слой панели открыт — Esc закрывает его, а не меню/библиотеку.
+      if (layerState.id) {
+        event.preventDefault();
+        closePanelLayer(true);
+        return;
+      }
       if (sidebarOpen) {
         event.preventDefault();
         closeSidebar(true);
@@ -525,6 +763,7 @@
     // набор строк для планировщика health вернёт ui/stations.js.
     if (Pult.table && typeof Pult.table.dispose === "function") Pult.table.dispose();
     if (Pult.player) Pult.player.stop();
+    if (layerState.id) closePanelLayer(false);
     closeSidebar(false);
     closePultModals();
     setBackgroundInert(false);
@@ -770,6 +1009,7 @@
       Pult.player.stop();
       Pult.player.dispose();
     }
+    if (layerState.id) closePanelLayer(false);
     closeSidebar(false);
     closePultModals();
     setBackgroundInert(false);
@@ -783,12 +1023,15 @@
     apply: applyLayout,
     isActive: function () { return Boolean(active && store.state.ui.layout === "console"); },
     isOverlayOpen: function () {
-      return Boolean((Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen()) || sidebarOpen);
+      return Boolean((Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen()) || sidebarOpen || layerState.id);
     },
     openView: openView,
     openSettings: openSettings,
     selectCategory: selectCategory,
     focusSearch: focusSearch,
+    openPanel: openPanelLayerApi,
+    closePanel: closePanelApi,
+    isPanelOpen: isPanelOpenApi,
     drawWave: function (analysis) {
       if (active && Pult.player) Pult.player.drawWave(analysis);
     },

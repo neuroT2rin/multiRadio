@@ -41,6 +41,11 @@ html[data-layout="console"] {
   --pult-accent-soft: rgba(210, 160, 94, 0.15);
   --pult-accent-ink: #1b140b;
 
+  /* B03: высоты закреплённых низа для позиционирования тостов над ними
+     (72px плеер + 23px статус; медиа-блоки ниже меняют под свои высоты). */
+  --pult-player-offset: 72px;
+  --pult-status-offset: 23px;
+
   color-scheme: dark;
   scrollbar-gutter: auto;
 }
@@ -299,6 +304,7 @@ html[data-layout="console"] .bg-visualizer {
 .pult-toolbtn:focus-visible,
 .pult-playbtn:focus-visible,
 .pult-btn:focus-visible,
+.pult-layer__back:focus-visible,
 .pult-row:focus-visible,
 .pult-row__star:focus-visible,
 .pult-row__more:focus-visible,
@@ -554,6 +560,7 @@ html[data-layout="console"] .bg-visualizer {
    -------------------------------------------------------------------------- */
 
 .pult-main {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -1007,6 +1014,125 @@ html[data-layout="console"] .bg-visualizer {
   color: var(--pult-accent-ink);
   background: var(--pult-accent);
   border-color: var(--pult-accent);
+}
+
+/* --------------------------------------------------------------------------
+   Контентный слой поверх основной панели (B03): #pult-panel-layer.
+   Не модалка и не плеер: шапка/таблица/пусто скрыты классом
+   .pult-main--layered, слой занимает всю область #pult-main, а плеер и
+   строка состояния остаются видимыми и кликабельными.
+   -------------------------------------------------------------------------- */
+
+.pult-panel-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--pult-main);
+}
+
+.pult-main--layered .pult-main__head,
+.pult-main--layered .pult-tablewrap,
+.pult-main--layered .pult-empty {
+  display: none !important;
+}
+
+.pult-layer__head {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--pult-line);
+}
+
+.pult-layer__titles {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pult-layer__title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--pult-text);
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pult-layer__subtitle {
+  overflow: hidden;
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pult-layer__back {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px 0 5px;
+  color: var(--pult-text-muted);
+  font-size: 11.5px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.pult-layer__back:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-layer__back .pult-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.pult-layer__close {
+  flex: 0 0 auto;
+}
+
+.pult-layer__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.pult-layer__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--pult-line);
+}
+
+.pult-layer__actions:empty {
+  display: none;
+}
+
+/* Перенесённые общие панели «Карточек» внутри слоя переиспользуют те же
+   правила, что и в модалке (.pult-embedded-panel), но без ограничения
+   по высоте вьюпорта: прокрутку держит .pult-layer__body. */
+.pult-layer__body .pult-embedded-panel {
+  max-height: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -1648,8 +1774,15 @@ html[data-layout="console"] .toast__action {
   border-radius: 2px;
 }
 
+/* B03: тосты всплывают НАД закреплённым плеером и строкой состояния
+   (72px + 23px; 98/23 на ≤900px, 92/23 на ≤600px — те же брейки, что у
+   .pult-player), не наезжая на них. Высоты заданы переменными на
+   html[data-layout="console"] — см. блок токенов ниже. */
 html[data-layout="console"] .toast-region {
-  bottom: calc(23px + 12px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(
+    var(--pult-player-offset, 0px) + var(--pult-status-offset, 0px) +
+    12px + env(safe-area-inset-bottom, 0px)
+  );
   right: 12px;
 }
 
@@ -2214,12 +2347,20 @@ html[data-layout="console"] .health-progress__label {
 }
 
 @media (max-width: 900px) {
+  html[data-layout="console"] {
+    --pult-player-offset: 98px;
+  }
+
   html[data-layout="console"] .health-progress {
     bottom: calc(98px + 23px + env(safe-area-inset-bottom, 0px));
   }
 }
 
 @media (max-width: 600px) {
+  html[data-layout="console"] {
+    --pult-player-offset: 92px;
+  }
+
   html[data-layout="console"] .health-progress {
     bottom: calc(92px + 23px + env(safe-area-inset-bottom, 0px));
   }
@@ -2258,6 +2399,8 @@ html[data-layout="console"] .health-progress__label {
     visibility: visible;
     transform: none;
     transition: transform 0.2s ease, visibility 0s;
+    /* B03: открытая библиотека выше тостов (z-index 900 в components.css). */
+    z-index: 1000;
   }
 
   .pult-iconbtn.pult-sidebar__close {
@@ -2267,9 +2410,22 @@ html[data-layout="console"] .health-progress__label {
   .pult-sidebar-scrim {
     position: fixed;
     inset: 0;
-    z-index: 150;
+    z-index: 950;
     display: block;
     background: rgba(0, 0, 0, 0.45);
+  }
+
+  .pult-layer__head {
+    min-height: 38px;
+    padding: 5px 10px;
+  }
+
+  .pult-layer__body {
+    padding: 12px 10px;
+  }
+
+  .pult-layer__actions {
+    padding: 6px 10px;
   }
 
   .pult-player {
@@ -2427,6 +2583,14 @@ html[data-layout="console"] .health-progress__label {
     display: none;
   }
 
+  .pult-layer__title {
+    font-size: 12.5px;
+  }
+
+  .pult-layer__back {
+    font-size: 11px;
+  }
+
   .pult-toolbtn {
     width: 28px;
     padding: 0;
@@ -2551,6 +2715,19 @@ html[data-layout="console"] .health-progress__label {
 
   .pult-heading__title {
     font-size: 12px;
+  }
+
+  .pult-layer__title {
+    font-size: 12px;
+  }
+
+  .pult-layer__subtitle {
+    font-size: 10px;
+  }
+
+  .pult-layer__back .pult-icon {
+    width: 13px;
+    height: 13px;
   }
 
   .pult-row__name {

@@ -89,6 +89,7 @@
     sort: { body: '<path d="M8 5v14M5 8l3-3 3 3M16 19V5M13 16l3 3 3-3"/>' },
     chevronDown: { body: '<path d="M6 9l6 6 6-6"/>' },
     chevronRight: { body: '<path d="M9 6l6 6-6 6"/>' },
+    arrowLeft: { body: '<path d="M20 12H6M11 7l-5 5 5 5"/>' },
     export: { body: '<path d="M12 4v11M8 8l4-4 4 4M5 20h14"/>' },
     import: { body: '<path d="M12 15V4M8 11l4 4 4-4M5 20h14"/>' },
     timerOff: { body: '<path d="M4 12a8 8 0 1 1 2.3 5.6M4 17v-5h5"/><path d="M9 9l6 6M15 9l-6 6"/>' },
