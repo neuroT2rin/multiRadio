@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "2.50.0",
+    version: "3.0.0",
     storageKey: "multiradio:state:v2",
     /** Слот резервной копии перед «Заменить», «Сбросить всё» и возвратом станций. */
     backupKey: "multiradio:backup:v1",
@@ -19,11 +19,11 @@
     views: ["stations", "favorites", "equalizer", "recordings"],
     stationViews: ["list", "grid"],
     /**
-     * Компоновки интерфейса (ui.layout): «Карточки» — прежний вид,
-     * «Пульт» — плотный интерфейс в духе настольного проигрывателя.
-     * Компоновка не зависит от темы и производительного режима.
+     * Компоновки интерфейса (ui.layout): «Пульт» — основной вид и значение
+     * по умолчанию, «Карточки» — прежний интерфейс. Компоновка не зависит
+     * от темы и производительного режима.
      */
-    layouts: ["cards", "console"],
+    layouts: ["console", "cards"],
     /**
      * Режимы темы (ui.theme): тёмная, светлая и «как в системе» —
      * при `auto` фактическая тема берётся из `prefers-color-scheme`.
@@ -34,6 +34,17 @@
     miniVisualizerModes: ["wave", "ribbon", "sparkle"],
     /** Три уровня прозрачности панелей (`.card`). */
     panelOpacities: ["solid", "soft", "glass"],
+    /**
+     * Настройки представления «Пульт» (ui.pult): видимые панели и колонки
+     * таблицы, сортировка и акцентная палитра. Валидируются в state.js;
+     * значения не зависят от «Карточек».
+     */
+    pult: {
+      panels: ["sidebar", "player", "wave", "status", "groups"],
+      columns: ["genre", "bitrate", "favorite"],
+      sorts: ["name", "genre", "bitrate", "favorite"],
+      accents: ["auto", "warm", "graphite", "green"],
+    },
 
     /** «Машина времени»: сколько минут эфира держать в памяти. */
     timemachine: {
@@ -120,7 +131,7 @@
 
   /** Подписи компоновок интерфейса (ui.layout). */
   MR.config.layoutLabels = {
-    cards: "Карточки",
     console: "Пульт",
+    cards: "Карточки",
   };
 })(window);

@@ -1,0 +1,2569 @@
+/* ==========================================================================
+   pult.css — представление «Пульт» (U3).
+
+   Совсем отдельный экран (#pult-root), а не переделка «Карточек»:
+   собственные меню, библиотека, таблица с сортировкой, нижний плеер,
+   строка состояния и настройки. Старый интерфейс скрывается, общими
+   остаются стор, аудио, команды и сервисы.
+
+   Стиль: нейтральные поверхности, чёткие границы панелей, один тёплый
+   акцент (по умолчанию; палитра фона подхватывается в режиме «Из фона»),
+   без свечения и градиентных «нейрослопных» кнопок. Круглые индикаторы,
+   круглые транспортные кнопки — только там, где это уместно.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Токены «Пульта»
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] {
+  --pult-bg: #0e1013;
+  --pult-topbar: rgba(20, 22, 26, 0.90);
+  --pult-sidebar: rgba(16, 18, 22, 0.84);
+  --pult-main: rgba(15, 17, 21, 0.80);
+  --pult-player: rgba(20, 22, 26, 0.90);
+  --pult-status: rgba(14, 16, 19, 0.94);
+  --pult-popover: #1a1d22;
+  --pult-line: #2a2f36;
+  --pult-line-soft: #1e2228;
+  --pult-text: #e7eaee;
+  --pult-text-muted: #a5adb7;
+  --pult-text-dim: #77818d;
+  --pult-hover: #1d2127;
+  --pult-active: #232830;
+  --pult-input: #12151a;
+  --pult-danger: #d66a6a;
+  --pult-success: #7fa887;
+  --pult-warning: #c9a361;
+
+  /* Тёплый акцент по умолчанию. Режим «Из фона» использует палитру обоев. */
+  --pult-accent: #d2a05e;
+  --pult-accent-soft: rgba(210, 160, 94, 0.15);
+  --pult-accent-ink: #1b140b;
+
+  color-scheme: dark;
+  scrollbar-gutter: auto;
+}
+
+html[data-theme="light"][data-layout="console"] {
+  --pult-bg: #eceef1;
+  --pult-topbar: rgba(247, 248, 250, 0.94);
+  --pult-sidebar: rgba(243, 245, 247, 0.88);
+  --pult-main: rgba(251, 252, 253, 0.86);
+  --pult-player: rgba(247, 248, 250, 0.94);
+  --pult-status: rgba(238, 240, 244, 0.96);
+  --pult-popover: #ffffff;
+  --pult-line: #d4d9df;
+  --pult-line-soft: #e4e8ed;
+  --pult-text: #1b2027;
+  --pult-text-muted: #59636f;
+  --pult-text-dim: #848d98;
+  --pult-hover: #eceff3;
+  --pult-active: #e2e7ec;
+  --pult-input: #ffffff;
+  --pult-danger: #b74444;
+  --pult-success: #3e7b4a;
+  --pult-warning: #966a1e;
+
+  --pult-accent: #9c6a2e;
+  --pult-accent-soft: rgba(156, 106, 46, 0.14);
+  --pult-accent-ink: #ffffff;
+
+  color-scheme: light;
+}
+
+/* Палитры «Пульта». «Из фона» меняет выбранный акцент на палитру обоев. */
+html[data-layout="console"][data-pult-accent="auto"].has-wallpaper {
+  --pult-accent: var(--accent);
+  --pult-accent-soft: var(--accent-soft);
+  --pult-accent-ink: var(--accent-ink);
+}
+
+html[data-layout="console"][data-pult-accent="warm"] {
+  --pult-accent: #d2a05e;
+  --pult-accent-soft: rgba(210, 160, 94, 0.15);
+  --pult-accent-ink: #1b140b;
+}
+
+html[data-theme="light"][data-layout="console"][data-pult-accent="warm"] {
+  --pult-accent: #9c6a2e;
+  --pult-accent-soft: rgba(156, 106, 46, 0.14);
+  --pult-accent-ink: #ffffff;
+}
+
+html[data-layout="console"][data-pult-accent="graphite"] {
+  --pult-accent: #c8cbd1;
+  --pult-accent-soft: rgba(200, 203, 209, 0.14);
+  --pult-accent-ink: #101216;
+}
+
+html[data-theme="light"][data-layout="console"][data-pult-accent="graphite"] {
+  --pult-accent: #4b525c;
+  --pult-accent-soft: rgba(75, 82, 92, 0.12);
+  --pult-accent-ink: #ffffff;
+}
+
+html[data-layout="console"][data-pult-accent="green"] {
+  --pult-accent: #8fb58f;
+  --pult-accent-soft: rgba(143, 181, 143, 0.14);
+  --pult-accent-ink: #0e180f;
+}
+
+html[data-theme="light"][data-layout="console"][data-pult-accent="green"] {
+  --pult-accent: #416e46;
+  --pult-accent-soft: rgba(65, 110, 70, 0.13);
+  --pult-accent-ink: #ffffff;
+}
+
+/* --------------------------------------------------------------------------
+   Показ/скрытие представлений
+   -------------------------------------------------------------------------- */
+
+#pult-root {
+  display: none;
+}
+
+html[data-layout="console"] #pult-root {
+  display: flex;
+}
+
+html[data-layout="console"] body {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--pult-bg);
+}
+
+html[data-layout="console"] .app-header,
+html[data-layout="console"] .app-container,
+html[data-layout="console"] .app-footer,
+html[data-layout="console"] .skip-link {
+  display: none !important;
+}
+
+/* В «Пультах» фоновая визуализация не рисуется: полоса потока живёт в плеере. */
+html[data-layout="console"] .bg-visualizer {
+  display: none !important;
+}
+
+/* ==========================================================================
+   Каркас окна
+   ========================================================================== */
+
+.pult {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color: var(--pult-text);
+  background: transparent;
+}
+
+.pult-skip {
+  position: absolute;
+  top: -100px;
+  left: 8px;
+  z-index: 300;
+  padding: 6px 10px;
+  color: var(--pult-accent-ink);
+  background: var(--pult-accent);
+  border-radius: 2px;
+}
+
+.pult-skip:focus {
+  top: 8px;
+}
+
+.pult [hidden] {
+  display: none !important;
+}
+
+.pult-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: currentColor;
+}
+
+.pult-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   Верхняя полоса: тонкая строка меню
+   -------------------------------------------------------------------------- */
+
+.pult-topbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 30px;
+  min-height: 30px;
+  padding: env(safe-area-inset-top, 0px) calc(8px + env(safe-area-inset-right, 0px)) 0 calc(8px + env(safe-area-inset-left, 0px));
+  background: var(--pult-topbar);
+  border-bottom: 1px solid var(--pult-line);
+}
+
+.pult-brand {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-right: 10px;
+  color: var(--pult-text);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.pult-brand__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  color: var(--pult-accent);
+}
+
+.pult-menubar {
+  display: flex;
+  align-items: stretch;
+  height: 30px;
+}
+
+.pult-menubar__btn {
+  height: 30px;
+  padding: 0 9px;
+  color: var(--pult-text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.pult-menubar__btn:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-menubar__btn[aria-expanded="true"] {
+  color: var(--pult-text);
+  background: var(--pult-active);
+}
+
+.pult-topbar__spacer {
+  flex: 1 1 auto;
+}
+
+.pult-iconbtn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--pult-text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.pult-iconbtn:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-iconbtn:focus-visible,
+.pult-menubar__btn:focus-visible,
+.pult-tree__item:focus-visible,
+.pult-toolbtn:focus-visible,
+.pult-playbtn:focus-visible,
+.pult-btn:focus-visible,
+.pult-row:focus-visible,
+.pult-row__star:focus-visible,
+.pult-row__more:focus-visible,
+.pult-group__main:focus-visible,
+.pult-group__edit:focus-visible {
+  outline: 1px solid var(--pult-accent);
+  outline-offset: -1px;
+}
+
+.pult-iconbtn--small {
+  width: 22px;
+  height: 22px;
+}
+
+.pult-iconbtn--tiny {
+  width: 20px;
+  height: 20px;
+}
+
+/* Только для узкого экрана; держим после .pult-iconbtn, иначе его display
+   перебьёт скрытие. */
+.pult-iconbtn.pult-topbar__mobile {
+  display: none;
+}
+
+.pult-iconbtn.pult-sidebar__close {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Рабочая область: библиотека + таблица
+   -------------------------------------------------------------------------- */
+
+.pult-layout {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pult-sidebar {
+  display: flex;
+  flex: 0 0 224px;
+  flex-direction: column;
+  width: 224px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--pult-sidebar);
+  border-right: 1px solid var(--pult-line);
+}
+
+.pult-sidebar__head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 6px 0 12px;
+}
+
+.pult-sidebar__title,
+.pult-sidebar__label {
+  color: var(--pult-text-dim);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pult-tree {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  padding: 2px 0 6px;
+}
+
+.pult-tree__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 12px;
+  color: var(--pult-text-muted);
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.pult-tree__item:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-tree__item.is-active {
+  color: var(--pult-text);
+  background: var(--pult-active);
+  border-left-color: var(--pult-accent);
+}
+
+.pult-tree__icon {
+  width: 15px;
+  height: 15px;
+  color: var(--pult-text-dim);
+}
+
+.pult-tree__item.is-active .pult-tree__icon {
+  color: var(--pult-accent);
+}
+
+.pult-tree__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pult-tree__count {
+  flex: 0 0 auto;
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pult-groups {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 6px 0 4px;
+  border-top: 1px solid var(--pult-line-soft);
+}
+
+.pult-sidebar__sectionrow {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+  padding: 0 5px 0 12px;
+}
+
+.pult-groups__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 4px;
+  overflow-y: auto;
+}
+
+.pult-group {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.pult-group__main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 27px;
+  padding: 0 7px;
+  color: var(--pult-text-muted);
+  font-size: 12.5px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.pult-group__main:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-group.is-active .pult-group__main {
+  color: var(--pult-text);
+  background: var(--pult-active);
+}
+
+.pult-group__icon {
+  width: 14px;
+  height: 14px;
+  color: var(--pult-text-dim);
+}
+
+.pult-group__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pult-group__count {
+  flex: 0 0 auto;
+  color: var(--pult-text-dim);
+  font-size: 10px;
+}
+
+.pult-group__edit {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  opacity: 0;
+}
+
+.pult-group:hover .pult-group__edit,
+.pult-group:focus-within .pult-group__edit {
+  opacity: 1;
+}
+
+.pult-groups__empty {
+  margin: 0;
+  padding: 3px 8px;
+  color: var(--pult-text-dim);
+  font-size: 11.5px;
+}
+
+.pult-sidebar__spacer {
+  display: none;
+}
+
+.pult-sidebar__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  padding: 6px 0 8px;
+  border-top: 1px solid var(--pult-line-soft);
+}
+
+.pult-sidebar-scrim {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Правая область и таблица
+   -------------------------------------------------------------------------- */
+
+.pult-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--pult-main);
+}
+
+.pult-main__head {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--pult-line);
+}
+
+.pult-heading {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pult-heading__title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--pult-text);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pult-heading__meta {
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.pult-toolbar {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pult-search {
+  position: relative;
+  display: flex;
+  flex: 0 1 230px;
+  align-items: center;
+  min-width: 110px;
+  height: 26px;
+  margin-right: auto;
+  background: transparent;
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+}
+
+.pult-search:focus-within {
+  border-color: var(--pult-accent);
+}
+
+.pult-search__icon {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  width: 13px;
+  height: 13px;
+  color: var(--pult-text-dim);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.pult-search input {
+  width: 100%;
+  height: 100%;
+  padding: 0 26px 0 27px;
+  color: var(--pult-text);
+  font-size: 11.5px;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+
+.pult-search input::placeholder {
+  color: var(--pult-text-dim);
+}
+
+.pult-search__clear {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--pult-text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.pult-search__clear:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-toolbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  color: var(--pult-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.pult-toolbtn:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-toolbtn[aria-pressed="true"] {
+  color: var(--pult-accent);
+  background: var(--pult-accent-soft);
+}
+
+.pult-toolbtn .pult-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.pult-tablewrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--pult-main);
+}
+
+.pult-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.pult-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 28px;
+  padding: 0 10px;
+  color: var(--pult-text-dim);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: var(--pult-sidebar);
+  border-bottom: 1px solid var(--pult-line);
+}
+
+.pult-th__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.pult-th__btn:hover,
+.pult-th__btn.is-active {
+  color: var(--pult-text);
+}
+
+.pult-th__btn--icon {
+  justify-content: center;
+}
+
+.pult-th__icon {
+  width: 13px;
+  height: 13px;
+}
+
+.pult-th__arrow {
+  width: 10px;
+  height: 10px;
+  margin-left: auto;
+  opacity: 0;
+}
+
+.pult-th__arrow.is-active {
+  opacity: 0.85;
+}
+
+.pult-th[aria-sort="ascending"] .pult-th__arrow.is-active {
+  transform: rotate(180deg);
+}
+
+.pult-col--name {
+  width: auto;
+}
+
+.pult-col--genre {
+  width: 29%;
+}
+
+.pult-col--bitrate {
+  width: 15%;
+}
+
+.pult-col--favorite {
+  width: 58px;
+}
+
+.pult-col--actions {
+  width: 40px;
+}
+
+.pult-th.pult-col--favorite,
+.pult-th.pult-col--actions {
+  padding: 0 4px;
+}
+
+.pult-td {
+  height: 34px;
+  padding: 0 10px;
+  overflow: hidden;
+  color: var(--pult-text-muted);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--pult-line-soft);
+}
+
+.pult-td.pult-col--favorite,
+.pult-td.pult-col--actions {
+  padding: 0 4px;
+  text-align: center;
+}
+
+.pult-row {
+  cursor: pointer;
+}
+
+.pult-row .pult-col--name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pult-row:hover {
+  background: var(--pult-hover);
+}
+
+.pult-row.is-current {
+  background: var(--pult-active);
+}
+
+.pult-row.is-current .pult-row__name {
+  color: var(--pult-text);
+  font-weight: 600;
+}
+
+.pult-row__state {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--pult-text-dim);
+}
+
+.pult-row.is-current .pult-row__state {
+  color: var(--pult-accent);
+}
+
+.pult-row__state .pult-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.pult-row__namebox {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pult-row__name {
+  overflow: hidden;
+  color: var(--pult-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pult-row__health {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  margin-left: 2px;
+  background: var(--pult-text-dim);
+  border-radius: 50%;
+}
+
+.pult-row__health[data-health="online"] {
+  background: var(--pult-success);
+}
+
+.pult-row__health[data-health="fallback"] {
+  background: var(--pult-warning);
+}
+
+.pult-row__health[data-health="offline"] {
+  background: var(--pult-danger);
+}
+
+.pult-row__star,
+.pult-row__more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--pult-text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.pult-row__star:hover,
+.pult-row__more:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-row__star[aria-pressed="true"] {
+  color: var(--pult-accent);
+}
+
+.pult-row__star .pult-icon,
+.pult-row__more .pult-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.pult-row__more {
+  opacity: 0;
+}
+
+.pult-row:hover .pult-row__more,
+.pult-row:focus-within .pult-row__more {
+  opacity: 1;
+}
+
+.pult-row__state .pult-icon[data-pult-icon="wave"] {
+  color: var(--pult-accent);
+}
+
+.pult-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 42px 20px;
+  text-align: center;
+}
+
+.pult-empty__icon {
+  width: 34px;
+  height: 34px;
+  color: var(--pult-line);
+}
+
+.pult-empty__title {
+  margin: 0;
+  color: var(--pult-text);
+  font-size: 13px;
+}
+
+.pult-empty__text {
+  max-width: 38ch;
+  margin: 0;
+  color: var(--pult-text-dim);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.pult-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  color: var(--pult-text);
+  font-size: 11.5px;
+  white-space: nowrap;
+  background: var(--pult-hover);
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.pult-btn:hover {
+  background: var(--pult-active);
+}
+
+.pult-btn--outline {
+  background: transparent;
+}
+
+.pult-btn--ghost {
+  color: var(--pult-text-muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.pult-btn--primary {
+  color: var(--pult-accent-ink);
+  background: var(--pult-accent);
+  border-color: var(--pult-accent);
+}
+
+/* --------------------------------------------------------------------------
+   Нижний плеер
+   -------------------------------------------------------------------------- */
+
+.pult-player {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: minmax(170px, 0.85fr) auto minmax(120px, 1.2fr) minmax(150px, 0.8fr);
+  align-items: center;
+  gap: 12px;
+  height: 62px;
+  padding: 0 12px;
+  background: var(--pult-player);
+  border-top: 1px solid var(--pult-line);
+}
+
+.pult-player__now {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.pult-player__cover {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  color: var(--pult-text-muted);
+  background: var(--pult-active);
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+}
+
+.pult-player__cover .pult-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.pult-player__text {
+  min-width: 0;
+}
+
+.pult-player__station {
+  overflow: hidden;
+  color: var(--pult-text);
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pult-player__line,
+.pult-player__track {
+  overflow: hidden;
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pult-player__track {
+  color: var(--pult-accent);
+}
+
+.pult-player__transport {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pult-player__transport .pult-iconbtn {
+  width: 30px;
+  height: 30px;
+}
+
+.pult-playbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: 0 2px;
+  padding: 0;
+  color: var(--pult-accent-ink);
+  background: var(--pult-accent);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.pult-playbtn:hover {
+  filter: brightness(1.06);
+}
+
+.pult-playbtn .pult-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.pult-record-btn.is-recording {
+  color: var(--pult-danger);
+}
+
+.pult-player__wave {
+  height: 38px;
+  min-width: 0;
+  color: var(--pult-accent);
+}
+
+.pult-player__wave canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: var(--pult-accent);
+}
+
+.pult-player__volume {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pult-player__vol {
+  min-width: 31px;
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pult-range {
+  width: 100%;
+  max-width: 120px;
+  height: 3px;
+  padding: 0;
+  accent-color: var(--pult-accent);
+  appearance: none;
+  -webkit-appearance: none;
+  background: linear-gradient(90deg, var(--pult-accent) 0 var(--range-progress, 80%), var(--pult-line) var(--range-progress, 80%) 100%);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.pult-range::-webkit-slider-thumb {
+  width: 11px;
+  height: 11px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--pult-accent);
+  border: 0;
+  border-radius: 50%;
+}
+
+.pult-range::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  background: var(--pult-accent);
+  border: 0;
+  border-radius: 50%;
+}
+
+.pult-range:focus-visible {
+  outline: 1px solid var(--pult-accent);
+  outline-offset: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   Строка состояния
+   -------------------------------------------------------------------------- */
+
+.pult-status {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  height: 23px;
+  padding: 0 10px;
+  overflow: hidden;
+  color: var(--pult-text-dim);
+  font-size: 10px;
+  background: var(--pult-status);
+  border-top: 1px solid var(--pult-line);
+}
+
+.pult-status__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.pult-status__spacer {
+  flex: 1 1 auto;
+}
+
+.pult-status__dot {
+  width: 6px;
+  height: 6px;
+  background: var(--pult-text-dim);
+  border-radius: 50%;
+}
+
+.pult-status__dot[data-state="online"] {
+  background: var(--pult-success);
+}
+
+.pult-status__dot[data-state="checking"],
+.pult-status__dot[data-state="pending"] {
+  background: var(--pult-warning);
+}
+
+.pult-status__dot[data-state="restricted"],
+.pult-status__dot[data-state="offline"] {
+  background: var(--pult-danger);
+}
+
+.pult-status__dot--danger {
+  background: var(--pult-danger);
+}
+
+.pult-status__rec {
+  color: var(--pult-danger);
+}
+
+.pult-status__clock {
+  flex: 0 0 auto;
+  margin-left: 2px;
+  color: var(--pult-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   Видимость панелей (ui.pult.panels)
+   -------------------------------------------------------------------------- */
+
+.pult--no-sidebar .pult-sidebar {
+  display: none;
+}
+
+.pult--no-player .pult-player {
+  display: none;
+}
+
+.pult--no-wave .pult-player__wave {
+  display: none;
+}
+
+.pult--no-wave .pult-player {
+  grid-template-columns: minmax(170px, 0.85fr) auto minmax(150px, 0.8fr);
+}
+
+.pult--no-status .pult-status {
+  display: none;
+}
+
+.pult--no-groups .pult-groups {
+  display: none;
+}
+
+/* Производительный режим: остаются плеер, статус и таблица избранного. */
+.pult--perf .pult-sidebar,
+.pult--perf .pult-sidebar-scrim,
+.pult--perf .pult-toolbar,
+.pult--perf .pult-record-btn {
+  display: none;
+}
+
+html[data-layout="console"] .pult--perf #pult-sidebar-toggle {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   Меню (верхние и строки)
+   -------------------------------------------------------------------------- */
+
+.pult-menu {
+  position: fixed;
+  z-index: 400;
+  min-width: 216px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(80vh, 540px);
+  padding: 4px 0;
+  overflow-y: auto;
+  color: var(--pult-text);
+  font-size: 12px;
+  background: var(--pult-popover);
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+
+.pult-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  color: var(--pult-text-muted);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.pult-menu__item:hover,
+.pult-menu__item:focus-visible {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+  outline: none;
+}
+
+.pult-menu__item[aria-checked="true"] {
+  color: var(--pult-text);
+}
+
+.pult-menu__item--danger {
+  color: var(--pult-danger);
+}
+
+.pult-menu__icon {
+  width: 15px;
+  height: 15px;
+  color: var(--pult-text-dim);
+}
+
+.pult-menu__item[aria-checked="true"] .pult-menu__icon {
+  color: var(--pult-accent);
+}
+
+.pult-menu__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pult-menu__key {
+  flex: 0 0 auto;
+  color: var(--pult-text-dim);
+  font-size: 10px;
+}
+
+.pult-menu__arrow {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  color: var(--pult-text-dim);
+}
+
+.pult-menu__heading {
+  padding: 8px 10px 4px;
+  color: var(--pult-text-dim);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pult-menu__sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--pult-line-soft);
+}
+
+.pult-menu__empty {
+  margin: 0;
+  padding: 4px 10px;
+  color: var(--pult-text-dim);
+  font-size: 11.5px;
+}
+
+/* --------------------------------------------------------------------------
+   Модальные окна «Пульта» и общие модальные окна в этом представлении
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .modal {
+  padding: 12px;
+  color: var(--pult-text);
+  /* Общие диалоги и встроенные панели используют палитру «Пульта», а не
+     синие акценты «Карточек»: один акцент и нейтральные поверхности. */
+  --accent: var(--pult-accent);
+  --accent-2: var(--pult-accent);
+  --accent-3: var(--pult-accent);
+  --accent-ink: var(--pult-accent-ink);
+  --accent-soft: var(--pult-accent-soft);
+  --accent-softer: var(--pult-accent-soft);
+  --glow-accent: none;
+  --text: var(--pult-text);
+  --text-muted: var(--pult-text-muted);
+  --text-dim: var(--pult-text-dim);
+  --border: var(--pult-line);
+  --border-soft: var(--pult-line-soft);
+  --border-strong: var(--pult-line);
+  --surface: var(--pult-popover);
+  --surface-2: var(--pult-hover);
+  --surface-3: var(--pult-active);
+  --success: var(--pult-success);
+  --warning: var(--pult-warning);
+  --danger: var(--pult-danger);
+  --radius-pill: 2px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 3px;
+  --radius-xl: 3px;
+}
+
+html[data-layout="console"] .toast-region {
+  --accent: var(--pult-accent);
+  --accent-soft: var(--pult-accent-soft);
+  --accent-ink: var(--pult-accent-ink);
+  --text: var(--pult-text);
+  --text-muted: var(--pult-text-muted);
+  --text-dim: var(--pult-text-dim);
+  --success: var(--pult-success);
+  --warning: var(--pult-warning);
+  --danger: var(--pult-danger);
+}
+
+html[data-layout="console"] .modal__backdrop {
+  background: rgba(0, 0, 0, 0.58);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-layout="console"] .modal__panel {
+  width: min(92vw, 560px);
+  max-height: min(90vh, 920px);
+  color: var(--pult-text);
+  background: var(--pult-popover);
+  border: 1px solid var(--pult-line);
+  border-radius: 3px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  animation: pult-modal-in 0.16s ease-out;
+}
+
+@keyframes pult-modal-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+html[data-layout="console"] .modal__panel--wide {
+  width: min(94vw, 760px);
+}
+
+html[data-layout="console"] .modal__panel--sm {
+  width: min(92vw, 440px);
+}
+
+html[data-layout="console"] .modal__panel--search {
+  width: min(94vw, 760px);
+}
+
+html[data-layout="console"] .modal__panel--palette {
+  width: min(94vw, 600px);
+}
+
+html[data-layout="console"] .modal__header {
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--pult-line);
+}
+
+html[data-layout="console"] .modal__title {
+  color: var(--pult-text);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+html[data-layout="console"] .modal__subtitle {
+  margin-top: 2px;
+  color: var(--pult-text-dim);
+  font-size: 11px;
+}
+
+html[data-layout="console"] .modal__body {
+  padding: 16px;
+}
+
+html[data-layout="console"] .modal__footer {
+  padding: 12px 16px;
+  border-top: 1px solid var(--pult-line);
+}
+
+html[data-layout="console"] .modal__close {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  color: var(--pult-text-muted);
+  border-radius: 50%;
+}
+
+html[data-layout="console"] .modal__close:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+html[data-layout="console"] .icon-btn {
+  color: var(--pult-text-muted);
+  border-radius: 50%;
+}
+
+html[data-layout="console"] .icon-btn:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+/* Формы и кнопки в общих диалогах (поиск, станция, группа, статистика). */
+html[data-layout="console"] .btn {
+  height: 30px;
+  padding: 0 12px;
+  color: var(--pult-text);
+  font-size: 12px;
+  background: var(--pult-hover);
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+  box-shadow: none;
+}
+
+html[data-layout="console"] .btn:hover {
+  background: var(--pult-active);
+  border-color: var(--pult-line);
+}
+
+html[data-layout="console"] .btn-primary {
+  color: var(--pult-accent-ink);
+  background: var(--pult-accent);
+  border-color: var(--pult-accent);
+}
+
+html[data-layout="console"] .btn-primary:hover {
+  filter: brightness(1.05);
+  background: var(--pult-accent);
+}
+
+html[data-layout="console"] .btn-outline {
+  background: transparent;
+}
+
+html[data-layout="console"] .btn-ghost {
+  color: var(--pult-text-muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+html[data-layout="console"] .btn-danger {
+  color: #fff;
+  background: var(--pult-danger);
+  border-color: var(--pult-danger);
+}
+
+html[data-layout="console"] .btn-danger.btn-ghost {
+  color: var(--pult-danger);
+  background: transparent;
+  border-color: var(--pult-line);
+}
+
+html[data-layout="console"] .btn-sm {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+html[data-layout="console"] .input,
+html[data-layout="console"] .search input {
+  color: var(--pult-text);
+  background: var(--pult-input);
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+  box-shadow: none;
+}
+
+html[data-layout="console"] .input:focus,
+html[data-layout="console"] .search input:focus {
+  border-color: var(--pult-accent);
+  box-shadow: none;
+}
+
+html[data-layout="console"] .search input {
+  padding-left: 30px;
+  font-size: 12px;
+}
+
+html[data-layout="console"] .input::placeholder,
+html[data-layout="console"] .search input::placeholder {
+  color: var(--pult-text-dim);
+}
+
+html[data-layout="console"] .settings-row {
+  border-radius: 2px;
+}
+
+html[data-layout="console"] .settings-row:hover {
+  background: var(--pult-hover);
+}
+
+html[data-layout="console"] .settings-row__title {
+  color: var(--pult-text);
+}
+
+html[data-layout="console"] .settings-row__hint,
+html[data-layout="console"] .settings-hint {
+  color: var(--pult-text-dim);
+}
+
+/* В «Пультах» из старой модалки настроек не имеют смысла эти строки. */
+html[data-layout="console"] .settings-row[for="setting-bg"],
+html[data-layout="console"] .settings-row[for="setting-mode"],
+html[data-layout="console"] .settings-row[for="setting-panel-opacity"] {
+  display: none;
+}
+
+html[data-layout="console"] .toast {
+  color: var(--pult-text);
+  background: var(--pult-popover);
+  border-color: var(--pult-line);
+  border-radius: 2px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.3);
+}
+
+html[data-layout="console"] .toast__text {
+  color: var(--pult-text);
+}
+
+html[data-layout="console"] .toast__action {
+  border-radius: 2px;
+}
+
+html[data-layout="console"] .toast-region {
+  bottom: calc(23px + 12px + env(safe-area-inset-bottom, 0px));
+  right: 12px;
+}
+
+/* Pult-специфичные модалки */
+.pult-modal__panel {
+  width: min(92vw, 720px);
+}
+
+.pult-modal__panel--wide {
+  width: min(94vw, 860px);
+}
+
+.pult-modal__settings {
+  display: flex;
+  min-height: 350px;
+  padding: 0;
+}
+
+.pult-settings__tabs {
+  display: flex;
+  flex: 0 0 160px;
+  flex-direction: column;
+  padding: 12px 0;
+  border-right: 1px solid var(--pult-line);
+}
+
+.pult-settings__tab {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 16px;
+  color: var(--pult-text-muted);
+  font-size: 12px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.pult-settings__tab:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-settings__tab.is-active {
+  color: var(--pult-text);
+  background: var(--pult-active);
+  border-left-color: var(--pult-accent);
+}
+
+.pult-settings__content {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: min(58vh, 500px);
+  padding: 16px 18px;
+  overflow-y: auto;
+}
+
+.pult-settings__section {
+  display: flex;
+  flex-direction: column;
+}
+
+.pult-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--pult-line-soft);
+}
+
+.pult-setting-row:last-child {
+  border-bottom: 0;
+}
+
+.pult-setting-row__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pult-setting-row__title {
+  color: var(--pult-text);
+  font-size: 12px;
+}
+
+.pult-setting-row__hint {
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.pult-setting-row__control {
+  flex: 0 0 auto;
+}
+
+.pult-segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+}
+
+.pult-segmented__btn {
+  height: 28px;
+  padding: 0 10px;
+  color: var(--pult-text-muted);
+  font-size: 11px;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--pult-line-soft);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.pult-segmented__btn:first-child {
+  border-left: 0;
+}
+
+.pult-segmented__btn:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-segmented__btn[aria-pressed="true"] {
+  color: var(--pult-accent-ink);
+  background: var(--pult-accent);
+}
+
+.pult-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 0;
+  cursor: pointer;
+}
+
+.pult-checkbox.is-disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.pult-checkbox input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pult-checkbox__box {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+}
+
+.pult-checkbox input:checked + .pult-checkbox__box {
+  background: var(--pult-accent);
+  border-color: var(--pult-accent);
+}
+
+.pult-checkbox input:checked + .pult-checkbox__box::after {
+  content: "";
+  width: 6px;
+  height: 3px;
+  border-bottom: 1.5px solid var(--pult-accent-ink);
+  border-left: 1.5px solid var(--pult-accent-ink);
+  transform: rotate(-45deg) translateY(-1px);
+}
+
+.pult-checkbox input:focus-visible + .pult-checkbox__box {
+  outline: 1px solid var(--pult-accent);
+  outline-offset: 2px;
+}
+
+.pult-checkbox__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pult-checkbox__title {
+  color: var(--pult-text);
+  font-size: 12px;
+}
+
+.pult-checkbox__hint {
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.pult-settings__hint,
+.pult-settings__note {
+  margin: 10px 0 0;
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.pult-settings__note {
+  margin-top: 12px;
+}
+
+.pult-accent-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pult-accent {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 9px;
+  color: var(--pult-text-muted);
+  font-size: 11px;
+  background: transparent;
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.pult-accent:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-accent[aria-pressed="true"] {
+  color: var(--pult-text);
+  background: var(--pult-accent-soft);
+  border-color: var(--pult-accent);
+}
+
+.pult-accent__swatch {
+  width: 13px;
+  height: 13px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.pult-accent[data-accent="auto"] .pult-accent__swatch {
+  color: var(--pult-accent);
+}
+
+.pult-accent[data-accent="warm"] .pult-accent__swatch {
+  color: #d2a05e;
+}
+
+.pult-accent[data-accent="graphite"] .pult-accent__swatch {
+  color: #aeb3ba;
+}
+
+.pult-accent[data-accent="green"] .pult-accent__swatch {
+  color: #8fb58f;
+}
+
+.pult-settings__footer {
+  align-items: center;
+}
+
+.pult-settings__spacer {
+  flex: 1 1 auto;
+}
+
+/* Перенесённые панели «Карточек» внутри модалки «Пульта». */
+.pult-panel__body {
+  min-height: 160px;
+  padding: 0;
+}
+
+.pult-panel__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* Встроенная панель эквалайзера теряет собственную «шапку» с эмодзи:
+   заголовок и действия уже есть в шапке модалки «Пульта». */
+.pult-embedded-panel .eq-head {
+  display: none;
+}
+
+.pult-embedded-panel {
+  display: block;
+  max-height: 70vh;
+  padding: 16px !important;
+  overflow-y: auto;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.pult-embedded-panel.view-panel {
+  flex: 0 0 auto;
+  min-height: 0;
+  animation: none;
+}
+
+.pult-embedded-panel .info-grid {
+  margin-top: 10px;
+}
+
+.pult-embedded-panel .info-row {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--pult-line-soft);
+}
+
+.pult-embedded-panel .section-title {
+  color: var(--pult-text);
+}
+
+.pult-embedded-panel .section-subtitle {
+  color: var(--pult-text-dim);
+}
+
+.pult-embedded-panel .eq-preset[aria-pressed="true"] {
+  color: var(--pult-accent);
+  background: var(--pult-accent-soft);
+  border-color: var(--pult-accent);
+}
+
+.pult-embedded-panel .eq-preset,
+.pult-embedded-panel .eq-controls,
+.pult-embedded-panel .eq-preamp-row {
+  border-radius: 2px;
+}
+
+.pult-embedded-panel .eq-controls,
+.pult-embedded-panel .eq-preamp-row {
+  background: transparent;
+  border-color: var(--pult-line);
+}
+
+.pult-embedded-panel .eq-band__slider {
+  accent-color: var(--pult-accent);
+}
+
+.pult-embedded-panel .eq-meter {
+  border-radius: 1px;
+  background: var(--pult-line-soft);
+}
+
+.pult-embedded-panel .eq-meter__fill {
+  background: var(--pult-accent);
+}
+
+.pult-embedded-panel .eq-head,
+.pult-embedded-panel .recordings-head {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--pult-line-soft);
+}
+
+/* --------------------------------------------------------------------------
+   Вкладка «Фон»: сюда временно переносится общий раздел «Фон» из старой
+   модалки. Сетка и плитки подгоняются под плоский стиль «Пульта».
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .pult-background {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
+html[data-layout="console"] .pult-background .settings-section__title {
+  display: none;
+}
+
+html[data-layout="console"] .pult-background .settings-section__hint {
+  margin: 0 0 10px;
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+html[data-layout="console"] .pult-background .bg-gallery {
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+html[data-layout="console"] .pult-background .bg-tile {
+  border-color: var(--pult-line-soft);
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+html[data-layout="console"] .pult-background .bg-tile:hover {
+  border-color: var(--pult-line);
+}
+
+html[data-layout="console"] .pult-background .bg-tile.is-active {
+  border-color: var(--pult-accent);
+  background: var(--pult-accent-soft);
+  box-shadow: none;
+}
+
+html[data-layout="console"] .pult-background .bg-tile__preview {
+  aspect-ratio: 16 / 9;
+  background: var(--pult-input);
+}
+
+html[data-layout="console"] .pult-background .bg-tile:hover .bg-tile__preview img,
+html[data-layout="console"] .pult-background .bg-tile:focus-within .bg-tile__preview img {
+  transform: scale(1.04);
+}
+
+html[data-layout="console"] .pult-background .bg-tile__name {
+  padding: 6px 8px;
+  color: var(--pult-text-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+html[data-layout="console"] .pult-background .bg-tile__badge {
+  top: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: var(--pult-accent);
+  color: var(--pult-accent-ink);
+  font-size: 8.5px;
+  letter-spacing: 0;
+}
+
+html[data-layout="console"] .pult-background .bg-tile__actions {
+  top: 4px;
+  right: 4px;
+}
+
+html[data-layout="console"] .pult-background .bg-tile__actions button {
+  width: 20px;
+  height: 20px;
+  border-radius: 2px;
+  font-size: 0;
+}
+
+html[data-layout="console"] .pult-background .bg-tile__share::before {
+  content: "↗";
+  font-size: 11px;
+  line-height: 1;
+}
+
+html[data-layout="console"] .pult-background .bg-tile__remove::before {
+  content: "×";
+  font-size: 13px;
+  line-height: 1;
+}
+
+html[data-layout="console"] .pult-background .bg-tile--default .bg-tile__preview {
+  background:
+    linear-gradient(135deg, transparent 47%, var(--pult-line) 48%, var(--pult-line) 52%, transparent 53%),
+    var(--pult-input);
+}
+
+html[data-layout="console"] .pult-background .bg-tile__icon {
+  display: none;
+}
+
+html[data-layout="console"] .pult-background .bg-gallery__empty {
+  padding: 10px;
+  border-color: var(--pult-line-soft);
+  border-radius: 2px;
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+}
+
+html[data-layout="console"] .pult-background .bg-custom {
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+html[data-layout="console"] .pult-background .bg-custom .btn {
+  font-size: 10.5px;
+}
+
+html[data-layout="console"] .pult-background .bg-hint {
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+}
+
+/* В общих формах «Пульт» не показывает эмодзи-атрибуты станций:
+   он использует собственные SVG-иконки. */
+html[data-layout="console"] .field--emoji {
+  display: none;
+}
+
+html[data-layout="console"] .search-card__add > span[aria-hidden="true"] {
+  display: none;
+}
+
+/* Разные подписи для «Карточек» и «Пульта». */
+.pult-only {
+  display: none;
+}
+
+html[data-layout="console"] .pult-only {
+  display: inline;
+}
+
+html[data-layout="console"] .cards-only,
+html[data-layout="console"] .shortcut-row--cards-only {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Проверка станций: та же fixed-полоса, но над плеером и в плоском стиле.
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .health-progress {
+  right: 0;
+  bottom: calc(62px + 23px + env(safe-area-inset-bottom, 0px));
+  left: 0;
+  z-index: 140;
+  height: 28px;
+  padding: 0 12px;
+  padding-bottom: 0;
+  gap: 10px;
+  color: var(--pult-text-muted);
+  background: var(--pult-popover);
+  border-top: 1px solid var(--pult-line);
+}
+
+html[data-layout="console"] .health-progress__track {
+  height: 3px;
+  border-radius: 0;
+  background: var(--pult-line-soft);
+}
+
+html[data-layout="console"] .health-progress__fill {
+  border-radius: 0;
+  background: var(--pult-accent);
+  box-shadow: none;
+}
+
+html[data-layout="console"] .health-progress__fill::after {
+  display: none;
+}
+
+html[data-layout="console"] .health-progress__label {
+  color: var(--pult-text-muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+@media (max-width: 900px) {
+  html[data-layout="console"] .health-progress {
+    bottom: calc(88px + 23px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 600px) {
+  html[data-layout="console"] .health-progress {
+    bottom: calc(82px + 23px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Адаптив: телефон/планшет — библиотека-оверлей, компактный плеер
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .pult-iconbtn.pult-topbar__mobile {
+    display: inline-flex;
+  }
+
+  .pult-menubar {
+    display: none;
+  }
+
+  .pult-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 160;
+    width: min(300px, 86vw);
+    flex: 0 0 auto;
+    padding-top: env(safe-area-inset-top, 0px);
+    background: var(--pult-popover);
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.28);
+    visibility: hidden;
+    transform: translateX(-104%);
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
+  }
+
+  .pult--sidebar-open .pult-sidebar {
+    visibility: visible;
+    transform: none;
+    transition: transform 0.2s ease, visibility 0s;
+  }
+
+  .pult-iconbtn.pult-sidebar__close {
+    display: inline-flex;
+  }
+
+  .pult-sidebar-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 150;
+    display: block;
+    background: rgba(0, 0, 0, 0.45);
+  }
+
+  .pult-player {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "now controls"
+      "wave volume";
+    gap: 5px 10px;
+    height: 88px;
+    padding: 6px 10px;
+  }
+
+  .pult-player__now {
+    grid-area: now;
+  }
+
+  .pult-player__transport {
+    grid-area: controls;
+    justify-self: end;
+  }
+
+  .pult-player__wave {
+    grid-area: wave;
+    height: 28px;
+  }
+
+  .pult-player__volume {
+    grid-area: volume;
+  }
+
+  .pult-player__volume .pult-range {
+    max-width: 150px;
+  }
+
+  .pult-player__cover {
+    width: 32px;
+    height: 32px;
+  }
+
+  .pult-player__cover .pult-icon {
+    width: 17px;
+    height: 17px;
+  }
+}
+
+@media (max-width: 760px) {
+  .pult-main__head {
+    padding: 7px 10px;
+  }
+
+  .pult-toolbar {
+    flex-basis: 100%;
+  }
+
+  .pult-search {
+    flex: 1 1 auto;
+    margin-right: 0;
+  }
+
+  .pult-col--genre,
+  .pult-col--bitrate {
+    display: none;
+  }
+
+  .pult-table thead th,
+  .pult-td {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .pult-row__more {
+    opacity: 1;
+  }
+
+  .pult-status {
+    gap: 8px;
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .pult-status__item {
+    font-size: 9.5px;
+  }
+
+  .pult-player__station {
+    font-size: 11.5px;
+  }
+
+  .pult-player__line,
+  .pult-player__track {
+    font-size: 10px;
+  }
+
+  .pult-settings__tabs {
+    flex: 0 0 130px;
+  }
+
+  .pult-settings__tab {
+    padding: 0 12px;
+    font-size: 11.5px;
+  }
+
+  .pult-settings__content {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .pult-brand__name {
+    display: none;
+  }
+
+  .pult-brand {
+    margin-right: 2px;
+  }
+
+  .pult-topbar {
+    gap: 0;
+  }
+
+  .pult-topbar__spacer {
+    min-width: 0;
+  }
+
+  .pult-player {
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: 82px;
+    padding: 5px 8px;
+  }
+
+  .pult-player__transport .pult-iconbtn {
+    width: 27px;
+    height: 27px;
+  }
+
+  .pult-playbtn {
+    width: 33px;
+    height: 33px;
+  }
+
+  .pult-player__volume .pult-iconbtn {
+    width: 24px;
+    height: 24px;
+  }
+
+  .pult-player__vol {
+    display: none;
+  }
+
+  .pult-player__volume .pult-range {
+    max-width: 110px;
+  }
+
+  .pult-toolbtn__label {
+    display: none;
+  }
+
+  .pult-toolbtn {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .pult-main__head {
+    gap: 6px;
+  }
+
+  .pult-heading__meta {
+    font-size: 10px;
+  }
+
+  .pult-status__item--bitrate {
+    display: none;
+  }
+
+  .pult-status__spacer {
+    min-width: 2px;
+  }
+
+  .pult-status {
+    font-size: 9px;
+  }
+
+  .pult-iconbtn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .pult-sidebar__head {
+    height: 34px;
+  }
+
+  .pult-player__wave {
+    height: 24px;
+  }
+
+  .pult-menu {
+    min-width: 210px;
+  }
+
+  .pult-modal__panel {
+    width: min(96vw, 720px);
+  }
+
+  .pult-modal__settings {
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .pult-settings__tabs {
+    flex: 0 0 auto;
+    flex-direction: row;
+    padding: 0;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--pult-line);
+  }
+
+  .pult-settings__tab {
+    flex: 0 0 auto;
+    height: 36px;
+    padding: 0 12px;
+    border-bottom: 2px solid transparent;
+    border-left: 0;
+  }
+
+  .pult-settings__tab.is-active {
+    border-bottom-color: var(--pult-accent);
+  }
+
+  .pult-settings__content {
+    max-height: 54vh;
+    padding: 12px;
+  }
+
+  .pult-setting-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .pult-setting-row__control {
+    align-self: flex-start;
+  }
+}
+
+@media (max-width: 420px) {
+  .pult-status__item--count {
+    display: none;
+  }
+
+  .pult-status__item--playback {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pult-status {
+    gap: 6px;
+  }
+
+  .pult-player__transport {
+    gap: 0;
+  }
+
+  .pult-player__transport .pult-iconbtn {
+    width: 25px;
+    height: 25px;
+  }
+
+  .pult-playbtn {
+    width: 31px;
+    height: 31px;
+  }
+
+  .pult-player__volume .pult-range {
+    max-width: 78px;
+  }
+
+  .pult-heading__title {
+    font-size: 12px;
+  }
+
+  .pult-row__name {
+    font-size: 12px;
+  }
+
+  .pult-td {
+    font-size: 12px;
+  }
+}
+
+@media (hover: none) {
+  .pult-group__edit {
+    opacity: 1;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Уменьшение движения
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .pult-sidebar,
+  .pult-modal__panel {
+    animation: none;
+    transition: none;
+  }
+}

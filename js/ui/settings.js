@@ -1052,7 +1052,17 @@
     }
 
     MR.commands.registerMany({
-      "settings:open": open,
+      // В «Пультах» общая команда открывает собственные настройки представления.
+      // Старое окно «Карточек» остаётся доступно как расширенные настройки.
+      "settings:open": function () {
+        if (MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive() &&
+            typeof MR.pultUI.openSettings === "function") {
+          MR.pultUI.openSettings();
+          return;
+        }
+        open();
+      },
+      "settings:open-legacy": open,
       "settings:export": exportSettings,
       "playlist:export": exportPlaylist,
       "playlist:export-xspf": exportXspf,
@@ -1079,7 +1089,7 @@
     }
 
     if (layoutSelect) {
-      // Подписи — из единого места (config.layoutLabels): «Карточки» / «Пульт».
+      // Подписи — из единого места (config.layoutLabels): «Пульт» / «Карточки».
       Array.prototype.forEach.call(layoutSelect.options, function (option) {
         if (config.layoutLabels[option.value]) {
           option.textContent = config.layoutLabels[option.value];
@@ -1088,9 +1098,9 @@
       layoutSelect.addEventListener("change", function () {
         const applied = store.setLayout(layoutSelect.value);
         if (applied === "console") {
-          MR.toast.info("Пульт включён. Меню «Вид» заменено полосой потока в плеере; фон и остальные разделы — в настройках и «Данных».");
+          MR.toast.info("Компоновка: «Пульт».");
         } else if (applied === "cards") {
-          MR.toast.info("Вернули «Карточки».");
+          MR.toast.info("Компоновка: «Карточки».");
         }
       });
     }

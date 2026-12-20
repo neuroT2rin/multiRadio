@@ -7,11 +7,10 @@
   <meta name="description" content="Интернет-радио с резервными источниками, 10-полосным эквалайзером, группами станций и живой визуализацией звука." />
   <meta name="theme-color" content="#060a14" />
   <script>
-    // Тема применяется до отрисовки, чтобы не было вспышки тёмного фона.
+    // Тема и компоновка применяются до отрисовки, чтобы не было вспышки
+    // старого вида. Компоновка «Пульт» живёт в отдельном DOM (#pult-root).
     (function () {
       try {
-        // Компоновка по умолчанию — «Карточки»; «Пульт» включается сразу,
-        // до первой отрисовки, чтобы не было вспышки прежнего вида.
         document.documentElement.dataset.layout = "cards";
         var raw = localStorage.getItem("multiradio:state:v2");
         if (!raw) return;
@@ -23,7 +22,7 @@
         if (saved && saved.ui && saved.ui.layout === "console") {
           document.documentElement.dataset.layout = "console";
         }
-      } catch (error) { /* некорректный localStorage — остаёмся на тёмной */ }
+      } catch (error) { /* некорректный localStorage — остаёмся на «Карточках» */ }
     })();
   </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%93%BB%3C/text%3E%3C/svg%3E" />
@@ -38,7 +37,7 @@
   <link rel="stylesheet" href="css/nav-view.css" />
   <link rel="stylesheet" href="css/repair.css" />
   <link rel="stylesheet" href="css/reorder.css" />
-  <link rel="stylesheet" href="css/console.css" />
+  <link rel="stylesheet" href="css/pult.css" />
   <link rel="stylesheet" href="css/performance.css" />
 </head>
 <body>
@@ -253,7 +252,6 @@
           <span class="perf-badge__dot" aria-hidden="true"></span>
           <span class="perf-badge__label">Производительный</span>
         </button>
-        <button class="icon-btn console-lib-toggle" type="button" id="console-lib-toggle" data-command="console:toggle-library" aria-controls="content-side" aria-expanded="false" aria-label="Открыть библиотеку станций" title="Библиотека">▤</button>
         <button class="icon-btn theme-btn" type="button" id="theme-toggle" data-command="ui:theme" aria-pressed="false" aria-label="Включить светлую тему" title="Светлая тема">
           <span id="theme-icon" aria-hidden="true">☀</span>
         </button>
@@ -331,11 +329,6 @@
 
       <div class="mini-visualizer">
         <canvas id="mini-canvas" aria-hidden="true"></canvas>
-        <div class="console-strip-modes" role="group" aria-label="Вид полосы потока">
-          <button type="button" data-command="ui:mini-mode" data-mini-mode="wave" aria-pressed="true" aria-label="Полоса потока: волна" title="Волна">〰</button>
-          <button type="button" data-command="ui:mini-mode" data-mini-mode="ribbon" aria-pressed="false" aria-label="Полоса потока: ленты" title="Ленты">🎗</button>
-          <button type="button" data-command="ui:mini-mode" data-mini-mode="sparkle" aria-pressed="false" aria-label="Полоса потока: искры" title="Искры">✨</button>
-        </div>
         <span class="mini-visualizer__hint" id="mini-hint" aria-hidden="true">визуализация потока</span>
         <div class="timemachine-live-wrap">
           <button class="timemachine-live" type="button" id="timemachine-live" hidden>LIVE</button>
@@ -401,12 +394,6 @@
               <span class="toolbar__count" id="stations-count">0 станций</span>
             </div>
 
-            <div class="console-table-head" aria-hidden="true">
-              <span class="console-table-head__ico"></span>
-              <span class="console-table-head__name">Название</span>
-              <span class="console-table-head__genre">Жанр</span>
-              <span class="console-table-head__star">★</span>
-            </div>
             <ul class="stations-list" id="stations-list" aria-label="Список радиостанций"></ul>
             <div class="empty-state" id="stations-empty" hidden>
               <p class="empty-state__title">Станции не найдены</p>
@@ -416,12 +403,6 @@
           </div>
 
           <div class="view-panel" id="panel-favorites" role="tabpanel" aria-labelledby="tab-favorites" hidden>
-            <div class="console-table-head" aria-hidden="true">
-              <span class="console-table-head__ico"></span>
-              <span class="console-table-head__name">Название</span>
-              <span class="console-table-head__genre">Жанр</span>
-              <span class="console-table-head__star">★</span>
-            </div>
             <ul class="stations-list" id="favorites-list" aria-label="Избранные станции"></ul>
             <div class="empty-state" id="favorites-empty" hidden>
               <p class="empty-state__title">В избранном пока пусто</p>
@@ -491,7 +472,7 @@
         </section>
 
         <!-- Сеть и источники -->
-        <section class="card info-card" id="info-card" aria-labelledby="info-title">
+        <section class="card info-card" aria-labelledby="info-title">
           <div class="section-head">
             <div>
               <h2 class="section-title" id="info-title">Источники и сеть</h2>
@@ -536,31 +517,7 @@
         </section>
       </div>
 
-      <aside class="content-side" id="content-side">
-        <!-- Пульт: библиотека станций. В «Карточках» скрыта, в «Пульте» —
-             левая панель; на узком экране раскрывается кнопкой в шапке. -->
-        <div class="console-lib-head">
-          <span class="console-lib-title">Библиотека</span>
-          <button class="icon-btn console-lib-close" type="button" id="console-lib-close" data-command="console:toggle-library" aria-label="Скрыть библиотеку" title="Скрыть библиотеку">✕</button>
-        </div>
-        <nav class="console-nav" aria-label="Разделы библиотеки">
-          <button class="console-nav__item" type="button" data-command="view:stations" data-console-nav="all">
-            <span class="console-nav__ico" aria-hidden="true">☰</span>
-            <span class="console-nav__label">Все станции</span>
-            <span class="console-nav__count" id="console-count-all">0</span>
-          </button>
-          <button class="console-nav__item" type="button" data-command="view:favorites" data-console-nav="favorites">
-            <span class="console-nav__ico" aria-hidden="true">★</span>
-            <span class="console-nav__label">Избранные</span>
-            <span class="console-nav__count" id="console-count-favorites">0</span>
-          </button>
-          <button class="console-nav__item" type="button" data-command="console:show-recent" data-console-nav="recent">
-            <span class="console-nav__ico" aria-hidden="true">🕘</span>
-            <span class="console-nav__label">Недавние</span>
-            <span class="console-nav__count" id="console-count-recent">0</span>
-          </button>
-        </nav>
-
+      <aside class="content-side">
         <!-- Быстрые действия -->
         <section class="card quick-card" aria-labelledby="quick-title">
           <h2 class="section-title" id="quick-title">Быстрые действия</h2>
@@ -606,26 +563,6 @@
           </div>
         </section>
 
-        <!-- Пульт: разделы по запросу — в них нет дублей быстрых действий. -->
-        <div class="console-lib-actions" aria-label="Разделы">
-          <button class="console-nav__item" type="button" data-command="view:equalizer" data-console-nav="equalizer">
-            <span class="console-nav__ico" aria-hidden="true">🎛</span>
-            <span class="console-nav__label">Эквалайзер</span>
-          </button>
-          <button class="console-nav__item" type="button" data-command="view:recordings" data-console-nav="recordings">
-            <span class="console-nav__ico" aria-hidden="true">🗂</span>
-            <span class="console-nav__label">Записи</span>
-          </button>
-          <button class="console-nav__item" type="button" data-command="stats:open">
-            <span class="console-nav__ico" aria-hidden="true">📊</span>
-            <span class="console-nav__label">Статистика</span>
-          </button>
-          <button class="console-nav__item" type="button" data-command="settings:open">
-            <span class="console-nav__ico" aria-hidden="true">⚙</span>
-            <span class="console-nav__label">Настройки</span>
-          </button>
-        </div>
-
       </aside>
     </div>
   </main>
@@ -635,7 +572,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v2.50.0</span>
+        <span id="footer-version" class="footer-version">v3.0.0</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -653,24 +590,6 @@
       <span id="uptime">Время работы: 00:00:00</span>
     </div>
   </footer>
-
-  <!-- Пульт: слой-подложка раскрываемой библиотеки и строка состояния.
-       Строка состояния видна только в «Пульте»; сюда же переносится
-       .status-bar из шапки, чтобы не дублировать статусы сети и плеера. -->
-  <div class="console-lib-scrim" id="console-lib-scrim" hidden></div>
-  <div class="console-status" id="console-status" aria-label="Строка состояния">
-    <div class="console-status__slot" id="console-status-slot"></div>
-    <span class="console-status__sep" aria-hidden="true"></span>
-    <span class="console-status__item console-status__item--bitrate">Битрейт: <span class="console-status__value" id="console-status-bitrate">—</span></span>
-    <span class="console-status__item console-status__item--count" id="console-status-count">0 станций</span>
-    <span class="console-status__spacer" aria-hidden="true"></span>
-    <button class="console-status__btn" type="button" id="console-info-toggle" data-command="console:toggle-info" aria-expanded="false" aria-controls="info-card" aria-label="Источники и сеть" title="Источники и сеть">ℹ</button>
-    <span class="console-status__clock" id="console-clock" title="Текущее время">00:00</span>
-  </div>
-
-  <!-- Пульт: всплывающее меню строки станции (правка, ссылка, перенос,
-       радиокнопка). Наполняется ui/console.js по data-station-id. -->
-  <div class="row-menu" id="row-menu" role="menu" aria-label="Действия со станцией" hidden></div>
 
   <!-- ===================== Модальные окна ===================== -->
 
@@ -815,11 +734,11 @@
           <label class="settings-row" for="setting-layout">
             <span class="settings-row__text">
               <span class="settings-row__title">Компоновка</span>
-              <span class="settings-row__hint">«Карточки» — текущий вид. «Пульт» — плотный интерфейс в духе настольного проигрывателя: строка меню, плеер, библиотека слева и таблица станций справа. Полоса потока остаётся, фон и разделы доступны в настройках.</span>
+              <span class="settings-row__hint">«Пульт» — основной вид: строка меню, библиотека, таблица станций и закреплённый плеер. «Карточки» — прежний интерфейс.</span>
             </span>
             <select class="input input--compact" id="setting-layout">
-              <option value="cards">Карточки</option>
               <option value="console">Пульт</option>
+              <option value="cards">Карточки</option>
             </select>
           </label>
           <label class="settings-row" for="setting-bg">
@@ -990,7 +909,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">2.39.0</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">3.0.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -1129,14 +1048,14 @@
             <h3 class="shortcuts-group__title" id="shortcuts-view">Вид и навигация</h3>
             <dl class="shortcuts-list">
               <div class="shortcut-row"><dt><kbd class="kbd">/</kbd></dt><dd>Перейти к поиску по станциям</dd></div>
-              <div class="shortcut-row"><dt><kbd class="kbd">1</kbd>–<kbd class="kbd">9</kbd></dt><dd>Радиокнопки: включить назначенную станцию (назначение — кнопка ⌗ в строке станции)</dd></div>
+              <div class="shortcut-row"><dt><kbd class="kbd">1</kbd>–<kbd class="kbd">9</kbd></dt><dd>Радиокнопки: включить назначенную станцию (<span class="cards-only">назначение — кнопка ⌗ в строке станции</span><span class="pult-only">назначение — «Радиокнопка 1–9…» в меню строки</span>)</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">K</kbd></dt><dd>Открыть командную палитру (⌘ на Mac)</dd></div>
-              <div class="shortcut-row"><dt><kbd class="kbd">V</kbd></dt><dd>Включить / выключить режим визуализации</dd></div>
+              <div class="shortcut-row shortcut-row--cards-only"><dt><kbd class="kbd">V</kbd></dt><dd>Включить / выключить режим визуализации</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">Esc</kbd></dt><dd>Закрыть окно, меню или выйти из визуализации</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">?</kbd><kbd class="kbd">F1</kbd></dt><dd>Открыть эту подсказку</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd><kbd class="kbd">Home</kbd><kbd class="kbd">End</kbd></dt><dd>Переключение вкладок, когда фокус на вкладке</dd></div>
               <div class="shortcut-row"><dt><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd><kbd class="kbd">Home</kbd><kbd class="kbd">End</kbd></dt><dd>Навигация по пунктам открытого меню</dd></div>
-              <div class="shortcut-row"><dt><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd></dt><dd>Переставить станцию или группу в списке (фокус на строке; ⌘ на Mac). Позиция озвучивается</dd></div>
+              <div class="shortcut-row shortcut-row--cards-only"><dt><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd></dt><dd>Переставить станцию или группу в списке (фокус на строке; ⌘ на Mac). Позиция озвучивается</dd></div>
             </dl>
           </section>
         </div>
@@ -1303,6 +1222,258 @@
     <span class="health-progress__label" id="health-progress-label">Проверка станций…</span>
   </div>
 
+  <!-- ======================================================================
+       Пульт (U3) — отдельное представление. Старый интерфейс остаётся в
+       разметке и скрывается через html[data-layout="console"]; общий стор,
+       аудио, команды и модальные окна не дублируются.
+       ====================================================================== -->
+  <div class="pult" id="pult-root">
+    <a class="pult-skip" href="#pult-main">Перейти к содержимому</a>
+
+    <header class="pult-topbar" id="pult-topbar">
+      <div class="pult-brand" aria-label="MultiRadio">
+        <span class="pult-brand__mark" aria-hidden="true" data-pult-icon="logo"></span>
+        <span class="pult-brand__name">MultiRadio</span>
+      </div>
+
+      <nav class="pult-menubar" id="pult-menubar" aria-label="Меню пульта" role="menubar">
+        <button class="pult-menubar__btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-pult-menu="app">Пульт</button>
+        <button class="pult-menubar__btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-pult-menu="view">Вид</button>
+        <button class="pult-menubar__btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-pult-menu="playback">Плеер</button>
+        <button class="pult-menubar__btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-pult-menu="library">Библиотека</button>
+        <button class="pult-menubar__btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-pult-menu="help">Справка</button>
+      </nav>
+
+      <div class="pult-topbar__spacer"></div>
+
+      <button class="pult-iconbtn pult-topbar__mobile" type="button" id="pult-sidebar-toggle" aria-controls="pult-sidebar" aria-expanded="false" aria-label="Открыть библиотеку" title="Библиотека">
+        <span class="pult-icon" data-pult-icon="menu" aria-hidden="true"></span>
+      </button>
+      <button class="pult-iconbtn pult-topbar__mobile" type="button" id="pult-menu-mobile" aria-haspopup="menu" aria-expanded="false" aria-label="Открыть меню" title="Меню">
+        <span class="pult-icon" data-pult-icon="more" aria-hidden="true"></span>
+      </button>
+      <button class="pult-iconbtn" type="button" id="pult-theme" data-command="ui:theme" aria-label="Переключить тему" title="Тема">
+        <span class="pult-icon" data-pult-icon="theme" aria-hidden="true"></span>
+      </button>
+      <button class="pult-iconbtn" type="button" id="pult-settings" aria-label="Настройки пульта" title="Настройки пульта">
+        <span class="pult-icon" data-pult-icon="settings" aria-hidden="true"></span>
+      </button>
+    </header>
+
+    <div class="pult-layout">
+      <aside class="pult-sidebar" id="pult-sidebar" aria-label="Библиотека">
+        <div class="pult-sidebar__head">
+          <span class="pult-sidebar__title">Библиотека</span>
+          <button class="pult-iconbtn pult-sidebar__close" type="button" id="pult-sidebar-close" aria-label="Закрыть библиотеку">
+            <span class="pult-icon" data-pult-icon="close" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <nav class="pult-tree" aria-label="Разделы библиотеки">
+          <button class="pult-tree__item" type="button" data-pult-category="all">
+            <span class="pult-icon pult-tree__icon" data-pult-icon="library" aria-hidden="true"></span>
+            <span class="pult-tree__label">Все станции</span>
+            <span class="pult-tree__count" id="pult-count-all">0</span>
+          </button>
+          <button class="pult-tree__item" type="button" data-pult-category="favorites">
+            <span class="pult-icon pult-tree__icon" data-pult-icon="star" aria-hidden="true"></span>
+            <span class="pult-tree__label">Избранные</span>
+            <span class="pult-tree__count" id="pult-count-favorites">0</span>
+          </button>
+          <button class="pult-tree__item" type="button" data-pult-category="recent">
+            <span class="pult-icon pult-tree__icon" data-pult-icon="history" aria-hidden="true"></span>
+            <span class="pult-tree__label">Недавние</span>
+            <span class="pult-tree__count" id="pult-count-recent">0</span>
+          </button>
+        </nav>
+
+        <section class="pult-groups" id="pult-groups-section" aria-label="Группы">
+          <div class="pult-sidebar__sectionrow">
+            <span class="pult-sidebar__label">Группы</span>
+            <button class="pult-iconbtn pult-iconbtn--small" type="button" data-command="group:create" aria-label="Создать группу" title="Создать группу">
+              <span class="pult-icon" data-pult-icon="plus" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="pult-groups__list" id="pult-groups"></div>
+        </section>
+
+        <div class="pult-sidebar__spacer"></div>
+
+        <div class="pult-sidebar__actions">
+          <button class="pult-tree__item" type="button" data-pult-open="equalizer">
+            <span class="pult-icon pult-tree__icon" data-pult-icon="equalizer" aria-hidden="true"></span>
+            <span class="pult-tree__label">Эквалайзер</span>
+          </button>
+          <button class="pult-tree__item" type="button" data-pult-open="recordings">
+            <span class="pult-icon pult-tree__icon" data-pult-icon="recordings" aria-hidden="true"></span>
+            <span class="pult-tree__label">Записи</span>
+          </button>
+          <button class="pult-tree__item" type="button" data-pult-open="stats">
+            <span class="pult-icon pult-tree__icon" data-pult-icon="stats" aria-hidden="true"></span>
+            <span class="pult-tree__label">Статистика</span>
+          </button>
+          <button class="pult-tree__item" type="button" data-pult-open="settings">
+            <span class="pult-icon pult-tree__icon" data-pult-icon="settings" aria-hidden="true"></span>
+            <span class="pult-tree__label">Настройки</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="pult-sidebar-scrim" id="pult-sidebar-scrim" hidden></div>
+
+      <main class="pult-main" id="pult-main">
+        <div class="pult-main__head">
+          <div class="pult-heading">
+            <h1 class="pult-heading__title" id="pult-heading">Все станции</h1>
+            <span class="pult-heading__meta" id="pult-heading-meta"></span>
+          </div>
+          <div class="pult-toolbar">
+            <label class="pult-search">
+              <span class="pult-icon pult-search__icon" data-pult-icon="search" aria-hidden="true"></span>
+              <span class="sr-only">Поиск по коллекции</span>
+              <input type="search" id="pult-search" placeholder="Найти станцию" autocomplete="off" spellcheck="false" />
+              <button class="pult-search__clear" type="button" id="pult-search-clear" aria-label="Очистить поиск" hidden>
+                <span class="pult-icon" data-pult-icon="close" aria-hidden="true"></span>
+              </button>
+            </label>
+            <button class="pult-toolbtn" type="button" id="pult-working" aria-pressed="false" title="Показывать только станции с доступным источником">
+              <span class="pult-icon" data-pult-icon="status" aria-hidden="true"></span>
+              <span class="pult-toolbtn__label">Только рабочие</span>
+            </button>
+            <button class="pult-iconbtn" type="button" data-command="search:open" aria-label="Поиск станций по каталогам" title="Поиск станций по каталогам">
+              <span class="pult-icon" data-pult-icon="globe" aria-hidden="true"></span>
+            </button>
+            <button class="pult-iconbtn" type="button" data-command="playback:random" aria-label="Случайная станция" title="Случайная станция">
+              <span class="pult-icon" data-pult-icon="shuffle" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pult-tablewrap" id="pult-tablewrap">
+          <table class="pult-table" id="pult-table">
+            <thead id="pult-table-head"></thead>
+            <tbody id="pult-stations"></tbody>
+          </table>
+          <div class="pult-empty" id="pult-empty" hidden>
+            <span class="pult-empty__icon pult-icon" data-pult-icon="library" aria-hidden="true"></span>
+            <p class="pult-empty__title" id="pult-empty-title">Станций нет</p>
+            <p class="pult-empty__text" id="pult-empty-text">Добавьте первую станцию в библиотеку.</p>
+            <button class="pult-btn pult-btn--outline" id="pult-empty-action" type="button" data-command="station:add">Добавить станцию</button>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <footer class="pult-player" id="pult-player" aria-label="Плеер">
+      <div class="pult-player__now">
+        <div class="pult-player__cover" aria-hidden="true">
+          <span class="pult-icon" data-pult-icon="radio"></span>
+        </div>
+        <div class="pult-player__text">
+          <div class="pult-player__station" id="pult-station">Выберите станцию</div>
+          <div class="pult-player__line" id="pult-meta">Список станций — ниже</div>
+          <div class="pult-player__track" id="pult-track" hidden></div>
+        </div>
+      </div>
+
+      <div class="pult-player__transport" role="group" aria-label="Управление воспроизведением">
+        <button class="pult-iconbtn" type="button" data-command="playback:prev" aria-label="Предыдущая станция" title="Предыдущая (P)">
+          <span class="pult-icon" data-pult-icon="prev" aria-hidden="true"></span>
+        </button>
+        <button class="pult-playbtn" type="button" id="pult-play" data-command="playback:toggle" aria-label="Воспроизвести" title="Воспроизвести / пауза (Space)">
+          <span class="pult-icon" id="pult-play-icon" data-pult-icon="play" aria-hidden="true"></span>
+        </button>
+        <button class="pult-iconbtn" type="button" data-command="playback:stop" aria-label="Остановить" title="Остановить (S)">
+          <span class="pult-icon" data-pult-icon="stop" aria-hidden="true"></span>
+        </button>
+        <button class="pult-iconbtn" type="button" data-command="playback:next" aria-label="Следующая станция" title="Следующая (N)">
+          <span class="pult-icon" data-pult-icon="next" aria-hidden="true"></span>
+        </button>
+        <button class="pult-iconbtn pult-record-btn" type="button" id="pult-record" data-command="record:toggle" aria-pressed="false" aria-label="Записать эфир" title="Записать эфир (R)">
+          <span class="pult-icon" data-pult-icon="record" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <div class="pult-player__wave" id="pult-wave-wrap">
+        <canvas id="pult-wave" aria-hidden="true"></canvas>
+      </div>
+
+      <div class="pult-player__volume">
+        <button class="pult-iconbtn" type="button" id="pult-mute" data-command="playback:mute" aria-label="Выключить звук" aria-pressed="false" title="Звук (M)">
+          <span class="pult-icon" id="pult-mute-icon" data-pult-icon="volume" aria-hidden="true"></span>
+        </button>
+        <input class="pult-range" type="range" id="pult-volume" min="0" max="100" step="1" value="80" aria-label="Громкость" />
+        <span class="pult-player__vol" id="pult-volume-value">80%</span>
+      </div>
+    </footer>
+
+    <footer class="pult-status" id="pult-status" aria-label="Строка состояния">
+      <span class="pult-status__item" title="Состояние сети">
+        <span class="pult-status__dot" id="pult-net-dot" data-state="pending"></span>
+        <span id="pult-net">Сеть: проверка…</span>
+      </span>
+      <span class="pult-status__item pult-status__item--playback" id="pult-playback-status">Готов к запуску</span>
+      <span class="pult-status__item pult-status__item--bitrate" id="pult-bitrate">Битрейт: —</span>
+      <span class="pult-status__item pult-status__item--count" id="pult-count">0 станций</span>
+      <span class="pult-status__spacer"></span>
+      <span class="pult-status__item pult-status__sleep" id="pult-sleep" hidden></span>
+      <span class="pult-status__item pult-status__rec" id="pult-rec" hidden><span class="pult-status__dot pult-status__dot--danger"></span>REC</span>
+      <button class="pult-iconbtn pult-iconbtn--tiny" type="button" id="pult-info" aria-label="Источники и сеть" title="Источники и сеть">
+        <span class="pult-icon" data-pult-icon="info" aria-hidden="true"></span>
+      </button>
+      <span class="pult-status__clock" id="pult-clock">00:00</span>
+    </footer>
+
+    <div class="pult-menu" id="pult-menu" role="menu" hidden></div>
+
+    <!-- Настройки «Пульта» (отдельный диалог, не «Карточки»). -->
+    <div class="modal pult-modal" id="pult-settings-modal" role="dialog" aria-modal="true" aria-labelledby="pult-settings-title" hidden>
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel pult-modal__panel" role="document">
+        <header class="modal__header">
+          <div>
+            <h2 class="modal__title" id="pult-settings-title">Настройки пульта</h2>
+            <p class="modal__subtitle">Представление, панели, таблица, фон и акцент.</p>
+          </div>
+          <button class="pult-iconbtn modal__close" type="button" data-close-modal aria-label="Закрыть">
+            <span class="pult-icon" data-pult-icon="close" aria-hidden="true"></span>
+          </button>
+        </header>
+        <div class="modal__body pult-modal__settings" id="pult-settings-body">
+          <div class="pult-settings__tabs" id="pult-settings-tabs" role="tablist" aria-label="Разделы настроек"></div>
+          <div class="pult-settings__content" id="pult-settings-content"></div>
+        </div>
+        <footer class="modal__footer pult-settings__footer">
+          <button class="pult-btn pult-btn--ghost" type="button" id="pult-settings-extra">Дополнительные настройки…</button>
+          <span class="pult-settings__spacer"></span>
+          <button class="pult-btn pult-btn--primary" type="button" data-close-modal>Готово</button>
+        </footer>
+      </div>
+    </div>
+
+    <!-- Общий контейнер для перенесённых панелей старого интерфейса
+         (эквалайзер, записи, источники) — открывается по запросу. -->
+    <div class="modal pult-modal" id="pult-panel-modal" role="dialog" aria-modal="true" aria-labelledby="pult-panel-title" hidden>
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel pult-modal__panel pult-modal__panel--wide" role="document">
+        <header class="modal__header">
+          <div>
+            <h2 class="modal__title" id="pult-panel-title">Панель</h2>
+            <p class="modal__subtitle" id="pult-panel-subtitle"></p>
+          </div>
+          <div class="pult-panel__actions" id="pult-panel-actions" hidden>
+            <button class="pult-btn pult-btn--outline" type="button" id="pult-eq-save" data-command="eq:save-preset">Сохранить пресет</button>
+            <button class="pult-btn pult-btn--outline" type="button" id="pult-eq-reset" data-command="eq:reset">Сбросить полосы</button>
+          </div>
+          <button class="pult-iconbtn modal__close" type="button" data-close-modal aria-label="Закрыть">
+            <span class="pult-icon" data-pult-icon="close" aria-hidden="true"></span>
+          </button>
+        </header>
+        <div class="modal__body pult-panel__body" id="pult-panel-body"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Ядро -->
   <script src="js/core/utils.js"></script>
   <script src="js/config/app.js"></script>
@@ -1356,7 +1527,6 @@
   <script src="js/ui/panels.js"></script>
   <script src="js/ui/wallpaper.js"></script>
   <script src="js/ui/performance.js"></script>
-  <script src="js/ui/console.js"></script>
   <script src="js/ui/pip.js"></script>
   <script src="js/ui/command-palette.js"></script>
   <script src="js/ui/shortcuts.js"></script>
@@ -1364,6 +1534,14 @@
   <script src="js/visualizer/mini.js"></script>
   <script src="js/visualizer/background.js"></script>
   <script src="js/visualizer/index.js"></script>
+  <!-- Пульт (U3): отдельное представление -->
+  <script src="js/ui/pult/icons.js"></script>
+  <script src="js/ui/pult/library.js"></script>
+  <script src="js/ui/pult/table.js"></script>
+  <script src="js/ui/pult/player.js"></script>
+  <script src="js/ui/pult/settings.js"></script>
+  <script src="js/ui/pult/menus.js"></script>
+  <script src="js/ui/pult/index.js"></script>
   <!-- Запуск -->
   <script src="js/main.js"></script>
 </body>

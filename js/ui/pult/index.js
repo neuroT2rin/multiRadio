@@ -1,0 +1,776 @@
+/**
+ * ui/pult/index.js — контроллер представления «Пульт» (U3).
+ *
+ * «Пульт» — отдельный DOM (#pult-root), отдельные меню/панели/настройки и
+ * свой плеер. Он не перебирает старый интерфейс по кускам: старый экран
+ * скрывается CSS, а общими остаются MR.store, MR.audio, команды и сервисы.
+ *
+ * Здесь: активность представления, связка фильтров с общим стором,
+ * видимость панелей, боковая панель на телефоне, перенос общих панелей
+ * (эквалайзер/записи/источники) по запросу и публичный API MR.pultUI.
+ */
+(function (global) {
+  "use strict";
+
+  const MR = (global.MR = global.MR || {});
+  const Pult = (MR.pult = MR.pult || {});
+  const dom = MR.dom;
+  const store = MR.store;
+
+  const NARROW_BREAKPOINT = 900;
+  const panels = {
+    equalizer: { node: "#panel-equalizer", title: "Эквалайзер", subtitle: "10 полос и предусиление" },
+    recordings: { node: "#panel-recordings", title: "Записи эфира", subtitle: "Личные копии фрагментов" },
+    info: { node: "#info-card", title: "Источники и сеть", subtitle: "Как приложение выбрало текущий поток" },
+  };
+
+  let root = null;
+  let ctx = null;
+  let initialized = false;
+  let active = false;
+  let offs = [];
+  let sidebarOpen = false;
+  let backgroundInert = false;
+  let panelState = null;
+  let panelModal = null;
+  let documentKeydownHandler = null;
+  let resizeHandler = null;
+
+  const localState = {
+    category: "all",
+    groupId: null,
+    query: "",
+    workingOnly: false,
+  };
+
+  function isNarrow() {
+    return typeof global.innerWidth === "number" && global.innerWidth <= NARROW_BREAKPOINT;
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Связка фильтров с общим стором                                             */
+  /* ------------------------------------------------------------------------ */
+
+  function syncFilters() {
+    const category = localState.category;
+    store.setView("stations");
+    store.setFilters({
+      favoritesOnly: category === "favorites",
+      recentOnly: category === "recent",
+      groupId: category === "group" ? localState.groupId : null,
+      query: localState.query,
+      workingOnly: localState.workingOnly,
+    });
+  }
+
+  function selectCategory(category) {
+    if (["all", "favorites", "recent"].indexOf(category) === -1) return;
+    localState.category = category;
+    localState.groupId = null;
+    closeSidebar(true);
+    syncFilters();
+  }
+
+  function selectGroup(groupId) {
+    if (!store.getGroup(groupId)) {
+      MR.toast.error("Группа не найдена.");
+      return;
+    }
+    localState.category = "group";
+    localState.groupId = groupId;
+    closeSidebar(true);
+    syncFilters();
+  }
+
+  function sortBy(key) {
+    const requested = String(key || "");
+    const spec = MR.config.pult;
+    if (spec.sorts.indexOf(requested) === -1) return;
+    const current = store.state.ui.pult.sort;
+    const dir = current.key === requested ? (current.dir === "asc" ? "desc" : "asc") : "asc";
+    store.setPultPrefs({ sort: { key: requested, dir: dir } });
+  }
+
+  function toggleFavorite(stationId) {
+    if (stationId) store.toggleFavorite(stationId);
+  }
+
+  function playStation(stationId) {
+    if (!stationId) return;
+    const playback = store.state.playback;
+    if (playback.stationId === stationId) {
+      if (MR.audio && typeof MR.audio.toggle === "function") MR.audio.toggle();
+      return;
+    }
+    if (MR.audio && typeof MR.audio.playStation === "function") {
+      MR.audio.playStation(stationId);
+    }
+  }
+
+  /**
+   * Команды разделов из общей шины («view:*») в «Пультах» открывают
+   * категории библиотеки или встроенные панели, а не скрытые вкладки «Карточек».
+   */
+  function openView(name) {
+    switch (String(name || "")) {
+      case "stations":
+        selectCategory("all");
+        return true;
+      case "favorites":
+        selectCategory("favorites");
+        return true;
+      case "recent":
+        selectCategory("recent");
+        return true;
+      case "equalizer":
+      case "recordings":
+      case "stats":
+      case "settings":
+        openPanel(name);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** «/» в «Пультах» переводит фокус в собственный поиск, не трогая скрытый старый. */
+  function focusSearch() {
+    if (!active || !root) return;
+    if (sidebarOpen) closeSidebar(false);
+    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+    const search = dom.$("#pult-search", root);
+    if (!search) return;
+    search.focus();
+    if (typeof search.select === "function") search.select();
+  }
+
+  function showAllStations() {
+    selectCategory("all");
+  }
+
+  function clearSearch() {
+    localState.query = "";
+    localState.workingOnly = false;
+    const search = dom.$("#pult-search", root);
+    if (search) search.value = "";
+    syncFilters();
+    updateToolbar();
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Меню, настройки и панели                                                   */
+  /* ------------------------------------------------------------------------ */
+
+  function openSettings(tab) {
+    closeSidebar(false);
+    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+    if (Pult.settings) Pult.settings.open(tab);
+  }
+
+  function openLegacySettings() {
+    if (Pult.settings) Pult.settings.close();
+    closeSidebar(false);
+    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+    MR.commands.run("settings:open-legacy");
+  }
+
+  function openRowMenu(button, stationId) {
+    if (Pult.menus) Pult.menus.openRow(button, stationId);
+  }
+
+  function closePultModals() {
+    if (Pult.settings) Pult.settings.close();
+    closePanelModal();
+  }
+
+  function openPanel(kind) {
+    closeSidebar(false);
+    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+
+    if (kind === "settings") {
+      openSettings();
+      return;
+    }
+    if (kind === "stats") {
+      MR.commands.run("stats:open");
+      return;
+    }
+    if (!panels[kind]) return;
+    openPanelModal(kind);
+  }
+
+  function openPanelModal(kind) {
+    const spec = panels[kind];
+    const source = spec ? dom.$(spec.node) : null;
+    if (!spec || !source || !panelModal) return;
+
+    if (panelState) {
+      // Уже открыта другая общая панель — вернём её на место.
+      if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "switch-panel" });
+      else restorePanel();
+    }
+
+    if (Pult.settings) Pult.settings.close();
+
+    const body = dom.$("#pult-panel-body", root);
+    const title = dom.$("#pult-panel-title", root);
+    const subtitle = dom.$("#pult-panel-subtitle", root);
+    const actions = dom.$("#pult-panel-actions", root);
+    if (!body) return;
+    if (title) title.textContent = spec.title;
+    if (subtitle) subtitle.textContent = spec.subtitle;
+    if (actions) actions.hidden = kind !== "equalizer";
+
+    panelState = {
+      node: source,
+      parent: source.parentNode,
+      next: source.nextSibling,
+      hidden: source.hidden,
+      kind: kind,
+    };
+
+    source.hidden = false;
+    source.classList.add("pult-embedded-panel");
+    body.appendChild(source);
+
+    MR.modal.open(panelModal, {
+      onClose: restorePanel,
+    });
+  }
+
+  function restorePanel() {
+    if (!panelState) return;
+    const state = panelState;
+    panelState = null;
+
+    const body = dom.$("#pult-panel-body", root);
+    const source = state.node;
+    if (source.parentNode) source.parentNode.removeChild(source);
+
+    if (state.parent) {
+      if (state.next && state.next.parentNode === state.parent) {
+        state.parent.insertBefore(source, state.next);
+      } else {
+        state.parent.appendChild(source);
+      }
+    }
+
+    source.hidden = state.hidden;
+    source.classList.remove("pult-embedded-panel");
+    if (body) body.textContent = "";
+    const actions = dom.$("#pult-panel-actions", root);
+    if (actions) actions.hidden = true;
+  }
+
+  function closePanelModal() {
+    if (!panelModal) return;
+    if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "pult" });
+    else restorePanel();
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Панели «Пульта»                                                            */
+  /* ------------------------------------------------------------------------ */
+
+  function applyPrefs() {
+    if (!root) return;
+    const ui = store.state.ui;
+    const prefs = ui.pult;
+    const html = document.documentElement;
+
+    html.dataset.pultAccent = prefs.accent || "auto";
+    root.classList.toggle("pult--no-sidebar", prefs.panels.sidebar === false);
+    root.classList.toggle("pult--no-player", prefs.panels.player === false);
+    root.classList.toggle("pult--no-wave", prefs.panels.wave === false);
+    root.classList.toggle("pult--no-status", prefs.panels.status === false);
+    root.classList.toggle("pult--no-groups", prefs.panels.groups === false);
+
+    // Производительный режим: в «Карточках» из него видно только избранное;
+    // в «Пультах» убираем библиотеку и поиск, оставляя таблицу избранного.
+    root.classList.toggle("pult--perf", Boolean(ui.perfMode));
+    if (ui.perfMode && sidebarOpen) closeSidebar(false);
+
+    const sidebarToggle = dom.$("#pult-sidebar-toggle", root);
+    if (sidebarToggle) sidebarToggle.hidden = prefs.panels.sidebar === false;
+    if (prefs.panels.sidebar === false && sidebarOpen) closeSidebar(false);
+  }
+
+  function updateHeading() {
+    const heading = dom.$("#pult-heading", root);
+    if (!heading) return;
+
+    let label = "Все станции";
+    if (store.state.ui.perfMode) {
+      label = "Избранные";
+    } else if (localState.category === "favorites") {
+      label = "Избранные";
+    } else if (localState.category === "recent") {
+      label = "Недавние";
+    } else if (localState.category === "group") {
+      const group = store.getGroup(localState.groupId);
+      label = group ? group.name : "Группа";
+    }
+    heading.textContent = label;
+  }
+
+  function updateToolbar() {
+    const search = dom.$("#pult-search", root);
+    const clear = dom.$("#pult-search-clear", root);
+    const working = dom.$("#pult-working", root);
+
+    if (search && search.value !== localState.query) search.value = localState.query;
+    if (clear) clear.hidden = !String(localState.query || "");
+    if (working) working.setAttribute("aria-pressed", String(Boolean(localState.workingOnly)));
+  }
+
+  function renderAll() {
+    if (!active || !ctx) return;
+
+    applyPrefs();
+    updateHeading();
+    updateToolbar();
+
+    if (Pult.library) Pult.library.render();
+    if (Pult.table) {
+      if (Pult.menus && Pult.menus.isRowOpen && Pult.menus.isRowOpen()) {
+        Pult.menus.closeRow();
+      }
+      Pult.table.render();
+    }
+    if (Pult.player) Pult.player.render();
+    if (Pult.settings) Pult.settings.sync();
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Боковая панель (узкий экран)                                               */
+  /* ------------------------------------------------------------------------ */
+
+  function setBackgroundInert(next) {
+    if (backgroundInert === Boolean(next)) return;
+    backgroundInert = Boolean(next);
+    [dom.$("#pult-topbar", root), dom.$("#pult-main", root),
+      dom.$("#pult-player", root), dom.$("#pult-status", root)].forEach(function (node) {
+      if (node) node.inert = backgroundInert;
+    });
+  }
+
+  function sidebarFocusables() {
+    const sidebar = dom.$("#pult-sidebar", root);
+    if (!sidebar) return [];
+    return Array.prototype.slice.call(
+      sidebar.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), ' +
+        'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter(function (node) {
+      return node.getClientRects && node.getClientRects().length > 0;
+    });
+  }
+
+  function openSidebar() {
+    if (sidebarOpen || !isNarrow() || !root) return;
+    if (store.state.ui.pult.panels.sidebar === false) return;
+    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+
+    sidebarOpen = true;
+    root.classList.add("pult--sidebar-open");
+    const scrim = dom.$("#pult-sidebar-scrim", root);
+    if (scrim) scrim.hidden = false;
+    const toggle = dom.$("#pult-sidebar-toggle", root);
+    if (toggle) toggle.setAttribute("aria-expanded", "true");
+    setBackgroundInert(true);
+
+    const close = dom.$("#pult-sidebar-close", root);
+    global.setTimeout(function () {
+      if (sidebarOpen && close) {
+        try { close.focus({ preventScroll: true }); } catch (error) { close.focus(); }
+      }
+    }, 0);
+  }
+
+  function closeSidebar(restoreFocus) {
+    if (!sidebarOpen) return;
+    sidebarOpen = false;
+    if (root) root.classList.remove("pult--sidebar-open");
+    const scrim = dom.$("#pult-sidebar-scrim", root);
+    if (scrim) scrim.hidden = true;
+    const toggle = dom.$("#pult-sidebar-toggle", root);
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
+    setBackgroundInert(false);
+
+    if (restoreFocus && toggle && typeof toggle.focus === "function") {
+      try { toggle.focus({ preventScroll: true }); } catch (error) { toggle.focus(); }
+    }
+  }
+
+  function toggleSidebar() {
+    if (sidebarOpen) closeSidebar(true);
+    else openSidebar();
+  }
+
+  function trapSidebarTab(event) {
+    const sidebar = dom.$("#pult-sidebar", root);
+    const items = sidebarFocusables();
+    if (!sidebar || !items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const current = document.activeElement;
+
+    if (event.shiftKey) {
+      if (current === first || !sidebar.contains(current)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (current === last || !sidebar.contains(current)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* События документа                                                          */
+  /* ------------------------------------------------------------------------ */
+
+  function onDocumentKeydown(event) {
+    if (event.defaultPrevented) return;
+    if (Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen()) return;
+    if (MR.modal && MR.modal.hasOpen) return;
+
+    if (event.key === "Escape") {
+      if (sidebarOpen) {
+        event.preventDefault();
+        closeSidebar(true);
+      }
+      return;
+    }
+
+    if (event.key === "Tab" && sidebarOpen) {
+      trapSidebarTab(event);
+    }
+  }
+
+  function onResize() {
+    if (!isNarrow() && sidebarOpen) closeSidebar(false);
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Активация представления                                                    */
+  /* ------------------------------------------------------------------------ */
+
+  function activate() {
+    if (active) return;
+    active = true;
+    document.documentElement.dataset.layout = "console";
+
+    // Если в «Карточках» был включён полноэкранный режим визуализации,
+    // выходим из него до отрисовки «Пульта»: звук при этом не трогаем.
+    if (MR.visualizer && typeof MR.visualizer.isVizMode === "function" &&
+        MR.visualizer.isVizMode() && typeof MR.visualizer.setVizMode === "function") {
+      MR.visualizer.setVizMode(false);
+    }
+
+    // Старый выбор раздела превращаем в категорию библиотеки «Пульта».
+    const view = store.state.view;
+    const filters = store.state.filters || {};
+    if (view === "favorites" || filters.favoritesOnly) {
+      localState.category = "favorites";
+      localState.groupId = null;
+    } else if (filters.recentOnly) {
+      localState.category = "recent";
+      localState.groupId = null;
+    } else if (filters.groupId) {
+      localState.category = "group";
+      localState.groupId = filters.groupId;
+    } else {
+      localState.category = "all";
+      localState.groupId = null;
+    }
+    // Поиск и «Только рабочие» принадлежат старому экрану: не тащим их
+    // в новый вид, чтобы «Пульт» открывался в предсказуемом состоянии.
+    localState.query = "";
+    localState.workingOnly = false;
+    syncFilters();
+
+    // Старая модалка настроек могла быть открыта в момент переключения.
+    const legacySettings = dom.$("#modal-settings");
+    if (legacySettings && MR.modal.isOpen(legacySettings)) {
+      MR.modal.close(legacySettings, { reason: "layout" });
+    }
+
+    if (Pult.player) Pult.player.start();
+    applyPrefs();
+    renderAll();
+  }
+
+  function deactivate() {
+    if (!active) return;
+    active = false;
+
+    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+    if (Pult.player) Pult.player.stop();
+    closeSidebar(false);
+    closePultModals();
+    setBackgroundInert(false);
+
+    // Возвращаем выбранную категорию в язык «Карточек».
+    const filters = {
+      favoritesOnly: false,
+      recentOnly: false,
+      groupId: null,
+      query: "",
+      workingOnly: false,
+    };
+    if (localState.category === "favorites") {
+      store.setView("favorites");
+      store.setFilters(filters);
+    } else if (localState.category === "recent") {
+      store.setView("stations");
+      store.setFilters(Object.assign({}, filters, { recentOnly: true }));
+    } else if (localState.category === "group") {
+      store.setView("stations");
+      store.setFilters(Object.assign({}, filters, { groupId: localState.groupId }));
+    } else {
+      store.setView("stations");
+      store.setFilters(filters);
+    }
+
+    const oldSearch = dom.$("#stations-search");
+    if (oldSearch) oldSearch.value = "";
+    document.documentElement.dataset.layout = "cards";
+  }
+
+  function applyLayout() {
+    const consoleLayout = store.state.ui.layout === "console";
+    if (consoleLayout && !active) {
+      activate();
+    } else if (!consoleLayout && active) {
+      deactivate();
+    } else if (consoleLayout) {
+      applyPrefs();
+      renderAll();
+    }
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Инициализация                                                              */
+  /* ------------------------------------------------------------------------ */
+
+  function bindStoreEvents() {
+    offs.push(store.on("ui", applyLayout));
+    [
+      "stations", "favorites", "groups", "recent", "filters", "view",
+      "health", "playback", "network",
+    ].forEach(function (name) {
+      offs.push(store.on(name, function () {
+        if (!active) return;
+        if (name === "groups" && localState.category === "group" &&
+            !store.getGroup(localState.groupId)) {
+          // Выбранную группу удалили — возвращаемся ко всем станциям.
+          localState.category = "all";
+          localState.groupId = null;
+          syncFilters();
+        }
+        renderAll();
+      }));
+    });
+    ["nowplaying", "record", "volume"].forEach(function (name) {
+      offs.push(store.on(name, function () {
+        if (active && Pult.player) Pult.player.render();
+      }));
+    });
+  }
+
+  function bindDomEvents() {
+    const menubar = dom.$("#pult-menubar", root);
+    if (menubar) {
+      menubar.addEventListener("click", function (event) {
+        const button = event.target.closest
+          ? event.target.closest("[data-pult-menu]")
+          : null;
+        if (!button) return;
+        if (Pult.menus) Pult.menus.openTop(button.getAttribute("data-pult-menu"), button);
+      });
+    }
+
+    const mobileMenu = dom.$("#pult-menu-mobile", root);
+    if (mobileMenu) {
+      mobileMenu.addEventListener("click", function () {
+        if (Pult.menus) Pult.menus.openMobile(mobileMenu);
+      });
+    }
+
+    const settingsButton = dom.$("#pult-settings", root);
+    if (settingsButton) {
+      settingsButton.addEventListener("click", function () {
+        openSettings();
+      });
+    }
+
+    const sidebarToggle = dom.$("#pult-sidebar-toggle", root);
+    if (sidebarToggle) {
+      sidebarToggle.addEventListener("click", function () {
+        toggleSidebar();
+      });
+    }
+
+    const sidebarClose = dom.$("#pult-sidebar-close", root);
+    if (sidebarClose) {
+      sidebarClose.addEventListener("click", function () {
+        closeSidebar(true);
+      });
+    }
+
+    const scrim = dom.$("#pult-sidebar-scrim", root);
+    if (scrim) {
+      scrim.addEventListener("click", function () {
+        closeSidebar(true);
+      });
+    }
+
+    const search = dom.$("#pult-search", root);
+    if (search) {
+      search.addEventListener("input", function () {
+        localState.query = search.value;
+        syncFilters();
+        updateToolbar();
+      });
+      search.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        localState.query = "";
+        search.value = "";
+        syncFilters();
+        updateToolbar();
+      });
+    }
+
+    const clear = dom.$("#pult-search-clear", root);
+    if (clear) {
+      clear.addEventListener("click", function () {
+        localState.query = "";
+        if (search) search.value = "";
+        syncFilters();
+        updateToolbar();
+        if (search) search.focus();
+      });
+    }
+
+    const working = dom.$("#pult-working", root);
+    if (working) {
+      working.addEventListener("click", function () {
+        localState.workingOnly = !localState.workingOnly;
+        syncFilters();
+        updateToolbar();
+      });
+    }
+
+    root.addEventListener("click", function (event) {
+      const button = event.target.closest
+        ? event.target.closest("[data-pult-open]")
+        : null;
+      if (!button || !root.contains(button)) return;
+      openPanel(button.getAttribute("data-pult-open"));
+    });
+
+    documentKeydownHandler = onDocumentKeydown;
+    document.addEventListener("keydown", documentKeydownHandler);
+
+    resizeHandler = onResize;
+    global.addEventListener("resize", resizeHandler);
+  }
+
+  function init() {
+    if (initialized) return;
+    root = dom.$("#pult-root");
+    if (!root) return;
+    initialized = true;
+
+    if (MR.pultIcons) MR.pultIcons.apply(root);
+    panelModal = dom.$("#pult-panel-modal", root);
+
+    ctx = {
+      root: root,
+      store: store,
+      utils: MR.utils,
+      icons: MR.pultIcons,
+      state: localState,
+      actions: {
+        selectCategory: selectCategory,
+        selectGroup: selectGroup,
+        syncFilters: syncFilters,
+        sortBy: sortBy,
+        toggleFavorite: toggleFavorite,
+        playStation: playStation,
+        openRowMenu: openRowMenu,
+        openSettings: openSettings,
+        openLegacySettings: openLegacySettings,
+        openPanel: openPanel,
+        closeSidebar: closeSidebar,
+      },
+    };
+
+    bindDomEvents();
+
+    MR.commands.registerMany({
+      "pult:show-all": showAllStations,
+      "pult:clear-search": clearSearch,
+    });
+
+    if (Pult.menus) Pult.menus.init(ctx);
+    if (Pult.library) Pult.library.init(ctx);
+    if (Pult.table) Pult.table.init(ctx);
+    if (Pult.player) Pult.player.init(ctx);
+    if (Pult.settings) Pult.settings.init(ctx);
+
+    // Начальное состояние до подписки на стор: дальше события обрабатываются
+    // в bindStoreEvents, а активация уже прошла в applyLayout.
+    applyLayout();
+    bindStoreEvents();
+  }
+
+  function dispose() {
+    if (!initialized) return;
+    initialized = false;
+
+    offs.forEach(function (off) {
+      if (typeof off === "function") off();
+    });
+    offs = [];
+
+    if (documentKeydownHandler) {
+      document.removeEventListener("keydown", documentKeydownHandler);
+      documentKeydownHandler = null;
+    }
+    if (resizeHandler) {
+      global.removeEventListener("resize", resizeHandler);
+      resizeHandler = null;
+    }
+
+    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+    if (Pult.player) {
+      Pult.player.stop();
+      Pult.player.dispose();
+    }
+    closeSidebar(false);
+    closePultModals();
+    setBackgroundInert(false);
+    active = false;
+  }
+
+  MR.pultUI = {
+    init: init,
+    dispose: dispose,
+    apply: applyLayout,
+    isActive: function () { return Boolean(active && store.state.ui.layout === "console"); },
+    isOverlayOpen: function () {
+      return Boolean((Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen()) || sidebarOpen);
+    },
+    openView: openView,
+    openSettings: openSettings,
+    selectCategory: selectCategory,
+    focusSearch: focusSearch,
+    drawWave: function (analysis) {
+      if (active && Pult.player) Pult.player.drawWave(analysis);
+    },
+  };
+})(window);

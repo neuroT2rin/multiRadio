@@ -185,7 +185,9 @@ async function runBrowserSmoke(chromePath) {
       "--disable-gpu",
       "--autoplay-policy=no-user-gesture-required",
       "--remote-debugging-port=" + port,
-      "--user-data-dir=" + profileDir,
+      // Windows-путь с обратными слэшами Chrome 159 в headless иногда
+      // разбирает как ещё одну цель; прямые слэши работают стабильно.
+      "--user-data-dir=" + profileDir.replace(/\\/g, "/"),
       "about:blank",
     ], { stdio: "ignore" });
 

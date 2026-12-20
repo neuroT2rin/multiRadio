@@ -151,6 +151,23 @@ async function main() {
   })()`);
   await sleep(400);
 
+  // Первый запуск: «Пульт» должен открываться по умолчанию.
+  const defaultLayout = await evaluate(`(() => {
+    const style = (selector) => getComputedStyle(document.querySelector(selector));
+    return {
+      layout: MR.store.state.ui.layout,
+      active: Boolean(MR.pultUI && MR.pultUI.isActive()),
+      pultDisplay: style("#pult-root").display,
+      oldHeader: style("#app-header").display,
+      oldMain: style(".app-container").display,
+    };
+  })()`);
+  await screenshot("pult-default.png");
+
+  // Дальше старые сценарии проверяют «Карточки» явно.
+  await evaluate(`MR.store.setLayout("cards")`);
+  await sleep(400);
+
   async function evaluate(expression) {
     const result = await cdp.send("Runtime.evaluate", {
       expression,
@@ -170,6 +187,7 @@ async function main() {
   }
 
   const results = {};
+  results.defaultLayout = defaultLayout;
   global.__smokeResults = results;
 
   results.initial = await evaluate(`(() => ({
@@ -808,144 +826,348 @@ async function main() {
   await evaluate(`document.querySelector('#theme-toggle').click()`);
   results.themeBack = await evaluate(`document.documentElement.dataset.theme`);
 
-  // Пульт (U3): переключение компоновки в «Настройках → Внешний вид».
-  // Проверяем сам путь пользователя (select + change), а не только store.
+  // Пульт (U3): собственный экран, включается из «Настроек → Внешний вид».
   await evaluate(`(() => {
     MR.modal.closeAll();
     MR.commands.run("view:stations");
     MR.store.clearFilters();
     MR.store.setTheme("dark");
+    MR.store.setWallpaper("");
     MR.commands.run("settings:open");
     const select = document.querySelector("#setting-layout");
     select.value = "console";
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await sleep(450);
-  results.consoleLayout = await evaluate(`(() => {
-    const status = document.querySelector(".status-bar");
+  await sleep(500);
+  results.pultLayout = await evaluate(`(() => {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
-    const settingsSelect = document.querySelector("#setting-layout");
-    const result = {
+    return {
       root: document.documentElement.dataset.layout,
       state: MR.store.state.ui.layout,
-      selectValue: settingsSelect ? settingsSelect.value : null,
-      settingRowVisible: settingsSelect ? settingsSelect.closest(".settings-row").getBoundingClientRect().height > 0 : false,
-      statusParent: status.parentElement && status.parentElement.id,
-      statusInConsole: Boolean(status.closest("#console-status")),
-      statusVisible: style(".status-bar").display !== "none",
-      menuViewHidden: style(".nav-group--view").display === "none",
-      tabsHidden: style(".view-tabs").display === "none",
-      libraryVisible: style(".console-nav").display !== "none",
-      tableHeadVisible: style("#panel-stations .console-table-head").display !== "none",
-      rowMenuVisible: Array.from(document.querySelectorAll(".row-menu-btn"))
-        .some((button) => getComputedStyle(button).display !== "none"),
-      bgVisualizerHidden: style("#bg-visualizer").display === "none",
-      miniVisualizerVisible: style(".mini-visualizer").display !== "none",
-      tabsDetached: document.querySelector("#tab-stations").getClientRects().length === 0,
-      columns: style(".content-grid").gridTemplateColumns.split(" ").length,
-      statusText: document.querySelector("#console-status-count").textContent,
-      storedLayout: (JSON.parse(localStorage.getItem(MR.config.storageKey) || "{}").ui || {}).layout || null,
+      active: MR.pultUI && MR.pultUI.isActive(),
+      pultDisplay: style("#pult-root").display,
+      oldHeader: style("#app-header").display,
+      oldMain: style(".app-container").display,
+      oldTabs: document.querySelector("#tab-stations").getClientRects().length,
+      legacySettingsHidden: document.querySelector("#modal-settings").hidden,
+      tableTag: document.querySelector("#pult-table").tagName,
+      rows: document.querySelectorAll("#pult-stations .pult-row").length,
+      heading: document.querySelector("#pult-heading").textContent,
+      activeCategory: document.querySelector('[data-pult-category="all"]').classList.contains("is-active"),
+      menus: document.querySelectorAll("#pult-menubar .pult-menubar__btn").length,
+      settingsButton: Boolean(document.querySelector("#pult-settings")),
+      viewMenuOldHidden: style(".nav-group--view").display === "none",
+      filters: MR.store.state.filters,
+      view: MR.store.state.view,
     };
-    MR.modal.closeAll();
-    return result;
   })()`);
 
-  // Левая библиотека: «Избранные» и «Недавние» — категории одной таблицы.
-  results.consoleLibrary = await evaluate(`(() => {
-    const nav = (name) => document.querySelector('.console-nav__item[data-console-nav="' + name + '"]');
-    nav("favorites").click();
-    const favoritesSelected = {
-      view: MR.store.state.view,
-      favoritesOnly: MR.store.state.filters.favoritesOnly,
-      recentOnly: MR.store.state.filters.recentOnly,
-      active: nav("favorites").classList.contains("is-active"),
-      ariaCurrent: nav("favorites").getAttribute("aria-current"),
+  // Таблица: сортировка по заголовку, поиск, избранное.
+  await evaluate(`document.querySelector('[data-pult-sort="genre"]').click()`);
+  await sleep(220);
+  results.pultSort = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll("#pult-stations .pult-row")];
+    const genres = rows.map((row) => row.querySelector(".pult-col--genre").textContent);
+    const collator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
+    const sorted = genres.slice().sort((a, b) => collator.compare(a, b));
+    return {
+      key: MR.store.state.ui.pult.sort.key,
+      dir: MR.store.state.ui.pult.sort.dir,
+      sorted: JSON.stringify(genres) === JSON.stringify(sorted),
+      aria: document.querySelector(".pult-th.pult-col--genre").getAttribute("aria-sort"),
+      first: rows[0] ? rows[0].querySelector(".pult-row__name").textContent : "",
     };
-    nav("recent").click();
-    const recentSelected = {
-      view: MR.store.state.view,
-      favoritesOnly: MR.store.state.filters.favoritesOnly,
-      recentOnly: MR.store.state.filters.recentOnly,
-      active: nav("recent").classList.contains("is-active"),
-    };
-    nav("all").click();
-    const allSelected = {
-      favoritesOnly: MR.store.state.filters.favoritesOnly,
-      recentOnly: MR.store.state.filters.recentOnly,
-      groupId: MR.store.state.filters.groupId,
-      active: nav("all").classList.contains("is-active"),
-    };
-    return { favoritesSelected, recentSelected, allSelected };
   })()`);
+  await evaluate(`document.querySelector('[data-pult-sort="genre"]').click()`);
+  await sleep(180);
+  results.pultSortDesc = await evaluate(`(() => {
+    const genres = [...document.querySelectorAll("#pult-stations .pult-row .pult-col--genre")].map((node) => node.textContent);
+    const collator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
+    const sorted = genres.slice().sort((a, b) => collator.compare(b, a));
+    return {
+      dir: MR.store.state.ui.pult.sort.dir,
+      sorted: JSON.stringify(genres) === JSON.stringify(sorted),
+      aria: document.querySelector(".pult-th.pult-col--genre").getAttribute("aria-sort"),
+    };
+  })()`);
+  await evaluate(`MR.store.setPultPrefs({ sort: { key: "name", dir: "asc" } })`);
+  await sleep(150);
+  await evaluate(`(() => {
+    const input = document.querySelector("#pult-search");
+    input.value = "jazz";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await sleep(260);
+  results.pultSearch = await evaluate(`(() => ({
+    query: MR.store.state.filters.query,
+    rows: [...document.querySelectorAll("#pult-stations .pult-row__name")].map((node) => node.textContent),
+    clearHidden: document.querySelector("#pult-search-clear").hidden,
+    filterActive: document.querySelector('[data-pult-category="all"]').classList.contains("is-active"),
+  }))()`);
+  await evaluate(`document.querySelector("#pult-search-clear").click()`);
+  await sleep(160);
+  results.pultFavorite = await evaluate(`(() => {
+    const row = [...document.querySelectorAll("#pult-stations .pult-row")]
+      .find((node) => node.querySelector(".pult-row__star").getAttribute("aria-pressed") === "false");
+    if (!row) return { found: false };
+    window.__pultFav = row.dataset.stationId;
+    row.querySelector(".pult-row__star").click();
+    const favoritesAfterAdd = MR.store.state.favorites.has(window.__pultFav);
+    document.querySelector('[data-pult-category="favorites"]').click();
+    return {
+      found: true,
+      favoritesAfterAdd: favoritesAfterAdd,
+      active: document.querySelector('[data-pult-category="favorites"]').classList.contains("is-active"),
+      filters: MR.store.state.filters,
+      rows: document.querySelectorAll("#pult-stations .pult-row").length,
+      heading: document.querySelector("#pult-heading").textContent,
+    };
+  })()`);
+  await evaluate(`(() => {
+    document.querySelector('[data-pult-category="all"]').click();
+    if (window.__pultFav && MR.store.state.favorites.has(window.__pultFav)) {
+      MR.store.toggleFavorite(window.__pultFav);
+    }
+    delete window.__pultFav;
+  })()`);
+  await sleep(200);
 
-  // Меню строки: правка/ссылка/радиокнопка и перенос в группу.
-  results.consoleRowMenu = await evaluate(`(() => {
-    const station = MR.store.state.stations.find((item) => !MR.store.getGroupOfStation(item.id)) ||
-      MR.store.state.stations[0];
-    const beforeGroup = MR.store.getGroupOfStation(station.id);
-    const targetGroup = MR.store.state.groups.find((group) => !beforeGroup || group.id !== beforeGroup.id) || null;
-    const button = document.querySelector('.row-menu-btn[data-station-id="' + station.id + '"]');
+  // Меню строки: правка, ссылка, радиокнопка, перенос в группу.
+  results.pultRowMenu = await evaluate(`(() => {
+    const store = MR.store;
+    const groupName = "Пульт-проверка";
+    const created = store.addGroup({ name: groupName, stationIds: [] });
+    window.__pultGroup = created && created.group ? created.group.id : "";
+    const station = store.state.stations.find((item) => !store.getGroupOfStation(item.id)) ||
+      store.state.stations[0];
+    window.__pultStation = station.id;
+    window.__pultBeforeGroup = store.getGroupOfStation(station.id);
+    const button = document.querySelector('#pult-stations .pult-row[data-station-id="' + station.id + '"] .pult-row__more');
     if (!button) return { found: false };
     button.click();
-    const menu = document.querySelector("#row-menu");
+    const menu = document.querySelector("#pult-menu");
+    const labels = [...menu.querySelectorAll(".pult-menu__item")].map((node) => node.textContent.trim());
     const opened = {
       hidden: menu.hidden,
-      title: menu.querySelector(".row-menu__title") ? menu.querySelector(".row-menu__title").textContent : "",
-      edit: Boolean(menu.querySelector('[data-command="station:edit"]')),
-      share: Boolean(menu.querySelector('[data-command="station:share"]')),
-      hotkey: Boolean(menu.querySelector('[data-command="station:assign-hotkey"]')),
-      move: Boolean(menu.querySelector('[data-row-action="move"]')),
+      edit: labels.includes("Редактировать…"),
+      share: labels.includes("Ссылка…"),
+      hotkey: labels.some((label) => label.indexOf("Радиокнопка") === 0),
+      move: labels.includes("Переместить в группу"),
       expanded: button.getAttribute("aria-expanded"),
       focusInMenu: menu.contains(document.activeElement),
     };
-    const moveItem = menu.querySelector('[data-row-action="move"]');
+    const moveItem = [...menu.querySelectorAll(".pult-menu__item")]
+      .find((node) => node.textContent.trim() === "Переместить в группу");
     if (moveItem) moveItem.click();
-    const movePane = {
-      title: menu.querySelector(".row-menu__title") ? menu.querySelector(".row-menu__title").textContent : "",
-      back: Boolean(menu.querySelector('[data-row-action="back"]')),
-      groupOptions: menu.querySelectorAll('[data-command="console:row-move"]').length,
-    };
-    let moved = false;
-    if (targetGroup) {
-      const target = menu.querySelector('[data-command="console:row-move"][data-group-id="' + targetGroup.id + '"]');
-      if (target) {
-        target.click();
-        const now = MR.store.getGroupOfStation(station.id);
-        moved = Boolean(now && now.id === targetGroup.id && menu.hidden);
-      }
-    }
-    // Возвращаем станцию в исходную группу, чтобы не менять следующие сценарии.
-    MR.consoleUI.closeRowMenu({ restoreFocus: false });
-    MR.store.assignStationToGroup(station.id, beforeGroup ? beforeGroup.id : null);
+    const paneLabels = [...menu.querySelectorAll(".pult-menu__item")].map((node) => node.textContent.trim());
+    const groupItem = [...menu.querySelectorAll(".pult-menu__item")]
+      .find((node) => node.textContent.trim() === groupName);
+    if (groupItem) groupItem.click();
+    const nowGroup = store.getGroupOfStation(station.id);
+    const moved = Boolean(window.__pultGroup && nowGroup && nowGroup.id === window.__pultGroup);
+    const beforeGroup = window.__pultBeforeGroup;
+    store.assignStationToGroup(station.id, beforeGroup ? beforeGroup.id : null);
+    if (window.__pultGroup) store.deleteGroup(window.__pultGroup);
     return {
       found: true,
-      stationId: station.id,
-      targetGroup: targetGroup ? targetGroup.id : null,
       opened,
-      movePane,
+      paneHasBack: paneLabels.includes("Назад"),
+      paneHasGroup: paneLabels.includes(groupName),
       moved,
-      restored: (MR.store.getGroupOfStation(station.id) || {}).id === (beforeGroup ? beforeGroup.id : undefined),
+      menuHiddenAfter: menu.hidden,
+      restored: (store.getGroupOfStation(station.id) || {}).id === (beforeGroup ? beforeGroup.id : undefined),
+      groupDeleted: !store.getGroup(window.__pultGroup || ""),
+    };
+  })()`);
+  await sleep(250);
+  // Редактирование из того же меню: открывает общую модалку станции.
+  results.pultRowEdit = await evaluate(`(() => {
+    const button = document.querySelector('#pult-stations .pult-row[data-station-id="' + window.__pultStation + '"] .pult-row__more');
+    if (!button) return { found: false };
+    button.click();
+    const edit = [...document.querySelectorAll("#pult-menu .pult-menu__item")]
+      .find((node) => node.textContent.trim() === "Редактировать…");
+    if (!edit) return { found: false };
+    edit.click();
+    return { found: true };
+  })()`);
+  await sleep(250);
+  results.pultRowEdit.modalOpen = await evaluate(`!document.querySelector("#modal-station").hidden`);
+  await evaluate(`MR.modal.close("#modal-station")`);
+  await sleep(200);
+
+  // Панели из меню «Вид» и настройки самого «Пульта».
+  await evaluate(`document.querySelector('[data-pult-menu="view"]').click()`);
+  await sleep(160);
+  await evaluate(`[...document.querySelectorAll("#pult-menu .pult-menu__item")].find((node) => node.textContent.trim() === "Библиотека").click()`);
+  await sleep(240);
+  results.pultPanelToggle = await evaluate(`(() => ({
+    sidebarPref: MR.store.state.ui.pult.panels.sidebar,
+    rootClass: document.querySelector("#pult-root").classList.contains("pult--no-sidebar"),
+    sidebarDisplay: getComputedStyle(document.querySelector("#pult-sidebar")).display,
+  }))()`);
+  await evaluate(`MR.store.setPultPrefs({ panels: { sidebar: true } })`);
+  await sleep(180);
+
+  await evaluate(`document.querySelector("#pult-settings").click()`);
+  await sleep(220);
+  results.pultSettings = await evaluate(`(() => ({
+    open: !document.querySelector("#pult-settings-modal").hidden,
+    title: document.querySelector("#pult-settings-title").textContent,
+    tabs: [...document.querySelectorAll("#pult-settings-tabs .pult-settings__tab")].map((node) => node.textContent),
+    layoutButtons: [...document.querySelectorAll("#pult-settings-content .pult-segmented__btn")].slice(0, 2).map((node) => node.textContent),
+  }))()`);
+  await evaluate(`document.querySelector('[data-pult-settings-tab="panels"]').click()`);
+  await sleep(120);
+  results.pultSettingsPanels = await evaluate(`(() => {
+    const label = [...document.querySelectorAll("#pult-settings-content .pult-checkbox")]
+      .find((node) => node.querySelector(".pult-checkbox__title").textContent === "Плеер");
+    if (!label) return { found: false };
+    const input = label.querySelector("input");
+    input.click();
+    return {
+      found: true,
+      hiddenClass: document.querySelector("#pult-root").classList.contains("pult--no-player"),
+      pref: MR.store.state.ui.pult.panels.player,
+      playerDisplay: getComputedStyle(document.querySelector("#pult-player")).display,
+    };
+  })()`);
+  await evaluate(`(() => {
+    const input = [...document.querySelectorAll("#pult-settings-content .pult-checkbox")]
+      .find((node) => node.querySelector(".pult-checkbox__title").textContent === "Плеер")
+      .querySelector("input");
+    input.click();
+  })()`);
+  await sleep(180);
+  await evaluate(`document.querySelector('[data-pult-settings-tab="accent"]').click()`);
+  await sleep(100);
+  results.pultSettingsAccent = await evaluate(`(() => {
+    const button = document.querySelector('#pult-settings-content .pult-accent[data-accent="graphite"]');
+    if (!button) return { found: false };
+    button.click();
+    return {
+      found: true,
+      pref: MR.store.state.ui.pult.accent,
+      color: getComputedStyle(document.documentElement).getPropertyValue("--pult-accent").trim(),
+    };
+  })()`);
+  await evaluate(`(() => {
+    const button = document.querySelector('#pult-settings-content .pult-accent[data-accent="auto"]');
+    if (button) button.click();
+  })()`);
+  await sleep(150);
+
+  // Вкладка «Фон»: общий раздел временно перенесён в настройки «Пульта».
+  await evaluate(`document.querySelector('[data-pult-settings-tab="background"]').click()`);
+  await sleep(180);
+  results.pultBackground = await evaluate(`(() => {
+    const gallery = document.querySelector("#pult-settings-modal #bg-gallery");
+    return {
+      tabFound: Boolean(document.querySelector('[data-pult-settings-tab="background"]')),
+      galleryInPult: Boolean(gallery),
+      galleryInLegacy: Boolean(document.querySelector("#modal-settings #bg-gallery")),
+      visible: Boolean(gallery && gallery.getClientRects().length),
+      tiles: gallery ? gallery.querySelectorAll(".bg-tile").length : 0,
+      hint: (document.querySelector("#pult-settings-modal .pult-background .settings-section__hint") || {}).textContent,
     };
   })()`);
 
-  // Возврат в «Карточки»: прежний DOM и статусы в шапке.
-  await evaluate(`MR.store.setLayout("cards")`);
-  await sleep(350);
-  results.consoleBack = await evaluate(`(() => {
-    const style = (selector) => getComputedStyle(document.querySelector(selector));
-    const status = document.querySelector(".status-bar");
+  await evaluate(`MR.modal.close("#pult-settings-modal")`);
+  await sleep(160);
+  results.pultBackgroundRestored = await evaluate(`(() => ({
+    inLegacy: Boolean(document.querySelector("#modal-settings #bg-gallery")),
+    inPult: Boolean(document.querySelector("#pult-settings-modal #bg-gallery")),
+  }))()`);
+
+  // Правка эквалайзера — общая панель, перенесённая в модалку «Пульта».
+  await evaluate(`document.querySelector('[data-pult-open="equalizer"]').click()`);
+  await sleep(240);
+  results.pultPanelModal = await evaluate(`(() => ({
+    open: !document.querySelector("#pult-panel-modal").hidden,
+    title: document.querySelector("#pult-panel-title").textContent,
+    insideModal: Boolean(document.querySelector("#pult-panel-body #panel-equalizer")),
+    insideOld: Boolean(document.querySelector(".views-card #panel-equalizer")),
+  }))()`);
+  await evaluate(`MR.modal.close("#pult-panel-modal")`);
+  await sleep(220);
+  results.pultPanelRestored = await evaluate(`(() => ({
+    modalHidden: document.querySelector("#pult-panel-modal").hidden,
+    insideOld: Boolean(document.querySelector(".views-card #panel-equalizer")),
+    insideModal: Boolean(document.querySelector("#pult-panel-body #panel-equalizer")),
+  }))()`);
+
+  // «/» и командная палитра в «Пультах»: свои SVG-иконки, команды ведут в «Пульт».
+  await evaluate(`document.querySelector("#pult-search").blur(); MR.shortcuts.run("search")`);
+  await sleep(120);
+  results.pultSearchFocus = await evaluate(`document.activeElement ? document.activeElement.id : ""`);
+  await evaluate(`document.activeElement && document.activeElement.blur(); MR.commands.run("ui:command-palette")`);
+  await sleep(180);
+  results.pultPalette = await evaluate(`(() => {
+    const items = [...document.querySelectorAll("#palette-list .palette-item")];
+    const icons = items.slice(0, 5).map((node) => node.querySelector(".palette-item__icon"));
     return {
-      layout: document.documentElement.dataset.layout,
-      state: MR.store.state.ui.layout,
-      statusInHeader: Boolean(status.closest(".header-meta")),
-      tabsVisible: style(".view-tabs").display !== "none",
-      tabsDetached: document.querySelector("#tab-stations").getClientRects().length === 0,
-      consoleHeadHidden: style(".console-lib-head").display === "none",
-      tableHeadHidden: style(".console-table-head").display === "none",
-      menuButtonHidden: style(".row-menu-btn").display === "none",
-      viewMenuVisible: style(".nav-group--view").display !== "none",
+      open: !document.querySelector("#modal-palette").hidden,
+      count: items.length,
+      svgIcons: icons.every((node) => Boolean(node && node.querySelector("svg"))),
+      emojiFree: icons.every((node) => !/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(node ? node.textContent : "")),
+      hasEqualizer: items.some((node) => node.querySelector(".palette-item__title").textContent === "Эквалайзер"),
     };
   })()`);
+  await evaluate(`(() => {
+    const item = [...document.querySelectorAll("#palette-list .palette-item")]
+      .find((node) => node.querySelector(".palette-item__title").textContent === "Эквалайзер");
+    if (item) item.querySelector("button").click();
+  })()`);
+  await sleep(220);
+  results.pultPaletteEqualizer = await evaluate(`(() => ({
+    panelOpen: !document.querySelector("#pult-panel-modal").hidden,
+    inside: Boolean(document.querySelector("#pult-panel-body #panel-equalizer")),
+    title: document.querySelector("#pult-panel-title").textContent,
+  }))()`);
+  await evaluate(`MR.modal.closeAll()`);
+  await sleep(140);
+  await evaluate(`MR.commands.run("settings:open")`);
+  await sleep(180);
+  results.pultPaletteSettings = await evaluate(`(() => ({
+    pultOpen: !document.querySelector("#pult-settings-modal").hidden,
+    legacyOpen: !document.querySelector("#modal-settings").hidden,
+  }))()`);
+  await evaluate(`MR.modal.closeAll()`);
+  await sleep(140);
+
+  // Возврат в «Карточки» из настроек «Пульта».
+  await evaluate(`(() => {
+    const modal = document.querySelector("#pult-settings-modal");
+    if (modal && !modal.hidden) MR.modal.close(modal);
+    document.querySelector("#pult-settings").click();
+  })()`);
+  await sleep(200);
+  await evaluate(`document.querySelector('[data-pult-settings-tab="interface"]').click()`);
+  await sleep(100);
+  await evaluate(`(() => {
+    MR.store.setPultPrefs({
+      panels: { sidebar: true, player: true, wave: true, status: true, groups: true },
+      columns: { genre: true, bitrate: true, favorite: true },
+      sort: { key: "name", dir: "asc" },
+      accent: "auto",
+    });
+    document.querySelector('#pult-settings-content [data-value="cards"]').click();
+  })()`);
+  await sleep(450);
+  results.pultBack = await evaluate(`(() => {
+    const style = (selector) => getComputedStyle(document.querySelector(selector));
+    return {
+      root: document.documentElement.dataset.layout,
+      state: MR.store.state.ui.layout,
+      pultDisplay: style("#pult-root").display,
+      oldMain: style(".app-container").display,
+      oldTabs: document.querySelector("#tab-stations").getClientRects().length,
+      oldSettingsHidden: document.querySelector("#modal-settings").hidden,
+      view: MR.store.state.view,
+      filters: MR.store.state.filters,
+    };
+  })()`);
+  await evaluate(`window.scrollTo(0, 0)`);
 
   // Голосовой поиск: локальный матчер без микрофона
   results.voiceSearch = await evaluate(`(() => ({
@@ -1018,37 +1240,47 @@ async function main() {
   })()`);
   await screenshot("playing.png");
 
-  // Смена компоновки на ходу не обрывает звук: тот же <audio>, тот же поток.
-  results.consoleAudio = await evaluate(`(async () => {
+  // Пульт во время звука: переключение компоновки не обрывает поток,
+  // полоса потока рисуется в нижнем плеере, фоновая визуализация скрыта.
+  results.pultAudio = await evaluate(`(async () => {
     const before = {
       status: MR.store.state.playback.status,
       isPlaying: Boolean(MR.store.state.playback.isPlaying),
       level: Number(MR.analyser.read(performance.now()).level.toFixed(3)),
-      playerPlaying: document.querySelector(".player-card").classList.contains("is-playing"),
     };
     MR.store.setLayout("console");
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const canvas = document.querySelector("#pult-wave");
+    let wavePixels = 0;
+    if (canvas) {
+      const ctx = canvas.getContext("2d");
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] > 0) wavePixels += 1;
+      }
+    }
     const during = {
       layout: document.documentElement.dataset.layout,
+      active: MR.pultUI && MR.pultUI.isActive(),
       status: MR.store.state.playback.status,
       isPlaying: Boolean(MR.store.state.playback.isPlaying),
       level: Number(MR.analyser.read(performance.now()).level.toFixed(3)),
-      playerPlaying: document.querySelector(".player-card").classList.contains("is-playing"),
-      miniVisible: getComputedStyle(document.querySelector(".mini-visualizer")).display !== "none",
-      bgHidden: getComputedStyle(document.querySelector("#bg-visualizer")).display === "none",
-      statusBarInConsole: Boolean(document.querySelector(".status-bar").closest("#console-status")),
+      pultStatus: document.querySelector("#pult-playback-status").dataset.state,
+      playLabel: document.querySelector("#pult-play").getAttribute("aria-label"),
+      wavePixels: wavePixels,
+      bgVisualizerDisplay: getComputedStyle(document.querySelector("#bg-visualizer")).display,
+      oldMainDisplay: getComputedStyle(document.querySelector(".app-container")).display,
     };
     MR.store.setLayout("cards");
     await new Promise((resolve) => setTimeout(resolve, 400));
     return {
-      before,
-      during,
+      before: before,
+      during: during,
       after: {
         layout: document.documentElement.dataset.layout,
         status: MR.store.state.playback.status,
         isPlaying: Boolean(MR.store.state.playback.isPlaying),
-        playbackBitrate: MR.store.state.playback.bitrate,
-        playerPlaying: document.querySelector(".player-card").classList.contains("is-playing"),
+        streamState: document.querySelector("#stream-status").dataset.state,
       },
     };
   })()`);
@@ -2575,40 +2807,57 @@ async function main() {
   })()`);
   await evaluate(`document.querySelector('#theme-toggle').click()`);
 
-  // Пульт на телефоне: список на всю ширину, плеер закреплён, библиотека
-  // раскрывается поверх и закрывается по Esc с возвратом фокуса.
+  // Пульт на телефоне: отдельный экран, раскрываемая библиотека с inert и
+  // focus trap, мобильное меню; закрытие по Esc возвращает фокус.
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: 390, height: 844, deviceScaleFactor: 2, mobile: true,
   });
   await sleep(350);
-  await evaluate(`window.scrollTo(0, 0); MR.store.setLayout("console")`);
-  await sleep(350);
-  results.consoleMobile = await evaluate(`(async () => {
-    const toggle = document.querySelector("#console-lib-toggle");
+  await evaluate(`(() => {
+    window.scrollTo(0, 0);
+    MR.modal.closeAll();
+    MR.store.clearFilters();
+    MR.store.setPultPrefs({
+      panels: { sidebar: true, player: true, wave: true, status: true, groups: true },
+      columns: { genre: true, bitrate: true, favorite: true },
+      sort: { key: "name", dir: "asc" },
+      accent: "auto",
+    });
+    MR.store.setLayout("console");
+  })()`);
+  await sleep(400);
+  results.pultMobile = await evaluate(`(async () => {
+    const menuButton = document.querySelector("#pult-menu-mobile");
+    const toggle = document.querySelector("#pult-sidebar-toggle");
     const toggleVisible = toggle.getBoundingClientRect().width > 0 &&
       getComputedStyle(toggle).display !== "none";
+    menuButton.click();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const mobileMenuOpen = !document.querySelector("#pult-menu").hidden &&
+      document.querySelectorAll("#pult-menu .pult-menu__item").length > 5;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const mobileMenuClosed = document.querySelector("#pult-menu").hidden;
+
     toggle.click();
     await new Promise((resolve) => setTimeout(resolve, 300));
-    const side = document.querySelector("#content-side");
+    const side = document.querySelector("#pult-sidebar");
     const rect = side.getBoundingClientRect();
-    const close = document.querySelector("#console-lib-close");
+    const close = document.querySelector("#pult-sidebar-close");
     const open = {
-      bodyClass: document.body.classList.contains("console-lib-open"),
+      bodyClass: document.querySelector("#pult-root").classList.contains("pult--sidebar-open"),
       expanded: toggle.getAttribute("aria-expanded"),
       sideVisible: getComputedStyle(side).visibility !== "hidden",
       sideCoversLeft: rect.left >= -1 && rect.top >= -1 && rect.width > 200,
-      sideWidth: Math.round(rect.width),
       closeVisible: getComputedStyle(close).display !== "none",
-      scrimVisible: !document.querySelector("#console-lib-scrim").hidden,
+      scrimVisible: !document.querySelector("#pult-sidebar-scrim").hidden,
       focusOnClose: document.activeElement === close,
-      headerInert: document.querySelector("#app-header").inert === true,
-      mainInert: document.querySelector(".content-main").inert === true,
+      topbarInert: document.querySelector("#pult-topbar").inert === true,
+      mainInert: document.querySelector("#pult-main").inert === true,
+      playerInert: document.querySelector("#pult-player").inert === true,
       noOverflow: document.documentElement.scrollWidth <= window.innerWidth,
-      playerSticky: getComputedStyle(document.querySelector(".player-card")).position !== "static",
     };
-    // Tab-ловушка: Shift+Tab с первого пункта уходит на последний, Tab с
-    // последнего — на первый (синтетические события, поэтому проверяем
-    // именно границы, где обработчик вызывает focus()).
+
     const focusables = Array.from(side.querySelectorAll('button:not([disabled]), input:not([disabled])'))
       .filter((node) => node.getClientRects().length > 0);
     const last = focusables[focusables.length - 1];
@@ -2619,46 +2868,41 @@ async function main() {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
     const tabWrap = document.activeElement === close;
     open.tabWrap = shiftWrap && tabWrap;
+
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     await new Promise((resolve) => setTimeout(resolve, 120));
     const closed = {
-      bodyClass: document.body.classList.contains("console-lib-open"),
+      bodyClass: document.querySelector("#pult-root").classList.contains("pult--sidebar-open"),
       expanded: toggle.getAttribute("aria-expanded"),
-      scrimHidden: document.querySelector("#console-lib-scrim").hidden,
+      scrimHidden: document.querySelector("#pult-sidebar-scrim").hidden,
       focusOnToggle: document.activeElement === toggle,
-      headerInert: document.querySelector("#app-header").inert === true,
-      mainInert: document.querySelector(".content-main").inert === true,
+      topbarInert: document.querySelector("#pult-topbar").inert === true,
+      mainInert: document.querySelector("#pult-main").inert === true,
     };
-    return { toggleVisible, open, closed };
+    return { toggleVisible, mobileMenuOpen, mobileMenuClosed, open, closed };
   })()`);
-  await cdp.send("Emulation.setDeviceMetricsOverride", {
-    width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
-  });
-  await sleep(300);
-  await evaluate(`MR.store.setLayout("cards")`);
-  await sleep(300);
 
-  // Масштаб 200%: 1440×900 CSS-пикселей превращаются в 720×450. «Пульт»
-  // должен перейти в одну колонку без горизонтального скролла и сохранить
-  // плеер, поиск, таблицу и строку состояния.
+  // Масштаб 200%: 720×450 CSS-пикселей. Открывается «Пульт» без горизонтали,
+  // библиотека доступна через мобильную кнопку, таблица и плеер остаются.
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: 720, height: 450, deviceScaleFactor: 2, mobile: false,
   });
   await sleep(300);
   await evaluate(`MR.store.setLayout("console")`);
   await sleep(350);
-  results.consoleZoom = await evaluate(`(() => {
+  results.pultZoom = await evaluate(`(() => {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
     return {
       viewport: window.innerWidth,
+      active: MR.pultUI && MR.pultUI.isActive(),
       noOverflow: document.documentElement.scrollWidth <= window.innerWidth,
-      columns: style(".content-grid").gridTemplateColumns.split(" ").length,
-      libraryToggleVisible: style("#console-lib-toggle").display !== "none",
-      tableHeadVisible: style(".console-table-head").display !== "none",
-      rows: document.querySelectorAll("#stations-list .station-row").length,
-      playerControlsVisible: document.querySelector(".player-controls").getBoundingClientRect().width > 0,
-      statusVisible: style("#console-status").display !== "none",
-      statusBarInConsole: Boolean(document.querySelector(".status-bar").closest("#console-status")),
+      sidebarHidden: style("#pult-sidebar").visibility === "hidden",
+      libraryToggleVisible: style("#pult-sidebar-toggle").display !== "none",
+      tableHeadVisible: style("#pult-table thead").display !== "none",
+      rows: document.querySelectorAll("#pult-stations .pult-row").length,
+      playerControlsVisible: document.querySelector("#pult-player .pult-player__transport").getBoundingClientRect().width > 0,
+      statusVisible: style("#pult-status").display !== "none",
+      statusBarInPult: document.querySelector("#pult-status") !== null,
     };
   })()`);
   await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -2709,113 +2953,212 @@ async function main() {
         results.searchPreview.stop.paused === true &&
         results.searchPreview.stop.pressed === "false" &&
         results.searchPreview.stop.label.indexOf("Прослушать поток") === 0),
-    consoleLayout:
-      results.consoleLayout &&
-      results.consoleLayout.root === "console" &&
-      results.consoleLayout.state === "console" &&
-      results.consoleLayout.selectValue === "console" &&
-      results.consoleLayout.settingRowVisible === true &&
-      results.consoleLayout.storedLayout === "console" &&
-      results.consoleLayout.statusParent === "console-status-slot" &&
-      results.consoleLayout.statusInConsole === true &&
-      results.consoleLayout.statusVisible === true &&
-      results.consoleLayout.menuViewHidden === true &&
-      results.consoleLayout.tabsHidden === true &&
-      results.consoleLayout.tabsDetached === true &&
-      results.consoleLayout.libraryVisible === true &&
-      results.consoleLayout.tableHeadVisible === true &&
-      results.consoleLayout.rowMenuVisible === true &&
-      results.consoleLayout.bgVisualizerHidden === true &&
-      results.consoleLayout.miniVisualizerVisible === true &&
-      results.consoleLayout.columns === 2,
-    consoleLibrary:
-      results.consoleLibrary &&
-      results.consoleLibrary.favoritesSelected.view === "stations" &&
-      results.consoleLibrary.favoritesSelected.favoritesOnly === true &&
-      results.consoleLibrary.favoritesSelected.recentOnly === false &&
-      results.consoleLibrary.favoritesSelected.active === true &&
-      results.consoleLibrary.favoritesSelected.ariaCurrent === "page" &&
-      results.consoleLibrary.recentSelected.view === "stations" &&
-      results.consoleLibrary.recentSelected.favoritesOnly === false &&
-      results.consoleLibrary.recentSelected.recentOnly === true &&
-      results.consoleLibrary.recentSelected.active === true &&
-      results.consoleLibrary.allSelected.favoritesOnly === false &&
-      results.consoleLibrary.allSelected.recentOnly === false &&
-      results.consoleLibrary.allSelected.groupId === null &&
-      results.consoleLibrary.allSelected.active === true,
-    consoleRowMenu:
-      results.consoleRowMenu &&
-      results.consoleRowMenu.found === true &&
-      results.consoleRowMenu.opened.hidden === false &&
-      results.consoleRowMenu.opened.edit === true &&
-      results.consoleRowMenu.opened.share === true &&
-      results.consoleRowMenu.opened.hotkey === true &&
-      results.consoleRowMenu.opened.move === true &&
-      results.consoleRowMenu.opened.expanded === "true" &&
-      results.consoleRowMenu.opened.focusInMenu === true &&
-      results.consoleRowMenu.movePane.back === true &&
-      results.consoleRowMenu.movePane.groupOptions > 0 &&
-      results.consoleRowMenu.moved === true &&
-      results.consoleRowMenu.restored === true,
-    consoleBack:
-      results.consoleBack &&
-      results.consoleBack.layout === "cards" &&
-      results.consoleBack.state === "cards" &&
-      results.consoleBack.statusInHeader === true &&
-      results.consoleBack.tabsVisible === true &&
-      results.consoleBack.tabsDetached === false &&
-      results.consoleBack.consoleHeadHidden === true &&
-      results.consoleBack.tableHeadHidden === true &&
-      results.consoleBack.menuButtonHidden === true &&
-      results.consoleBack.viewMenuVisible === true,
-    consoleAudio:
-      results.consoleAudio &&
-      results.consoleAudio.before.status === "playing" &&
-      results.consoleAudio.before.isPlaying === true &&
-      results.consoleAudio.before.playerPlaying === true &&
-      results.consoleAudio.during.layout === "console" &&
-      results.consoleAudio.during.status === "playing" &&
-      results.consoleAudio.during.isPlaying === true &&
-      results.consoleAudio.during.playerPlaying === true &&
-      results.consoleAudio.during.level > 0.01 &&
-      results.consoleAudio.during.miniVisible === true &&
-      results.consoleAudio.during.bgHidden === true &&
-      results.consoleAudio.during.statusBarInConsole === true &&
-      results.consoleAudio.after.layout === "cards" &&
-      results.consoleAudio.after.status === "playing" &&
-      results.consoleAudio.after.isPlaying === true &&
-      results.consoleAudio.after.playerPlaying === true,
-    consoleMobile:
-      results.consoleMobile &&
-      results.consoleMobile.toggleVisible === true &&
-      results.consoleMobile.open.bodyClass === true &&
-      results.consoleMobile.open.expanded === "true" &&
-      results.consoleMobile.open.sideVisible === true &&
-      results.consoleMobile.open.sideCoversLeft === true &&
-      results.consoleMobile.open.closeVisible === true &&
-      results.consoleMobile.open.scrimVisible === true &&
-      results.consoleMobile.open.focusOnClose === true &&
-      results.consoleMobile.open.headerInert === true &&
-      results.consoleMobile.open.mainInert === true &&
-      results.consoleMobile.open.noOverflow === true &&
-      results.consoleMobile.open.tabWrap === true &&
-      results.consoleMobile.closed.bodyClass === false &&
-      results.consoleMobile.closed.expanded === "false" &&
-      results.consoleMobile.closed.scrimHidden === true &&
-      results.consoleMobile.closed.focusOnToggle === true &&
-      results.consoleMobile.closed.headerInert === false &&
-      results.consoleMobile.closed.mainInert === false,
-    consoleZoom:
-      results.consoleZoom &&
-      results.consoleZoom.viewport === 720 &&
-      results.consoleZoom.noOverflow === true &&
-      results.consoleZoom.columns === 1 &&
-      results.consoleZoom.libraryToggleVisible === true &&
-      results.consoleZoom.tableHeadVisible === true &&
-      results.consoleZoom.rows > 0 &&
-      results.consoleZoom.playerControlsVisible === true &&
-      results.consoleZoom.statusVisible === true &&
-      results.consoleZoom.statusBarInConsole === true,
+    pultDefault:
+      results.defaultLayout &&
+      results.defaultLayout.layout === "console" &&
+      results.defaultLayout.active === true &&
+      results.defaultLayout.pultDisplay !== "none" &&
+      results.defaultLayout.oldHeader === "none" &&
+      results.defaultLayout.oldMain === "none",
+    pultLayout:
+      results.pultLayout &&
+      results.pultLayout.root === "console" &&
+      results.pultLayout.state === "console" &&
+      results.pultLayout.active === true &&
+      results.pultLayout.pultDisplay !== "none" &&
+      results.pultLayout.oldHeader === "none" &&
+      results.pultLayout.oldMain === "none" &&
+      results.pultLayout.oldTabs === 0 &&
+      results.pultLayout.legacySettingsHidden === true &&
+      results.pultLayout.tableTag === "TABLE" &&
+      results.pultLayout.rows > 0 &&
+      results.pultLayout.heading === "Все станции" &&
+      results.pultLayout.activeCategory === true &&
+      results.pultLayout.menus === 5 &&
+      results.pultLayout.settingsButton === true &&
+      results.pultLayout.filters.favoritesOnly === false &&
+      results.pultLayout.filters.recentOnly === false &&
+      results.pultLayout.filters.groupId === null &&
+      results.pultLayout.filters.query === "" &&
+      results.pultLayout.view === "stations",
+    pultSort:
+      results.pultSort &&
+      results.pultSort.key === "genre" &&
+      results.pultSort.dir === "asc" &&
+      results.pultSort.sorted === true &&
+      results.pultSort.aria === "ascending" &&
+      results.pultSortDesc &&
+      results.pultSortDesc.dir === "desc" &&
+      results.pultSortDesc.sorted === true &&
+      results.pultSortDesc.aria === "descending",
+    pultSearch:
+      results.pultSearch &&
+      results.pultSearch.query === "jazz" &&
+      results.pultSearch.clearHidden === false &&
+      results.pultSearch.filterActive === true &&
+      results.pultSearch.rows.indexOf("FIP") !== -1 &&
+      results.pultSearch.rows.indexOf("Secret Agent") !== -1,
+    pultFavorite:
+      results.pultFavorite &&
+      results.pultFavorite.found === true &&
+      results.pultFavorite.favoritesAfterAdd === true &&
+      results.pultFavorite.active === true &&
+      results.pultFavorite.filters.favoritesOnly === true &&
+      results.pultFavorite.filters.recentOnly === false &&
+      results.pultFavorite.filters.groupId === null &&
+      results.pultFavorite.rows > 0 &&
+      results.pultFavorite.heading === "Избранные",
+    pultRowMenu:
+      results.pultRowMenu &&
+      results.pultRowMenu.found === true &&
+      results.pultRowMenu.opened.hidden === false &&
+      results.pultRowMenu.opened.edit === true &&
+      results.pultRowMenu.opened.share === true &&
+      results.pultRowMenu.opened.hotkey === true &&
+      results.pultRowMenu.opened.move === true &&
+      results.pultRowMenu.opened.expanded === "true" &&
+      results.pultRowMenu.opened.focusInMenu === true &&
+      results.pultRowMenu.paneHasBack === true &&
+      results.pultRowMenu.paneHasGroup === true &&
+      results.pultRowMenu.moved === true &&
+      results.pultRowMenu.menuHiddenAfter === true &&
+      results.pultRowMenu.restored === true &&
+      results.pultRowMenu.groupDeleted === true &&
+      results.pultRowEdit &&
+      results.pultRowEdit.found === true &&
+      results.pultRowEdit.modalOpen === true,
+    pultPanelToggle:
+      results.pultPanelToggle &&
+      results.pultPanelToggle.sidebarPref === false &&
+      results.pultPanelToggle.rootClass === true &&
+      results.pultPanelToggle.sidebarDisplay === "none",
+    pultSettings:
+      results.pultSettings &&
+      results.pultSettings.open === true &&
+      results.pultSettings.title === "Настройки пульта" &&
+      results.pultSettings.tabs.length === 5 &&
+      results.pultSettings.tabs.indexOf("Интерфейс") !== -1 &&
+      results.pultSettings.tabs.indexOf("Панели") !== -1 &&
+      results.pultSettings.tabs.indexOf("Таблица") !== -1 &&
+      results.pultSettings.tabs.indexOf("Фон") !== -1 &&
+      results.pultSettings.tabs.indexOf("Акцент") !== -1 &&
+      results.pultSettings.layoutButtons[0] === "Пульт" &&
+      results.pultSettings.layoutButtons[1] === "Карточки" &&
+      results.pultSettingsPanels &&
+      results.pultSettingsPanels.found === true &&
+      results.pultSettingsPanels.hiddenClass === true &&
+      results.pultSettingsPanels.pref === false &&
+      results.pultSettingsPanels.playerDisplay === "none" &&
+      results.pultSettingsAccent &&
+      results.pultSettingsAccent.found === true &&
+      results.pultSettingsAccent.pref === "graphite" &&
+      results.pultSettingsAccent.color === "#c8cbd1",
+    pultPanels:
+      results.pultPanelModal &&
+      results.pultPanelModal.open === true &&
+      results.pultPanelModal.title === "Эквалайзер" &&
+      results.pultPanelModal.insideModal === true &&
+      results.pultPanelModal.insideOld === false &&
+      results.pultPanelRestored &&
+      results.pultPanelRestored.modalHidden === true &&
+      results.pultPanelRestored.insideOld === true &&
+      results.pultPanelRestored.insideModal === false,
+    pultBackground:
+      results.pultBackground &&
+      results.pultBackground.tabFound === true &&
+      results.pultBackground.galleryInPult === true &&
+      results.pultBackground.galleryInLegacy === false &&
+      results.pultBackground.visible === true &&
+      results.pultBackground.tiles > 0,
+    pultBackgroundRestored:
+      results.pultBackgroundRestored &&
+      results.pultBackgroundRestored.inLegacy === true &&
+      results.pultBackgroundRestored.inPult === false,
+    pultSearchFocus: results.pultSearchFocus === "pult-search",
+    pultPalette:
+      results.pultPalette &&
+      results.pultPalette.open === true &&
+      results.pultPalette.count > 0 &&
+      results.pultPalette.svgIcons === true &&
+      results.pultPalette.emojiFree === true &&
+      results.pultPalette.hasEqualizer === true,
+    pultPaletteEqualizer:
+      results.pultPaletteEqualizer &&
+      results.pultPaletteEqualizer.panelOpen === true &&
+      results.pultPaletteEqualizer.inside === true &&
+      results.pultPaletteEqualizer.title === "Эквалайзер",
+    pultPaletteSettings:
+      results.pultPaletteSettings &&
+      results.pultPaletteSettings.pultOpen === true &&
+      results.pultPaletteSettings.legacyOpen === false,
+    pultBack:
+      results.pultBack &&
+      results.pultBack.root === "cards" &&
+      results.pultBack.state === "cards" &&
+      results.pultBack.pultDisplay === "none" &&
+      results.pultBack.oldMain !== "none" &&
+      results.pultBack.oldTabs > 0 &&
+      results.pultBack.oldSettingsHidden === true &&
+      results.pultBack.view === "stations" &&
+      results.pultBack.filters.favoritesOnly === false &&
+      results.pultBack.filters.recentOnly === false &&
+      results.pultBack.filters.groupId === null &&
+      results.pultBack.filters.query === "" &&
+      results.pultBack.filters.workingOnly === false,
+    pultAudio:
+      results.pultAudio &&
+      results.pultAudio.before.status === "playing" &&
+      results.pultAudio.before.isPlaying === true &&
+      results.pultAudio.before.level > 0.01 &&
+      results.pultAudio.during.layout === "console" &&
+      results.pultAudio.during.active === true &&
+      results.pultAudio.during.status === "playing" &&
+      results.pultAudio.during.isPlaying === true &&
+      results.pultAudio.during.level > 0.01 &&
+      results.pultAudio.during.pultStatus === "playing" &&
+      results.pultAudio.during.playLabel === "Пауза" &&
+      results.pultAudio.during.wavePixels > 0 &&
+      results.pultAudio.during.bgVisualizerDisplay === "none" &&
+      results.pultAudio.during.oldMainDisplay === "none" &&
+      results.pultAudio.after.layout === "cards" &&
+      results.pultAudio.after.status === "playing" &&
+      results.pultAudio.after.isPlaying === true &&
+      results.pultAudio.after.streamState === "playing",
+    pultMobile:
+      results.pultMobile &&
+      results.pultMobile.toggleVisible === true &&
+      results.pultMobile.mobileMenuOpen === true &&
+      results.pultMobile.mobileMenuClosed === true &&
+      results.pultMobile.open.bodyClass === true &&
+      results.pultMobile.open.expanded === "true" &&
+      results.pultMobile.open.sideVisible === true &&
+      results.pultMobile.open.sideCoversLeft === true &&
+      results.pultMobile.open.closeVisible === true &&
+      results.pultMobile.open.scrimVisible === true &&
+      results.pultMobile.open.focusOnClose === true &&
+      results.pultMobile.open.topbarInert === true &&
+      results.pultMobile.open.mainInert === true &&
+      results.pultMobile.open.playerInert === true &&
+      results.pultMobile.open.noOverflow === true &&
+      results.pultMobile.open.tabWrap === true &&
+      results.pultMobile.closed.bodyClass === false &&
+      results.pultMobile.closed.expanded === "false" &&
+      results.pultMobile.closed.scrimHidden === true &&
+      results.pultMobile.closed.focusOnToggle === true &&
+      results.pultMobile.closed.topbarInert === false &&
+      results.pultMobile.closed.mainInert === false,
+    pultZoom:
+      results.pultZoom &&
+      results.pultZoom.viewport === 720 &&
+      results.pultZoom.active === true &&
+      results.pultZoom.noOverflow === true &&
+      results.pultZoom.sidebarHidden === true &&
+      results.pultZoom.libraryToggleVisible === true &&
+      results.pultZoom.tableHeadVisible === true &&
+      results.pultZoom.rows > 0 &&
+      results.pultZoom.playerControlsVisible === true &&
+      results.pultZoom.statusVisible === true &&
+      results.pultZoom.statusBarInPult === true,
   };
   results.newChecks.searchPreviewFound =
     results.searchPreview && results.searchPreview.found === true;

@@ -54,30 +54,35 @@
     store.setView(next.dataset.command.split(":")[1]);
   }
 
+  /**
+   * В «Пультах» разделы — это категории библиотеки и собственные панели.
+   * Общая шина команд должна вести туда, а не переключать скрытые вкладки.
+   */
+  function openView(view) {
+    if (MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive() &&
+        typeof MR.pultUI.openView === "function") {
+      return MR.pultUI.openView(view);
+    }
+    return false;
+  }
+
   function init() {
     tabs = dom.$$(".view-tab");
     panels = dom.$$(".view-panel");
 
-    // Пульт (U3): «Все станции / Избранные / Недавние» — категории одной
-    // библиотеки. В «Карточках» «Избранные» остаются отдельной вкладкой,
-    // поэтому маршрутизация команд зависит от компоновки.
     MR.commands.registerMany({
       "view:stations": function () {
-        if (store.state.ui.layout === "console") {
-          store.setFilters({ favoritesOnly: false, recentOnly: false, groupId: null });
-        }
-        store.setView("stations");
+        if (!openView("stations")) store.setView("stations");
       },
       "view:favorites": function () {
-        if (store.state.ui.layout === "console") {
-          store.setFilters({ favoritesOnly: true, recentOnly: false, groupId: null });
-          store.setView("stations");
-          return;
-        }
-        store.setView("favorites");
+        if (!openView("favorites")) store.setView("favorites");
       },
-      "view:equalizer": function () { store.setView("equalizer"); },
-      "view:recordings": function () { store.setView("recordings"); },
+      "view:equalizer": function () {
+        if (!openView("equalizer")) store.setView("equalizer");
+      },
+      "view:recordings": function () {
+        if (!openView("recordings")) store.setView("recordings");
+      },
     });
 
     tabs.forEach(function (tab) {

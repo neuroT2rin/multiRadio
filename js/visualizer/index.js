@@ -15,6 +15,7 @@
   let lastTs = 0;
   let lastBgAt = 0;
   let lastEqAt = 0;
+  let lastPultDrawAt = 0;
   let lastMiniHint = "";
   let miniNeedsIdle = true;
   let bgEnabled = true;
@@ -56,6 +57,11 @@
     setMiniHint(MINI_HINTS.idle);
   }
 
+  /** «Пульт» (U3): отдельное представление со своей полосой потока. */
+  function isPultActive() {
+    return Boolean(MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive());
+  }
+
   function startLoop() {
     if (rafId || reducedMotion || perfMode) return;
     lastTs = 0;
@@ -86,11 +92,17 @@
 
     rafId = requestAnimationFrame(frame);
 
+    const pultActive = isPultActive();
+
     // «Уменьшение движения» включили на лету: один статичный кадр и стоп.
     if (reducedMotion) {
       stopLoop();
-      if (showBackground()) MR.bg.draw(null, 0, ts);
-      MR.mini.drawIdle();
+      if (pultActive && MR.pultUI && typeof MR.pultUI.drawWave === "function") {
+        MR.pultUI.drawWave(null);
+      } else {
+        if (showBackground()) MR.bg.draw(null, 0, ts);
+        MR.mini.drawIdle();
+      }
       return;
     }
 
@@ -101,11 +113,12 @@
     const playing = Boolean(store.state.playback.isPlaying);
     const background = showBackground();
     // Эквалайзер виден только на своей вкладке — данные анализатора нужны только там.
-    const eqVisible = store.state.view === "equalizer" && !vizMode;
+    const eqVisible = !pultActive && store.state.view === "equalizer" && !vizMode;
 
-    // Пауза, фон выключен, эквалайзер не показан: читать спектр незачем.
-    // Оставляем только редкое обновление подсказки, чтобы не жечь CPU впустую.
-    if (!playing && !background && !eqVisible) {
+    // Пауза, фон выключен, эквалайзер не показан, «Пульт» выключен: читать
+    // спектр незачем. Оставляем только редкое обновление подсказки, чтобы
+    // не жечь CPU впустую.
+    if (!playing && !background && !eqVisible && !pultActive) {
       if (miniNeedsIdle) {
         MR.mini.drawIdle();
         miniNeedsIdle = false;
@@ -118,6 +131,19 @@
     }
 
     const analysis = MR.analyser.read(ts);
+
+    if (pultActive) {
+      // В «Пультах» старые мини-визуализатор и фон не рисуются: полоса
+      // потока теперь часть нижней панели плеера. В паузе обновляем её
+      // реже, чтобы не тратить кадры впустую.
+      if (MR.pultUI && typeof MR.pultUI.drawWave === "function") {
+        if (playing || ts - lastPultDrawAt > 250) {
+          MR.pultUI.drawWave(analysis);
+          lastPultDrawAt = ts;
+        }
+      }
+      return;
+    }
 
     if (playing) {
       MR.mini.draw(analysis);
@@ -145,18 +171,8 @@
     updateHints(analysis);
   }
 
-  /**
-   * Пульт (U3): в этой компоновке из оформления остаётся только полоса
-   * потока в плеере и фоны-обои; фоновая визуализация и полноэкранный
-   * режим выключены, но состояние bgEnabled/vizMode сохраняется для
-   * возврата в «Карточки».
-   */
-  function isConsoleLayout() {
-    return store.state.ui.layout === "console";
-  }
-
   function showBackground() {
-    return !perfMode && (bgEnabled || vizMode) && !isConsoleLayout();
+    return !perfMode && (bgEnabled || vizMode) && !isPultActive();
   }
 
   function applyUi() {
@@ -179,8 +195,12 @@
     if (reducedMotion) {
       // При включённом «уменьшении движения» рисуем один статичный кадр.
       stopLoop();
-      if (showBackground()) MR.bg.draw(null, 0, 4000);
-      MR.mini.drawIdle();
+      if (isPultActive() && MR.pultUI && typeof MR.pultUI.drawWave === "function") {
+        MR.pultUI.drawWave(null);
+      } else {
+        if (showBackground()) MR.bg.draw(null, 0, 4000);
+        MR.mini.drawIdle();
+      }
     } else {
       if (showBackground()) lastBgAt = 0;
       startLoop();
@@ -205,10 +225,10 @@
       return;
     }
 
-    if (willEnable && isConsoleLayout()) {
+    if (willEnable && isPultActive()) {
       store.emit("notice", {
         level: "info",
-        message: "В «Пульте» остаётся только полоса потока — фоновая визуализация недоступна.",
+        message: "В «Пультах» остаётся только полоса потока в плеере.",
       });
       return;
     }
@@ -255,8 +275,9 @@
 
   function isOverlayOpen() {
     if (MR.modal && MR.modal.hasOpen) return true;
-    if (MR.consoleUI && typeof MR.consoleUI.isOverlayOpen === "function" &&
-        MR.consoleUI.isOverlayOpen()) return true;
+    if (MR.pultUI && typeof MR.pultUI.isOverlayOpen === "function" && MR.pultUI.isOverlayOpen()) {
+      return true;
+    }
     const header = dom.$("#app-header");
     return Boolean(
       (header && header.classList.contains("is-nav-open")) ||

@@ -141,7 +141,7 @@
     if (MR.wallpaper) MR.wallpaper.dispose();
     if (MR.themeUI) MR.themeUI.dispose();
     if (MR.pip) MR.pip.dispose();
-    if (MR.consoleUI && typeof MR.consoleUI.dispose === "function") MR.consoleUI.dispose();
+    if (MR.pultUI && typeof MR.pultUI.dispose === "function") MR.pultUI.dispose();
     MR.visualizer.dispose();
     MR.infoUI.dispose();
   }
@@ -209,9 +209,11 @@
     MR.themeUI.init();
     MR.panelsUI.init();
     MR.wallpaper.init();
+    // «Пульт» (U3) инициализируется до visualizer, чтобы цикл кадров сразу
+    // знал о его активной полосе потока и не рисовал фоновую визуализацию.
+    if (MR.pultUI && typeof MR.pultUI.init === "function") MR.pultUI.init();
     MR.visualizer.init();
     MR.performance.init();
-    if (MR.consoleUI && typeof MR.consoleUI.init === "function") MR.consoleUI.init();
     MR.pip.init();
     MR.commandPalette.init();
     MR.shortcuts.init();

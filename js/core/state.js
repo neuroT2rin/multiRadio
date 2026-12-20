@@ -145,10 +145,11 @@
          */
         theme: "dark",
         /**
-         * Компоновка интерфейса: cards — «Карточки» (по умолчанию, прежний
-         * вид), console — «Пульт». Старые снимки без поля открывают «Карточки».
+         * Компоновка интерфейса: console — «Пульт» (основной вид и значение
+         * по умолчанию), cards — «Карточки» (прежний вид). Старые снимки без
+         * поля открывают основную компоновку из config.layouts.
          */
-        layout: "cards",
+        layout: config.layouts[0],
         panelOpacity: "soft",
         compatMode: false,
         bufferEnabled: true,
@@ -161,6 +162,17 @@
          * Хранится в снимке (persist); неизвестные id отбрасываются при hydrate.
          */
         stationHotkeys: {},
+        /**
+         * «Пульт» (U3): независимые настройки представления — какие панели
+         * и колонки таблицы видны, сортировка и акцентная палитра. Хранятся
+         * в снимке; старые снимки получают значения по умолчанию.
+         */
+        pult: {
+          panels: { sidebar: true, player: true, wave: true, status: true, groups: true },
+          columns: { genre: true, bitrate: true, favorite: true },
+          sort: { key: "name", dir: "asc" },
+          accent: "auto",
+        },
         /**
          * Качество и экономия трафика (F2): режим «Лучшее» (как раньше,
          * по максимальному битрейту), лимит кбит/с или ручной выбор URL.
@@ -726,8 +738,8 @@
       ? ui.panelOpacity
       : "soft";
     // Компоновка интерфейса: неизвестное значение (в т.ч. старый снимок
-    // без поля) открывает «Карточки».
-    const layout = config.layouts.indexOf(ui.layout) !== -1 ? ui.layout : "cards";
+    // без поля) открывает основную компоновку из config.layouts.
+    const layout = config.layouts.indexOf(ui.layout) !== -1 ? ui.layout : config.layouts[0];
     const bufferMinutesValue = Number(ui.bufferMinutes);
     const bufferMinutes = config.timemachine.options.indexOf(bufferMinutesValue) !== -1
       ? bufferMinutesValue
@@ -744,6 +756,8 @@
 
     // Качество и экономия трафика (F2): режим/лимит/ручной URL из снимка.
     const quality = normalizeQuality(ui.quality, stations);
+    // «Пульт» (U3): собственные настройки представления, старые снимки → defaults.
+    const pult = normalizePultPrefs(ui.pult);
 
     state.stations = stations;
     state.groups = groups;
@@ -772,6 +786,7 @@
       autoHealthCheck: ui.autoHealthCheck !== false,
       perfMode: Boolean(ui.perfMode),
       stationHotkeys: stationHotkeys,
+      pult: pult,
       quality: quality,
     };
     state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
@@ -1007,6 +1022,8 @@
         perfMode: state.ui.perfMode,
         // Радиокнопки 1–9 (F15): копия карты { "1": stationId }.
         stationHotkeys: getStationHotkeys(),
+        // Настройки «Пульта» (U3): панели, колонки, сортировка, акцент.
+        pult: JSON.parse(JSON.stringify(state.ui.pult)),
         // Качество и экономия трафика (F2).
         quality: {
           mode: state.ui.quality.mode,
@@ -2922,6 +2939,66 @@
   }
 
   /**
+   * Нормализация настроек «Пульта» (U3): панели/колонки — только известные
+   * ключи с булевым значением (по умолчанию true), сортировка — ключ из
+   * config.pult.sorts и направление asc/desc, акцент — из config.pult.accents.
+   * Неизвестные поля отбрасываются, мусор не ломает загрузку.
+   */
+  function normalizePultPrefs(raw) {
+    const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const spec = config.pult;
+    const panelsRaw = source.panels && typeof source.panels === "object" ? source.panels : {};
+    const columnsRaw = source.columns && typeof source.columns === "object" ? source.columns : {};
+    const sortRaw = source.sort && typeof source.sort === "object" ? source.sort : {};
+
+    const panels = {};
+    spec.panels.forEach(function (name) {
+      panels[name] = panelsRaw[name] !== false;
+    });
+    const columns = {};
+    spec.columns.forEach(function (name) {
+      columns[name] = columnsRaw[name] !== false;
+    });
+
+    return {
+      panels: panels,
+      columns: columns,
+      sort: {
+        key: spec.sorts.indexOf(sortRaw.key) !== -1 ? sortRaw.key : "name",
+        dir: sortRaw.dir === "desc" ? "desc" : "asc",
+      },
+      accent: spec.accents.indexOf(source.accent) !== -1 ? source.accent : "auto",
+    };
+  }
+
+  /**
+   * Настройки представления «Пульт» (U3): принимает частичный патч
+   * ({panels, columns, sort, accent}), объединяет с текущими и валидирует.
+   * Возвращает копию применённых настроек. Звук и «Карточки» не трогает.
+   */
+  function setPultPrefs(patch) {
+    const current = state.ui.pult;
+    const source = patch && typeof patch === "object" ? patch : {};
+    const merged = {
+      panels: Object.assign({}, current.panels,
+        source.panels && typeof source.panels === "object" ? source.panels : {}),
+      columns: Object.assign({}, current.columns,
+        source.columns && typeof source.columns === "object" ? source.columns : {}),
+      sort: Object.assign({}, current.sort,
+        source.sort && typeof source.sort === "object" ? source.sort : {}),
+      accent: source.accent !== undefined ? source.accent : current.accent,
+    };
+    const next = normalizePultPrefs(merged);
+    if (JSON.stringify(next) === JSON.stringify(current)) {
+      return JSON.parse(JSON.stringify(current));
+    }
+    state.ui = Object.assign({}, state.ui, { pult: next });
+    emit("ui");
+    save();
+    return JSON.parse(JSON.stringify(next));
+  }
+
+  /**
    * Включает/выключает автоматическую проверку станций. Возвращает фактическое значение.
    */
   function setAutoHealthCheck(enabled) {
@@ -3638,6 +3715,7 @@
     setBufferMinutes: setBufferMinutes,
     setAutoHealthCheck: setAutoHealthCheck,
     setPerfMode: setPerfMode,
+    setPultPrefs: setPultPrefs,
     setStationHotkey: setStationHotkey,
     getStationHotkeys: getStationHotkeys,
     setQuality: setQuality,

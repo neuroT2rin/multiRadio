@@ -71,8 +71,9 @@
 
   function isOverlayOpen() {
     if (MR.modal && MR.modal.hasOpen) return true;
-    if (MR.consoleUI && typeof MR.consoleUI.isOverlayOpen === "function" &&
-        MR.consoleUI.isOverlayOpen()) return true;
+    if (MR.pultUI && typeof MR.pultUI.isOverlayOpen === "function" && MR.pultUI.isOverlayOpen()) {
+      return true;
+    }
     const dom = MR.dom;
     if (!dom) return false;
 
@@ -107,6 +108,13 @@
   function focusSearch() {
     if (store.state.ui && store.state.ui.perfMode) {
       MR.toast.info("В производительном режиме поиск отключён.");
+      return;
+    }
+
+    // «Пульт» — отдельное представление со своим поиском; старый #stations-search
+    // в это время скрыт, поэтому фокус должен уйти в #pult-search.
+    if (MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive()) {
+      if (typeof MR.pultUI.focusSearch === "function") MR.pultUI.focusSearch();
       return;
     }
 

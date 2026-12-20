@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **2.50.0** · обновлено: 2026-12-20 (U3: «Пульт» — альтернативная компоновка)
+> Версия проекта: **3.0.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -120,18 +120,30 @@ MultiRadio — одностраничное интернет-радио **без
   живая визуализация.
 - Визуализация: три режима полосы потока в плеере и полноэкранный Canvas
   (6 режимов), включаемый кнопкой «Визуализация» в шапке.
-- **Две компоновки интерфейса (U3):** «Карточки» (по умолчанию, прежний вид)
-  и «Пульт» — переключаются только в «Настройки → Внешний вид → Компоновка»
-  (`ui.layout`). «Пульт» — плотная настольная компоновка: сверху строка меню,
-  под ней плеер с полосой потока, слева библиотека (Все станции / Избранные /
-  Недавние / группы), справа поиск и таблица «Название / Жанр / ★», внизу
-  связь, статус плеера, битрейт, число станций и часы. Меню «Вид» в «Пульте»
-  скрыто: из оформления остаются полоса потока (переключатель в плеере) и фоны
-  (раздел «Фон» в настройках); фоновая визуализация и полноэкранный режим не
-  работают. Тот же DOM, стор и команды: звук при переключении не прерывается,
-  старые снимки открывают «Карточки». Правка, ссылка, радиокнопка и перенос
-  в группу — в меню строки `⋯`; на телефоне библиотека раскрывается поверх
-  таблицы, фон за ней `inert`, `Esc` закрывает.
+- **Две компоновки интерфейса (U3):** «Пульт» — основной вид и значение по
+  умолчанию; «Карточки» — прежний интерфейс. Переключаются в
+  «Настройки → Внешний вид → Компоновка» (`ui.layout`), а у «Пульта» есть
+  собственное окно настроек (вкладки
+  «Интерфейс / Панели / Таблица / Фон / Акцент»). «Пульт» — отдельное
+  представление `#pult-root` с другой разметкой, меню, панелями, таблицей,
+  плеером и настройками: сверху тонкая строка меню, слева библиотека
+  (Все станции / Избранные / Недавние / группы), справа поиск и настоящая
+  таблица с сортировкой по колонкам, снизу закреплённый плеер с встроенной
+  полосой потока (canvas) и строка состояния (связь, статус, битрейт, число
+  станций, часы). Старый DOM в это время скрыт; общими остаются стор, аудио,
+  команды, сервисы и общие модалки/панели. Нет эмодзи-кнопок, перетаскивания
+  строк и прежнего синего акцента: по умолчанию тёплый акцент, а режим
+  «Из фона» берёт палитру обоев. Панели и колонки таблицы можно скрывать
+  (меню «Вид → Панели» и настройки «Пульта»). Общая палитра, команды разделов и
+  `/` учитывают активное представление: в «Пультах» они ведут в его категории,
+  панели и поиск, а не в скрытые вкладки. Фоновая визуализация и полноэкранный
+  режим в «Пультах» не работают; полоса потока остаётся в нижнем плеере. Звук
+  при переключении не прерывается, старые снимки без компоновки открывают
+  «Пульт»; явно выбранные «Карточки» сохраняются. Правка,
+  ссылка, радиокнопка и перенос в группу — в меню строки `⋯`; на телефоне
+  библиотека раскрывается поверх таблицы, фону ставится `inert`, `Esc`
+  закрывает. UI «машины времени» и голосового поиска остаётся в «Карточках»
+  (старый плеер/шапка); в «Пультах» его нет.
 - Производительный режим: остаётся плеер и избранные станции, без
   визуализации, проверок, буфера, записи и статистики.
 - Всё состояние — `localStorage`, экспорт/импорт JSON, миграция v1. Если
@@ -341,7 +353,7 @@ Web Audio API, Canvas 2D, localStorage. Никаких npm-пакетов, фр�
 index.html
 css/  base.css · layout.css · components.css · palette.css · player.css
       visualizer.css · wallpaper.css · panels.css · nav-view.css · repair.css
-      reorder.css · console.css · performance.css
+      reorder.css · pult.css · performance.css
 js/
   config/     app.js · stations.js · equalizer.js · search-providers.js
               backgrounds.js
@@ -354,7 +366,8 @@ js/
               station-form.js · station-search.js · station-repair.js · settings.js
               info.js · stats.js · sleep-timer.js · voice-search.js · recorder.js
               recordings.js · timemachine.js · theme.js · panels.js · wallpaper.js
-              performance.js · console.js · pip.js · command-palette.js · shortcuts.js
+              performance.js · pip.js · command-palette.js · shortcuts.js
+  ui/pult/    icons.js · library.js · table.js · player.js · settings.js · menus.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
@@ -368,7 +381,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         ui-space-modal.test.js · auto-theme.test.js · ui-drawer-css.test.js
         boot-t6.test.js · stats-undo.test.js · stats-import.test.js · ui-drawer-inert.test.js
         focus-preserve.test.js · ui-fixes.test.js · timemachine-clip.test.js
-        canvas-quality.test.js · perf-drag.test.js · pip.test.js · console.test.js
+        canvas-quality.test.js · perf-drag.test.js · pip.test.js · pult.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
@@ -384,17 +397,19 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → toast → modal → commands → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
 → info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
-→ theme → panels → wallpaper → performance → console → pip → command-palette → shortcuts
-→ visualizer/mini → visualizer/background → visualizer/index → main
+→ theme → panels → wallpaper → performance → pip → command-palette → shortcuts
+→ visualizer/mini → visualizer/background → visualizer/index
+→ pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus → pult/index
+→ main
 ```
 
 **Порядок `<link>`:** `base → layout → components → palette → player → visualizer →
-wallpaper → panels → nav-view → repair → reorder → console → performance`. `palette.css`
+wallpaper → panels → nav-view → repair → reorder → pult → performance`. `palette.css`
 идёт после `components.css` (перекрывает модалку палитры), `panels.css`
 обязан идти после `components.css` (перекрывает `.card`), `nav-view.css` — после
 `layout.css` (меню «Вид»), `wallpaper.css` — после `visualizer.css` (слой фона и
-галерея), `console.css` — перед `performance.css` (стили «Пульта» перекрывают
-каркас/компоненты, а производительный режим остаётся последним), `performance.css` — последним (перекрывает всё).
+галерея), `pult.css` — перед `performance.css` (отдельное представление и его
+общие модалки; производительный режим остаётся последним).
 
 Зависимости направлены **вниз**: `ui/` и `visualizer/` знают о `core/` и
 `services/`; `services/` знают о `core/`; `core/` не знает о UI/DOM
@@ -432,25 +447,24 @@ wallpaper → panels → nav-view → repair → reorder → console → perform
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
-| `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи»; в «Пульте» `view:favorites` — категория библиотеки (`favoritesOnly`), а `view:stations` снимает категории/группу | `init`, `apply`, `set(view)` |
+| `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи»; в «Пультах» те же команды `view:*` через `MR.pultUI.openView` ведут в категории библиотеки и собственные панели, в «Карточках» — в вкладки | `init`, `apply`, `set(view)` |
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки (fixed-полоса внизу экрана, B1), `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space`; строка «Исполнитель — Трек» (`#station-track`, F1) по событию `nowplaying` — только для той же станции, пустая скрывается | `init`, `render` |
-| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры у назначенных, `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; в строку добавлена кнопка `⋯` (`.row-menu-btn`, `console:row-menu`), видимая только в «Пульте»; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
-| `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп; в «Пульте» клик по группе (`group:toggle`) выбирает фильтр, а не раскрывает состав; выбор группы снимает `favoritesOnly`/`recentOnly`; T1: сохранение фокуса при перерисовке — по `data-group-id`+command, соседняя карточка при исчезновении | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
+| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`), бейдж цифры у назначенных, `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
+| `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп; T1: сохранение фокуса при перерисовке — по `data-group-id`+command, соседняя карточка при исчезновении | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
 | `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
-| `js/ui/console.js` | «Пульт» (U3): применяет `html[data-layout]` по `ui.layout`; переносит `.status-bar` из шапки в нижнюю строку состояния (DOM один); синхронизирует левую библиотеку/счётчики/часы/битрейт; меню строки (`station:edit`/`station:share`/`station:assign-hotkey` и перенос в группу через `store.assignStationToGroup`); раскрываемая библиотека на ≤900 px с `inert` фона, focus trap и закрытием по Esc/выбору; панель `#info-card` по запросу; связка «Избранных» между вкладкой и фильтром; не трогает звук; в «Карточках» скрыт CSS | `MR.consoleUI` (`init`, `dispose`, `apply`, `isOverlayOpen`, `isRowMenuOpen`, `isLibraryOpen`, `openRowMenu`, `closeRowMenu`, `toggleInfo`) |
 | `js/ui/pip.js` | Мини-плеер поверх других окон (Document Picture-in-Picture API, U4): пульт того же `MR.audio` (▶/пауза, ⏭, громкость, mute) в отдельном PiP-окне 320×160; кнопки зовут те же публичные методы (`MR.audio.toggle/next`, `store.setVolume/toggleMute`), второй поток не создаётся; двустороннее обновление по событиям стора (`playback`/`volume`/`stations`); тема фиксируется при открытии (тёмная/светлая), стили — инлайн-строкой `<style>` внутри PiP-документа (окно чужое, внешние css не подключаются); закрытие (pagehide/unload) чистит слушатели, повторное открытие пересоздаёт окно без дублей (счётчик сессии отбрасывает устаревший resolve `requestWindow`); без API пункт меню/палитры скрыт, `toggle()` — no-op с info-тостом | `init`, `dispose`, `isOpen`, `toggle`, `open`, `close`, getter `supported` |
-| `js/ui/command-palette.js` | Командная палитра `Ctrl/⌘+K`: статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported` | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
-| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ctrl/⌘+K` для палитры; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций; радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit` (запуск назначенной станции, назначение при открытом меню, perfMode-гейт); `isOverlayOpen` учитывает открытые меню строки и библиотеку «Пульта» | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
+| `js/ui/command-palette.js` | Командная палитра `Ctrl/⌘+K`: статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд и станций рисуются собственными SVG-иконками (`MR.pultIcons.forCommand`) вместо эмодзи | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
+| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ctrl/⌘+K` для палитры; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций (в «Пультах» — `#pult-search` через `MR.pultUI.focusSearch`); радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit` (запуск назначенной станции, назначение при открытом меню, perfMode-гейт); `isOverlayOpen` учитывает открытые меню строки и библиотеку «Пульта» | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия; при заполненной станции (maxSources) — режим замены: выбор заменяемой строки (радиокнопки `#repair-old`, сломанный по health предвыбран) и одного найденного потока, замена — через `MR.stationForm.replaceSource` (черновик) | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы | `init`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки» и «Ссылка»; `replaceSource(index, {url, bitrate})` меняет ровно одну строку черновика без перестановки остальных (F11, режим замены «Найти потоки») | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)`, `replaceSource(index, source)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
-| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), компоновка (`#setting-layout` → `store.setLayout`), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`) | `init`, `open` |
+| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), компоновка (`#setting-layout` → `store.setLayout`), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); в «Пультах» `settings:open` открывает собственные настройки (`MR.pultUI.openSettings`), старое окно — только по `settings:open-legacy`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
@@ -462,8 +476,15 @@ wallpaper → panels → nav-view → repair → reorder → console → perform
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера; режим выбора фрагмента (F3): кнопка `#timemachine-clip` (`timemachine:clip`) поднимает слой `#timemachine-clip-layer` с ручками начала/конца и подсветкой диапазона, границы — отступы от живого края (`clipStart` ≥ `clipEnd` + 1), тянуть/кликать по шкале (два клика)/стрелки/Esc; экспорт диапазона — `exportClip(clipEnd, duration)`, вытесненное начало → warning без скачивания, позиция прослушивания не меняется | `init`, `render`, `exportClip`, `dispose`, `toggleClipMode(force)`, `isClipMode`, `setClipBounds(start, end)`, `getClipBounds`, `clipStartDisplaced`, `exportClipRange` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима); адаптивное качество: DPR-лимит и число искр от профиля (`qualityProfile`) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
-| `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме; в «Пульте» `showBackground()` false и вход в полноэкранный режим запрещён (info-тост), но `bgEnabled`/`vizMode` не сбрасываются | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
-| `js/main.js` | Инициализация (в т.ч. `MR.consoleUI.init()` после performance и до pip, `MR.pip.init()` после performance, до command-palette — палитра при построении пунктов читает `MR.pip.supported`), uptime, cleanup (`MR.consoleUI.dispose()` снимает слушатели/таймер часов и возвращает `.status-bar` в шапку; `MR.pip.dispose()` закрывает PiP-окно) | — |
+| `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме; в «Пультах» `showBackground()` false, фоновая визуализация и полноэкранный режим запрещены (info-тост), а анализ рисует полосу `#pult-wave` через `MR.pultUI.drawWave`; `bgEnabled`/`vizMode` не сбрасываются | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
+| `js/ui/pult/icons.js` | Минималистичные SVG-иконки «Пульта» (`currentColor`, без эмодзи и внешних библиотек), карта команд палитры (`COMMAND_ICONS`, `forCommand(id)`), заполнение `[data-pult-icon]` | `MR.pultIcons`: `create`, `apply`, `set`, `forCommand` |
+| `js/ui/pult/library.js` | Левая библиотека: категории, счётчики, группы, активные состояния, заголовок/мета; клики по `data-pult-category`/`data-pult-group` | `MR.pult.library`: `init`, `render` |
+| `js/ui/pult/table.js` | Таблица станций: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием (`pult-empty-action`), без перетаскивания; фокус при перерисовке (`captureFocus`/`restoreFocus`) | `MR.pult.table`: `init`, `render`, `sortStations` |
+| `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; без своего rAF | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
+| `js/ui/pult/settings.js` | Собственные настройки «Пульта»: вкладки «Интерфейс/Панели/Таблица/Фон/Акцент», панели/колонки/акцент/тема/компоновка; «Фон» временно переносит `#bg-gallery` (`mountBackground`/`releaseBackground`); «Дополнительные настройки» → `settings:open-legacy` | `MR.pult.settings`: `init`, `open(tab)`, `close`, `sync` |
+| `js/ui/pult/menus.js` | Верхние меню и меню строки: `app/view/playback/library/help/mobile`, подменю «Переместить в группу», фокус/стрелки/Esc/клик-вне, `aria-checked`; DOM только через `dom.el`/`textContent`, команды и стор | `MR.pult.menus`: `init`, `openTop`, `openRow`, `openMobile`, `closeAll`, `closeRow`, `isOpen`, `isRowOpen` |
+| `js/ui/pult/index.js` | Контроллер представления: активация по `ui.layout`, `html[data-layout="console"]`, маршрутизация `view:*` (`openView`), категории ↔ фильтры, панели/модалки, мобильная библиотека (`inert`/focus trap), публичный API и команды `pult:show-all`/`pult:clear-search` | `MR.pultUI`: `init`, `dispose`, `apply`, `isActive`, `isOverlayOpen`, `openView`, `openSettings`, `selectCategory`, `focusSearch`, `drawWave` |
+| `js/main.js` | Инициализация (в т.ч. `MR.pultUI.init()` до визуализатора, `MR.pip.init()` после performance, до command-palette — палитра при построении пунктов читает `MR.pip.supported`), uptime, cleanup (`MR.pultUI.dispose()` снимает слушатели представления; `MR.pip.dispose()` закрывает PiP-окно) | — |
 | `css/base.css` | Сброс, токены, типографика, утилиты | `:root` переменные, `.sr-only`, `.skip-link` |
 | `css/layout.css` | Шапка, меню, прогресс (fixed-полоса внизу, B1), сетка, футер, адаптив | `.app-header`, `.main-nav`, `.health-progress`, `.app-container` |
 | `css/components.css` | Кнопки, бейджи, формы, модалки, тосты, группы, настройки | `.btn`, `.badge`, `.modal`, `.toast`, `.group-card` |
@@ -473,7 +494,7 @@ wallpaper → panels → nav-view → repair → reorder → console → perform
 | `css/wallpaper.css` | Слой фонового изображения, скрим, совместимость с canvas, галерея фонов в настройках | `.bg-wallpaper`, `html.has-wallpaper`, `.bg-gallery`, `.bg-tile` |
 | `css/panels.css` | Три уровня прозрачности панелей и общая кромка (карточки, модалки, меню, тосты); меню и модалки берут уровень на шаг плотнее режима | `html[data-panels]`, `--lvl-<уровень>-*` → `--panel-*`/`--sheet-*`/`--menu-*`, `--edge`, `--rim` |
 | `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели (в т.ч. `view-pip-toggle` — U4; сами стили PiP-окна инлайном в `js/ui/pip.js`) | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle`, `.view-pip-toggle` |
-| `css/console.css` | «Пульт» (U3): токены `--c-*` (тёмная/светлая, полупрозрачные большие поверхности для обоев), каркас на весь экран, плоские панели и таблица, левая библиотека, меню строки, нижняя строка состояния, мобильная раскрываемая библиотека, стили меню/форм/модалок/тостов; служебные классы «Пульта» скрыты вне `data-layout="console"`; подключается до `performance.css` | `html[data-layout="console"]`, `.console-nav*`, `.console-lib-*`, `.console-table-head`, `.console-status*`, `.console-strip-modes`, `#console-info-toggle`, `.row-menu*`; `html[data-theme="light"][data-layout="console"]` |
+| `css/pult.css` | «Пульт» (U3): токены `--pult-*` (тёмная/светлая, полупрозрачные поверхности для обоев, тёплый акцент и палитры «Из фона»), собственный каркас `#pult-root` (топбар, библиотека, таблица, плеер, строка состояния), меню/формы/модалки/тосты, настройки и вкладка «Фон», адаптив, показ/скрытие панелей; старый экран скрыт в `console`, `#pult-root` вне `console` скрыт; подключается до `performance.css` | `html[data-layout="console"]`, `#pult-root`, `.pult-*`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--sidebar-open`, `.pult-menu*`, `.pult-background`, `.pult-only`/`.cards-only`, `.shortcut-row--cards-only`; `html[data-theme="light"][data-layout="console"]` |
 | `css/repair.css` | Окно «Корректировка станции»: чек-лист найденных потоков и секция замены при заполненной станции | `.repair-list`, `.repair-item`, `.repair-status`, `.repair-replace`, `.repair-old`, `.repair-old__item` |
 | `css/reorder.css` | Призрак перетаскивания (карточка/папка), щель и подсветка группы-цели | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering`, `.group-card.is-reorder-target` |
 | `css/performance.css` | Производительный режим: скрытие тяжёлого UI, бейдж, пункт меню, заголовок «Избранные» вместо вкладок | `body.is-perf-mode`, `.perf-badge`, `.perf-favorites-label` |
@@ -518,7 +539,7 @@ wallpaper → panels → nav-view → repair → reorder → console → perform
         miniMode: 'wave'|'ribbon'|'sparkle',
         wallpaper: '',                 // id фона; "" — без фона, остаётся визуализация
         stationView: 'list'|'grid', theme: 'dark'|'light'|'auto',
-        layout: 'cards'|'console',     // U3: «Карточки» (по умолчанию) / «Пульт»; старые снимки → cards
+        layout: 'console'|'cards',     // U3: «Пульт» (основная, по умолчанию) / «Карточки»; старые снимки → console
         compatMode,
         bufferEnabled, bufferMinutes,   // 1|2|3|5|10, по умолчанию 3
         autoHealthCheck,                // по умолчанию true
@@ -556,7 +577,7 @@ wallpaper → panels → nav-view → repair → reorder → console → perform
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `setEqPreamp(value)` (P0: клампит в −12…0, событие `eq`, возвращает фактическое значение), `applyEqPreset(key)` (встроенный не трогает preamp, свой восстанавливает), `resetEq()` (обнуляет и preamp), `saveEqPreset(name) → {ok, preset?, updated?, errors}` (запоминает и preamp), `removeEqPreset(id)` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
-| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setLayout('cards'\|'console')` (U3: валидирует `config.layouts`, пишет `ui.layout`, emit `ui`, save; не трогает звук), `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light'\|'auto')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
+| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setLayout('console'\|'cards')` (U3: валидирует `config.layouts`, пишет `ui.layout`, emit `ui`, save; по умолчанию и первым идёт `console`; не трогает звук), `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light'\|'auto')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
 | Данные | `exportData() → v2-объект`, `previewImport(obj)` и `importData(obj)` (replace и merge) проходят единую структурную проверку `validateSnapshot` до записи бэкапа и остановки звука: не-объект, неизвестная версия, `{version:2}` без списка станций и `stations:null` отклоняются; валидный v1 и пустой v2 (`stations:[]`) принимаются; `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null` (битая копия = отсутствие копии), `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
 ### 5.3 Входные данные
@@ -698,11 +719,13 @@ replace. Схема:
 `panelOpacity` проверяется по `MR.config.panelOpacities` (иначе `"soft"`),
 `perfMode` — булево. Оба поля пишутся в снимок и восстанавливаются.
 `ui.layout` (U3) при `hydrate` проверяется по `MR.config.layouts`: допустимы
-только `"cards"` и `"console"`, всё остальное (включая старые снимки без поля)
-открывает «Карточки». Компоновка независима от темы и `perfMode`; `setLayout`
-не меняет звук. В «Пульте» «Избранные» — это `filters.favoritesOnly` на
-вкладке станций, поэтому при смене компоновки `ui/console.js` переносит выбор
-между `view: favorites` и фильтром (и обратно), не теряя контекст.
+`"console"` и `"cards"`, всё остальное (включая старые снимки без поля)
+открывает основную компоновку `config.layouts[0]` (сейчас «Пульт»). Компоновка
+независима от темы и `perfMode`; `setLayout`
+не меняет звук. Категории «Пульта» живут в его `localState`, а `ui/pult/index.js`
+при активации/деактивации переносит выбор между категориями и фильтрами
+`favoritesOnly`/`recentOnly`/`groupId` (и обратно), не теряя контекст; общие
+`view:*` в «Пультах» ведут через `MR.pultUI.openView`.
 `ui.stationHotkeys` (радиокнопки 1–9, F15): при `hydrate` валидируется —
 ключи только `"1"`–`"9"`, значения только id существующих станций, у
 станции максимум один номер (первая подходящая цифра сохраняется);
@@ -803,12 +826,12 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 
 | Команда | Где обработчик |
 |---|---|
-| `view:stations`, `view:favorites`, `view:equalizer`, `view:recordings` | `ui/views.js` (в «Пульте» `view:favorites` → `favoritesOnly: true` на вкладке станций, `view:stations` снимает категории/группу) |
+| `view:stations`, `view:favorites`, `view:equalizer`, `view:recordings` | `ui/views.js` (в «Пультах» маршрутизирует через `MR.pultUI.openView` в категории библиотеки и собственные панели, в «Карточках» — вкладки) |
 | `station:add` | `ui/station-form.js` |
 | `station:edit`, `station:play`, `station:favorite`, `station:assign-hotkey`, `filter:working`, `filter:recent`, `recent:clear`, `stations:view` | `ui/stations.js` (`station:assign-hotkey` — кнопка ⌗ в строке: меню назначения цифры 1–9, F15) |
 | `station:repair` | `ui/station-repair.js` (кнопка `#st-repair` в форме станции) |
 | `station:share` | `services/share.js` (кнопка в форме станции и 🔗 в строке списка) |
-| `group:create`, `group:edit`, `group:delete`, `group:filter`, `group:clear-filter`, `group:remove-station`, `group:toggle` | `ui/groups.js` (`group:toggle` в «Пульте» выбирает фильтр группы; выбор снимает `favoritesOnly`/`recentOnly`) |
+| `group:create`, `group:edit`, `group:delete`, `group:filter`, `group:clear-filter`, `group:remove-station`, `group:toggle` | `ui/groups.js` |
 | `group:share` | `ui/groups.js` (через `MR.share`) |
 | `background:select`, `background:clear`, `background:add-url`, `background:remove` | `ui/settings.js` |
 | `background:share` | `services/share.js` |
@@ -822,15 +845,12 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 | `ui:theme` | `ui/theme.js` |
 | `record:toggle` | `ui/recorder.js` |
 | `recordings:clear` | `ui/recordings.js` |
-| `settings:open`, `settings:export`, `settings:import`, `settings:reset`, `settings:restore-stations`, `settings:restore-backup`, `playlist:export`, `playlist:export-xspf` | `ui/settings.js` |
+| `settings:open`, `settings:open-legacy`, `settings:export`, `settings:import`, `settings:reset`, `settings:restore-stations`, `settings:restore-backup`, `playlist:export`, `playlist:export-xspf` | `ui/settings.js` (в «Пультах» `settings:open` открывает собственные настройки; `settings:open-legacy` — старое окно) |
 | `timemachine:export`, `timemachine:clip` | `ui/timemachine.js` (кнопки `#timemachine-export` и `#timemachine-clip` в плеере; `clip` включает/выключает режим выбора фрагмента F3) |
-| `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` (в «Пульте» `ui:toggle-bg`/`ui:mode` скрыты, фоновая визуализация и `viz-mode` не работают, полоса потока переключается кнопками `.console-strip-modes`) |
+| `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` (в «Пультах» `ui:toggle-bg`/`ui:mode` скрыты, фоновая визуализация и `viz-mode` не работают, полоса потока рисуется в `#pult-wave`) |
 | `ui:panel-opacity` | `ui/panels.js` |
 | `ui:perf-mode` | `ui/performance.js` |
-| `console:toggle-library` | `ui/console.js` (кнопка `#console-lib-toggle` в шапке на ≤900 px и `#console-lib-close` в панели; открытие ставит фону `inert`, зацикливает Tab, закрытие возвращает фокус; закрытие по Esc/клику по подложке) |
-| `console:toggle-info` | `ui/console.js` (кнопка `ℹ` `#console-info-toggle` в строке состояния: показывает `#info-card` поверх правой области) |
-| `console:show-recent` | `ui/console.js` (пункт «Недавние» в левой библиотеке: `favoritesOnly:false, recentOnly:true, groupId:null`, `view:stations`) |
-| `console:row-menu`, `console:row-move` | `ui/console.js` (меню строки `⋯` и перенос станции в выбранную группу/«Без группы» через `store.assignStationToGroup`) |
+| `pult:show-all`, `pult:clear-search` | `ui/pult/index.js` (действия пустого состояния таблицы «Пульта»: вернуться ко всем станциям / сбросить поиск и фильтр) |
 | `ui:pip` | `ui/pip.js` (плавающий мини-плеер поверх других окон, Document PiP; также пункт «Плавающий мини-плеер» в меню «Вид»; без API скрыт, `toggle()` — no-op с info-тостом) |
 | `ui:command-palette` | `ui/command-palette.js` (палитра команд и станций; также `Ctrl/⌘+K` и «Данные → Командная палитра») |
 | `shortcuts:open` | `ui/shortcuts.js` (окно «Горячие клавиши»; также `?`/`F1`) |
@@ -937,11 +957,20 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 Поделиться: modal-share, share-title, share-subtitle, share-preview, share-warning,
           share-link-row, share-link, share-hint, share-qr, share-qr-canvas,
           share-copy, share-add, share-cancel
-Пульт:    content-side, console-lib-toggle, console-lib-close, console-lib-scrim,
-          console-count-all, console-count-favorites, console-count-recent,
-          console-status, console-status-slot, console-status-bitrate,
-          console-status-count, console-info-toggle, console-clock,
-          row-menu, info-card (U3: панель источников по запросу)
+Пульт:    pult-root, pult-topbar, pult-menubar, pult-menu-mobile, pult-sidebar,
+          pult-sidebar-toggle, pult-sidebar-close, pult-sidebar-scrim,
+          pult-count-all/favorites/recent, pult-groups, pult-main, pult-heading,
+          pult-heading-meta, pult-search, pult-search-clear, pult-working,
+          pult-table, pult-table-head, pult-stations, pult-empty,
+          pult-empty-title, pult-empty-text, pult-empty-action,
+          pult-player, pult-station, pult-meta, pult-track, pult-play,
+          pult-play-icon, pult-record, pult-wave, pult-mute, pult-volume,
+          pult-volume-value, pult-status, pult-net, pult-net-dot,
+          pult-playback-status, pult-bitrate, pult-count, pult-sleep, pult-rec,
+          pult-info, pult-clock, pult-menu, pult-settings, pult-theme,
+          pult-settings-modal, pult-settings-tabs, pult-settings-content,
+          pult-settings-extra, pult-panel-modal, pult-panel-body,
+          pult-panel-title, pult-panel-subtitle, pult-panel-actions
 Прочее:   modal-confirm, confirm-title, confirm-message, confirm-ok, confirm-cancel,
           modal-import, import-title, import-warning, import-merge, import-replace,
           import-cancel, import-drop, info-connection, info-connection-state,
@@ -968,34 +997,62 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 6) после второго разделителя — «Плавающий мини-плеер» (`ui:pip`, Document PiP,
    скрыт без API).
 
-**«Пульт» (U3, `html[data-layout="console"]`).** Включается только через
-`ui.layout` (`#setting-layout` в «Настройки → Внешний вид»). В этой компоновке:
-- строка меню (`.app-header`) остаётся, но `.nav-group--view` скрыта; из её
-  возможностей остаются полоса потока (`.console-strip-modes` в плеере) и фоны
-  (раздел «Фон» в настройках); фоновая визуализация и `#viz-toggle` скрыты;
-- `.player-card` идёт сразу под меню, `.content-grid` — две колонки
-  (232 px библиотека + правая область), `.app-footer` скрыт;
-- левая `.content-side`: `.console-lib-head`, `.console-nav` («Все станции»,
-  «Избранные», «Недавние»), группы `.groups-card` (клик по группе = фильтр,
-  состав не раскрывается), `.console-lib-actions` (Эквалайзер, Записи,
-  Статистика, Настройки); `.quick-card` и `.info-card` скрыты (вторая
-  открывается по `#console-info-toggle` поверх правой области);
-- справа `.views-card`: `.toolbar` (без view-switch/недавних/счётчика),
-  `.console-table-head`, тот же `#stations-list` / `#favorites-list`
-  (строки — CSS-grid «эмодзи / название / жанр / …»); `.view-tabs` скрыты;
-- `.status-bar` из шапки переносится в `#console-status-slot`; рядом битрейт,
-  число станций, `#console-info-toggle` и часы; в строке сохраняются бейджи
-  сети и плеера (`#stream-status`, `#network-badge`, `#network-badge-text`);
-- меню строки `#row-menu` (role=menu) — правка/ссылка/радиокнопка/перенос;
-- на ≤900 px `.content-side` — фиксированный оверлей (`body.console-lib-open`),
-  `#console-lib-toggle` в шапке, `.console-lib-scrim`, фону ставится `inert`,
-  Tab зациклен внутри панели, Esc и выбор пункта закрывают; часы идёт только
-  пока включён «Пульт».
+**«Пульт» (U3, `html[data-layout="console"]`).** Отдельное представление
+`#pult-root`; старые `.app-header`/`.app-container`/`.app-footer` скрыты CSS,
+но остаются в DOM. Включается через `ui.layout` (переключатель — в настройках
+«Карточек» и в собственных настройках). В этой компоновке:
 
-**Адаптив «Пульта»:** 900 px — библиотека-оверлей (одна колонка); 720 px —
-плеер в две строки и скрытие битрейта в строке состояния; 600 px — в таблице
-остаются название/эмодзи и действия, бейдж радиокнопки скрыт; 430 px — скрыта
-подпись бренда. Горизонтального скролла нет (`scrollbar-gutter: auto`).
+- `#pult-topbar` — своя тонкая строка: бренд, меню «Пульт / Вид / Плеер /
+  Библиотека / Справка», переключатель темы и кнопка настроек. На ≤900 px меню
+  сворачивается в `#pult-menu-mobile`, `#pult-sidebar-toggle` открывает
+  библиотеку; `#pult-settings` открывает собственный диалог.
+- `#pult-sidebar` — «Все станции / Избранные / Недавние» (`data-pult-category`),
+  группы `#pult-groups` (клик — фильтр, карандаш — `group:edit`), ссылки
+  «Эквалайзер / Записи / Статистика / Настройки» (`data-pult-open`).
+- `#pult-main` — заголовок, `#pult-search`, фильтр «Только рабочие», поиск по
+  каталогам и случайная станция; таблица `#pult-table` с `thead`/`tbody`,
+  сортировка по колонкам (`data-pult-sort`), звёзды (`data-pult-favorite`),
+  меню строки (`data-pult-row-menu`). Перетаскивания строк нет; сортировка и
+  действия таблицы сохраняют фокус. Пустое состояние `#pult-empty` имеет
+  действие `#pult-empty-action` (`station:add` / `pult:show-all` /
+  `pult:clear-search`).
+- `#pult-player` — закреплённый плеер: станция/жанр/трек, транспорт, запись,
+  `#pult-wave` (canvas), громкость; волну рисует единственный rAF-цикл
+  `visualizer/index.js` через `MR.pultUI.drawWave`.
+- `#pult-status` — сеть, статус плеера, битрейт, число станций, таймер сна,
+  REC, источники (`#pult-info`) и часы.
+- `#pult-menu` — верхние меню и меню строки `⋯` (воспроизведение, ★, правка,
+  ссылка, радиокнопка, «Переместить в группу»); «Вид → Панели» и «Вид → Фон…»
+  показывают/скрывают панели и открывают вкладку фона. Все строки пользователя
+  строятся `dom.el`/`textContent`.
+- `#pult-settings-modal` — свои настройки: вкладки «Интерфейс / Панели / Таблица
+  / Фон / Акцент». «Фон» временно переносит общий раздел `#bg-gallery` из
+  старой модалки и возвращает его при закрытии; «Дополнительные настройки…»
+  открывают старое окно командой `settings:open-legacy`.
+- Общие панели (`#panel-equalizer`, `#panel-recordings`, `#info-card`) по
+  запросу временно переносятся в `#pult-panel-modal` и возвращаются на место.
+- Только визуализация полосы потока и фон: фоновая визуализация и полноэкранный
+  `viz-mode` запрещены (`showBackground()` false, `V`/`ui:viz-mode` дают
+  info-тост), фон-обои остаётся. Звук, стор, команды и сервисы — общие.
+- `ui.perfMode` в «Пультах»: `.pult--perf` скрывает библиотеку, поиск/тулбар и
+  запись, заголовок становится «Избранные», таблица через `getVisibleStations`
+  показывает только ★; пустое состояние — «В избранном пусто» без кнопки.
+- Общая командная палитра в «Пультах» рисует SVG-иконки
+  (`MR.pultIcons.forCommand`), а команды `view:*`/`settings:open` через
+  `MR.pultUI.openView`/`openSettings` открывают категории, панели и собственные
+  настройки; `/` фокусирует `#pult-search`. В справке скрыты пункты, которых
+  в «Пультах» нет (V-режим и перестановка строк).
+- На ≤900 px библиотека — фиксированный оверлей (`.pult--sidebar-open`,
+  `#pult-sidebar-scrim`, фону `inert` у топбара/таблицы/плеера/статуса, Tab
+  зациклен, Esc и выбор закрывают, фокус возвращается на
+  `#pult-sidebar-toggle`).
+
+**Адаптив «Пульта»:** 900 px — библиотека-оверлей, меню в `#pult-menu-mobile`,
+плеер в две строки; 760 px — скрыты колонки «Жанр»/«Битрейт», тулбар
+переносится, кнопки строки всегда видны; 600 px — скрыт текст бренда, плеер
+компактнее, скрыт битрейт в строке состояния, вкладки настроек горизонтальные;
+420 px — скрыт счётчик станций, статус воспроизведения обрезается. Горизонтального
+скролла нет (`scrollbar-gutter: auto`).
 
 **Состояния бейджей:** `[data-state]` на `.badge`: `pending|online|restricted|offline`
 (сеть), `idle|connecting|buffering|playing|paused|error|blocked` (плеер).
@@ -1025,7 +1082,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]` |
 | Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default`, `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
 | Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API) |
-| Пульт (U3) | `html[data-layout="console"]`, `.console-lib-head`, `.console-lib-title`, `.console-lib-close`, `.console-nav`, `.console-nav__item[.is-active]`, `.console-nav__ico/__label/__count`, `.console-lib-actions`, `.console-lib-toggle`, `.console-lib-scrim`, `.console-table-head` (`__ico/__name/__genre/__star`), `.console-strip-modes`, `.console-status` (`__slot/__sep/__item/__value/__spacer/__btn/__clock`), `.row-menu` (`__title/__item/__item-ico/__item-label/__item-arrow/__sep/__empty`), `.row-menu-btn`, `.console-info-open`, `.console-lib-open`; служебные классы скрыты вне console |
+| Пульт (U3) | `html[data-layout="console"]`, `#pult-root`, `.pult-topbar`, `.pult-menubar*`, `.pult-brand*`, `.pult-iconbtn`, `.pult-tree__item[.is-active]`, `.pult-group*`, `.pult-main*`, `.pult-heading*`, `.pult-toolbar`, `.pult-search*`, `.pult-toolbtn`, `.pult-table`, `.pult-th*`, `.pult-row*`, `.pult-col--*`, `.pult-empty*`, `.pult-player*`, `.pult-playbtn`, `.pult-status*`, `.pult-menu*`, `.pult-modal*`, `.pult-settings*`, `.pult-segmented*`, `.pult-checkbox*`, `.pult-accent*`, `.pult-background`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--perf`, `.pult--sidebar-open`; плюс скрытие старого экрана в `console` |
 | Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--lvl-<уровень>-*` → `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-filter`, `--sheet-*`, `--menu-*`, `--edge`/`--rim` |
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]`, `.repair-replace`, `.repair-old`, `.repair-old__item[.is-selected]`, `.repair-old__input/__body/__url/__bitrate` |
@@ -1040,11 +1097,11 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 константами в `mini.js`/`background.js`.
 
 Новые фичи держат стили в отдельных файлах: `panels.css` (прозрачность),
-`nav-view.css` (меню «Вид»), `console.css` («Пульт», U3), `repair.css`,
+`nav-view.css` (меню «Вид»), `pult.css` («Пульт», U3), `repair.css`,
 `reorder.css`, `performance.css`. Не переносить их правила в `components.css`
-без причины — так проще мержить. `console.css` подключается до
+без причины — так проще мержить. `pult.css` подключается до
 `performance.css`; его селекторы привязаны к `html[data-layout="console"]`,
-а служебные элементы «Пульта» и `.row-menu-btn` скрыты в «Карточках».
+а `#pult-root` и служебные классы «Пульта» скрыты в «Карточках».
 
 **Темы:** `html[data-theme="light"]` переопределяет токены в `base.css` и
 добавляет блок в конце каждого css-файла (компоненты, каркас, плеер, фон).
@@ -1097,8 +1154,9 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
 
 **Адаптив:** 1080px — мобильное меню; 980px — одна колонка; 720px — компактный
 плеер; 520px — скрыт сетевой бейдж. У «Пульта» свои пороги: 900px — библиотека
-становится оверлеем, 720px — плеер в две строки (битрейт в строке состояния
-скрывается), 600px — таблица без колонки жанра, 430px — без подписи бренда.
+становится оверлеем и меню уходит в `#pult-menu-mobile`; 760px — скрыты колонки
+«Жанр»/«Битрейт»; 600px — без подписи бренда и без битрейта в строке состояния;
+420px — без счётчика станций.
 
 ---
 
@@ -1292,12 +1350,13 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
 ## 9. Визуализация
 
 - **«Пульт» (U3):** в компоновке `console` `showBackground()` возвращает false:
-  фоновая визуализация и полноэкранный `viz-mode` не рисуются, а `.bg-visualizer`
-  скрыт. Полоса потока в плеере (`mini.draw`) остаётся. `setVizMode(true)` в
-  «Пульте» не входит в режим и показывает info-тост; при смене компоновки
-  `ui/console.js` выходит из уже включённого полноэкранного режима, не трогая
+  фоновая визуализация и полноэкранный `viz-mode` не рисуются, `.bg-visualizer`
+  скрыт. Полоса потока — `#pult-wave`; её рисует тот же цикл через
+  `MR.pultUI.drawWave(analysis)` (без своего rAF). `setVizMode(true)` в «Пультах»
+  не входит в режим и показывает info-тост; при активации «Пульта»
+  `ui/pult/index.js` выходит из уже включённого полноэкранного режима, не трогая
   звук. `bgEnabled`/`vizMode` и выбранный фон сохраняются для возврата в
-  «Карточки»; настройки фоновой визуализации в «Пульте» скрыты.
+  «Карточки»; настройки фоновой визуализации в «Пультах» скрыты.
 - `analyser.read(now)` вызывается **один раз за кадр** в `visualizer/index.js`.
   Возвращает:
   ```js
@@ -1477,10 +1536,11 @@ VPN точно определить нельзя — не обещать это�
 `position: fixed` внизу экрана (B1): появление не сдвигает интерфейс, при
 прокрутке всегда видна, `pointer-events: none` (клики проходят к подвалу),
 `z-index` выше контента и ниже модалок; элемент живёт в конце `body`
-(не в шапке), роль `status` + `aria-live="polite"`. В «Пульте» полоса
-поднята над нижней строкой состояния, сдвинута вправо от библиотеки
-(`left: 232px`) и имеет `z-index` ниже оверлея библиотеки, чтобы не
-перекрывать её на телефоне.
+(не в шапке), роль `status` + `aria-live="polite"`. В «Пультах» та же полоса
+поднята над плеером, растянута на всю ширину и перекрашена в плоский акцент
+(`--pult-accent`, без градиента и свечения); её `bottom` учитывает высоту плеера
+и строки состояния (разные на ≤900/≤600 px), `z-index` ниже оверлея библиотеки,
+чтобы не перекрывать её на телефоне.
 
 ### 10.1 Производительный режим (`ui.perfMode`)
 
@@ -1532,7 +1592,7 @@ VPN точно определить нельзя — не обещать это�
 | Задача | Читать | Править | Проверка |
 |---|---|---|---|
 | Меню, пункты, mobile drawer | `ui/nav.js`, `index.html` (header), `css/layout.css` | те же | клик/клавиатура, mobile resize |
-| «Пульт» — компоновка (U3) | `ui/console.js`, `css/console.css`, `index.html` (разметка «Пульта»), `state.js` (`ui.layout`, `setLayout`), `ui/settings.js` (`#setting-layout`), `ui/views.js`/`ui/groups.js` (категории), `ui/stations.js` (кнопка ⋯), `visualizer/index.js` (гейт), `main.js` | те же | `tests/console.test.js`; browser-smoke `consoleLayout`/`consoleLibrary`/`consoleRowMenu`/`consoleBack`/`consoleAudio`/`consoleMobile`; обе темы, 390/720/1440, смена на ходу без обрыва звука, reload |
+| «Пульт» — отдельное представление (U3) | `ui/pult/*`, `css/pult.css`, `index.html` (`#pult-root`), `state.js` (`ui.layout`, `ui.pult`, `setLayout`, `setPultPrefs`), `ui/command-palette.js` (SVG-иконки), `ui/views.js`/`ui/settings.js` (маршрутизация `view:*`/`settings:*`), `ui/shortcuts.js` (`/`), `visualizer/index.js` (гейт + `drawWave`), `main.js` | те же | `tests/pult.test.js`; browser-smoke `pultDefault`/`pultLayout`/`pultSort`/`pultSearch`/`pultFavorite`/`pultRowMenu`/`pultRowEdit`/`pultPanelToggle`/`pultSettings`/`pultPanels`/`pultBackground`/`pultBackgroundRestored`/`pultSearchFocus`/`pultPalette`/`pultPaletteEqualizer`/`pultPaletteSettings`/`pultBack`/`pultAudio`/`pultMobile`/`pultZoom`; обе темы, 390/720/1440, смена на ходу без обрыва звука, reload |
 | Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, `Ctrl/⌘+K`, поля ввода/модалки, `Esc`, цифры 1–9 |
 | Командная палитра | `ui/command-palette.js`, `ui/shortcuts.js`, `index.html` (`#modal-palette`, меню «Данные»), `css/palette.css` | те же + `main.js`, `ui/modal.js` | `tests/palette.test.js`, `tests/hotkeys-palette.test.js`, `tests/palette-smoke.js` (`ok: true`), `tests/shortcuts.test.js`, `Ctrl/⌘+K`, фильтр, стрелки/Enter/Esc, клик, perfMode, 390/1440 |
 | Радиокнопки станций 1–9 (F15) | `state.js` (`stationHotkeys`, `setStationHotkey`, `getStationHotkeys`), `ui/shortcuts.js` (`runHotkeyDigit`), `ui/command-palette.js`, `ui/stations.js` (кнопка ⌗, бейдж) | те же | `tests/hotkeys-store.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/hotkeys-palette.test.js`, назначение/замена/удаление, reload, perfMode |
@@ -1690,49 +1750,51 @@ VPN точно определить нельзя — не обещать это�
    iOS Safari не применяет к текущему жесту, и страница/список едут вместе
    с призраком.
 
-### K. Правка «Пульта» / новой компоновки (U3)
-1. Состояние — только `ui.layout` (`cards|console`, `store.setLayout`), снимок
-   и `hydrate` валидируют по `config.layouts`; старые снимки → `cards`.
-   Переключатель — `#setting-layout` в настройках, не в шапке.
-2. Разметка одна: плеер, `#stations-list`, `#favorites-list`, бейджи статуса
-   не дублируются. `ui/console.js` переносит `.status-bar` в
-   `#console-status-slot` и возвращает его в `.header-meta` при выходе.
-   Не создавай вторую копию плеера/списка и не вызывай `boot`.
-3. В «Пульте» `.nav-group--view` скрыта, `.bg-visualizer` выключен
-   (`visualizer/index.js::showBackground`), `#viz-toggle` скрыт; полоса
-   потока — `.console-strip-modes`. Фоны остаются (раздел «Фон»), фоновая
-   визуализация, её режимы и прозрачность панелей в настройках скрыты.
-4. Категории «Избранные/Недавние» — фильтры `filters.favoritesOnly/recentOnly`
-   на вкладке станций; `ui/views.js` в консоли маршрутизирует `view:favorites`
-   в фильтр, `ui/console.js::bridgeFavorites` переносит выбор при смене
-   компоновки. Группа выбирается и в дереве (`group:toggle` в консоли = фильтр).
-5. CSS — только `html[data-layout="console"]`, файл идёт до `performance.css`.
-   Служебные классы «Пульта» и `.row-menu-btn` скрыты вне console. На ≤900 px
-   библиотека — фиксированный оверлей с `inert` фона и focus trap; закрытие
-   по Esc/выбору возвращает фокус на `#console-lib-toggle`.
-6. Меню строки строит `console.js` через `dom.el`/`textContent`, только
-   команды (`station:edit`/`share`/`assign-hotkey`, перенос
-   `console:row-move`); никакого `innerHTML` с именами станций.
-7. Проверка: `tests/console.test.js` + browser-smoke ключи `consoleLayout`,
-   `consoleLibrary`, `consoleRowMenu`, `consoleBack`, `consoleAudio`,
-   `consoleMobile`; обе темы, 390/720/1440, переключение на ходу не должно
-   менять `playback.status`.
+### K. Правка «Пульта» / отдельного представления (U3)
+1. Состояние — `ui.layout` (`console|cards`, `store.setLayout`) и `ui.pult`
+   (панели/колонки/сортировка/акцент, `store.setPultPrefs`); снимок и `hydrate`
+   валидируют по `config.layouts`/`config.pult`; старые снимки → основная
+   компоновка `config.layouts[0]` (сейчас «Пульт») и значения по умолчанию.
+2. «Пульт» — отдельный DOM `#pult-root`, а не переделка «Карточек». Старые
+   `.app-header`/`.app-container`/`.app-footer` скрываются CSS, но не удаляются;
+   не дублируй плеер/стор/аудио и не вызывай `boot`. `#pult-root` вне `console`
+   скрыт.
+3. Свой каркас: `#pult-topbar` (меню), `#pult-sidebar` (категории/группы/панели),
+   `#pult-main` (поиск + таблица), `#pult-player` (canvas `#pult-wave`),
+   `#pult-status`. Меню/панели/настройки — `js/ui/pult/*`.
+4. Общими остаются стор, аудио, команды, сервисы и старые модалки/панели.
+   В `ui/views.js` `view:*` в «Пультах» идут через `MR.pultUI.openView`;
+   `ui/settings.js` `settings:open` → `MR.pultUI.openSettings`, старое окно —
+   `settings:open-legacy`. `/` в `ui/shortcuts.js` → `MR.pultUI.focusSearch`.
+5. В «Пультах» фоновая визуализация/полноэкранный `viz-mode` запрещены
+   (`visualizer/index.js`), полоса рисуется `drawWave`; при активации
+   представление выходит из уже включённого viz-mode. Фон-обои остаётся,
+   вкладка «Фон» временно переносит `#bg-gallery` из старой модалки (вернуть
+   при закрытии!). Общие панели эквалайзера/записей/источников так же
+   переносятся в `#pult-panel-modal`.
+6. CSS — только `html[data-layout="console"]`, `pult.css` до `performance.css`;
+   вспомогательные `.pult-only`/`.cards-only`/`.shortcut-row--cards-only`
+   управляют подписями и справкой; `.pult--perf` (при `ui.perfMode`) скрывает
+   библиотеку/тулбар/запись и оставляет таблицу избранного. На ≤900 px библиотека — оверлей с `inert`
+   фона и focus trap, возврат фокуса на `#pult-sidebar-toggle`.
+7. Таблица: сортировка по `ui.pult.sort`, колонки по `ui.pult.columns`, без
+   reorder/drag; меню строки строит `menus.js` через `dom.el`/`textContent`,
+   перенос — `store.assignStationToGroup`. Пользовательские имена не попадают
+   в `innerHTML`.
+8. Проверка: `tests/pult.test.js` + browser-smoke ключи `pult*`; обе темы,
+   390/720/1440; переключение на ходу не должно менять `playback.status`.
 
 ---
 
 ## 13. Подводные камни (проверять в первую очередь)
 
-- **«Пульт» (U3):** `.status-bar` физически переносится в `#console-status-slot`
-  и возвращается в `.header-meta`; не дублируй бейджи сети/плеера и не ищи их
-  только в шапке (`document.querySelector(".status-bar")`). `console.css`
-  обязан идти до `performance.css`; его служебные классы скрыты вне
-  `html[data-layout="console"]`. `app-container` в «Пульте» имеет `z-index:
-  auto` (иначе мобильный оверлей библиотеки не перекрывает шапку). В
-  «Карточках» `network-badge` скрыт на ≤520px — в «Пульте» его возвращает
-  отдельное правило. При смене компоновки не трогай звук и не вызывай
-  `playStation`/`stop`; переключение — только атрибут/DOM-классы. На ≤900px
-  оверлей ставит `inert` на `#app-header`/`.content-main`/`#console-status`;
-  снимай его до возврата фокуса на переключатель.
+- **«Пульт» (U3):** старый экран остаётся в DOM, но скрыт CSS; бери данные и
+  элементы из `#pult-*`, не дублируй стор/аудио. В `console` `#pult-root`
+  показан, вне — скрыт. `pult.css` идёт до `performance.css`; на ≤900 px
+  оверлей библиотеки ставит `inert` на `#pult-topbar`/`#pult-main`/
+  `#pult-player`/`#pult-status` и снимает его до возврата фокуса. При активации
+  выходи из viz-mode, но не трогай звук. Вкладка «Фон» и общие панели физически
+  переносятся в модалки — обязательно возвращай их в `onClose`.
 - `utils.el(tag, props, ...children)` — дети передаются **отдельными
   аргументами**, не массивом в `props`. Раньше это ломало списки.
 - Обработчики событий получают payload не всегда: делай
@@ -2247,7 +2309,8 @@ Windows `C:\Program Files\Google\Chrome\Application\chrome.exe` и
 `chrome --headless=new --no-sandbox --disable-gpu
 --autoplay-policy=no-user-gesture-required
 --remote-debugging-port=<свободный порт, перебор от 9223>
---user-data-dir=<temp>` , ждёт готовности CDP
+--user-data-dir=<temp>` (в run-all путь идёт с прямыми слэшами: Chrome 159 на
+Windows с обратными слэшами в headless иногда видит лишнюю цель), ждёт готовности CDP
 (poll `http://127.0.0.1:PORT/json/version`) и запускает
 `tests/browser-smoke.js "file://…/index.html" <ws-endpoint> tests/screenshots`.
 Падение smoke (exit≠0, консоль-ошибки/исключения в его гейтах) делает весь
@@ -2266,9 +2329,10 @@ node tests/health-queue.test.js # 11 passed — H1: планировщик (од
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 8 passed
-node tests/console.test.js       # 17 passed — U3: ui.layout (default/serialize/hydrate/setLayout),
-                                  #   старые снимки → cards, независимость от темы/perfMode,
-                                  #   контракт разметки/команд/CSS «Пульта», модули-связки
+node tests/pult.test.js         # 22 passed — U3: ui.layout/ui.pult (default/serialize/
+                                  #   hydrate/setLayout/setPultPrefs), старые снимки → console,
+                                  #   контракт разметки/команд/CSS «Пульта», маршрутизация
+                                  #   палитры/разделов/настроек/поиска, модули-связки
 node tests/pip.test.js           # 12 passed — U4: Document PiP (стаб requestWindow): скрытие
                                   #   пункта/тост без API, пульт 320×160, кнопки зовут те же
                                   #   методы, события стора обновляют PiP, закрытие чистит
@@ -2383,14 +2447,19 @@ node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/scree
 кнопка скорости `.record-card__speed` циклит 0.75×→1×→1.25×→1.5×→2×),
 переключение компоновки через `#setting-layout` (меню/библиотека/таблица/
 строка состояния «Пульта», меню строки и перенос в группу, возврат в
-«Карточки»), смену компоновки во время звука без обрыва, мобильную
-раскрываемую библиотеку (`inert`, focus trap, Esc, возврат фокуса),
+«Карточки»), вкладку «Фон» с возвратом галереи, `/` → `#pult-search`,
+SVG-иконки палитры и её команды «Эквалайзер»/«Настройки», смену компоновки во
+время звука без обрыва, мобильную раскрываемую библиотеку (`inert`, focus trap,
+Esc, возврат фокуса),
 масштаб 200% (720×450: одна колонка, без горизонтального скролла),
 подвал с GitHub, `console.error`/исключения.
 Ожидается `consoleErrors: []`, `exceptions: []`, `localPlayback.state: "playing"`,
 сводка `newChecks` (eqBandReset, recordingsSpeed, stationRowShare,
-searchPreview, consoleLayout, consoleLibrary, consoleRowMenu, consoleBack,
-consoleAudio, consoleMobile, consoleZoom) без `false`.
+searchPreview, pultDefault, pultLayout, pultSort, pultSearch, pultFavorite, pultRowMenu,
+pultRowEdit, pultPanelToggle, pultSettings, pultPanels, pultBackground,
+pultBackgroundRestored, pultSearchFocus, pultPalette, pultPaletteEqualizer,
+pultPaletteSettings, pultBack, pultAudio, pultMobile, pultZoom) без `false`.
+Полный прогон smoke: 133 проверки (счётчик в выводе).
 
 **Фоны (CDP):**
 ```bash
@@ -2539,8 +2608,11 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   импорта (`tests/import-preview.test.js`), автоповтор, `Ctrl+↑/↓` и
   `#reorder-live` (остались: автоповтор и клавиатурная перестановка —
   последняя требует реального клика мышью в CDP, помечена ручной), «Пульт»
-  (U3: `consoleLayout`, `consoleLibrary`, `consoleRowMenu`, `consoleBack`,
-  `consoleAudio`, `consoleMobile`, `consoleZoom`). Ожидается 116 проверок.
+  (U3: `pultDefault`, `pultLayout`, `pultSort`, `pultSearch`, `pultFavorite`,
+  `pultRowMenu`, `pultRowEdit`, `pultPanelToggle`, `pultSettings`, `pultPanels`,
+  `pultBackground`, `pultBackgroundRestored`, `pultSearchFocus`, `pultPalette`,
+  `pultPaletteEqualizer`, `pultPaletteSettings`, `pultBack`, `pultAudio`,
+  `pultMobile`, `pultZoom`). Сверяйся с `newChecksFailed` в выводе smoke.
   Сам `browser-smoke` запускается из `tests/run-all.js` автоматически
   (T4, см. §14).
 

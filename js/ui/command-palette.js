@@ -317,9 +317,15 @@
     }
   }
 
+  /** В «Пультах» значки команд берём из своих SVG-иконок, без эмодзи. */
+  function isPultActive() {
+    return Boolean(MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive());
+  }
+
   function render() {
     if (!list) return;
     const query = input ? input.value : "";
+    const pultActive = isPultActive();
     items = filterItems(buildItems(), query, LIMIT);
     if (!items.length) {
       activeIndex = -1;
@@ -345,11 +351,18 @@
           dataset: { paletteIndex: String(index), paletteId: item.id },
           attrs: { tabindex: "-1" },
         },
-          dom.el("span", {
-            class: "palette-item__icon",
-            attrs: { "aria-hidden": "true" },
-            text: item.icon || "•",
-          }),
+          (function () {
+            const icon = dom.el("span", {
+              class: "palette-item__icon",
+              attrs: { "aria-hidden": "true" },
+            });
+            if (pultActive && MR.pultIcons && typeof MR.pultIcons.forCommand === "function") {
+              icon.setAttribute("data-pult-icon", MR.pultIcons.forCommand(item.id));
+            } else {
+              icon.textContent = item.icon || "•";
+            }
+            return icon;
+          })(),
           dom.el("span", { class: "palette-item__body" },
             dom.el("span", { class: "palette-item__title", text: item.title }),
             item.hint
@@ -361,6 +374,10 @@
       );
       list.appendChild(option);
     });
+
+    if (pultActive && MR.pultIcons && typeof MR.pultIcons.apply === "function") {
+      MR.pultIcons.apply(list);
+    }
 
     list.hidden = items.length === 0;
 
