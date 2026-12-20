@@ -61,34 +61,41 @@
   }
 
   /**
-   * Назначение цифры из UI: тост показывает прежнее имя, если слот
-   * был занят другой станцией (требование F15 «замена показывает
-   * прежнее имя»).
+   * Назначение цифры из UI (F15). store.setStationHotkey возвращает
+   * прежнего владельца слота: null — слот был свободен (успех), id —
+   * перезапись (успех, тост называет прежнее имя). Ошибка — только
+   * реальный отказ (станция не найдена, прежний владелец исчез).
    */
   function assignHotkey(stationId, digit) {
     const station = store.findStation(stationId);
-    if (!station || !digit) return;
-
-    const previous = store.setStationHotkey(digit, stationId);
-    if (previous === null || previous === undefined) {
+    if (!station || !digit) {
       MR.toast.error("Не удалось назначить цифру " + digit + ".");
       return;
     }
 
+    const previous = store.setStationHotkey(digit, stationId);
+    if (previous === null || previous === undefined) {
+      // Слот был свободен — назначение прошло успешно.
+      MR.toast.success("Цифра " + digit + " закреплена за «" + station.name + "».", { timeout: 3000 });
+      return;
+    }
+
     if (previous === station.id) {
+      // Станция уже владеет этой цифрой — ничего не изменилось.
       MR.toast.info("Цифра " + digit + " уже закреплена за «" + station.name + "».");
       return;
     }
 
     const previousStation = store.findStation(previous);
-    if (previousStation) {
-      MR.toast.success(
-        "Цифра " + digit + ": «" + station.name + "» (было: «" + previousStation.name + "»).",
-        { timeout: 3400 }
-      );
-    } else {
-      MR.toast.success("Цифра " + digit + ": «" + station.name + "».", { timeout: 3000 });
+    if (!previousStation) {
+      MR.toast.error("Не удалось назначить цифру " + digit + ".");
+      return;
     }
+
+    MR.toast.success(
+      "Цифра " + digit + " закреплена за «" + station.name + "» (было: «" + previousStation.name + "»).",
+      { timeout: 3400 }
+    );
   }
 
   /**
@@ -408,21 +415,9 @@
         : "Назначить радиокнопку 1–9",
     }, hotkeyDigit ? "⌗" + hotkeyDigit : "⌗");
 
-    // Бейдж радиокнопки 1–9 (F15). B5: слот бейджа рисуется ВСЕГДА —
-    // фиксированная ячейка в строке (min-width в css/player.css), у
-    // неназначенных станций она пустая того же размера. Назначение/снятие
-    // цифры не меняет геометрию строки: имя и кнопки не прыгают.
-    // B18: в бейдже только «#N» нейтрального цвета, без подписи.
-    const hotkeyBadge = dom.el("span", {
-      class: "station-row__hotkey",
-      "aria-hidden": "true",
-    }, hotkeyDigit ? "#" + hotkeyDigit : null);
-    if (hotkeyDigit) {
-      hotkeyBadge.classList.add("is-assigned");
-      hotkeyBadge.setAttribute("role", "img");
-      hotkeyBadge.setAttribute("aria-label", "Радиокнопка " + hotkeyDigit);
-      hotkeyBadge.setAttribute("aria-hidden", "false");
-    }
+    // Бейдж цифры радиокнопки удалён (B18, follow-up): цифра назначенной
+    // станции уже видна на кнопке ⌗ («⌗N»), отдельная надпись в строке
+    // её дублировала.
 
     const row = dom.el("li", {
       class: "station-row" + (isActive ? " is-active" : ""),
@@ -432,8 +427,7 @@
       favoriteButton,
       editButton,
       shareButton,
-      hotkeyButton,
-      hotkeyBadge
+      hotkeyButton
     ));
     return row;
   }

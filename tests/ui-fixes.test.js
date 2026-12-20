@@ -19,10 +19,10 @@
  *      (+ safe-area), класс ставит `ui/header.js` по `health:progress`;
  *      версия приложения видна в `.footer-meta` (`#footer-version`), HTML
  *      содержит слот, а header.js подписывает его из `MR.config.version`.
- *  B5. Бейдж радиокнопки 1–9 `.station-row__hotkey` (css/player.css) —
- *      фиксированная ячейка строки: слот рисуется всегда (stations.js
- *      создаёт его и без цифры), min-width/width заданы, появление цифры
- *      не меняет ширину слота; светлая пара рамки есть.
+ *  B5. Бейдж радиокнопки 1–9 `.station-row__hotkey` удалён (B18,
+ *      follow-up): цифра назначенной станции уже видна на кнопке ⌗
+ *      («⌗N»), отдельная надпись в строке дублировала её. Проверяем,
+ *      что ни JS, ни CSS больше не создают/не стилизуют бейдж.
  *
  * Часть проверок B4/B5 идёт с DOM-заглушками (как в ui-drawer-inert):
  * header.js ставит/снимает `is-checking` на body и пишет версию;
@@ -339,77 +339,26 @@ test("B4: версия в футере подписывается из MR.config
     htmlDefault[1] + " ≠ " + match[1]);
 });
 
-/* --- B5: фиксированный слот бейджа радиокнопки 1–9 --- */
+/* --- B5/B18: бейдж радиокнопки удалён, цифра видна на кнопке ⌗ --- */
 
-test("B5: бейдж .station-row__hotkey — фиксированная ячейка (min-width)", () => {
-  const block = extractBaseBlock(playerCss, ".station-row__hotkey");
-  assert.notStrictEqual(block, null, "нет правила .station-row__hotkey");
-  const lines = declarations(block.body);
-  assert.ok(findLine(lines, "min-width: 20px"),
-    "нет min-width у бейджа — слот не фиксирован");
-  const width = findLine(lines, "width: 20px");
-  assert.ok(width, "нет ширины слота бейджа");
-  assert.ok(findLine(lines, "height: 20px"), "нет высоты слота бейджа");
-  /* Слот не влияет на поток строки при пустом состоянии: flex: 0 0 auto. */
-  assert.ok(findLine(lines, "flex: 0 0 auto"), "слот должен быть flex: 0 0 auto");
-});
-
-test("B5: бейдж не прыгает при появлении цифры (is-assigned меняет только вид)", () => {
-  const block = extractBaseBlock(playerCss, ".station-row__hotkey.is-assigned");
-  assert.notStrictEqual(block, null, "нет правила .station-row__hotkey.is-assigned");
-  const lines = declarations(block.body);
-  lines.forEach((line) => {
-    ["width:", "min-width:", "height:", "margin", "padding:"].forEach((prop) => {
-      assert.ok(!line.startsWith(prop),
-        "is-assigned не должен менять геометрию слота: " + line);
-    });
-  });
-  assert.ok(findLine(lines, "background:"), "у назначенного бейджа нет фона");
-});
-
-test("B5: слот бейджа рисуется у любой станции (не только с цифрой)", () => {
+test("B5: бейджа .station-row__hotkey больше нет в stations.js", () => {
   const stations = fs.readFileSync(path.join(__dirname, "..", "js", "ui", "stations.js"), "utf8");
-  /* createRow обязан создавать .station-row__hotkey безусловно: раньше
-     элемент добавлялся только при hotkeyDigit (троичный оператор). */
-  assert.ok(!/\?\s*dom\.el\(\s*["']span["']\s*,\s*\{\s*class:\s*["'][^"']*station-row__hotkey/.test(stations),
-    "бейдж всё ещё создаётся только при назначенной цифре");
-  const badgeStart = stations.indexOf('class: "station-row__hotkey"');
-  assert.ok(badgeStart !== -1, "createRow не создаёт .station-row__hotkey");
-  /* Слот попадает в .station-row__actions безусловно — без «? :» между
-     созданием бейджа и сборкой строки. */
-  const rowStart = stations.indexOf('"data-station-id": station.id', badgeStart);
-  assert.ok(rowStart !== -1, "после бейджа нет сборки строки");
-  const tail = stations.slice(badgeStart, rowStart);
-  assert.ok(!/\?\s*dom\.el/.test(tail) && !/dom\.el\([^)]*\)\s*:\s*null/.test(tail),
-    "бейдж не должен быть условным элементом строки");
-  /* Сам элемент передаётся в сборку строки последним ребёнком. */
-  const build = stations.slice(rowStart, rowStart + 500);
-  assert.ok(build.includes("hotkeyBadge"),
-    "слот бейджа не попадает в .station-row__actions");
-  assert.ok(!/hotkeyDigit\s*\?\s*dom\.el/.test(build),
-    "бейдж добавляется в строку по условию");
+  assert.ok(!stations.includes("station-row__hotkey"),
+    "stations.js всё ещё создаёт бейдж .station-row__hotkey");
+  assert.ok(!stations.includes("hotkeyBadge"),
+    "в createRow осталась переменная бейджа");
 });
 
-test("B5: назначенный бейдж сохраняет контракт доступности", () => {
+test("B5: цифра назначенной станции видна на кнопке ⌗", () => {
   const stations = fs.readFileSync(path.join(__dirname, "..", "js", "ui", "stations.js"), "utf8");
-  assert.ok(stations.includes('"aria-hidden": "true"'),
-    "пустой слот должен быть aria-hidden");
-  assert.ok(stations.includes('"Радиокнопка " + hotkeyDigit'),
-    "у назначенного бейджа нет подписи радиокнопки");
-  assert.ok(stations.includes("classList.add(") || stations.includes("classList.toggle("),
-    "назначение бейджа не помечается классом");
+  /* Кнопка ⌗ показывает «⌗N» при назначенной цифре, «⌗» — без неё. */
+  assert.ok(stations.includes('"⌗" + hotkeyDigit'),
+    "кнопка ⌗ не показывает назначенную цифру");
+  assert.ok(stations.includes("hotkeyButton"),
+    "кнопка ⌗ не попадает в строку");
 });
 
-test("B5: светлая пара бейджа есть (рамка читается на белом)", () => {
-  const start = playerCss.indexOf('html[data-theme="light"] .station-row__hotkey.is-assigned');
-  assert.ok(start !== -1, "нет светлой пары .station-row__hotkey.is-assigned");
-  const block = extractBlockAt(playerCss, start);
-  const lines = declarations(block.body);
-  assert.ok(findLine(lines, "border-color:"),
-    "у светлой пары бейджа нет рамки");
-});
-
-test("B5: grid-вид не ломает слот (действия остаются flex)", () => {
+test("B5: grid-вид не ломает строку (действия остаются flex)", () => {
   const start = playerCss.indexOf(".stations-list--grid .station-row__actions");
   assert.ok(start !== -1, "нет правила действий в grid-виде");
   const block = extractBlockAt(playerCss, start);
@@ -481,39 +430,18 @@ test("B8: viz-режим по-прежнему скрывает подвал и 
     "нет скрытия контейнера в режиме визуализации");
 });
 
-/* --- B18: бейдж радиокнопки — только «#N» нейтрального цвета --- */
+/* --- B18: у радиокнопки не остаётся дублирующей надписи --- */
 
-test("B18: бейдж .station-row__hotkey без --danger и акцентной заливки", () => {
-  const base = extractBaseBlock(playerCss, ".station-row__hotkey");
-  assert.notStrictEqual(base, null, "нет правила .station-row__hotkey");
-  const assigned = extractBaseBlock(playerCss, ".station-row__hotkey.is-assigned");
-  assert.notStrictEqual(assigned, null, "нет правила .station-row__hotkey.is-assigned");
-
-  [base, assigned].forEach((block) => {
-    declarations(block.body).forEach((line) => {
-      assert.ok(!line.includes("var(--danger"),
-        "бейдж радиокнопки не должен использовать --danger: " + line);
-      assert.ok(!line.includes("var(--accent"),
-        "бейдж радиокнопки должен быть нейтральным (без --accent): " + line);
-    });
-  });
-
-  /* Светлая пара бейджа — тоже без danger/accent. */
-  const lightStart = playerCss.indexOf('html[data-theme="light"] .station-row__hotkey.is-assigned');
-  assert.ok(lightStart !== -1, "нет светлой пары бейджа");
-  declarations(extractBlockAt(playerCss, lightStart).body).forEach((line) => {
-    assert.ok(!line.includes("var(--danger"),
-      "светлая пара бейджа не должна использовать --danger: " + line);
-    assert.ok(!line.includes("var(--accent"),
-      "светлая пара бейджа должна быть нейтральной: " + line);
-  });
+test("B18: стилей бейджа .station-row__hotkey нет в player.css", () => {
+  assert.ok(!playerCss.includes(".station-row__hotkey"),
+    "в player.css остались стили бейджа .station-row__hotkey");
 });
 
-test("B18: stations.js рисует «#N» и не оставляет подпись-tooltip", () => {
+test("B18: stations.js не показывает отдельную надпись «#N»", () => {
   const stations = fs.readFileSync(path.join(__dirname, "..", "js", "ui", "stations.js"), "utf8");
-  assert.ok(stations.includes('"#" + hotkeyDigit'),
-    "бейдж не показывает «#N»");
-  assert.ok(!stations.includes('hotkeyBadge.title ='),
+  assert.ok(!stations.includes('"#" + hotkeyDigit'),
+    "stations.js всё ещё рисует надпись «#N»");
+  assert.ok(!stations.includes("hotkeyBadge.title ="),
     "у бейджа не должно быть tooltip-подписи");
 });
 
