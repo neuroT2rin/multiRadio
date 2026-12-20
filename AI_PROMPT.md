@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.5.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.6.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -368,7 +368,7 @@ js/
               info.js · stats.js · sleep-timer.js · voice-search.js · recorder.js
               recordings.js · timemachine.js · theme.js · panels.js · wallpaper.js
               performance.js · pip.js · command-palette.js · shortcuts.js
-  ui/pult/    icons.js · library.js · table.js · player.js · settings.js · menus.js · index.js
+  ui/pult/    icons.js · library.js · table.js · player.js · settings.js · menus.js · group-edit.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
 tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
@@ -400,7 +400,7 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
 → theme → panels → wallpaper → performance → pip → command-palette → shortcuts
 → visualizer/mini → visualizer/background → visualizer/index
-→ pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus → pult/index
+→ pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus → pult/group-edit → pult/index
 → main
 ```
 
@@ -484,6 +484,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; полоса потока рисуется в девяти режимах `ui.pult.waveMode` (B13): базовые `wave`/`ribbon`/`sparkle` (те же имена, что у мини-визуализатора «Карточек») плюс `spectrum`/`aurora`/`orbit`/`tunnel`/`spiral`/`voice`, переосмысленные под горизонтальную полосу в минималистичном стиле «Пульта» (адаптация математики mini.js: 72 точки, косинусная выборка, Catmull-Rom, ATTACK/RELEASE; буферы без аллокаций в кадре); без своего rAF | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
 | `js/ui/pult/settings.js` | Собственные настройки «Пульта»: вкладки «Интерфейс/Панели/Таблица/Фон/Акцент», панели/колонки/акцент/тема/компоновка; «Фон» временно переносит `#bg-gallery` (`mountBackground`/`releaseBackground`); «Дополнительные настройки» → `settings:open-legacy` | `MR.pult.settings`: `init`, `open(tab)`, `close`, `sync` |
 | `js/ui/pult/menus.js` | Верхние меню и меню строки: `app/view/playback/library/help/mobile`, подменю «Переместить в группу», фокус/стрелки/Esc/клик-вне, `aria-checked`; DOM только через `dom.el`/`textContent`, команды и стор | `MR.pult.menus`: `init`, `openTop`, `openRow`, `openMobile`, `closeAll`, `closeRow`, `isOpen`, `isRowOpen` |
+| `js/ui/pult/group-edit.js` | Редактирование группы в основной панели «Пульта» (B02): режим в `#pult-main` — шапка с полем имени, список ВСЕХ станций с чек-боксом слева (клик по строке = toggle чек-бокса, Enter/Space — то же; звёзды и меню ⋯ работают как обычно), футер «Сохранить/Отмена/Удалить группу» (с подтверждением и тостом «Вернуть»); сортировка — общий `ui.pult.sort`; Esc/«Отмена»/переход в категорию — выход с подтверждением при несохранённом составе; сохранение — `store.updateGroup(id, {name, stationIds})` полным списком (ручной порядок хранит стор, D7); использует панельный слой `MR.pultUI.openPanel` при наличии, иначе модалку `#pult-panel-modal` (перенос `#pult-ge-container`) | `MR.pult.groupEdit`: `init`, `dispose`, `open(groupId)`, `close()`, `isOpen(groupId?)`, `buildDom(groupId, {onDone})`, `requestClose(reason)` |
 | `js/ui/pult/index.js` | Контроллер представления: активация по `ui.layout`, `html[data-layout="console"]`, маршрутизация `view:*` (`openView`), категории ↔ фильтры, панели/модалки, мобильная библиотека (`inert`/focus trap), отложенный рендер таблицы при открытом меню строки (`tableRenderPending`/`flushDeferredTableRender`), контентный слой основной панели `#pult-panel-layer` (B03: немодальный слой поверх `#pult-main` — шапка/таблица скрыты классом `.pult-main--layered`, плеер и статус остаются кликабельными; `#pult-info` → «Источники и сеть» через перенос `#info-card`, Esc/«Назад»/категория/perfMode закрывают, фокус возвращается на источник; повторный `openPanel` с тем же id переиспользует слой без mount), публичный API и команды `pult:show-all`/`pult:clear-search` | `MR.pultUI`: `init`, `dispose`, `apply`, `isActive`, `isOverlayOpen`, `openView`, `openSettings`, `selectCategory`, `focusSearch`, `drawWave`, `openPanel({id, title, subtitle?, mount, onClose?, closable?})`, `closePanel()`, `isPanelOpen(id?)` |
 | `js/main.js` | Инициализация (в т.ч. `MR.pultUI.init()` до визуализатора, `MR.pip.init()` после performance, до command-palette — палитра при построении пунктов читает `MR.pip.supported`), uptime, cleanup (`MR.pultUI.dispose()` снимает слушатели представления; `MR.pip.dispose()` закрывает PiP-окно) | — |
 | `css/base.css` | Сброс, токены, типографика, утилиты | `:root` переменные, `.sr-only`, `.skip-link` |
@@ -972,6 +973,8 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           pult-settings-modal, pult-settings-tabs, pult-settings-content,
           pult-settings-extra, pult-panel-modal, pult-panel-body,
           pult-panel-title, pult-panel-subtitle, pult-panel-actions,
+          pult-ge-container, pult-ge-name, pult-ge-error, pult-ge-body,
+          pult-ge-save, pult-ge-cancel, pult-ge-delete, pult-ge-count,
           pult-panel-layer, pult-layer-title, pult-layer-subtitle,
           pult-layer-body, pult-layer-actions (слой B03, создаётся JS)
 Прочее:   modal-confirm, confirm-title, confirm-message, confirm-ok, confirm-cancel,
@@ -1635,6 +1638,7 @@ VPN точно определить нельзя — не обещать это�
 | Конфликты двух вкладок (T2) | `core/state.js` (rev, `checkForeignWrite`, `resolveTabConflict`, `applyDiskData`, storage-событие), `core/storage.js` (`peek`), `ui/settings.js` (тосты «Перечитать»/«Скачать мою копию JSON») | те же | `tests/tab-conflict.test.js` (9 проверок: ревизии, merge настроек, конфликт данных, reload/keep/export — одна запись, подавление спама), `tests/storage.test.js`, `tests/backup.test.js`, `tests/store.test.js`; ручной чек: две вкладки браузера, A добавляет станцию, B меняет громкость → после перезагрузки B станция A жива |
 | Источники и битрейт станции | `state.js` (`normalizeStationSources`, `getPlaybackSources`, `validateStationInput`), `ui/station-form.js`, `services/audio.js` | те же + `config/stations.js`, `config/app.js` | тесты порядка/валидации, smoke формы |
 | Поля станции в хранилище | `state.js::normalizeStation`, `serialize`, `hydrate` | те же + `config/stations.js`, форма | тесты, reload |
+| Редактирование группы в «Пульте» (B02) | `js/ui/pult/group-edit.js`, `js/ui/pult/index.js` (связки), `js/ui/groups.js` (маршрутизатор `group:edit`/`group:create`), `js/ui/pult/library.js` (is-editing), `js/ui/pult/menus.js` (пункт «Создать группу…»), `css/pult.css` | те же | `tests/pult.test.js` (B02: статика + FakeNode-поведение), все станции с чек-боксами, сохранение/отмена/удаление |
 | Группы и фильтр группы | `state.js` (group actions), `ui/groups.js`, `ui/stations.js` | те же + modal в HTML | тесты, создание/фильтр, прокрутка/поиск |
 | Отмена удаления станции/группы | `state.js` (`createStationSnapshot`, `restoreStation`, `createGroupSnapshot`, `restoreGroup`), `ui/station-form.js`, `ui/groups.js`, `ui/toast.js` (action), `index.html` | те же + `components.css` (`.toast__action`) | `tests/undo.test.js`, `tests/undo-smoke.js` (`ok: true`), удалить → «Вернуть», конфликты id/имени/URL |
 | Плеер, play/pause, громкость | `ui/player.js`, `services/audio.js` | те же | клик, статус, звук, кнопка ★ и `player:favorite` |

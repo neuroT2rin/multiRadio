@@ -499,6 +499,20 @@
     render();
   }
 
+  /**
+   * B02: в «Пульте» редактор группы открывается в основной панели
+   * (MR.pult.groupEdit), а не в модалке «Карточек». Проверка — через
+   * публичный активатор представления, не по полю состояния.
+   */
+  function openGroupEditor(groupId) {
+    if (MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive() &&
+        MR.pult && MR.pult.groupEdit) {
+      MR.pult.groupEdit.open(groupId);
+      return;
+    }
+    openEditor(groupId);
+  }
+
   function init() {
     container = dom.$("#groups-list");
     empty = dom.$("#groups-empty");
@@ -529,10 +543,10 @@
     if (titleElement) titleElement.setAttribute("aria-live", "polite");
 
     MR.commands.registerMany({
-      "group:create": function () { openEditor(null); },
+      "group:create": function () { openGroupEditor(null); },
       "group:edit": function (payload) {
         const groupId = payload && payload.dataset ? payload.dataset.groupId : "";
-        if (groupId) openEditor(groupId);
+        if (groupId) openGroupEditor(groupId);
       },
       "group:delete": function (payload) {
         const groupId = payload && payload.dataset ? payload.dataset.groupId : "";

@@ -30,6 +30,8 @@
   function createGroupRow(group) {
     const count = group.stationIds.length;
     const isActive = ctx.state.category === "group" && ctx.state.groupId === group.id;
+    // B02: редактируемая группа выделяется в библиотеке.
+    const isEditing = MR.pult && MR.pult.groupEdit && MR.pult.groupEdit.isOpen(group.id);
 
     const select = dom.el("button", {
       type: "button",
@@ -51,7 +53,11 @@
 
     if (isActive) select.setAttribute("aria-current", "page");
 
-    return dom.el("div", { class: "pult-group" + (isActive ? " is-active" : "") }, select, edit);
+    return dom.el("div", {
+      class: "pult-group" +
+        (isActive ? " is-active" : "") +
+        (isEditing ? " is-editing" : ""),
+    }, select, edit);
   }
 
   function renderGroups() {

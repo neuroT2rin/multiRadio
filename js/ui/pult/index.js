@@ -71,6 +71,18 @@
 
   function selectCategory(category) {
     if (["all", "favorites", "recent"].indexOf(category) === -1) return;
+    // B02: переход в категорию библиотеки закрывает редактор группы;
+    // при несохранённом составе — с подтверждением.
+    if (Pult.groupEdit && Pult.groupEdit.isOpen()) {
+      Pult.groupEdit.requestClose("navigate").then(function (closed) {
+        if (closed) applyCategory(category);
+      });
+      return;
+    }
+    applyCategory(category);
+  }
+
+  function applyCategory(category) {
     localState.category = category;
     localState.groupId = null;
     if (layerState.id) closePanelLayer(false);
@@ -83,6 +95,18 @@
       MR.toast.error("Группа не найдена.");
       return;
     }
+    // B02: переход к группе закрывает редактор (с подтверждением при
+    // несохранённом составе).
+    if (Pult.groupEdit && Pult.groupEdit.isOpen()) {
+      Pult.groupEdit.requestClose("navigate").then(function (closed) {
+        if (closed) applyGroup(groupId);
+      });
+      return;
+    }
+    applyGroup(groupId);
+  }
+
+  function applyGroup(groupId) {
     localState.category = "group";
     localState.groupId = groupId;
     if (layerState.id) closePanelLayer(false);
@@ -196,6 +220,18 @@
     closeSidebar(false);
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
 
+    // B02: открытие панели закрывает редактор группы (с подтверждением
+    // при несохранённом составе) — редактор не должен остаться под слоем.
+    if (Pult.groupEdit && Pult.groupEdit.isOpen()) {
+      Pult.groupEdit.requestClose("navigate").then(function (closed) {
+        if (closed) openPanelNow(kind);
+      });
+      return;
+    }
+    openPanelNow(kind);
+  }
+
+  function openPanelNow(kind) {
     if (kind === "settings") {
       openSettings();
       return;
@@ -759,6 +795,8 @@
     active = false;
 
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false, internal: true });
+    // Редактор группы закрываем тихо: подтверждение поверх уже не нужно.
+    if (Pult.groupEdit) Pult.groupEdit.close();
     // Наблюдение строк таблицы больше не нужно: представление скрыто,
     // набор строк для планировщика health вернёт ui/stations.js.
     if (Pult.table && typeof Pult.table.dispose === "function") Pult.table.dispose();
@@ -946,6 +984,7 @@
       utils: MR.utils,
       icons: MR.pultIcons,
       state: localState,
+      pultTable: Pult.table,
       actions: {
         selectCategory: selectCategory,
         selectGroup: selectGroup,
@@ -959,6 +998,10 @@
         openPanel: openPanel,
         closeSidebar: closeSidebar,
         menuClosed: flushDeferredTableRender,
+        // B02: редактор группы закрылся — перерисовать основной экран.
+        onGroupEditorClose: function () {
+          if (active) renderAll();
+        },
       },
     };
 
@@ -974,6 +1017,7 @@
     if (Pult.table) Pult.table.init(ctx);
     if (Pult.player) Pult.player.init(ctx);
     if (Pult.settings) Pult.settings.init(ctx);
+    if (Pult.groupEdit) Pult.groupEdit.init(ctx);
 
     // Начальное состояние до подписки на стор: дальше события обрабатываются
     // в bindStoreEvents, а активация уже прошла в applyLayout.
@@ -1001,6 +1045,7 @@
 
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false, internal: true });
     if (Pult.table && typeof Pult.table.dispose === "function") Pult.table.dispose();
+    if (Pult.groupEdit) Pult.groupEdit.dispose();
     if (Pult.player) {
       Pult.player.stop();
       Pult.player.dispose();

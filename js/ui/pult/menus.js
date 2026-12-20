@@ -334,6 +334,12 @@
           }));
         });
       }
+      // B02: быстрый вход в редактор новой группы из меню строки.
+      nodes.push(item({
+        label: "Создать группу…",
+        icon: "plus",
+        onClick: function () { MR.commands.run("group:create"); },
+      }));
       return nodes;
     }
 

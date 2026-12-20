@@ -35,16 +35,30 @@ function read(relative) {
 
 let passed = 0;
 const failures = [];
+const pending = [];
 
 function test(name, fn) {
+  let result;
   try {
-    fn();
-    passed += 1;
-    console.log("  ✓ " + name);
+    result = fn();
   } catch (error) {
     failures.push({ name, error });
     console.log("  ✗ " + name + " — " + error.message);
+    return;
   }
+  if (result && typeof result.then === "function") {
+    // Поведенческие тесты (B02) асинхронны: итог ждёт их завершения.
+    pending.push(result.then(
+      function () { passed += 1; console.log("  ✓ " + name); },
+      function (error) {
+        failures.push({ name, error });
+        console.log("  ✗ " + name + " — " + error.message);
+      }
+    ));
+    return;
+  }
+  passed += 1;
+  console.log("  ✓ " + name);
 }
 
 /* --------------------------------------------------------------------------
@@ -322,6 +336,7 @@ const menusJs = read("js/ui/pult/menus.js");
 const pultIndexJs = read("js/ui/pult/index.js");
 const iconsJs = read("js/ui/pult/icons.js");
 const libraryJs = read("js/ui/pult/library.js");
+const groupEditJs = read("js/ui/pult/group-edit.js");
 
 test("таблица: сортировка, строковое меню, без перетаскивания", () => {
   assert.ok(tableJs.includes("function sortStations"));
@@ -541,6 +556,144 @@ test("B14: выбор акцента не перекрашивает фон «П
   // Фон задаётся только базовыми блоками темы (тёмная/светлая).
   const bgAssignments = pultCss.match(/--pult-bg\s*:[^;]+;/g) || [];
   assert.ok(bgAssignments.length === 2, "ожидаются ровно 2 определения --pult-bg (dark/light), найдено " + bgAssignments.length);
+});
+
+/* --------------------------------------------------------------------------
+   4.6. Редактирование группы в основной панели (B02)
+   -------------------------------------------------------------------------- */
+
+test("B02: модуль group-edit.js существует и подключён после menus.js до index.js", () => {
+  assert.ok(fs.existsSync(path.join(root, "js/ui/pult/group-edit.js")), "нет js/ui/pult/group-edit.js");
+  const menusPos = index.indexOf("js/ui/pult/menus.js");
+  const groupEditPos = index.indexOf("js/ui/pult/group-edit.js");
+  const pultIndexPos = index.indexOf("js/ui/pult/index.js");
+  assert.ok(menusPos !== -1, "не подключён menus.js");
+  assert.ok(groupEditPos !== -1, "group-edit.js не подключён в index.html");
+  assert.ok(pultIndexPos !== -1, "не подключён pult/index.js");
+  assert.ok(menusPos < groupEditPos, "group-edit.js должен идти после menus.js");
+  assert.ok(groupEditPos < pultIndexPos, "group-edit.js должен идти до pult/index.js");
+});
+
+test("B02: контракт модуля MR.pult.groupEdit (IIFE, open/close/isOpen/buildDom)", () => {
+  assert.ok(groupEditJs.includes("Pult.groupEdit = {"), "нет экспорта MR.pult.groupEdit");
+  [
+    "function open(groupId)",
+    "function close()",
+    "function isOpen(",
+    "function buildDom(",
+    "function dispose()",
+    "function requestClose(",
+    "function init(context)",
+    "function buildContent()",
+  ].forEach(function (needle) {
+    assert.ok(groupEditJs.includes(needle), "group-edit.js: нет " + needle);
+  });
+  // Панельный слой (b03) — контракт сборки контента без обращения к его API.
+  assert.ok(groupEditJs.includes("MR.pultUI.openPanel"));
+  assert.ok(/function buildDom\([\s\S]*?return \{[\s\S]*?root: node/.test(groupEditJs),
+    "buildDom не возвращает { root }");
+  assert.ok(groupEditJs.includes('id: "group-edit"'), "нет id панели group-edit");
+  // Никакого innerHTML и прямого доступа к state.layout.
+  assert.ok(!groupEditJs.includes("innerHTML"), "innerHTML в group-edit.js");
+  assert.ok(!groupEditJs.includes("ui.layout"), "group-edit.js не должен читать ui.layout напрямую");
+});
+
+test("B02: сохранение через updateGroup полным списком, чек-боксы, кнопки футера", () => {
+  assert.ok(groupEditJs.includes("store.updateGroup(editingGroupId, input)"),
+    "сохранение не через store.updateGroup(id, { name, stationIds })");
+  assert.ok(groupEditJs.includes("ctx.store.updateGroup"));
+  assert.ok(groupEditJs.includes('data-pult-ge-check'), "нет чек-боксов выбора станций");
+  assert.ok(groupEditJs.includes("check.checked = Boolean(checked)"));
+  assert.ok(groupEditJs.includes('"Сохранить"') || groupEditJs.includes("text: \"Сохранить\""));
+  assert.ok(groupEditJs.includes('"Отмена"') || groupEditJs.includes("text: \"Отмена\""));
+  assert.ok(groupEditJs.includes("text: \"Удалить группу\""), "нет кнопки «Удалить группу»");
+  // Кнопка сохранения в режиме создания становится «Создать».
+  assert.ok(/saveButton\.textContent = group \? "Сохранить" : "Создать"/.test(groupEditJs),
+    "нет кнопки «Создать» для новой группы");
+  assert.ok(groupEditJs.includes("MR.modal.confirm"), "удаление без подтверждения MR.modal.confirm");
+  assert.ok(groupEditJs.includes("Удалить группу?"), "нет текста подтверждения удаления");
+  // Валидация имени — через стор (пустое/дубль → ошибка в строке).
+  assert.ok(groupEditJs.includes("showError(result.errors"));
+  assert.ok(groupEditJs.includes("aria-invalid"));
+});
+
+test("B02: список всех станций, клик по строке = чек-бокс, звёзды/меню работают", () => {
+  // Все станции, не фильтрованные.
+  assert.ok(groupEditJs.includes("store.state.stations.slice()"), "список не из всех state.stations");
+  assert.ok(!groupEditJs.includes("getVisibleStations"), "не должен звать getVisibleStations");
+  // Сортировка — общий порядок таблицы (ui.pult.sort).
+  assert.ok(groupEditJs.includes("ctx.pultTable.sortStations"), "сортировка не через общий ui.pult.sort");
+  // Клик по строке — toggle чек-бокса, не play.
+  assert.ok(groupEditJs.includes("function toggleStation"));
+  assert.ok(groupEditJs.includes("closest(\"button, a, input, select, textarea\")"),
+    "клики по кнопкам строки должны пропускаться");
+  assert.ok(!/playStation/.test(groupEditJs), "клик по строке не должен запускать станцию");
+  // Звёзды и меню строки — как в таблице.
+  assert.ok(groupEditJs.includes("data-pult-favorite"));
+  assert.ok(groupEditJs.includes("data-pult-row-menu"));
+  assert.ok(groupEditJs.includes("ctx.actions.toggleFavorite"));
+  assert.ok(groupEditJs.includes("ctx.actions.openRowMenu"));
+  // Esc и «Отмена» — через requestClose с подтверждением при изменениях.
+  assert.ok(groupEditJs.includes('event.key !== "Escape"'));
+  assert.ok(groupEditJs.includes("Закрыть редактор группы?"));
+  // Поиск тулбара скрывается.
+  assert.ok(groupEditJs.includes("applyToolbarHidden(true)"));
+});
+
+test("B02: контроллер и библиотека связывают редактор с представлением", () => {
+  assert.ok(pultIndexJs.includes("Pult.groupEdit.init(ctx)"), "контроллер не инициализирует groupEdit");
+  assert.ok(pultIndexJs.includes("Pult.groupEdit.requestClose"), "переход в категорию не закрывает редактор");
+  assert.ok(pultIndexJs.includes("applyCategory"), "нет применения категории после закрытия");
+  assert.ok(pultIndexJs.includes("onGroupEditorClose"), "нет перерисовки после закрытия редактора");
+  assert.ok(pultIndexJs.includes("Pult.groupEdit.dispose()"), "dispose не чистит редактор");
+  assert.ok(libraryJs.includes("is-editing"), "библиотека не подсвечивает редактируемую группу");
+  assert.ok(libraryJs.includes("MR.pult.groupEdit.isOpen(group.id)"));
+
+  // Групповые команды в «Пульте» ведут в основную панель, «Карточки» не сломаны.
+  const groupsJs = read("js/ui/groups.js");
+  assert.ok(groupsJs.includes("MR.pult.groupEdit.open(groupId)"), "group:edit не маршрутизируется в «Пульт»");
+  assert.ok(groupsJs.includes("MR.pultUI.isActive()"), "маршрутизация не через активатор представления");
+  assert.ok(groupsJs.includes("openGroupEditor(null)"), "group:create не маршрутизируется");
+  assert.ok(groupsJs.includes("function openEditor(groupId)"), "модалка «Карточек» должна остаться");
+
+  // Меню строки: вход в редактор новой группы из «Переместить в группу».
+  assert.ok(menusJs.includes("Создать группу…"), "в подменю переноса нет пункта создания группы");
+  assert.ok(menusJs.includes('MR.commands.run("group:create")'));
+
+  // Поиск станций: создание группы идёт через шину команд.
+  const stationSearchJs = read("js/ui/station-search.js");
+  assert.ok(stationSearchJs.includes('MR.commands.run("group:create")'),
+    "station-search не маршрутизирует создание группы через шину");
+  assert.ok(!stationSearchJs.includes("MR.groupsUI.openEditor(null)"),
+    "прямой вызов модалки «Карточек» должен быть убран");
+});
+
+test("B02: CSS-контракт режима (.pult-group-edit*, адаптив, обе темы)", () => {
+  [
+    ".pult-group-edit {",
+    ".pult-group-edit__header",
+    ".pult-group-edit__field",
+    ".pult-group-edit__input",
+    ".pult-group-edit__footer",
+    ".pult-group-edit__actions",
+    ".pult-group-edit__check",
+    ".pult-group-edit__row",
+    ".pult-group-edit__row.is-checked",
+    ".pult-group-edit__container",
+    ".pult-btn--danger",
+    ".pult-group.is-editing .pult-group__main",
+    ".pult-col--check",
+  ].forEach(function (needle) {
+    assert.ok(pultCss.includes(needle), "css/pult.css: нет " + needle);
+  });
+  // Адаптив по тем же порогам, что и таблица.
+  assert.ok(/@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.pult-group-edit__header/.test(pultCss),
+    "нет адаптива 760px для шапки редактора");
+  assert.ok(/@media \(max-width:\s*600px\)\s*\{[\s\S]*?\.pult-group-edit__footer/.test(pultCss),
+    "нет адаптива 600px для футера редактора");
+  // Подсветка выбранной строки — через акцент (работает в обеих темах).
+  assert.ok(pultCss.includes(".pult-group-edit__row.is-checked {\n  background: var(--pult-accent-soft);"));
+  assert.ok(pultCss.includes("accent-color: var(--pult-accent)"));
 });
 
 /* --------------------------------------------------------------------------
@@ -1215,13 +1368,519 @@ test("B03 поведение: #pult-info открывает слой, #info-card
 });
 
 /* --------------------------------------------------------------------------
-   Итог
+   5.5. B02: поведенческий тест редактора группы (FakeNode)
    -------------------------------------------------------------------------- */
 
-if (failures.length) {
-  console.error("\n" + passed + " passed, " + failures.length + " failed");
-  failures.forEach((failure) => console.error(failure.error.stack || failure.error));
-  process.exit(1);
+{
+  class ClassList {
+    constructor() { this.set = new Set(); }
+    add(name) { this.set.add(String(name)); }
+    remove(name) { this.set.delete(String(name)); }
+    toggle(name, force) {
+      name = String(name);
+      const has = this.set.has(name);
+      const next = force === undefined ? !has : Boolean(force);
+      if (next) this.set.add(name); else this.set.delete(name);
+      return next;
+    }
+    contains(name) { return this.set.has(String(name)); }
+  }
+
+  function parseSelector(selector) {
+    return String(selector).split(",").map(function (part) {
+      const tokens = [];
+      let match;
+      const tagRe = /^[A-Za-z][A-Za-z0-9_-]*$/;
+      const idRe = /#([A-Za-z0-9_-]+)/g;
+      const classRe = /\.([A-Za-z0-9_-]+)/g;
+      const attrRe = /\[([A-Za-z-]+)(?:(~?=)"([^"]*)")?\]/g;
+      const trimmed = part.trim();
+      if (tagRe.test(trimmed)) tokens.push({ type: "tag", name: trimmed.toUpperCase() });
+      while ((match = idRe.exec(part))) tokens.push({ type: "attr", name: "id", op: "=", value: match[1] });
+      while ((match = classRe.exec(part))) tokens.push({ type: "class", name: match[1] });
+      while ((match = attrRe.exec(part))) {
+        tokens.push({ type: "attr", name: match[1], op: match[2], value: match[3] });
+      }
+      return tokens;
+    });
+  }
+
+  function matchesTokens(node, tokens) {
+    return tokens.every(function (token) {
+      if (!token) return false;
+      if (token.type === "tag") return node.tagName === token.name;
+      if (token.type === "class") return node.classList.contains(token.name);
+      const value = node.getAttribute(token.name);
+      if (value === null) return false;
+      if (!token.op) return true;
+      if (token.op === "=") return value === token.value;
+      return false;
+    });
+  }
+
+  class FakeNode {
+    constructor(tagName) {
+      this.tagName = String(tagName || "div").toUpperCase();
+      this.children = [];
+      this.parentNode = null;
+      this.classList = new ClassList();
+      this.attrs = {};
+      this.style = {};
+      this.disabled = false;
+      this.hidden = false;
+      this.inert = false;
+      this.checked = false;
+      this.value = "";
+      this.textContent = "";
+      this._listeners = {};
+
+      // dataset ↔ data-атрибуты: utils.el пишет в dataset, селекторы читают
+      // атрибуты — в реальном DOM они синхронны, повторяем это здесь.
+      const self = this;
+      this.dataset = new Proxy({}, {
+        get(target, prop) {
+          if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+          return self.getAttribute(camelToKebab(String(prop)));
+        },
+        set(target, prop, value) {
+          target[prop] = value;
+          self.setAttribute("data-" + camelToKebab(String(prop)), String(value));
+          return true;
+        },
+      });
+    }
+    appendChild(node) {
+      if (!node) return node;
+      if (node.__isFragment) {
+        node.children.slice().forEach((fragmentChild) => this.appendChild(fragmentChild));
+        node.children = [];
+        return node;
+      }
+      node.parentNode = this;
+      this.children.push(node);
+      return node;
+    }
+    insertBefore(node, ref) {
+      node.parentNode = this;
+      const index = this.children.indexOf(ref);
+      if (index === -1) this.children.push(node);
+      else this.children.splice(index, 0, node);
+      return node;
+    }
+    removeChild(node) {
+      const index = this.children.indexOf(node);
+      if (index !== -1) this.children.splice(index, 1);
+      node.parentNode = null;
+      return node;
+    }
+    contains(node) {
+      let current = node;
+      while (current) {
+        if (current === this) return true;
+        current = current.parentNode;
+      }
+      return false;
+    }
+    matches(selector) {
+      return parseSelector(selector).some((tokens) => matchesTokens(this, tokens));
+    }
+    closest(selector) {
+      let node = this;
+      while (node) {
+        if (node.matches(selector)) return node;
+        node = node.parentNode;
+      }
+      return null;
+    }
+    querySelectorAll(selector) {
+      const found = [];
+      (function walk(node) {
+        node.children.forEach((child) => {
+          if (child.matches(selector)) found.push(child);
+          walk(child);
+        });
+      })(this);
+      return found;
+    }
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    }
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+    }
+    setAttribute(name, value) { this.attrs[name] = String(value); }
+    removeAttribute(name) { delete this.attrs[name]; }
+    addEventListener(type, handler) {
+      (this._listeners[type] = this._listeners[type] || []).push(handler);
+    }
+    removeEventListener(type, handler) {
+      const list = this._listeners[type] || [];
+      const index = list.indexOf(handler);
+      if (index !== -1) list.splice(index, 1);
+    }
+    focus() { activeNode = this; }
+    select() {}
+  }
+
+  global.Node = FakeNode;
+
+  function camelToKebab(text) {
+    return text.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+  }
+
+  let activeNode = null;
+  const docListeners = {};
+
+  const fakeDocument = {
+    body: null,
+    addEventListener(type, handler) {
+      (docListeners[type] = docListeners[type] || []).push(handler);
+    },
+    removeEventListener(type, handler) {
+      const list = docListeners[type] || [];
+      const index = list.indexOf(handler);
+      if (index !== -1) list.splice(index, 1);
+    },
+    createElement(tag) { return new FakeNode(tag); },
+    createDocumentFragment() {
+      const fragment = new FakeNode("#document-fragment");
+      fragment.__isFragment = true;
+      return fragment;
+    },
+    get activeElement() { return activeNode; },
+  };
+  global.document = fakeDocument;
+
+  /** Доставка события с всплытием: узел → предки (как в браузере). */
+  function fire(node, type, extra) {
+    const event = Object.assign({ type, target: node, key: "", defaultPrevented: false }, extra || {});
+    event.preventDefault = function () { event.defaultPrevented = true; };
+    let current = node;
+    while (current) {
+      (current._listeners[type] || []).slice().forEach((handler) => handler(event));
+      current = current.parentNode;
+    }
+    return event;
+  }
+
+  // Заглушки общих модулей: тосты, модалки, шина команд.
+  const toasts = [];
+  let confirmResult = true;
+  const confirmCalls = [];
+  let modalOpenFlag = false;
+  const modalNode = new FakeNode("div");
+  MR.toast = {
+    success: (m) => toasts.push({ type: "success", message: m }),
+    error: (m) => toasts.push({ type: "error", message: m }),
+    info: (m) => toasts.push({ type: "info", message: m }),
+    warning: (m) => toasts.push({ type: "warning", message: m }),
+    show: (m) => toasts.push({ type: "info", message: m }),
+  };
+  MR.modal = {
+    open: function () { modalOpenFlag = true; },
+    close: function () { modalOpenFlag = false; },
+    isOpen: function () { return modalOpenFlag; },
+    confirm: function (options) {
+      confirmCalls.push(options);
+      return Promise.resolve(confirmResult);
+    },
+    hasOpen: function () { return modalOpenFlag; },
+  };
+  MR.commands = { run: () => true, register: () => {}, registerMany: () => {}, has: () => true };
+
+  // Контентные скрипты «Пульта»: только group-edit (без pultUI — фолбэк-путь
+  // не задействуем, тестируем контракт buildDom, как это сделает b03).
+  require(path.join(root, "js/core/dom.js"));
+  require(path.join(root, "js/ui/pult/group-edit.js"));
+  const groupEdit = MR.pult.groupEdit;
+
+  function buildContext() {
+    const rootEl = new FakeNode("div");
+    const sidebar = new FakeNode("aside");
+    const main = new FakeNode("main");
+    const heading = new FakeNode("div");
+    const headingMeta = new FakeNode("span");
+    const toolbar = new FakeNode("div");
+    const tablewrap = new FakeNode("div");
+    const player = new FakeNode("footer");
+    const status = new FakeNode("footer");
+
+    rootEl.appendChild(sidebar);
+    rootEl.appendChild(main);
+    main.appendChild(heading);
+    heading.appendChild(headingMeta);
+    main.appendChild(toolbar);
+    main.appendChild(tablewrap);
+    rootEl.appendChild(player);
+    rootEl.appendChild(status);
+
+    const actions = {
+      toggleFavorite: () => {},
+      openRowMenu: () => {},
+      onGroupEditorClose: () => {},
+      selectCategory: () => {},
+      selectGroup: () => {},
+    };
+
+    return {
+      node: rootEl,
+      ctx: {
+        root: rootEl,
+        store: store,
+        utils: MR.utils,
+        icons: null,
+        state: { category: "all", groupId: null },
+        pultTable: null,
+        actions: actions,
+      },
+      actions: actions,
+    };
+  }
+
+  test("B02: buildDom строит список всех станций с чек-боксами", () => {
+    store.resetAll();
+    const stationA = store.state.stations[0];
+    const stationB = store.state.stations[1];
+    const stationC = store.state.stations[2];
+    const created = store.addGroup({ name: "B02-группа", stationIds: [stationA.id, stationB.id] });
+    assert.ok(created.ok, "группа не создана: " + JSON.stringify(created.errors || {}));
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+    const built = groupEdit.buildDom(created.group.id, {});
+    assert.ok(built && built.root, "buildDom не вернул root");
+
+    // Все станции коллекции — по строке с чек-боксом.
+    const checks = built.root.querySelectorAll("[data-pult-ge-check]");
+    assert.strictEqual(checks.length, store.state.stations.length, "не все станции в списке");
+    assert.ok(built.root.querySelectorAll("[data-station-id]").length === store.state.stations.length);
+
+    // Отмечены только участники группы.
+    const byId = {};
+    checks.forEach(function (input) { byId[input.getAttribute("data-pult-ge-check")] = input; });
+    assert.strictEqual(byId[stationA.id].checked, true);
+    assert.strictEqual(byId[stationB.id].checked, true);
+    assert.strictEqual(byId[stationC.id].checked, false);
+
+    // Заголовок режима и поле имени.
+    const title = built.root.querySelector("#pult-ge-title");
+    assert.ok(title, "нет заголовка");
+    assert.strictEqual(title.textContent, "Редактирование группы: B02-группа");
+    const nameField = built.root.querySelector("#pult-ge-name");
+    assert.ok(nameField, "нет поля имени");
+    assert.strictEqual(nameField.value, "B02-группа");
+
+    // Подпись в футере: отмечено N из всех станций.
+    const meta = built.root.querySelector("#pult-ge-meta");
+    assert.ok(meta, "нет подписи футера");
+    assert.ok(meta.textContent.indexOf("2") !== -1, "подпись не считает отмеченные станции");
+
+    // Кнопки футера.
+    assert.strictEqual(built.root.querySelector("#pult-ge-save").textContent, "Сохранить");
+    assert.strictEqual(built.root.querySelector("#pult-ge-cancel").textContent, "Отмена");
+    assert.strictEqual(built.root.querySelector("#pult-ge-delete").textContent, "Удалить группу");
+
+    groupEdit.close();
+  });
+
+  test("B02: клик по строке переключает чек-бокс; звёзды не мешают", () => {
+    store.resetAll();
+    const stationA = store.state.stations[0];
+    const stationC = store.state.stations[2];
+    const created = store.addGroup({ name: "B02-группа", stationIds: [stationA.id] });
+    assert.ok(created.ok);
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+    const built = groupEdit.buildDom(created.group.id, {});
+    groupEdit.close = groupEdit.close; // без save: изменения не применяются
+
+    const rowC = built.root.querySelector('[data-station-id="' + stationC.id + '"]');
+    assert.ok(rowC, "нет строки третьей станции");
+    assert.strictEqual(rowC.getAttribute("aria-checked"), "false");
+
+    // Клик по строке = toggle чек-бокса (не play!).
+    fire(rowC, "click");
+    const checkC = built.root.querySelector('[data-pult-ge-check="' + stationC.id + '"]');
+    assert.strictEqual(checkC.checked, true, "чек-бокс не включился");
+    assert.strictEqual(rowC.getAttribute("aria-checked"), "true");
+    assert.ok(rowC.classList.contains("is-checked"));
+
+    // Повторный клик — снимает.
+    fire(rowC, "click");
+    assert.strictEqual(checkC.checked, false);
+    assert.strictEqual(rowC.getAttribute("aria-checked"), "false");
+
+    // Enter с клавиатуры — то же переключение.
+    fire(rowC, "keydown", { key: "Enter" });
+    assert.strictEqual(checkC.checked, true);
+    fire(rowC, "keydown", { key: " " });
+    assert.strictEqual(checkC.checked, false);
+
+    groupEdit.close();
+  });
+
+  test("B02: «Сохранить» вызывает store.updateGroup с выбранными id", () => {
+    store.resetAll();
+    const stationA = store.state.stations[0];
+    const stationB = store.state.stations[1];
+    const stationC = store.state.stations[2];
+    const created = store.addGroup({ name: "B02-сохран", stationIds: [stationA.id] });
+    assert.ok(created.ok);
+    const groupId = created.group.id;
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+    const built = groupEdit.buildDom(groupId, {});
+
+    // Меняем состав: добавляем B и C, имя переименовываем.
+    const nameField = built.root.querySelector("#pult-ge-name");
+    nameField.value = "B02-сохран-2";
+    fire(built.root.querySelector('[data-station-id="' + stationB.id + '"]'), "click");
+    fire(built.root.querySelector('[data-station-id="' + stationC.id + '"]'), "click");
+
+    const calls = [];
+    const originalUpdate = store.updateGroup.bind(store);
+    store.updateGroup = function (id, input) {
+      calls.push({ id: id, input: input });
+      return originalUpdate(id, input);
+    };
+
+    try {
+      fire(built.root.querySelector("#pult-ge-save"), "click");
+    } finally {
+      store.updateGroup = originalUpdate;
+    }
+
+    assert.strictEqual(calls.length, 1, "updateGroup вызван не один раз");
+    assert.strictEqual(calls[0].id, groupId);
+    assert.strictEqual(calls[0].input.name, "B02-сохран-2");
+    assert.strictEqual(calls[0].input.stationIds.length, 3);
+    assert.ok(calls[0].input.stationIds.indexOf(stationA.id) !== -1);
+    assert.ok(calls[0].input.stationIds.indexOf(stationB.id) !== -1);
+    assert.ok(calls[0].input.stationIds.indexOf(stationC.id) !== -1);
+
+    // Стор применил и сохранил порядок участников (D7): старый участник первым.
+    const group = store.getGroup(groupId);
+    assert.strictEqual(group.name, "B02-сохран-2");
+    assert.strictEqual(group.stationIds[0], stationA.id, "прежний участник должен сохранить позицию");
+
+    // Редактор закрылся после сохранения.
+    assert.strictEqual(groupEdit.isOpen(), false);
+
+    // Тост об успехе.
+    assert.ok(toasts.some(function (t) {
+      return t.type === "success" && t.message.indexOf("B02-сохран-2") !== -1;
+    }), "нет тоста об обновлении группы");
+  });
+
+  test("B02: пустое имя — ошибка в строке, стор не меняется", () => {
+    store.resetAll();
+    const created = store.addGroup({ name: "B02-валид", stationIds: [] });
+    assert.ok(created.ok);
+    const groupId = created.group.id;
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+    const built = groupEdit.buildDom(groupId, {});
+
+    const nameField = built.root.querySelector("#pult-ge-name");
+    nameField.value = "   ";
+    fire(built.root.querySelector("#pult-ge-save"), "click");
+
+    const errorBox = built.root.querySelector("#pult-ge-error");
+    assert.ok(errorBox.hidden === false, "ошибка не показана");
+    assert.strictEqual(errorBox.textContent, "Введите название группы");
+    assert.strictEqual(nameField.getAttribute("aria-invalid"), "true");
+    assert.strictEqual(store.getGroup(groupId).name, "B02-валид", "группа не должна измениться");
+    assert.strictEqual(groupEdit.isOpen(groupId), true, "редактор остаётся открытым");
+
+    groupEdit.close();
+  });
+
+  test("B02: «Отмена» и «Удалить группу» — подтверждения и выход из режима", async function () {
+    // --- «Отмена» ---------------------------------------------------------
+    store.resetAll();
+    const stationA = store.state.stations[0];
+    const stationB = store.state.stations[1];
+    const created = store.addGroup({ name: "B02-отмена", stationIds: [stationA.id] });
+    assert.ok(created.ok);
+    const groupId = created.group.id;
+    confirmCalls.length = 0;
+    confirmResult = false;
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+
+    // Без изменений — подтверждение не спрашивается, редактор закрывается.
+    const clean = groupEdit.buildDom(groupId, {});
+    fire(clean.root.querySelector("#pult-ge-cancel"), "click");
+    assert.strictEqual(groupEdit.isOpen(), false, "без изменений отмена должна закрывать сразу");
+    assert.strictEqual(confirmCalls.length, 0, "не должно быть подтверждения без изменений");
+    assert.strictEqual(store.getGroup(groupId).stationIds.length, 1);
+
+    // С изменениями и отказом — редактор остаётся, состав не меняется.
+    const dirty = groupEdit.buildDom(groupId, {});
+    fire(dirty.root.querySelector('[data-station-id="' + stationB.id + '"]'), "click");
+    fire(dirty.root.querySelector("#pult-ge-cancel"), "click");
+    assert.strictEqual(confirmCalls.length, 1, "должно быть подтверждение при изменениях");
+    await Promise.resolve();
+    assert.strictEqual(groupEdit.isOpen(), true, "отказ должен оставить редактор открытым");
+    assert.strictEqual(store.getGroup(groupId).stationIds.length, 1, "состав не должен меняться");
+
+    // Согласие — редактор закрывается, несохранённые изменения теряются.
+    confirmResult = true;
+    fire(dirty.root.querySelector("#pult-ge-cancel"), "click");
+    assert.strictEqual(confirmCalls.length, 2, "второй запрос подтверждения");
+    await Promise.resolve();
+    assert.strictEqual(groupEdit.isOpen(), false, "согласие должно закрыть редактор");
+    assert.strictEqual(store.getGroup(groupId).stationIds.length, 1,
+      "несохранённый состав отброшен");
+
+    // --- «Удалить группу» -------------------------------------------------
+    store.resetAll();
+    const stationX = store.state.stations[0];
+    const createdGroup = store.addGroup({ name: "B02-удал", stationIds: [stationX.id] });
+    assert.ok(createdGroup.ok);
+    const deleteId = createdGroup.group.id;
+    confirmCalls.length = 0;
+    confirmResult = true;
+    toasts.length = 0;
+
+    const built = groupEdit.buildDom(deleteId, {});
+
+    // Клик по кнопке сразу спрашивает подтверждение (синхронно до await).
+    fire(built.root.querySelector("#pult-ge-delete"), "click");
+    assert.strictEqual(confirmCalls.length, 1, "подтверждение не запросовано");
+    assert.strictEqual(confirmCalls[0].title, "Удалить группу?");
+    assert.strictEqual(confirmCalls[0].confirmLabel, "Удалить группу");
+
+    await Promise.resolve();
+    assert.strictEqual(groupEdit.isOpen(), false, "редактор должен закрыться после удаления");
+    assert.strictEqual(store.getGroup(deleteId), null, "группа должна быть удалена");
+    // Станция осталась в коллекции; тост об удалении показан.
+    assert.ok(store.findStation(stationX.id), "станция должна остаться");
+    assert.ok(toasts.some(function (t) {
+      return t.message.indexOf("B02-удал") !== -1;
+    }), "нет тоста об удалении группы");
+
+    groupEdit.close();
+    groupEdit.dispose();
+  });
 }
 
-console.log("\n" + passed + " passed, 0 failed");
+/* --------------------------------------------------------------------------
+   Итог (после завершения асинхронных поведенческих тестов)
+   -------------------------------------------------------------------------- */
+
+function printSummary() {
+  if (failures.length) {
+    console.error("\n" + passed + " passed, " + failures.length + " failed");
+    failures.forEach((failure) => console.error(failure.error.stack || failure.error));
+    process.exit(1);
+  }
+
+  console.log("\n" + passed + " passed, 0 failed");
+}
+
+Promise.all(pending).then(printSummary, printSummary);

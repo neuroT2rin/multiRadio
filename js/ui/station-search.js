@@ -933,9 +933,9 @@
       if (toggle && typeof toggle.focus === "function") {
         try { toggle.focus({ preventScroll: true }); } catch (error) { toggle.focus(); }
       }
-      if (MR.groupsUI && typeof MR.groupsUI.openEditor === "function") {
-        MR.groupsUI.openEditor(null);
-      }
+      // B02: команда сама выбирает редактор — модалку «Карточек» или
+      // режим редактирования в основной панели «Пульта».
+      MR.commands.run("group:create");
       return;
     }
 
