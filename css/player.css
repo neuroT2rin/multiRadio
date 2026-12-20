@@ -859,7 +859,8 @@ html[data-theme="light"] .timemachine-clip-layer::before {
   margin-left: 2px;
   font-size: 0.62rem;
   font-weight: 700;
-  color: var(--accent);
+  /* B18: только «#N» — нейтральный цвет вместо акцентной заливки. */
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   background: transparent;
   border: 1px solid transparent;
@@ -868,8 +869,10 @@ html[data-theme="light"] .timemachine-clip-layer::before {
 }
 
 .station-row__hotkey.is-assigned {
-  background: var(--accent-soft);
-  border-color: rgba(56, 189, 248, 0.25);
+  /* B18: нейтральная пара --border-soft/--border — без акцента и красноты. */
+  color: var(--text-muted);
+  background: var(--border-soft);
+  border-color: var(--border);
 }
 
 .record-btn {
@@ -1748,7 +1751,7 @@ html[data-theme="light"] .voice-live {
 }
 
 html[data-theme="light"] .station-row {
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.66);
 }
 
 html[data-theme="light"] .station-row:hover {
@@ -1783,9 +1786,10 @@ html[data-theme="light"] .health-dot {
   box-shadow: 0 0 0 3px rgba(20, 40, 70, 0.05);
 }
 
-/* B5: светлая пара бейджа радиокнопки — рамка акцента читается на белом. */
+/* B5/B18: светлая пара бейджа радиокнопки — нейтральная рамка на белом. */
 html[data-theme="light"] .station-row__hotkey.is-assigned {
-  border-color: rgba(11, 120, 168, 0.32);
+  color: var(--text-muted);
+  border-color: var(--border-strong);
 }
 
 html[data-theme="light"] .record-chip {

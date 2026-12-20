@@ -412,16 +412,16 @@
     // фиксированная ячейка в строке (min-width в css/player.css), у
     // неназначенных станций она пустая того же размера. Назначение/снятие
     // цифры не меняет геометрию строки: имя и кнопки не прыгают.
+    // B18: в бейдже только «#N» нейтрального цвета, без подписи.
     const hotkeyBadge = dom.el("span", {
       class: "station-row__hotkey",
       "aria-hidden": "true",
-    }, hotkeyDigit ? String(hotkeyDigit) : null);
+    }, hotkeyDigit ? "#" + hotkeyDigit : null);
     if (hotkeyDigit) {
       hotkeyBadge.classList.add("is-assigned");
       hotkeyBadge.setAttribute("role", "img");
       hotkeyBadge.setAttribute("aria-label", "Радиокнопка " + hotkeyDigit);
       hotkeyBadge.setAttribute("aria-hidden", "false");
-      hotkeyBadge.title = "Включается клавишей " + hotkeyDigit;
     }
 
     const row = dom.el("li", {

@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.2.3** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.2.4** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 ---
@@ -250,7 +250,8 @@ MultiRadio — одностраничное интернет-радио **без
   кнопка ⌗ в строке списка (цифра закрепляется за станцией, повторное
   назначение перезаписывает слот, тост называет прежнее имя; Esc снимает
   номер), вызов — цифрой или пунктом `«N · Имя»` в командной палитре.
-  Номер виден только у назначенных станций (бейдж в строке), назначения
+  Номер виден только у назначенных станций (бейдж «#N» нейтрального цвета
+  `--text-muted` в строке, B18 — без красноты и подписи), назначения
   переживают reload и не зависят от порядка списка.
   В полях ввода, при открытом окне или меню клавиши не срабатывают.
   Перестановка клавиатурой зовёт `onDragStart`/`onDragEnd`, а новую позицию
@@ -1074,7 +1075,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 | Карточки | `.card`, `.content-grid`, `.content-main`, `.content-side`, `.section-head`, `.section-title` |
 | Кнопки | `.btn`, `.btn-primary`, `.btn-outline`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.icon-btn`, `.icon-btn--sm` |
 | Тайм-машина | `.timemachine` (ползунок, `--clipping` — режим фрагмента), `.timemachine-live`, `.timemachine-lag`, `.timemachine-export`, `.timemachine-clip[aria-pressed]`, `.timemachine-clip-layer` (слой выбора поверх шкалы), `.timemachine-clip-range` (подсветка диапазона), `.timemachine-clip-handle--start/--end` (ручки), `.timemachine-clip-label` (подпись «Фрагмент: −1:20 … −0:45 (35 с)») |
-| Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `.station-row__hotkey` (бейдж цифры, виден только у назначенных; F15), `.hotkey-btn` (кнопка ⌗ — `station:assign-hotkey`), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
+| Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `.station-row__hotkey` (бейдж «#N» нейтрального цвета `--text-muted`, виден только у назначенных; F15/B18), `.hotkey-btn` (кнопка ⌗ — `station:assign-hotkey`), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
 | EQ | `.eq-controls`, `.eq-band`, `.eq-band__slider`, `.eq-meter__fill`, `.eq-preamp-row` (P0: `__label/__slider/__value`, горизонтальная строка над полосами, не в `.eq-controls`), `.eq-preset[aria-pressed]`, `.eq-head__actions`, `.eq-save-row`, `.eq-preset-wrap`, `.eq-preset--custom`, `.eq-preset__remove` |
 | Группы | `.group-card`, `.is-filtered`, `.is-expanded`, `.group-card__head/__toggle/__chev/__stations/__actions`, `.group-station`, `.groups-search`, `.groups-list.is-scrollable` |
 | Модалки | `.modal`, `.modal__backdrop/__panel/__header/__body/__footer` |
@@ -1089,7 +1090,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 | Импорт | `.import-drop`, `.is-dragover` |
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]` |
 | Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default`, `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
-| Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API) |
+| Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4/B19: после второго разделителя, `id="view-pip-toggle"`, команда `ui:pip`; скрыт `hidden` без Document PiP API — ставит `ui/pip.js` в `init()`) |
 | Пульт (U3) | `html[data-layout="console"]`, `#pult-root`, `.pult-topbar`, `.pult-menubar*`, `.pult-brand*`, `.pult-iconbtn`, `.pult-tree__item[.is-active]`, `.pult-group*`, `.pult-main*`, `.pult-heading*`, `.pult-toolbar`, `.pult-search*`, `.pult-toolbtn`, `.pult-table`, `.pult-th*`, `.pult-row*`, `.pult-col--*`, `.pult-empty*`, `.pult-player*`, `.pult-playbtn`, `.pult-status*`, `.pult-menu*`, `.pult-modal*`, `.pult-settings*`, `.pult-segmented*`, `.pult-checkbox*`, `.pult-accent*`, `.pult-background`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--perf`, `.pult--sidebar-open`; плюс скрытие старого экрана в `console` |
 | Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--lvl-<уровень>-*` → `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-filter`, `--sheet-*`, `--menu-*`, `--edge`/`--rim` |
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |

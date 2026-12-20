@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "3.2.3",
+    version: "3.2.4",
     storageKey: "multiradio:state:v2",
     /** Слот резервной копии перед «Заменить», «Сбросить всё» и возвратом станций. */
     backupKey: "multiradio:backup:v1",

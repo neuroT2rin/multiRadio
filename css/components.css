@@ -2462,12 +2462,13 @@ body.modal-open {
    ========================================================================== */
 
 html[data-theme="light"] .card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(247, 250, 255, 0.96));
-  border-color: var(--border);
+  /* B17: светлее и прозрачней — панель «дышит», фон страницы глубже. */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(250, 253, 255, 0.92));
+  border-color: rgba(24, 42, 70, 0.12);
 }
 
 html[data-theme="light"] .card::before {
-  background: linear-gradient(90deg, transparent, rgba(11, 120, 168, 0.18), transparent);
+  background: linear-gradient(90deg, transparent, rgba(11, 120, 168, 0.12), transparent);
 }
 
 html[data-theme="light"] .btn {
@@ -2570,7 +2571,8 @@ html[data-theme="light"] .toast {
 
 html[data-theme="light"] .group-card,
 html[data-theme="light"] .quick-action {
-  background: rgba(255, 255, 255, 0.75);
+  /* B17: полупрозрачная белая плёнка вместо плотной заливки. */
+  background: rgba(255, 255, 255, 0.62);
 }
 
 html[data-theme="light"] .group-station,

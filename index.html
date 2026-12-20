@@ -170,6 +170,14 @@
               <span class="view-perf-toggle__text">Производительный режим</span>
               <span class="view-perf-toggle__check" aria-hidden="true">✓</span>
             </button>
+
+            <div class="nav-divider"></div>
+
+            <button class="nav-item view-pip-toggle" type="button" id="view-pip-toggle" role="menuitemcheckbox" aria-checked="false" data-command="ui:pip" title="Мини-плеер поверх других окон (Document PiP)">
+              <span class="nav-item__ico" aria-hidden="true">🪟</span>
+              <span class="view-pip-toggle__text">Плавающий мини-плеер</span>
+              <span class="view-pip-toggle__check" aria-hidden="true">✓</span>
+            </button>
           </div>
         </div>
 
@@ -472,8 +480,8 @@
           </div>
         </section>
 
-        <!-- Сеть и источники -->
-        <section class="card info-card" aria-labelledby="info-title">
+        <!-- Сеть и источники. id="info-card" — узел для панели «Пульта» (#pult-info). -->
+        <section class="card info-card" id="info-card" aria-labelledby="info-title">
           <div class="section-head">
             <div>
               <h2 class="section-title" id="info-title">Источники и сеть</h2>
@@ -573,7 +581,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v3.2.3</span>
+        <span id="footer-version" class="footer-version">v3.2.4</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -910,7 +918,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">3.2.3</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">3.2.4</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>

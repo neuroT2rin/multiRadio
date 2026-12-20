@@ -801,8 +801,9 @@ body.is-viz-mode .theme-btn {
    ========================================================================== */
 
 html[data-theme="light"] .app-header {
-  background: rgba(255, 255, 255, 0.82);
-  border-bottom-color: var(--border);
+  /* B17: шапка легче — полупрозрачная, без плотной белой ленты. */
+  background: rgba(255, 255, 255, 0.66);
+  border-bottom-color: rgba(24, 42, 70, 0.1);
 }
 
 html[data-theme="light"] .brand {
@@ -818,11 +819,11 @@ html[data-theme="light"] .brand__mark {
 }
 
 html[data-theme="light"] .nav-btn:hover {
-  background: rgba(20, 40, 70, 0.06);
+  background: rgba(20, 40, 70, 0.05);
 }
 
 html[data-theme="light"] .nav-group.is-open > .nav-btn {
-  background: rgba(20, 40, 70, 0.06);
+  background: rgba(20, 40, 70, 0.05);
 }
 
 html[data-theme="light"] .nav-menu {

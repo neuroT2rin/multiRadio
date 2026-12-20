@@ -481,6 +481,60 @@ test("B8: viz-режим по-прежнему скрывает подвал и 
     "нет скрытия контейнера в режиме визуализации");
 });
 
+/* --- B18: бейдж радиокнопки — только «#N» нейтрального цвета --- */
+
+test("B18: бейдж .station-row__hotkey без --danger и акцентной заливки", () => {
+  const base = extractBaseBlock(playerCss, ".station-row__hotkey");
+  assert.notStrictEqual(base, null, "нет правила .station-row__hotkey");
+  const assigned = extractBaseBlock(playerCss, ".station-row__hotkey.is-assigned");
+  assert.notStrictEqual(assigned, null, "нет правила .station-row__hotkey.is-assigned");
+
+  [base, assigned].forEach((block) => {
+    declarations(block.body).forEach((line) => {
+      assert.ok(!line.includes("var(--danger"),
+        "бейдж радиокнопки не должен использовать --danger: " + line);
+      assert.ok(!line.includes("var(--accent"),
+        "бейдж радиокнопки должен быть нейтральным (без --accent): " + line);
+    });
+  });
+
+  /* Светлая пара бейджа — тоже без danger/accent. */
+  const lightStart = playerCss.indexOf('html[data-theme="light"] .station-row__hotkey.is-assigned');
+  assert.ok(lightStart !== -1, "нет светлой пары бейджа");
+  declarations(extractBlockAt(playerCss, lightStart).body).forEach((line) => {
+    assert.ok(!line.includes("var(--danger"),
+      "светлая пара бейджа не должна использовать --danger: " + line);
+    assert.ok(!line.includes("var(--accent"),
+      "светлая пара бейджа должна быть нейтральной: " + line);
+  });
+});
+
+test("B18: stations.js рисует «#N» и не оставляет подпись-tooltip", () => {
+  const stations = fs.readFileSync(path.join(__dirname, "..", "js", "ui", "stations.js"), "utf8");
+  assert.ok(stations.includes('"#" + hotkeyDigit'),
+    "бейдж не показывает «#N»");
+  assert.ok(!stations.includes('hotkeyBadge.title ='),
+    "у бейджа не должно быть tooltip-подписи");
+});
+
+/* --- B19: кнопка Плавающего мини-плеера в меню «Вид» --- */
+
+test("B19: index.html содержит #view-pip-toggle с командой ui:pip", () => {
+  const buttonStart = html.indexOf('id="view-pip-toggle"');
+  assert.ok(buttonStart !== -1, "нет кнопки #view-pip-toggle в меню «Вид»");
+  const tag = html.slice(buttonStart - 200, buttonStart + 300);
+  assert.ok(tag.includes('data-command="ui:pip"'),
+    "кнопка PiP не вызывает команду ui:pip");
+  assert.ok(tag.includes('class="nav-item view-pip-toggle"'),
+    "кнопка PiP не использует класс .view-pip-toggle");
+});
+
+test("B19: nav-view.css стилизует .view-pip-toggle", () => {
+  const navViewCss = fs.readFileSync(path.join(__dirname, "..", "css", "nav-view.css"), "utf8");
+  assert.ok(navViewCss.includes(".view-pip-toggle"),
+    "нет стилей .view-pip-toggle в nav-view.css");
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));
