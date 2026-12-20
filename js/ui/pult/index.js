@@ -521,6 +521,9 @@
     active = false;
 
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false, internal: true });
+    // Наблюдение строк таблицы больше не нужно: представление скрыто,
+    // набор строк для планировщика health вернёт ui/stations.js.
+    if (Pult.table && typeof Pult.table.dispose === "function") Pult.table.dispose();
     if (Pult.player) Pult.player.stop();
     closeSidebar(false);
     closePultModals();
@@ -762,6 +765,7 @@
     }
 
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false, internal: true });
+    if (Pult.table && typeof Pult.table.dispose === "function") Pult.table.dispose();
     if (Pult.player) {
       Pult.player.stop();
       Pult.player.dispose();

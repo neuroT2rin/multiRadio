@@ -5,6 +5,10 @@
  * сортировкой по заголовкам, строковым меню и без перетаскивания.
  * Данные берутся из общего MR.store через getVisibleStations()/getStationBitrate.
  * Сортировка живёт в ui.pult.sort; видимость колонок — в ui.pult.columns.
+ *
+ * Видимость строк наблюдается IntersectionObserver (root — скролл-контейнер
+ * #pult-tablewrap): планировщик health (H1) перепроверяет только реально
+ * видимые строки, паттерн тот же, что в ui/stations.js.
  */
 (function (global) {
   "use strict";
@@ -22,6 +26,7 @@
 
   let ctx = null;
   let table = null;
+  let tablewrap = null;
   let thead = null;
   let tbody = null;
   let emptyBox = null;
@@ -385,6 +390,103 @@
     if (ctx.icons) ctx.icons.apply(thead);
     if (ctx.icons) ctx.icons.apply(tbody);
     restoreFocus(focusToken);
+
+    // Обновляем набор строк для планировщика health: render() перестроил
+    // tbody, старые наблюдения больше не нужны.
+    observeRows();
+  }
+
+  /* ------------------------------------------------------------------------
+     Наблюдение за видимыми строками таблицы (планировщик health, H1)
+     ------------------------------------------------------------------------ */
+
+  /**
+   * IntersectionObserver сообщает планировщику health, какие строки
+   * таблицы реально на экране (root — скролл-контейнер #pult-tablewrap).
+   * Повторная проверка по интервалу — только для видимых строк; ушедшие
+   * с экрана снимают ожидающие повторы. Паттерн ui/stations.js.
+   */
+  let rowObserver = null;
+  /** Свежие события наблюдателя между кадрами (id -> visible). */
+  let rowVisibility = null;
+  let rowFlushQueued = false;
+
+  function flushRowVisibility() {
+    rowFlushQueued = false;
+    const updates = rowVisibility;
+    rowVisibility = null;
+    if (!updates || !MR.health || !MR.health.noteStationVisible) return;
+    updates.forEach(function (visible, stationId) {
+      if (visible) MR.health.noteStationVisible(stationId);
+      else MR.health.noteStationHidden(stationId);
+    });
+  }
+
+  function queueRowVisibility() {
+    if (rowFlushQueued) return;
+    rowFlushQueued = true;
+    // rAF уже доступен (общий цикл приложения); коалесинг событий
+    // наблюдателя — тот же, что в ui/stations.js.
+    global.requestAnimationFrame(function () {
+      if (!rowFlushQueued) return;
+      flushRowVisibility();
+    });
+  }
+
+  function ensureRowObserver() {
+    if (rowObserver || typeof global.IntersectionObserver !== "function") return rowObserver;
+    rowObserver = new global.IntersectionObserver(function (entries) {
+      if (!rowVisibility) rowVisibility = new Map();
+      entries.forEach(function (entry) {
+        const row = entry.target;
+        const stationId = row && row.getAttribute ? row.getAttribute("data-station-id") : "";
+        if (!stationId) return;
+        rowVisibility.set(stationId, Boolean(entry.isIntersecting));
+      });
+      queueRowVisibility();
+    }, { root: tablewrap || null, rootMargin: "0px", threshold: 0.05 });
+    return rowObserver;
+  }
+
+  /** Сообщает планировщику health актуальный набор строк таблицы. */
+  function syncObservableStations() {
+    if (!MR.health || !MR.health.setObservableStations) return;
+    const map = new Map();
+    if (tbody) {
+      Array.prototype.forEach.call(tbody.querySelectorAll("[data-station-id]"), function (row) {
+        const stationId = row.getAttribute("data-station-id");
+        if (stationId) map.set(stationId, { el: row });
+      });
+    }
+    MR.health.setObservableStations(map);
+  }
+
+  function observeRows() {
+    const observer = ensureRowObserver();
+    if (!observer) {
+      // Без IntersectionObserver вторая очередь просто не наполняется:
+      // первичная проверка всех станций работает как раньше.
+      if (MR.health && MR.health.setObservableStations) MR.health.setObservableStations(null);
+      return;
+    }
+
+    // render() перестраивает tbody целиком: старые узлы уничтожены,
+    // снимаем устаревшие наблюдения, чтобы observer не копил ссылки.
+    observer.disconnect();
+    syncObservableStations();
+    Array.prototype.forEach.call(tbody.querySelectorAll("[data-station-id]"), function (row) {
+      observer.observe(row);
+    });
+    // Ничего не изменилось — observer сам пришлёт записи для видимых строк.
+  }
+
+  function detachRowObserver() {
+    if (rowObserver) {
+      rowObserver.disconnect();
+    }
+    rowVisibility = null;
+    rowFlushQueued = false;
+    if (MR.health && MR.health.setObservableStations) MR.health.setObservableStations(null);
   }
 
   function onHeaderClick(event) {
@@ -431,6 +533,7 @@
   function init(context) {
     ctx = context;
     table = dom.$("#pult-table", ctx.root);
+    tablewrap = dom.$("#pult-tablewrap", ctx.root);
     thead = dom.$("#pult-table-head", ctx.root);
     tbody = dom.$("#pult-stations", ctx.root);
     emptyBox = dom.$("#pult-empty", ctx.root);
@@ -445,9 +548,15 @@
     render();
   }
 
+  /** Снимает наблюдение строк (вызывается из pult/index.js dispose). */
+  function dispose() {
+    detachRowObserver();
+  }
+
   Pult.table = {
     init: init,
     render: render,
+    dispose: dispose,
     sortStations: sortStations,
   };
 })(window);
