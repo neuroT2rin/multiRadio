@@ -52,11 +52,15 @@ html[data-layout="console"] {
 
 html[data-theme="light"][data-layout="console"] {
   --pult-bg: #eceef1;
-  --pult-topbar: rgba(247, 248, 250, 0.94);
-  --pult-sidebar: rgba(243, 245, 247, 0.88);
-  --pult-main: rgba(251, 252, 253, 0.86);
-  --pult-player: rgba(247, 248, 250, 0.94);
-  --pult-status: rgba(238, 240, 244, 0.96);
+  /* №23: поверхности чуть прозрачнее — обои едва-едва проступают
+     сквозь заливки, как в тёмной теме (там 0.80–0.94). Плотность
+     остаётся высокой: тёмный текст (#1b2027) на светлом фоне с
+     0.82–0.94 альфы держит контраст с большим запасом (WCAG AA). */
+  --pult-topbar: rgba(247, 248, 250, 0.91);
+  --pult-sidebar: rgba(243, 245, 247, 0.85);
+  --pult-main: rgba(251, 252, 253, 0.82);
+  --pult-player: rgba(247, 248, 250, 0.91);
+  --pult-status: rgba(238, 240, 244, 0.94);
   --pult-popover: #ffffff;
   --pult-line: #d4d9df;
   --pult-line-soft: #e4e8ed;
