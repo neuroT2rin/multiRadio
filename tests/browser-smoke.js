@@ -1010,11 +1010,16 @@ async function main() {
   await evaluate(`MR.store.setPultPrefs({ panels: { sidebar: true } })`);
   await sleep(180);
 
+  // B04: настройки «Пульта» открываются контентным слоем в основной панели
+  // (модалка #pult-settings-modal — фолбэк и остаётся закрытой).
   await evaluate(`document.querySelector('[data-pult-open="settings"]').click()`);
   await sleep(220);
   results.pultSettings = await evaluate(`(() => ({
-    open: !document.querySelector("#pult-settings-modal").hidden,
-    title: document.querySelector("#pult-settings-title").textContent,
+    layerOpen: !document.querySelector("#pult-panel-layer").hidden,
+    panelOpen: MR.pultUI.isPanelOpen("settings"),
+    modalHidden: document.querySelector("#pult-settings-modal").hidden,
+    title: document.querySelector("#pult-layer-title").textContent,
+    sidebarActive: document.querySelector('[data-pult-open="settings"]').classList.contains("is-active"),
     tabs: [...document.querySelectorAll("#pult-settings-tabs .pult-settings__tab")].map((node) => node.textContent),
     layoutButtons: [...document.querySelectorAll("#pult-settings-content .pult-segmented__btn")].slice(0, 2).map((node) => node.textContent),
   }))()`);
@@ -1058,26 +1063,29 @@ async function main() {
   })()`);
   await sleep(150);
 
-  // Вкладка «Фон»: общий раздел временно перенесён в настройки «Пульта».
+  // Вкладка «Фон»: общий раздел временно перенесён в настройки «Пульта»
+  // (B04: контент живёт в контентном слое, не в модалке).
   await evaluate(`document.querySelector('[data-pult-settings-tab="background"]').click()`);
   await sleep(180);
   results.pultBackground = await evaluate(`(() => {
-    const gallery = document.querySelector("#pult-settings-modal #bg-gallery");
+    const gallery = document.querySelector("#pult-panel-layer #bg-gallery");
     return {
       tabFound: Boolean(document.querySelector('[data-pult-settings-tab="background"]')),
       galleryInPult: Boolean(gallery),
       galleryInLegacy: Boolean(document.querySelector("#modal-settings #bg-gallery")),
       visible: Boolean(gallery && gallery.getClientRects().length),
       tiles: gallery ? gallery.querySelectorAll(".bg-tile").length : 0,
-      hint: (document.querySelector("#pult-settings-modal .pult-background .settings-section__hint") || {}).textContent,
+      hint: (document.querySelector("#pult-panel-layer .pult-background .settings-section__hint") || {}).textContent,
     };
   })()`);
 
-  await evaluate(`MR.modal.close("#pult-settings-modal")`);
+  await evaluate(`MR.pultUI.closePanel()`);
   await sleep(160);
   results.pultBackgroundRestored = await evaluate(`(() => ({
     inLegacy: Boolean(document.querySelector("#modal-settings #bg-gallery")),
-    inPult: Boolean(document.querySelector("#pult-settings-modal #bg-gallery")),
+    inPult: Boolean(document.querySelector("#pult-panel-layer #bg-gallery")),
+    layerClosed: !MR.pultUI.isPanelOpen(),
+    sidebarActiveOff: !document.querySelector('[data-pult-open="settings"]').classList.contains("is-active"),
   }))()`);
 
   // Правка эквалайзера — общая панель, перенесённая в модалку «Пульта».
@@ -1130,16 +1138,17 @@ async function main() {
   await evaluate(`MR.commands.run("settings:open")`);
   await sleep(180);
   results.pultPaletteSettings = await evaluate(`(() => ({
-    pultOpen: !document.querySelector("#pult-settings-modal").hidden,
+    pultOpen: MR.pultUI.isPanelOpen("settings"),
+    layerVisible: !document.querySelector("#pult-panel-layer").hidden,
     legacyOpen: !document.querySelector("#modal-settings").hidden,
+    fallbackModalHidden: document.querySelector("#pult-settings-modal").hidden,
   }))()`);
-  await evaluate(`MR.modal.closeAll()`);
+  await evaluate(`MR.pultUI.closePanel()`);
   await sleep(140);
 
-  // Возврат в «Карточки» из настроек «Пульта».
+  // Возврат в «Карточки» из настроек «Пульта» (B04: слой в основной панели).
   await evaluate(`(() => {
-    const modal = document.querySelector("#pult-settings-modal");
-    if (modal && !modal.hidden) MR.modal.close(modal);
+    if (MR.pultUI.isPanelOpen()) MR.pultUI.closePanel();
     document.querySelector('[data-pult-open="settings"]').click();
   })()`);
   await sleep(200);
@@ -3036,8 +3045,11 @@ async function main() {
       results.pultPanelToggle.sidebarDisplay === "none",
     pultSettings:
       results.pultSettings &&
-      results.pultSettings.open === true &&
+      results.pultSettings.layerOpen === true &&
+      results.pultSettings.panelOpen === true &&
+      results.pultSettings.modalHidden === true &&
       results.pultSettings.title === "Настройки пульта" &&
+      results.pultSettings.sidebarActive === true &&
       results.pultSettings.tabs.length === 5 &&
       results.pultSettings.tabs.indexOf("Интерфейс") !== -1 &&
       results.pultSettings.tabs.indexOf("Панели") !== -1 &&
@@ -3075,7 +3087,9 @@ async function main() {
     pultBackgroundRestored:
       results.pultBackgroundRestored &&
       results.pultBackgroundRestored.inLegacy === true &&
-      results.pultBackgroundRestored.inPult === false,
+      results.pultBackgroundRestored.inPult === false &&
+      results.pultBackgroundRestored.layerClosed === true &&
+      results.pultBackgroundRestored.sidebarActiveOff === true,
     pultSearchFocus: results.pultSearchFocus === "pult-search",
     pultPalette:
       results.pultPalette &&
@@ -3092,7 +3106,9 @@ async function main() {
     pultPaletteSettings:
       results.pultPaletteSettings &&
       results.pultPaletteSettings.pultOpen === true &&
-      results.pultPaletteSettings.legacyOpen === false,
+      results.pultPaletteSettings.layerVisible === true &&
+      results.pultPaletteSettings.legacyOpen === false &&
+      results.pultPaletteSettings.fallbackModalHidden === true,
     pultBack:
       results.pultBack &&
       results.pultBack.root === "cards" &&

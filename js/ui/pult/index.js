@@ -9,6 +9,8 @@
  * видимость панелей, боковая панель на телефоне, перенос общих панелей
  * (эквалайзер/записи/источники) по запросу, контентный слой основной
  * панели (MR.pultUI.openPanel/closePanel/isPanelOpen) и публичный API.
+ * B04: настройки «Пульта» открываются этим же слоем (id "settings"),
+ * а открытая панель подсвечивает кнопку data-pult-open в библиотеке.
  */
 (function (global) {
   "use strict";
@@ -22,9 +24,8 @@
   const panels = {
     equalizer: { node: "#panel-equalizer", title: "Эквалайзер", subtitle: "10 полос и предусиление" },
     recordings: { node: "#panel-recordings", title: "Записи эфира", subtitle: "Личные копии фрагментов" },
-    // «info» (Источники и сеть) и «stats» (Статистика) открываются
-    // контентным слоем (openInfoLayer / MR.statsUI.openStatsPanel),
-    // не модалкой: плеер и строка состояния остаются доступными (B03/B05).
+    // «info» (Источники и сеть) открывается контентным слоем openInfoLayer(),
+    // не модалкой: плеер и строка состояния остаются доступными (B03).
   };
 
   let root = null;
@@ -195,13 +196,54 @@
   /* Меню, настройки и панели                                                   */
   /* ------------------------------------------------------------------------ */
 
+  /**
+   * Настройки «Пульта» (B04): контентный слой #pult-panel-layer поверх
+   * основной панели — плеер и строка состояния остаются доступными.
+   * Контент строит Pult.settings (вкладки «Интерфейс/Панели/Таблица/Фон/
+   * Акцент», mountBackground/releaseBackground как раньше). Если слой
+   * недоступен — модалка #pult-settings-modal (фолбэк, как group-edit.js).
+   */
   function openSettings(tab) {
     closeSidebar(false);
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+    if (openSettingsLayer(tab)) return;
     if (Pult.settings) Pult.settings.open(tab);
   }
 
+  function openSettingsLayer(tab) {
+    if (!Pult.settings || typeof Pult.settings.buildDom !== "function") return false;
+    // Слой уже открыт с этим id: применяем вкладку без повторного mount.
+    if (isPanelOpenApi("settings")) {
+      Pult.settings.selectTab(tab);
+      return true;
+    }
+    const opened = openPanelLayerApi({
+      id: "settings",
+      title: "Настройки пульта",
+      subtitle: "Представление, панели, таблица, фон и акцент",
+      mount: function (body, actions) {
+        const built = Pult.settings.buildDom(tab);
+        if (!built || !body) return;
+        const extraNode = actions ? Pult.settings.buildExtraButtonDom() : null;
+        Pult.settings.mountInto(body, extraNode);
+        if (extraNode && actions) {
+          actions.textContent = "";
+          actions.appendChild(extraNode);
+        }
+      },
+      onClose: function () {
+        // Снимает контент, возвращает #bg-gallery на место; модалку не
+        // трогает (она закрыта — это путь слоя).
+        if (Pult.settings) Pult.settings.close();
+      },
+    });
+    return opened;
+  }
+
   function openLegacySettings() {
+    // Настройки «Пульта» (слой или модалка) закрываются: старое окно
+    // «Карточек» не должно открыться под ними.
+    if (isPanelOpenApi("settings")) closePanelLayer(false);
     if (Pult.settings) Pult.settings.close();
     closeSidebar(false);
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
@@ -238,9 +280,6 @@
       return;
     }
     if (kind === "stats") {
-      // B05: команда маршрутизируется в ui/stats.js — там открытый «Пульт»
-      // переводит статистику в контентный слой (openStatsPanel), «Карточки»
-      // оставляют прежнюю модалку #modal-stats.
       MR.commands.run("stats:open");
       return;
     }
@@ -480,15 +519,15 @@
     nodes.layer.hidden = false;
     nodes.layer.setAttribute("aria-label", spec.title || "Панель");
 
+    // B04: открытая панель подсвечивает свою кнопку в библиотеке
+    // (data-pult-open с тем же id) — как выделенная категория.
+    setOpenSourceActive(true);
+
     if (!layerState.mountCalled && typeof spec.mount === "function") {
       layerState.mountCalled = true;
       spec.mount(nodes.body, nodes.actions);
       if (ctx && ctx.icons) ctx.icons.apply(nodes.layer);
     }
-
-    // Открытая контентная панель подсвечивает свою ссылку в библиотеке
-    // (data-pult-open со значением, равным id слоя, B05).
-    updateOpenPanelHighlight();
 
     // Фокус: «Назад» (или шапка) — первый интерактивный элемент слоя.
     if (closable) nodes.back.focus();
@@ -496,26 +535,34 @@
   }
 
   /**
-   * Подсветка активной вкладки библиотеки для контентного слоя: кнопка
-   * [data-pult-open] со значением, равным id открытого слоя, получает
-   * .is-active и aria-current (как категории, B05).
+   * B04: подсветка активной вкладки библиотеки. Кнопка
+   * [data-pult-open="<id>"] в #pult-sidebar получает .is-active и
+   * aria-current (как у категорий — см. setActive в library.js).
    */
-  function updateOpenPanelHighlight() {
-    if (!root) return;
-    const buttons = dom.$$("[data-pult-open]", root);
-    Array.prototype.forEach.call(buttons, function (button) {
-      const active = Boolean(layerState.id) &&
-        layerState.id === button.getAttribute("data-pult-open");
-      button.classList.toggle("is-active", active);
-      if (active) button.setAttribute("aria-current", "page");
-      else button.removeAttribute("aria-current");
-    });
+  function setOpenSourceActive(active) {
+    if (!layerState.id || !root) return;
+    const sidebar = dom.$("#pult-sidebar", root);
+    if (!sidebar) return;
+    Array.prototype.forEach.call(
+      sidebar.querySelectorAll("[data-pult-open]"),
+      function (button) {
+        const match = button.getAttribute("data-pult-open") === layerState.id;
+        button.classList.toggle("is-active", Boolean(active && match));
+        if (active && match) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      }
+    );
   }
 
   function closePanelLayer(restoreFocus) {
     if (!layerState.id) return;
     const nodes = layerState.nodes;
     const spec = layerState.spec;
+
+    // B04: панель закрыта — снимаем подсветку кнопки в библиотеке
+    // (до сброса id: функция читает layerState.id).
+    setOpenSourceActive(false);
+
     layerState.id = null;
     layerState.spec = null;
     layerState.mountCalled = false;
@@ -526,9 +573,6 @@
       if (nodes.body) nodes.body.textContent = "";
       if (nodes.actions) nodes.actions.textContent = "";
     }
-
-    // Слой закрыт — вкладка библиотеки перестаёт быть активной (B05).
-    updateOpenPanelHighlight();
 
     if (typeof spec.onClose === "function") spec.onClose();
 

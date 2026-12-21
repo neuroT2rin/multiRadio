@@ -1,9 +1,17 @@
 /**
- * ui/pult/settings.js — собственный диалог настроек «Пульта».
+ * ui/pult/settings.js — собственные настройки «Пульта».
  *
  * Это не старая модалка «Карточек»: здесь управляются только параметры
  * представления (компоновка, тема, акцент, видимые панели и колонки).
  * Фон и остальные общие настройки открываются отдельной кнопкой.
+ *
+ * Контент — единый DOM-узел (.pult-settings), который строится buildDom()
+ * и переносится либо в контентный слой основной панели (B04: mountInto
+ * вызывается pult/index.js через MR.pultUI.openPanel, id "settings"), либо
+ * в модалку #pult-settings-modal (фолбэк при недоступном слое — паттерн
+ * group-edit.js). Вкладка «Фон» временно переносит #bg-gallery
+ * (mountBackground/releaseBackground); «Дополнительные настройки…»
+ * открывают старое окно командой settings:open-legacy.
  */
 (function (global) {
   "use strict";
@@ -54,14 +62,19 @@
 
   let ctx = null;
   let modal = null;
-  let tabsHost = null;
-  let contentHost = null;
+  /** Модалка-фолбэк: контейнер #pult-settings-body. */
+  let modalBody = null;
   let extraButton = null;
   let activeTab = "interface";
   let controls = null;
   let backgroundSection = null;
   let backgroundSlot = null;
   let backgroundHome = null;
+
+  /** Контент настроек: единый узел, переносимый в слой или модалку (B04). */
+  let contentRoot = null;
+  /** Куда контент смонтирован сейчас (узел-хост) или null. */
+  let mountedHost = null;
 
   function segmented(options, value, onChange) {
     const wrap = dom.el("div", { class: "pult-segmented", role: "group" });
@@ -120,7 +133,7 @@
       { value: "cards", label: LAYOUT_LABELS.cards },
     ], ctx.store.state.ui.layout, function (value) {
       if (value === "cards") {
-        MR.modal.close(modal, { reason: "layout" });
+        closeHost();
         ctx.store.setLayout("cards");
       }
     });
@@ -306,11 +319,31 @@
     if (home.hint) home.hint.textContent = home.hintText;
   }
 
-  function build() {
-    controls = { layout: [], theme: [], panels: {}, columns: {}, accents: [], waveMode: [] };
+  function bindTabsKeyboard(tabsHost) {
+    if (!tabsHost || tabsHost.__pultTabsBound) return;
+    tabsHost.__pultTabsBound = true;
+    tabsHost.addEventListener("keydown", function (event) {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" &&
+          event.key !== "Home" && event.key !== "End") return;
+      event.preventDefault();
+      const tabs = TABS.map(function (tab) { return tab.id; });
+      let index = tabs.indexOf(activeTab);
+      if (event.key === "ArrowRight") index = (index + 1) % tabs.length;
+      else if (event.key === "ArrowLeft") index = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") index = 0;
+      else index = tabs.length - 1;
+      setTab(tabs[index]);
+      const next = tabsHost.querySelector('[data-pult-settings-tab="' + tabs[index] + '"]');
+      if (next) next.focus();
+    });
+  }
 
-    tabsHost.textContent = "";
-    contentHost.textContent = "";
+  function buildTabs() {
+    const tabsHost = dom.el("div", {
+      id: "pult-settings-tabs",
+      class: "pult-settings__tabs",
+      attrs: { role: "tablist", "aria-label": "Разделы настроек" },
+    });
 
     TABS.forEach(function (tab) {
       const button = dom.el("button", {
@@ -329,15 +362,64 @@
       tabsHost.appendChild(button);
     });
 
+    return tabsHost;
+  }
+
+  function buildContentRoot() {
+    controls = { layout: [], theme: [], panels: {}, columns: {}, accents: [], waveMode: [] };
+
+    const node = dom.el("div", { class: "pult-settings" });
+
+    const tabsHost = buildTabs();
+    const contentHost = dom.el("div", { class: "pult-settings__content", id: "pult-settings-content" });
     contentHost.appendChild(buildInterface());
     contentHost.appendChild(buildPanels());
     contentHost.appendChild(buildTable());
     contentHost.appendChild(buildBackground());
     contentHost.appendChild(buildAccent());
+
+    node.appendChild(tabsHost);
+    node.appendChild(contentHost);
+    return node;
+  }
+
+  /** «Дополнительные настройки…»: старое окно «Карточек». */
+  function onExtraClick() {
+    closeHost();
+    ctx.actions.openLegacySettings();
+  }
+
+  /** Строит кнопку «Дополнительные настройки…» (для слоя, без id-дубля). */
+  function buildExtraButton() {
+    const button = dom.el("button", {
+      type: "button",
+      class: "pult-btn pult-btn--ghost",
+      attrs: { "aria-label": "Дополнительные настройки… — старое окно настроек «Карточек»" },
+      text: "Дополнительные настройки…",
+    });
+    button.addEventListener("click", onExtraClick);
+    return button;
+  }
+
+  /** Кнопка «Дополнительные…» готова к работе (без повторных обработчиков). */
+  function ensureExtraButton(extraNode) {
+    if (extraNode) {
+      if (!extraNode.__pultExtraBound) {
+        extraNode.__pultExtraBound = true;
+        extraNode.addEventListener("click", onExtraClick);
+      }
+      return extraNode;
+    }
+    const button = buildExtraButton();
+    button.__pultExtraOwn = true;
+    return button;
   }
 
   function setTab(id) {
     activeTab = TABS.some(function (tab) { return tab.id === id; }) ? id : "interface";
+    const tabsHost = contentRoot ? dom.$("#pult-settings-tabs", contentRoot) : null;
+    const contentHost = contentRoot ? dom.$("#pult-settings-content", contentRoot) : null;
+    if (!tabsHost || !contentHost) return;
     Array.prototype.forEach.call(tabsHost.querySelectorAll("[data-pult-settings-tab]"), function (button) {
       const active = button.getAttribute("data-pult-settings-tab") === activeTab;
       button.setAttribute("aria-selected", String(active));
@@ -347,6 +429,10 @@
     Array.prototype.forEach.call(contentHost.querySelectorAll("[data-section]"), function (section) {
       section.hidden = section.getAttribute("data-section") !== activeTab;
     });
+    // Фон переносится, пока вкладка активна (контент смонтирован в слой
+    // или модалку), и возвращается при уходе с неё.
+    if (activeTab === "background") mountBackground();
+    else if (backgroundHome) releaseBackground();
   }
 
   function sync() {
@@ -385,62 +471,144 @@
     }
   }
 
-  function open(tab) {
-    if (!modal) return;
-    if (tab) activeTab = tab;
-    mountBackground();
+  /** Выбирает вкладку фоновой вкладки при открытии (mountBackground). */
+  function applyOpenTab() {
+    if (activeTab === "background") mountBackground();
+  }
+
+  /**
+   * Переносит контент настроек в хост (контентный слой или модалка).
+   * @param {Node} host контейнер (.pult-layer__body / #pult-settings-body)
+   * @param {Node|null} extraNode кнопка «Дополнительные настройки…»:
+   *   в слое её строит pult/index.js (buildExtraButtonDom), в модалке —
+   *   переиспользуется кнопка из футера #pult-settings-extra; null —
+   *   создаётся новая (кнопка ставится рядом с контентом).
+   */
+  function mountInto(host, extraNode) {
+    if (!contentRoot || !host) return false;
+    if (mountedHost === host) {
+      // Уже смонтирован здесь: только обновляем состояние.
+      sync();
+      setTab(activeTab);
+      applyOpenTab();
+      return true;
+    }
+    unmount();
+
+    mountedHost = host;
+    host.textContent = "";
+    host.appendChild(contentRoot);
+    extraButton = ensureExtraButton(extraNode);
+    if (!extraNode && extraButton) {
+      // Хост без своей кнопки (только в тестах): кладём её после контента.
+      host.appendChild(extraButton);
+    }
+    bindTabsKeyboard(dom.$("#pult-settings-tabs", contentRoot));
     sync();
     setTab(activeTab);
-    MR.modal.open(modal, { onClose: releaseBackground });
+    applyOpenTab();
+    return true;
+  }
+
+  /** Снимает контент с текущего хоста (без уничтожения DOM). */
+  function unmount() {
+    if (contentRoot && contentRoot.parentNode) {
+      contentRoot.parentNode.removeChild(contentRoot);
+    }
+    mountedHost = null;
+    // Кнопку убираем только если она наша (создана для слоя/теста);
+    // кнопка модалки из index.html остаётся в её футере.
+    if (extraButton && extraButton.__pultExtraOwn && extraButton.parentNode) {
+      extraButton.parentNode.removeChild(extraButton);
+    }
+    if (extraButton && extraButton.__pultExtraOwn) extraButton = null;
+  }
+
+  /**
+   * Закрывает текущий хост: контент снимается, фон возвращается, модалка
+   * (если открыта) закрывается. Вызывается при переключении компоновки и
+   * переходе в «Дополнительные настройки…».
+   */
+  function closeHost() {
+    if (!contentRoot) return;
+    unmount();
+    releaseBackground();
+    if (modal && MR.modal && typeof MR.modal.isOpen === "function" &&
+        MR.modal.isOpen(modal)) {
+      MR.modal.close(modal, { reason: "switch" });
+    }
+  }
+
+  /**
+   * Строит контент настроек (B04) для панельного слоя «Пульта».
+   * Возвращает { root, setTab, sync, unmount } — слой вставляет root
+   * в .pult-layer__body и держит открытым, пока панель не закроют.
+   */
+  function buildDom(tab) {
+    if (!ctx) return null;
+    if (tab) activeTab = tab;
+    if (!contentRoot) contentRoot = buildContentRoot();
+    sync();
+    setTab(activeTab);
+    return {
+      root: contentRoot,
+      setTab: setTab,
+      sync: sync,
+      unmount: unmount,
+    };
+  }
+
+  /** Фолбэк: модалка #pult-settings-modal (слой недоступен). */
+  function open(tab) {
+    if (!modal || !modalBody) return;
+    if (tab) activeTab = tab;
+    buildDom(activeTab);
+    // Контент переносится в тело модалки; кнопка «Дополнительные…» уже
+    // живёт в футере модалки (#pult-settings-extra в index.html) —
+    // перевешиваем её обработчик и переиспользуем.
+    const existingExtra = dom.$("#pult-settings-extra", modal);
+    mountInto(modalBody, existingExtra || null);
+    MR.modal.open(modal, { onClose: closeHost });
     sync();
   }
 
+  /** Выбирает вкладку по имени (внешний вызов при открытом контенте). */
+  function selectTab(id) {
+    if (!TABS.some(function (tab) { return tab.id === id; })) return;
+    activeTab = id;
+    if (id === "background") mountBackground();
+    setTab(id);
+  }
+
   function close() {
-    if (modal) MR.modal.close(modal);
+    if (!contentRoot) return;
+    if (modal && MR.modal && typeof MR.modal.isOpen === "function" &&
+        MR.modal.isOpen(modal)) {
+      MR.modal.close(modal);
+      return;
+    }
+    // Слой закрывает вызывающий (pult/index.js): снимаем контент и фон.
+    closeHost();
   }
 
   function init(context) {
     ctx = context;
     modal = dom.$("#pult-settings-modal", ctx.root);
-    tabsHost = dom.$("#pult-settings-tabs", ctx.root);
-    contentHost = dom.$("#pult-settings-content", ctx.root);
-    extraButton = dom.$("#pult-settings-extra", ctx.root);
+    modalBody = dom.$("#pult-settings-body", ctx.root);
 
     const wallpaperHeading = dom.$("#settings-wallpaper");
     backgroundSection = wallpaperHeading && wallpaperHeading.closest
       ? wallpaperHeading.closest(".settings-section")
       : null;
-
-    if (!modal || !tabsHost || !contentHost) return;
-
-    build();
-    sync();
-
-    if (extraButton) {
-      extraButton.addEventListener("click", function () {
-        MR.modal.close(modal, { reason: "extra" });
-        ctx.actions.openLegacySettings();
-      });
-    }
-
-    tabsHost.addEventListener("keydown", function (event) {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" &&
-          event.key !== "Home" && event.key !== "End") return;
-      event.preventDefault();
-      const tabs = TABS.map(function (tab) { return tab.id; });
-      let index = tabs.indexOf(activeTab);
-      if (event.key === "ArrowRight") index = (index + 1) % tabs.length;
-      else if (event.key === "ArrowLeft") index = (index - 1 + tabs.length) % tabs.length;
-      else if (event.key === "Home") index = 0;
-      else index = tabs.length - 1;
-      setTab(tabs[index]);
-      const next = tabsHost.querySelector('[data-pult-settings-tab="' + tabs[index] + '"]');
-      if (next) next.focus();
-    });
   }
 
   Pult.settings = {
     init: init,
+    buildDom: buildDom,
+    buildExtraButtonDom: buildExtraButton,
+    mountInto: mountInto,
+    unmount: unmount,
+    selectTab: selectTab,
     open: open,
     close: close,
     sync: sync,

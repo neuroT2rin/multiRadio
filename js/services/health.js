@@ -85,6 +85,8 @@
    * в повторную очередь планировщика. Смена режима/интервала пересоздаёт его.
    */
   let autocheckTimer = null;
+  /** Интервал текущего autocheckTimer (мс) — для пересоздания при смене. */
+  let autocheckTimerMs = 0;
   /** Чередование первичных и повторных задач. */
   let preferPrimary = true;
   /** url -> Set<stationId>: первичные задачи (станции без отметки). */
@@ -326,6 +328,7 @@
       clearInterval(autocheckTimer);
       autocheckTimer = null;
     }
+    autocheckTimerMs = 0;
   }
 
   /**
@@ -343,13 +346,14 @@
     }
     const ms = autocheckIntervalMs();
     // Пересоздание только при смене интервала: лишних тиков не плодим.
+    // В браузере setInterval возвращает Number — свойство на него не
+    // ставится (strict TypeError), интервал храним отдельно (B22).
     if (autocheckTimer) {
-      if (autocheckTimer.ms === ms) return;
+      if (autocheckTimerMs === ms) return;
       clearAutocheckTimer();
     }
-    const timer = setInterval(function () { onAutocheckInterval(); }, ms);
-    timer.ms = ms;
-    autocheckTimer = timer;
+    autocheckTimer = setInterval(function () { onAutocheckInterval(); }, ms);
+    autocheckTimerMs = ms;
   }
 
   /** B22: истёк интервал периодической проверки — ставим задачи. */
@@ -856,7 +860,7 @@
       pendingRecheck: recheckDue.size,
       timers: (probeTimer ? 1 : 0) + (recheckTimer ? 1 : 0) + (autocheckTimer ? 1 : 0),
       autocheckMode: autocheckMode(),
-      autocheckTimerMs: autocheckTimer ? autocheckTimer.ms : 0,
+      autocheckTimerMs: autocheckTimer ? autocheckTimerMs : 0,
     };
   }
 
