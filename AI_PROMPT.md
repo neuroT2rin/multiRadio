@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.8.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.8.1** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 > **Схема версионирования (обязательна для каждого коммита):**
@@ -403,6 +403,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         ui-space-modal.test.js · auto-theme.test.js · ui-drawer-css.test.js
         boot-t6.test.js · stats-undo.test.js · stats-import.test.js · ui-drawer-inert.test.js
         focus-preserve.test.js · ui-fixes.test.js · timemachine-clip.test.js
+        · ui-drawer-timer-align.test.js · search-utils.test.js
         canvas-quality.test.js · perf-drag.test.js · pip.test.js · pult.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js

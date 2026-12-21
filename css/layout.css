@@ -632,6 +632,20 @@ body.is-checking .app-footer {
     border-radius: 0;
   }
 
+  /* №30: у кнопки таймера сна три flex-ребёнка (⏱, подпись, шеврон), а у
+     соседних пунктов — два (текст + шеврон), поэтому space-between бросает
+     подпись («Таймер»/отсчёт MM:SS/«Затухание…») ровно в центр drawer.
+     Иконка и подпись прижимаются к левому краю, как у соседей; шеврон —
+     к правому. Правило только для мобильного drawer: специфичность та же,
+     что у .nav-btn, поэтому стоит после него. */
+  .timer-btn {
+    justify-content: flex-start;
+  }
+
+  .timer-btn .nav-btn__chev {
+    margin-left: auto;
+  }
+
   .nav-group.is-open > .nav-btn {
     background: transparent;
     border-color: transparent;
