@@ -1434,6 +1434,35 @@ test("B03 css: слой панели, скрытие шапки/таблицы �
   assert.ok(/\.pult--sidebar-open \.pult-sidebar\s*\{[\s\S]*?z-index:\s*1000/.test(pultCss));
 });
 
+test("№13 css: ширина летающих панелей — 912px (760 × 1.2)", () => {
+  // Ширина объявлена токеном на html[data-layout="console"] и равна
+  // консольному модальному эталону 760px, увеличенному на 1/5.
+  assert.ok(/--pult-layer-width:\s*912px/.test(pultCss),
+    "нет токена --pult-layer-width: 912px (№13: 760 × 1.2)");
+  // Тело и футер слоя ограничены этой шириной — панели читаются как
+  // «плавающие», а не тянутся через всю рабочую область.
+  assert.ok(
+    /\.pult-layer__body,\s*\r?\n\s*\.pult-layer__actions\s*\{[\s\S]*?max-width:\s*var\(--pult-layer-width,\s*912px\)/.test(pultCss),
+    "контент летающих панелей (.pult-layer__body/__actions) не ограничен --pult-layer-width (№13)");
+  // Шапка слоя НЕ ограничена: кнопка закрытия остаётся у правого края
+  // рабочей области (фон и шапка — на всю область #pult-main).
+  const headBlock = pultCss.match(/\.pult-layer__head\s*\{[^}]*\}/);
+  assert.ok(headBlock, "нет базового правила .pult-layer__head");
+  assert.ok(!/max-width/.test(headBlock[0]),
+    "шапка слоя не должна ограничиваться по ширине (№13)");
+  // Адаптив не сломан: media-бреки «Пульта» на месте, ограничение ширины
+  // не создаёт горизонтального скролла (max-width ≤ ширины области).
+  [900, 760, 600, 420].forEach(function (width) {
+    assert.ok(pultCss.includes("@media (max-width: " + width + "px)"),
+      "нет media-блока " + width + "px");
+  });
+  // Модальные ширины консоли не тронуты (фолбэки остаются прежними).
+  assert.ok(/\.modal__panel--wide\s*\{[\s\S]*?width:\s*min\(94vw,\s*760px\)/.test(pultCss),
+    "модальная ширина .modal__panel--wide изменена — фолбэк сломан");
+  assert.ok(/\.pult-modal__panel\s*\{[\s\S]*?width:\s*min\(92vw,\s*720px\)/.test(pultCss),
+    "модальная ширина .pult-modal__panel изменена — фолбэк #pult-panel-modal сломан");
+});
+
 /* --- Поведение слоя (B03): свой env + перезагрузка контроллера --- */
 
 const envC = (function () {

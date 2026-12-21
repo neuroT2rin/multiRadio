@@ -46,6 +46,10 @@ html[data-layout="console"] {
   --pult-player-offset: 93px;
   --pult-status-offset: 23px;
 
+  /* №13: ширина контента летающих панелей (B03) — консольный модальный
+     эталон 760px × 1.2 = 912px («чуть шире», +1/5). */
+  --pult-layer-width: 912px;
+
   color-scheme: dark;
   scrollbar-gutter: auto;
 }
@@ -1115,6 +1119,19 @@ html[data-layout="console"] .bg-visualizer {
   min-height: 0;
   overflow-y: auto;
   padding: 16px;
+}
+
+/* №13: летающие панели чуть шире (+1/5). Контент слоя (тело и футер
+   с действиями) ограничен явной шириной 912px = 760 × 1.2, где 760px —
+   консольный эталон широких панелей (.modal__panel--wide/--search).
+   На широких экранах панели читаются как «плавающие» над рабочей
+   областью, а не тянутся через весь экран; шапка слоя и фон остаются
+   на всю область #pult-main (кнопка закрытия — у правого края).
+   Узкие экраны не затронуты: max-width не создаёт горизонтального
+   скролла, media-правила ниже продолжают работать как раньше. */
+.pult-layer__body,
+.pult-layer__actions {
+  max-width: var(--pult-layer-width, 912px);
 }
 
 .pult-layer__actions {
