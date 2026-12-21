@@ -375,6 +375,14 @@
     source.classList.add("pult-embedded-panel");
     body.appendChild(source);
 
+    // №12: панель «Записи» открывается в «Пульте» без события view — список
+    // перечитываем при открытии, иначе карточки устаревают, пока панель была
+    // закрыта (record:saved обновляет только открытую панель).
+    if (kind === "recordings" && MR.recordingsUI &&
+        typeof MR.recordingsUI.load === "function") {
+      MR.recordingsUI.load();
+    }
+
     MR.modal.open(panelModal, {
       onClose: restorePanel,
     });

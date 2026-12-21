@@ -1004,6 +1004,8 @@
       if (!Array.isArray(items) || !listEl) return;
 
       entries = items.filter(Boolean);
+
+      // Убираем карточки записей, которых больше нет в архиве…
       Array.from(listEl.querySelectorAll(".record-card")).forEach(function (card) {
         const id = card.getAttribute("data-record-id");
         if (!id || entries.some(function (item) { return item.id === id; })) return;
@@ -1011,7 +1013,20 @@
         if (card.parentNode) card.parentNode.removeChild(card);
       });
 
-      if (!entries.some(function (item) { return item && item.id === entry.id; })) {
+      // …и строим карточки записей, которых ещё нет в DOM: сервис пишет
+      // в архив ДО события record:saved, поэтому свежая запись (и любые
+      // появившиеся в списке) показывается сразу (№12) — и во вкладке
+      // «Карточек», и в панели «Пульта».
+      entries.forEach(function (item) {
+        if (!item || !item.id || cardById(item.id)) return;
+        listEl.appendChild(createCard(item));
+      });
+
+      // Запись из события, которой list() не отдал (архив в памяти,
+      // гонка ответов) — показываем по данным события.
+      if (entry && entry.id &&
+          !entries.some(function (item) { return item && item.id === entry.id; }) &&
+          !cardById(entry.id)) {
         entries.unshift(entry);
         listEl.appendChild(createCard(entry));
       }
@@ -1021,7 +1036,8 @@
       updateUsage();
     }).catch(function () {
       // list() не ответила — карточку добавим по данным события.
-      if (entries.some(function (item) { return item && item.id === entry.id; })) {
+      if (entries.some(function (item) { return item && item.id === entry.id; }) ||
+          cardById(entry.id)) {
         updateUsage();
         return;
       }
@@ -1087,7 +1103,17 @@
   }
 
   function isVisible() {
-    return store.state.view === "recordings";
+    if (store.state.view === "recordings") return true;
+    // №12: в «Пульте» панель «Записи» физически переносится в
+    // #pult-panel-modal (или контентный слой), а state.view остаётся
+    // "stations" — событие "view" не приходит. Панель считается открытой,
+    // пока она фактически видима: hidden снят при переносе и возвращается
+    // restorePanel при закрытии. Так record:saved обновляет архив вживую
+    // и в «Пульте», а не только во вкладке «Карточек».
+    const panel = listEl && typeof listEl.closest === "function"
+      ? listEl.closest("#panel-recordings")
+      : null;
+    return Boolean(panel && !panel.hidden);
   }
 
   /* ------------------------------------------------------------------------
@@ -1154,6 +1180,9 @@
   MR.recordingsUI = {
     init: init,
     dispose: dispose,
+    // №12: «Пульт» переносит панель в свою модалку/слой без события view —
+    // при открытии список перечитывается этим методом (см. ui/pult/index.js).
+    load: load,
     formatClock: formatClock,
     filterEntries: filterEntries,
     sortEntries: sortEntries,
