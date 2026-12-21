@@ -521,7 +521,7 @@
 
     // B04: открытая панель подсвечивает свою кнопку в библиотеке
     // (data-pult-open с тем же id) — как выделенная категория.
-    setOpenSourceActive(true);
+    updateOpenPanelHighlight(true);
 
     if (!layerState.mountCalled && typeof spec.mount === "function") {
       layerState.mountCalled = true;
@@ -539,7 +539,7 @@
    * [data-pult-open="<id>"] в #pult-sidebar получает .is-active и
    * aria-current (как у категорий — см. setActive в library.js).
    */
-  function setOpenSourceActive(active) {
+  function updateOpenPanelHighlight(active) {
     if (!layerState.id || !root) return;
     const sidebar = dom.$("#pult-sidebar", root);
     if (!sidebar) return;
@@ -561,7 +561,7 @@
 
     // B04: панель закрыта — снимаем подсветку кнопки в библиотеке
     // (до сброса id: функция читает layerState.id).
-    setOpenSourceActive(false);
+    updateOpenPanelHighlight(false);
 
     layerState.id = null;
     layerState.spec = null;

@@ -49,8 +49,9 @@ function test(name, fn) {
   if (result && typeof result.then === "function") {
     // Поведенческие тесты (B02) асинхронны: итог ждёт их завершения.
     pending.push(result.then(
-      function () { passed += 1; console.log("  ✓ " + name); },
+      function () { console.log("[DIAG_ASYNC] done:", name.slice(0, 50)); passed += 1; console.log("  ✓ " + name); },
       function (error) {
+        console.log("[DIAG_ASYNC] fail:", name.slice(0, 50));
         failures.push({ name, error });
         console.log("  ✗ " + name + " — " + error.message);
       }
@@ -1542,10 +1543,10 @@ test("B05 контракт: stats.js открывает слой статист�
   // Гейт тепловой карты учитывает открытый слой (не только модалку).
   assert.ok(statsJs.includes('MR.pultUI.isPanelOpen'), "renderHeatmap не знает о слое");
   // Подсветка активной вкладки библиотеки: универсальный механизм в контроллере
-  // (в финальной версии B04 — setOpenSourceActive).
-  assert.ok(pultIndexJs.includes("function setOpenSourceActive"), "нет подсветки data-pult-open");
+  // (в финальной версии B04 — updateOpenPanelHighlight).
+  assert.ok(pultIndexJs.includes("function updateOpenPanelHighlight"), "нет подсветки data-pult-open");
   assert.ok(pultIndexJs.includes('[data-pult-open]'), "подсветка не ищет кнопки библиотеки");
-  assert.ok(/setOpenSourceActive\((?:true|false)\)/.test(pultIndexJs), "слой не обновляет подсветку");
+  assert.ok(/updateOpenPanelHighlight\((?:true|false)\)/.test(pultIndexJs), "слой не обновляет подсветку");
   // Кнопка статистики в библиотеке ведёт в слой (id совпадает со значением
   // data-pult-open — универсальный механизм B05).
   assert.ok(index.includes('data-pult-open="stats"'), "в библиотеке нет кнопки stats");
@@ -2352,6 +2353,584 @@ test("B05 очистка: сервис статистики остановлен
     groupEdit.dispose();
   });
 }
+
+/* ---- B04: настройки в панельном слое (изолировано IIFE) ---- */
+(function (test, MR, store, config, assert, read, fs, path, root, pending, failures, passed, global, require) {
+"use strict";
+/* --------------------------------------------------------------------------
+   8.7. Настройки «Пульта» в панельном слое (B04): статические контракты
+   -------------------------------------------------------------------------- */
+
+test("B04 статика: openSettings открывает слой через openPanelLayerApi", () => {
+  // Контроллер: настройки идут в контентный слой с id "settings".
+  assert.ok(/function openSettings[\s\S]{0,400}openSettingsLayer\(tab\)/.test(pultIndexJs),
+    "openSettings не пытается открыть слой");
+  assert.ok(/function openSettingsLayer[\s\S]{0,600}openPanelLayerApi\(\{[\s\S]{0,120}id: "settings"/.test(pultIndexJs),
+    "слой настроек не регистрируется с id \"settings\"");
+  assert.ok(pultIndexJs.includes('title: "Настройки пульта"'),
+    "нет заголовка слоя «Настройки пульта»");
+  // Контент строится в mount через существующую логику pult/settings.js.
+  assert.ok(/mount: function[\s\S]{0,300}Pult\.settings\.buildDom\(tab\)/.test(pultIndexJs),
+    "mount слоя не строит контент через Pult.settings.buildDom");
+  assert.ok(/Pult\.settings\.mountInto\(body/.test(pultIndexJs),
+    "mount слоя не переносит контент через mountInto");
+  // Закрытие слоя снимает контент и возвращает #bg-gallery.
+  assert.ok(/onClose: function[\s\S]{0,200}Pult\.settings\.close\(\)/.test(pultIndexJs),
+    "onClose слоя не освобождает настройки");
+  // Фолбэк при недоступном слое — модалка (паттерн group-edit.js).
+  assert.ok(/openSettingsLayer\(tab\)\) return;[\s\S]{0,80}Pult\.settings\.open\(tab\)/.test(pultIndexJs),
+    "нет фолбэка на модалку #pult-settings-modal");
+  // Команда settings:open в «Пульте» ведёт в слой (маршрутизация ui/settings.js).
+  const settingsUiJs = read("js/ui/settings.js");
+  assert.ok(settingsUiJs.includes("MR.pultUI.openSettings"));
+  assert.ok(settingsUiJs.includes("settings:open-legacy"));
+});
+
+test("B04 статика: settings.js строит вкладки/контент как переносимый DOM", () => {
+  // Контент — единый узел .pult-settings, переносимый в слой или модалку.
+  assert.ok(settingsJs.includes("function buildContentRoot"), "нет buildContentRoot");
+  assert.ok(settingsJs.includes('class: "pult-settings"'), "нет корневого узла .pult-settings");
+  assert.ok(settingsJs.includes("function buildDom(tab)"), "нет buildDom(tab)");
+  assert.ok(settingsJs.includes("function mountInto("), "нет mountInto");
+  assert.ok(settingsJs.includes("function unmount()"), "нет unmount");
+  assert.ok(settingsJs.includes("function selectTab("), "нет selectTab");
+  assert.ok(settingsJs.includes("function buildExtraButton("), "нет buildExtraButton");
+  // Вкладки и контент создаются JS (id-контракт сохраняется).
+  assert.ok(settingsJs.includes('id: "pult-settings-tabs"'), "вкладки не строятся JS");
+  assert.ok(settingsJs.includes('id: "pult-settings-content"'), "контент не строится JS");
+  // «Дополнительные настройки…» остаются.
+  assert.ok(settingsJs.includes("Дополнительные настройки…"));
+  assert.ok(settingsJs.includes("openLegacySettings"));
+  // Фон переносится как раньше.
+  assert.ok(settingsJs.includes("mountBackground"));
+  assert.ok(settingsJs.includes("releaseBackground"));
+  // Модалка-фолбэк жива: open(tab) монтирует контент и открывает её.
+  assert.ok(/function open\(tab\)[\s\S]{0,700}MR\.modal\.open\(modal/.test(settingsJs),
+    "модалка-фолбэк #pult-settings-modal не открывается");
+});
+
+test("B04 статика: библиотека подсвечивает активную вкладку при открытом слое", () => {
+  // Универсальный механизм подсветки — контракт B04/B05 (updateOpenPanelHighlight).
+  assert.ok(pultIndexJs.includes("function updateOpenPanelHighlight"),
+    "слой не управляет подсветкой data-pult-open кнопки");
+  assert.ok(pultIndexJs.includes('sidebar.querySelectorAll("[data-pult-open]")'),
+    "подсветка ищет кнопки data-pult-open в #pult-sidebar");
+  assert.ok(/classList\.toggle\("is-active"/.test(pultIndexJs),
+    "подсветка не ставит .is-active");
+  assert.ok(/aria-current/.test(pultIndexJs), "подсветка не ставит aria-current");
+  // Кнопка настроек в библиотеке (разметка).
+  assert.ok(index.includes('data-pult-open="settings"'));
+  assert.ok(pultCss.includes(".pult-tree__item.is-active"));
+  // Подсветка снимается при закрытии слоя (до сброса id).
+  assert.ok(/closePanelLayer[\s\S]{0,300}updateOpenPanelHighlight\(false\)/.test(pultIndexJs),
+    "закрытие слоя не снимает подсветку");
+});
+
+test("B04 статика: isOverlayOpen учитывает слой с настройками, CSS — слой", () => {
+  // isOverlayOpen уже учитывает layerState.id (B03) — настройки в слое тоже.
+  assert.ok(/isOverlayOpen[\s\S]{0,160}layerState\.id/.test(pultIndexJs),
+    "isOverlayOpen не учитывает панельный слой");
+  // Слой настроек: контент .pult-settings в .pult-layer__body без max-height.
+  assert.ok(pultCss.includes(".pult-layer__body .pult-settings"));
+  assert.ok(pultCss.includes(".pult-layer__body .pult-settings__content"));
+  assert.ok(/@media \(max-width:\s*900px\)\s*\{[\s\S]*?\.pult-layer__body \.pult-settings__tabs/.test(pultCss),
+    "вкладки в слое не горизонтальны на ≤900px");
+  // Фолбэк-модалка осталась в разметке.
+  assert.ok(index.includes('id="pult-settings-modal"'));
+  assert.ok(index.includes('id="pult-settings-body"'));
+});
+
+/* --------------------------------------------------------------------------
+   8.8. B04: настройки в панельном слое — поведение (FakeNode-DOM)
+   Локальное окружение envS (Proxy-dataset как у B02/B05): pult/settings.js
+   строит DOM через dom.el(dataset: …), селекторы по [data-section] и
+   [data-pult-settings-tab] должны находить узлы.
+   -------------------------------------------------------------------------- */
+
+const envS = (function () {
+  function camelToKebab(text) {
+    return String(text).replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+  }
+
+  class ClassList {
+    constructor() { this.set = new Set(); }
+    add(name) { this.set.add(String(name)); }
+    remove(name) { this.set.delete(String(name)); }
+    toggle(name, force) {
+      name = String(name);
+      const has = this.set.has(name);
+      const next = force === undefined ? !has : Boolean(force);
+      if (next) this.set.add(name); else this.set.delete(name);
+      return next;
+    }
+    contains(name) { return this.set.has(String(name)); }
+  }
+
+  function parseSelector(selector) {
+    return String(selector).split(",").map(function (part) {
+      const tokens = [];
+      let match;
+      const idRe = /#([A-Za-z0-9_-]+)/g;
+      const classRe = /\.([A-Za-z0-9_-]+)/g;
+      const attrRe = /\[([A-Za-z-]+)(?:(~?=)"([^"]*)")?\]/g;
+      while ((match = idRe.exec(part))) tokens.push({ type: "attr", name: "id", op: "=", value: match[1] });
+      while ((match = classRe.exec(part))) tokens.push({ type: "class", name: match[1] });
+      while ((match = attrRe.exec(part))) {
+        tokens.push({ type: "attr", name: match[1], op: match[2], value: match[3] });
+      }
+      return tokens;
+    });
+  }
+
+  function matchesTokens(node, tokens) {
+    return tokens.every(function (token) {
+      if (!token) return false;
+      if (token.type === "class") return node.classList.contains(token.name);
+      const value = node.getAttribute(token.name);
+      if (value === null) return false;
+      if (!token.op) return true;
+      if (token.op === "=") return value === token.value;
+      return false;
+    });
+  }
+
+  let activeNode = null;
+  const docListeners = {};
+
+  class FakeNode {
+    constructor(tagName) {
+      this.tagName = String(tagName || "div").toUpperCase();
+      this.children = [];
+      this.parentNode = null;
+      this.classList = new ClassList();
+      this.attrs = {};
+      this.style = {};
+      this.disabled = false;
+      this.hidden = false;
+      this.inert = false;
+      this.checked = false;
+      this.value = "";
+      this._text = "";
+      this._listeners = {};
+
+      // textContent как accessor: setter с "" сбрасывает детей (контейнеры
+      // очищаются присвоением ""), getter агрегирует детей как в DOM.
+      Object.defineProperty(this, "textContent", {
+        configurable: true,
+        get: function () {
+          if (this.children.length) {
+            return this.children.map(function (child) { return child.textContent; }).join("");
+          }
+          return this._text;
+        },
+        set: function (value) {
+          this._text = value == null ? "" : String(value);
+          if (this._text === "") {
+            this.children.forEach(function (child) { child.parentNode = null; });
+            this.children = [];
+          }
+        },
+      });
+
+      const self = this;
+      this.dataset = new Proxy({}, {
+        get(target, prop) {
+          if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+          return self.getAttribute(camelToKebab(prop));
+        },
+        set(target, prop, value) {
+          target[prop] = value;
+          self.setAttribute("data-" + camelToKebab(prop), String(value));
+          return true;
+        },
+      });
+    }
+    get className() { return Array.from(this.classList.set).join(" "); }
+    set className(value) {
+      this.classList = new ClassList();
+      String(value).split(/\s+/).filter(Boolean).forEach((name) => this.classList.add(name));
+    }
+    appendChild(node) {
+      if (!node) return node;
+      if (node.__isFragment) {
+        node.children.slice().forEach((fragmentChild) => this.appendChild(fragmentChild));
+        node.children = [];
+        return node;
+      }
+      node.parentNode = this;
+      this.children.push(node);
+      return node;
+    }
+    insertBefore(node, ref) {
+      node.parentNode = this;
+      const index = this.children.indexOf(ref);
+      if (index === -1) this.children.push(node);
+      else this.children.splice(index, 0, node);
+      return node;
+    }
+    removeChild(node) {
+      const index = this.children.indexOf(node);
+      if (index !== -1) { this.children.splice(index, 1); node.parentNode = null; }
+      return node;
+    }
+    contains(node) {
+      let current = node;
+      while (current) {
+        if (current === this) return true;
+        current = current.parentNode;
+      }
+      return false;
+    }
+    matches(selector) {
+      return parseSelector(selector).some((tokens) => matchesTokens(this, tokens));
+    }
+    closest(selector) {
+      let node = this;
+      while (node) {
+        if (node.matches(selector)) return node;
+        node = node.parentNode;
+      }
+      return null;
+    }
+    querySelectorAll(selector) {
+      const found = [];
+      (function walk(node) {
+        node.children.forEach(function (child) {
+          if (child.matches(selector)) found.push(child);
+          walk(child);
+        });
+      })(this);
+      return found;
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+    }
+    setAttribute(name, value) { this.attrs[name] = String(value); }
+    removeAttribute(name) { delete this.attrs[name]; }
+    addEventListener(type, handler) {
+      (this._listeners[type] = this._listeners[type] || []).push(handler);
+    }
+    removeEventListener(type, handler) {
+      const list = this._listeners[type] || [];
+      const index = list.indexOf(handler);
+      if (index !== -1) list.splice(index, 1);
+    }
+    focus() { activeNode = this; }
+    getBoundingClientRect() {
+      return { left: 0, top: 0, right: 320, bottom: 240, width: 320, height: 240 };
+    }
+    getClientRects() { return [this.getBoundingClientRect()]; }
+  }
+
+  class FakeDocument {
+    constructor(nodes) {
+      this.documentElement = nodes.documentElement;
+      this.body = nodes.body;
+    }
+    addEventListener(type, handler) {
+      (docListeners[type] = docListeners[type] || []).push(handler);
+    }
+    removeEventListener(type, handler) {
+      const list = docListeners[type] || [];
+      const index = list.indexOf(handler);
+      if (index !== -1) list.splice(index, 1);
+    }
+    createElement(tag) { return new FakeNode(tag); }
+    createTextNode(text) {
+      const node = new FakeNode("#text");
+      node.textContent = String(text);
+      return node;
+    }
+    createDocumentFragment() {
+      const fragment = new FakeNode("#document-fragment");
+      fragment.__isFragment = true;
+      return fragment;
+    }
+    get activeElement() { return activeNode; }
+    querySelectorAll(selector) {
+      const found = [];
+      (function walk(node) {
+        if (node.matches(selector)) found.push(node);
+        node.children.forEach(function (child) { walk(child); });
+      })(this.documentElement);
+      return found;
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  }
+
+  const root = new FakeNode("div");
+  root.setAttribute("id", "pult-root");
+  const menu = new FakeNode("div");
+  menu.setAttribute("id", "pult-menu");
+  menu.hidden = true;
+  root.appendChild(menu);
+  const topbar = new FakeNode("header");
+  topbar.setAttribute("id", "pult-topbar");
+  root.appendChild(topbar);
+  const main = new FakeNode("main");
+  main.setAttribute("id", "pult-main");
+  root.appendChild(main);
+  const sidebar = new FakeNode("aside");
+  sidebar.setAttribute("id", "pult-sidebar");
+  root.appendChild(sidebar);
+  const actionsBox = new FakeNode("div");
+  sidebar.appendChild(actionsBox);
+  ["equalizer", "recordings", "stats", "settings"].forEach(function (kind) {
+    const button = new FakeNode("button");
+    button.setAttribute("type", "button");
+    button.setAttribute("class", "pult-tree__item");
+    button.setAttribute("data-pult-open", kind);
+    actionsBox.appendChild(button);
+  });
+  const player = new FakeNode("footer");
+  player.setAttribute("id", "pult-player");
+  root.appendChild(player);
+  const status = new FakeNode("footer");
+  status.setAttribute("id", "pult-status");
+  root.appendChild(status);
+
+  // Модалка-фолбэк и её контейнер: как в index.html — внутри #pult-root,
+  // поэтому settings.init находит их через ctx.root.
+  const settingsModal = new FakeNode("div");
+  settingsModal.setAttribute("id", "pult-settings-modal");
+  settingsModal.hidden = true;
+  const settingsBody = new FakeNode("div");
+  settingsBody.setAttribute("id", "pult-settings-body");
+  settingsModal.appendChild(settingsBody);
+  root.appendChild(settingsModal);
+
+  const body = new FakeNode("body");
+  body.appendChild(root);
+  const documentElement = new FakeNode("html");
+  documentElement.appendChild(body);
+  activeNode = null;
+  const doc = new FakeDocument({ documentElement: documentElement, body: body });
+
+  return {
+    doc: doc, root: root, main: main, sidebar: sidebar, actionsBox: actionsBox,
+    settingsModal: settingsModal, settingsBody: settingsBody, body: body,
+    settingsButton: actionsBox.querySelector('[data-pult-open="settings"]'),
+    FakeNode: FakeNode,
+    fire: function (node, type, extra) {
+      const event = Object.assign({ type: type, target: node, key: "", shiftKey: false, defaultPrevented: false }, extra || {});
+      event.preventDefault = function () { event.defaultPrevented = true; };
+      let current = node;
+      while (current) {
+        (current._listeners[type] || []).slice().forEach(function (handler) { handler(event); });
+        current = current.parentNode;
+      }
+      return event;
+    },
+    fireDoc: function (type, extra) {
+      const event = Object.assign({ type: type, target: body, key: "", shiftKey: false, defaultPrevented: false }, extra || {});
+      event.preventDefault = function () { event.defaultPrevented = true; };
+      (docListeners[type] || []).slice().forEach(function (handler) { handler(event); });
+      return event;
+    },
+  };
+})();
+
+function bootSettingsUI() {
+  global.document = envS.doc;
+  global.Node = envS.FakeNode;
+  delete require.cache[require.resolve(path.join(root, "js/ui/pult/settings.js"))];
+  delete require.cache[require.resolve(path.join(root, "js/ui/pult/index.js"))];
+  require(path.join(root, "js/ui/pult/settings.js"));
+  require(path.join(root, "js/ui/pult/index.js"));
+  MR.pultUI.dispose();
+  MR.pultUI.init();
+  return MR.pultUI;
+}
+
+
+test("B04 поведение: вкладка «Фон» переносит секцию фона, закрытие возвращает", () => {
+  // Секция фона должна существовать ДО boot (settings.init кэширует её).
+  const bgSection = new envS.FakeNode("section");
+  bgSection.className = "settings-section";
+  const bgHeading = new envS.FakeNode("h3");
+  bgHeading.setAttribute("id", "settings-wallpaper");
+  bgSection.appendChild(bgHeading);
+  const bgHome = new envS.FakeNode("div");
+  bgHome.appendChild(bgSection);
+  envS.doc.body.appendChild(bgHome);
+
+  const pultUI = bootSettingsUI();
+  pultUI.openSettings("background");
+  assert.strictEqual(pultUI.isPanelOpen("settings"), true);
+
+  const layers = envS.main.querySelectorAll("#pult-panel-layer");
+  const layer = layers[layers.length - 1];
+  const layerBody = layer.querySelector("#pult-layer-body");
+  const bgTab = layerBody.querySelector('[data-pult-settings-tab="background"]');
+  assert.ok(bgTab, "нет вкладки «Фон»");
+  assert.strictEqual(bgTab.getAttribute("aria-selected"), "true", "вкладка «Фон» не выбрана");
+
+  // Секция фона перенесена в слот вкладки.
+  const slot = layerBody.querySelector(".pult-background-slot");
+  assert.ok(slot, "нет слота фона в слое");
+  assert.strictEqual(bgSection.parentNode, slot, "секция фона не перенесена в слой");
+  assert.ok(bgSection.classList.contains("pult-background"), "нет класса pult-background");
+
+  // Закрытие слоя возвращает секцию на место.
+  pultUI.closePanel();
+  assert.strictEqual(bgSection.parentNode, bgHome, "секция фона не вернулась на место");
+  assert.strictEqual(pultUI.isPanelOpen("settings"), false);
+  assert.strictEqual(bgSection.classList.contains("pult-background"), false,
+    "класс pult-background должен сниматься");
+});
+
+
+test("B04 поведение: повторное открытие и переключение вкладок в слое", () => {
+  const pultUI = bootSettingsUI();
+  pultUI.openSettings("accent");
+
+  const layers = envS.main.querySelectorAll("#pult-panel-layer");
+  const layer = layers[layers.length - 1];
+  const layerBody = layer.querySelector("#pult-layer-body");
+  const accentTab = layerBody.querySelector('[data-pult-settings-tab="accent"]');
+  assert.strictEqual(accentTab.getAttribute("aria-selected"), "true", "вкладка не применена при открытии");
+
+  // Повторное открытие с другой вкладкой — mount не зовётся, вкладка меняется.
+  pultUI.openSettings("table");
+  const tableTab = layerBody.querySelector('[data-pult-settings-tab="table"]');
+  assert.strictEqual(tableTab.getAttribute("aria-selected"), "true",
+    "повторное открытие не применяет вкладку");
+  const tableSection = layerBody.querySelector('[data-section="table"]');
+  assert.strictEqual(tableSection.hidden, false, "секция «Таблица» не показана");
+
+  // Клик по вкладке «Панели».
+  const panelsTab = layerBody.querySelector('[data-pult-settings-tab="panels"]');
+  envS.fire(panelsTab, "click");
+  assert.strictEqual(panelsTab.getAttribute("aria-selected"), "true");
+  const panelsSection = layerBody.querySelector('[data-section="panels"]');
+  assert.strictEqual(panelsSection.hidden, false, "клик по вкладке не переключает секцию");
+
+  // Слой не закрылся, подсветка жива.
+  assert.strictEqual(pultUI.isPanelOpen("settings"), true);
+
+  pultUI.closePanel();
+});
+
+test("B04 поведение: фолбэк в модалку при недоступном слое", () => {
+  const pultUI = bootSettingsUI();
+  // Слой недоступен: удаляем #pult-main — ensureLayerNodes вернёт null.
+  envS.root.removeChild(envS.main);
+
+  let modalOpens = 0;
+  const modalStub = {
+    open: function (modal, options) {
+      modalOpens += 1;
+      envS.settingsModal.__closeHandler = options && options.onClose;
+      envS.settingsModal.hidden = false;
+    },
+    close: function (modal) {
+      envS.settingsModal.hidden = true;
+      const handler = envS.settingsModal.__closeHandler;
+      envS.settingsModal.__closeHandler = null;
+      if (handler) handler("manual");
+    },
+    isOpen: function (modal) { return !envS.settingsModal.hidden; },
+    get hasOpen() { return !envS.settingsModal.hidden; },
+  };
+  const savedModal = MR.modal;
+  MR.modal = modalStub;
+
+  try {
+    pultUI.openSettings();
+    // Слой не открыт, модалка-фолбэк получила контент.
+    assert.strictEqual(pultUI.isPanelOpen("settings"), false,
+      "слой не должен открываться без #pult-main");
+    assert.strictEqual(modalOpens, 1, "модалка-фолбэк не открылась");
+    assert.strictEqual(envS.settingsModal.hidden, false);
+    assert.ok(envS.settingsBody.querySelector("#pult-settings-tabs"),
+      "контент настроек не смонтирован в модалку-фолбэк");
+    assert.ok(envS.settingsBody.querySelector("#pult-settings-content"),
+      "контент секций не смонтирован в модалку-фолбэк");
+
+    // Кнопка «Настройки» в библиотеке НЕ подсвечена (слой не открыт).
+    assert.ok(!envS.settingsButton.classList.contains("is-active"),
+      "подсветка — только для панельного слоя, не для модалки");
+
+    // Закрытие модалки снимает контент.
+    MR.modal.close(envS.settingsModal);
+    assert.strictEqual(envS.settingsBody.children.length, 0,
+      "контент не снят с модалки при её закрытии");
+  } finally {
+    MR.modal = savedModal;
+    // Возвращаем #pult-main для последующих тестов.
+    envS.root.appendChild(envS.main);
+    // Прибрать за собой: контент мог остаться смонтированным.
+    if (MR.pult.settings && typeof MR.pult.settings.close === "function") {
+      MR.pult.settings.close();
+    }
+  }
+
+test("B04 поведение: openSettings открывает слой настроек с вкладками", () => {
+  const pultUI = bootSettingsUI();
+  assert.strictEqual(store.state.ui.layout, "console", "«Пульт» должен быть активен");
+
+  pultUI.openSettings();
+  assert.strictEqual(pultUI.isPanelOpen("settings"), true, "слой настроек не открыт");
+  const layers = envS.main.querySelectorAll("#pult-panel-layer");
+  assert.ok(layers.length > 0, "слой #pult-panel-layer не создан");
+  const layer = layers[layers.length - 1];
+  assert.strictEqual(layer.hidden, false);
+  assert.strictEqual(envS.main.classList.contains("pult-main--layered"), true,
+    "шапка/таблица не скрыты классом .pult-main--layered");
+
+  const title = layer.querySelector("#pult-layer-title");
+  assert.ok(title, "нет заголовка слоя");
+  assert.strictEqual(title.textContent, "Настройки пульта");
+
+  const layerBody = layer.querySelector("#pult-layer-body");
+  assert.ok(layerBody, "нет тела слоя");
+  const tabs = layerBody.querySelector("#pult-settings-tabs");
+  assert.ok(tabs, "вкладки #pult-settings-tabs не построены в слое");
+
+  assert.strictEqual(envS.settingsModal.hidden, true);
+  assert.strictEqual(envS.settingsBody.children.length, 0, "модалка не должна получать контент");
+
+  pultUI.closePanel();
+  assert.strictEqual(pultUI.isPanelOpen("settings"), false, "слой не закрыт");
+});
+
+test("B04 поведение: подсветка data-pult-open при открытом слое и снятие", () => {
+  const pultUI = bootSettingsUI();
+  // Восстанавливаем #pult-main (фолбэк-тест удалял его из root).
+  if (!envS.main.parentNode) envS.root.appendChild(envS.main);
+  pultUI.openSettings();
+  assert.strictEqual(pultUI.isPanelOpen("settings"), true, "слой не открыт");
+
+  assert.ok(envS.settingsButton.classList.contains("is-active"),
+    "кнопка data-pult-open=\"settings\" не подсвечена .is-active");
+  assert.strictEqual(envS.settingsButton.getAttribute("aria-current"), "page");
+
+  pultUI.closePanel();
+  assert.strictEqual(pultUI.isPanelOpen("settings"), false, "слой не закрыт");
+  assert.ok(!envS.settingsButton.classList.contains("is-active"),
+    "подсветка не снята при закрытии");
+});
+
+});
+
+/* --- Прибрание после поведенческих тестов B04: контент настроек снимается,
+       сервис статистики останавливается. MR.pultUI.dispose() здесь НЕ вызываем:
+       он закрыл бы открытый редактор группы B02-теста (dispose зовёт
+       Pult.groupEdit.dispose) — достаточно снять контент и остановить stats. --- */
+try {
+  if (MR.pultUI && typeof MR.pultUI.closePanel === "function" && MR.pultUI.isPanelOpen()) {
+    MR.pultUI.closePanel();
+  }
+  if (MR.pult.settings && typeof MR.pult.settings.close === "function") {
+    MR.pult.settings.close();
+  }
+  if (MR.stats && typeof MR.stats.dispose === "function") {
+    MR.stats.dispose();
+  }
+} catch (error) { /* noop */ }
+
+}(test, MR, store, config, assert, read, fs, path, root, pending, failures, passed, global, require));
 
 /* --------------------------------------------------------------------------
    Итог (после завершения асинхронных поведенческих тестов)
