@@ -1110,10 +1110,6 @@ html[data-layout="console"] .bg-visualizer {
   height: 14px;
 }
 
-.pult-layer__close {
-  flex: 0 0 auto;
-}
-
 .pult-layer__body {
   flex: 1 1 auto;
   min-height: 0;

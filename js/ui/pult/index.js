@@ -449,13 +449,9 @@
       dom.el("span", { class: "pult-layer__back-label", text: "Назад" })
     );
 
-    const close = dom.el("button", {
-      type: "button",
-      class: "pult-iconbtn pult-iconbtn--tiny pult-layer__close",
-      attrs: { "aria-label": "Закрыть панель" },
-    },
-      dom.el("span", { class: "pult-icon", attrs: { "aria-hidden": "true" }, dataset: { pultIcon: "close" } })
-    );
+    // №4: в шапке контентных слоёв нет крестика — «Назад» и Esc уже
+    // закрывают слой; крестики остаются только в модалках-фолбэках
+    // (#pult-panel-modal, #pult-settings-modal), где «Назад» нет.
 
     const layer = dom.el("div", {
       class: "pult-panel-layer",
@@ -467,8 +463,7 @@
         dom.el("div", { class: "pult-layer__titles" },
           dom.el("h2", { class: "pult-layer__title", id: "pult-layer-title", text: "" }),
           dom.el("p", { class: "pult-layer__subtitle", id: "pult-layer-subtitle", text: "" })
-        ),
-        close
+        )
       ),
       dom.el("div", { class: "pult-layer__body", id: "pult-layer-body" }),
       dom.el("footer", { class: "pult-layer__actions", id: "pult-layer-actions", attrs: { hidden: "" } })
@@ -479,13 +474,11 @@
     if (ctx && ctx.icons) ctx.icons.apply(layer);
 
     back.addEventListener("click", function () { closePanelApi(); });
-    close.addEventListener("click", function () { closePanelApi(); });
 
     layerState.nodes = {
       main: main,
       layer: layer,
       back: back,
-      close: close,
       title: dom.$("#pult-layer-title", layer),
       subtitle: dom.$("#pult-layer-subtitle", layer),
       body: dom.$("#pult-layer-body", layer),
@@ -519,9 +512,10 @@
       nodes.subtitle.hidden = !spec.subtitle;
     }
 
+    // №4: «Назад» — единственная кнопка закрытия контентного слоя;
+    // крестик дублировал её и убран (крестики — только в модалках).
     const closable = spec.closable !== false;
     nodes.back.hidden = !closable;
-    nodes.close.hidden = !closable;
 
     nodes.main.classList.add("pult-main--layered");
     nodes.layer.hidden = false;

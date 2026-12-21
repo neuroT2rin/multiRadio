@@ -1409,6 +1409,14 @@ test("B03 api: MR.pultUI.openPanel/closePanel/isPanelOpen объявлены в 
   assert.ok(/Escape[\s\S]{0,120}layerState\.id[\s\S]{0,80}closePanelLayer\(true\)/.test(pultIndexJs));
   // Иконка «Назад».
   assert.ok(iconsJs.includes("arrowLeft"));
+  // №4: в шапке контентного слоя нет крестика — «Назад» и Esc закрывают;
+  // крестики остаются только в модалках-фолбэках (index.html, .modal__close).
+  assert.ok(!pultIndexJs.includes("pult-layer__close"),
+    "№4: в контроллере не должно быть кнопки-крестика .pult-layer__close");
+  assert.ok(!pultCss.includes(".pult-layer__close"),
+    "№4: в pult.css не должно быть правила .pult-layer__close");
+  assert.ok(index.includes("pult-panel-modal") && index.includes("pult-settings-modal"),
+    "модалки-фолбэки с крестиками должны остаться в разметке");
 });
 
 test("B03 css: слой панели, скрытие шапки/таблицы и тосты над плеером", () => {
@@ -1617,6 +1625,59 @@ test("B03 поведение: #pult-info открывает слой, #info-card
   pultUI.closePanel();
   assert.strictEqual(envC.infoCard.parentNode, envC.cardsHome, "#info-card не вернулся на место");
   assert.strictEqual(pultUI.isPanelOpen("info"), false);
+});
+
+test("№4 поведение: слой без кнопки-крестика, «Назад» и Esc закрывают", () => {
+  const pultUI = bootLayerUI();
+
+  let closeCalls = 0;
+  pultUI.openPanel({
+    id: "x",
+    title: "Тест",
+    mount: function () {},
+    onClose: function () { closeCalls += 1; },
+  });
+  assert.strictEqual(pultUI.isPanelOpen("x"), true);
+
+  const layers = envC.main.querySelectorAll("#pult-panel-layer");
+  assert.ok(layers.length > 0, "слой не создан");
+  const layer = layers[layers.length - 1];
+
+  // №4: крестика в шапке контентного слоя нет — ни .pult-layer__close,
+  // ни иконки close, ни aria-label «Закрыть панель».
+  assert.strictEqual(layer.querySelectorAll(".pult-layer__close").length, 0,
+    "в шапке слоя не должно быть крестика .pult-layer__close");
+  const closeByLabel = layer.querySelectorAll("[aria-label=\"Закрыть панель\"]");
+  assert.strictEqual(closeByLabel.length, 0, "не должно быть кнопки «Закрыть панель»");
+
+  // «Назад» присутствует и закрывает слой.
+  const back = layer.querySelector(".pult-layer__back");
+  assert.ok(back, "нет кнопки «Назад» в шапке слоя");
+  fire(back, "click", makeEvent("click", back));
+  assert.strictEqual(closeCalls, 1, "клик «Назад» не вызвал onClose");
+  assert.strictEqual(pultUI.isPanelOpen("x"), false, "«Назад» не закрыл слой");
+  assert.strictEqual(layer.hidden, true, "слой должен быть скрыт после «Назад»");
+
+  // Esc по-прежнему закрывает открытый слой (документ-обработчик).
+  pultUI.openPanel({
+    id: "y",
+    title: "Тест 2",
+    mount: function () {},
+    onClose: function () { closeCalls += 1; },
+  });
+  assert.strictEqual(pultUI.isPanelOpen("y"), true);
+  const doc = envC.doc;
+  fireDoc(doc, "keydown", { key: "Escape", preventDefault() {} });
+  assert.strictEqual(pultUI.isPanelOpen("y"), false, "Esc не закрыл слой");
+  assert.strictEqual(closeCalls, 2, "Esc не вызвал onClose");
+
+  // Повторное открытие строит слой без крестика снова.
+  pultUI.openPanel({ id: "z", title: "Тест 3", mount: function () {} });
+  const layer2 = envC.main.querySelectorAll("#pult-panel-layer");
+  const last2 = layer2[layer2.length - 1];
+  assert.strictEqual(last2.querySelectorAll(".pult-layer__close").length, 0,
+    "повторное открытие: крестик вернулся");
+  pultUI.closePanel();
 });
 
 /* --------------------------------------------------------------------------
