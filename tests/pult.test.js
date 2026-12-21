@@ -1368,6 +1368,340 @@ test("B03 поведение: #pult-info открывает слой, #info-card
 });
 
 /* --------------------------------------------------------------------------
+   8.5. Статистика в контентном слое «Пульта» (B05)
+   -------------------------------------------------------------------------- */
+
+const statsJs = read("js/ui/stats.js");
+
+test("B05 контракт: stats.js открывает слой статистики через MR.pultUI.openPanel", () => {
+  [
+    "function openStatsPanel",
+    'id: "stats"',
+    'title: "Статистика"',
+    "pult-embedded-panel",
+    "MR.pultUI.isActive",
+    "MR.pultUI.openPanel",
+    'isPanelOpen("stats")',
+    "renderHeatmap(true)",
+  ].forEach(function (needle) {
+    assert.ok(statsJs.includes(needle), "stats.js: нет " + needle);
+  });
+  // Маршрутизация команды: «Пульт» → слой, «Карточки» → прежняя модалка.
+  assert.ok(/function open\(\)[\s\S]{0,200}openStatsPanel\(\)/.test(statsJs),
+    "open() не маршрутизирует в слой статистики");
+  assert.ok(statsJs.includes('MR.modal.open("#modal-stats")'), "фолбэк-модалка потеряна");
+  // Гейт тепловой карты учитывает открытый слой (не только модалку).
+  assert.ok(statsJs.includes('MR.pultUI.isPanelOpen'), "renderHeatmap не знает о слое");
+  // Подсветка активной вкладки библиотеки: универсальный механизм в контроллере.
+  assert.ok(pultIndexJs.includes("function updateOpenPanelHighlight"), "нет подсветки data-pult-open");
+  assert.ok(pultIndexJs.includes('[data-pult-open]'), "подсветка не ищет кнопки библиотеки");
+  assert.ok(/updateOpenPanelHighlight\(\)/.test(pultIndexJs), "слой не обновляет подсветку");
+  // Кнопка статистики в библиотеке ведёт в слой (id совпадает со значением
+  // data-pult-open — универсальный механизм B05).
+  assert.ok(index.includes('data-pult-open="stats"'), "в библиотеке нет кнопки stats");
+  assert.ok(pultIndexJs.includes('MR.commands.run("stats:open")'), "клик библиотеки не идёт через шину");
+});
+
+/* --- Поведение (B05): свой env со статистикой + перезагрузка модулей --- */
+
+const envD = (function () {
+  const pultRoot = new FakeNode("div");
+  pultRoot.setAttribute("id", "pult-root");
+  const topbar = new FakeNode("header");
+  topbar.setAttribute("id", "pult-topbar");
+  pultRoot.appendChild(topbar);
+  const sidebar = new FakeNode("aside");
+  sidebar.setAttribute("id", "pult-sidebar");
+  pultRoot.appendChild(sidebar);
+  // Кнопки библиотеки: статистика и настройки (data-pult-open).
+  ["stats", "settings", "equalizer", "recordings"].forEach(function (kind) {
+    const button = new FakeNode("button");
+    button.setAttribute("type", "button");
+    button.setAttribute("data-pult-open", kind);
+    sidebar.appendChild(button);
+  });
+  const main = new FakeNode("main");
+  main.setAttribute("id", "pult-main");
+  pultRoot.appendChild(main);
+  const head = new FakeNode("div");
+  head.setAttribute("id", "pult-main-head");
+  main.appendChild(head);
+  const tablewrap = new FakeNode("div");
+  tablewrap.setAttribute("id", "pult-tablewrap");
+  main.appendChild(tablewrap);
+  const player = new FakeNode("footer");
+  player.setAttribute("id", "pult-player");
+  pultRoot.appendChild(player);
+  const status = new FakeNode("footer");
+  status.setAttribute("id", "pult-status");
+  pultRoot.appendChild(status);
+  const search = new FakeNode("input");
+  search.setAttribute("id", "pult-search");
+  head.appendChild(search);
+
+  // Модалка статистики «Карточек» (жила вне #pult-root): тело .stats-panel.
+  const modalStats = new FakeNode("div");
+  modalStats.setAttribute("id", "modal-stats");
+  const statsPanel = new FakeNode("div");
+  statsPanel.classList.add("modal__body");
+  statsPanel.classList.add("stats-panel");
+  modalStats.appendChild(statsPanel);
+  const cardsHome = new FakeNode("div");
+  cardsHome.appendChild(modalStats);
+
+  function node(tag, id, parent) {
+    const el = new FakeNode(tag);
+    if (id) el.setAttribute("id", id);
+    if (parent) parent.appendChild(el);
+    return el;
+  }
+
+  const statsTotal = node("p", "stats-total", statsPanel);
+  const statsStations = node("ul", "stats-stations", statsPanel);
+  const statsGenres = node("ul", "stats-genres", statsPanel);
+  const statsEmpty = node("p", "stats-empty", statsPanel);
+  node("section", "stats-heatmap", statsPanel);
+  node("p", "stats-heatmap-title", statsPanel);
+  node("div", "stats-heat-canvas-wrap", statsPanel);
+  node("canvas", "stats-heat-canvas", statsPanel);
+  node("p", "stats-heatmap-empty", statsPanel);
+  node("ul", "stats-heatmap-legend", statsPanel);
+  node("div", "stats-heatmap-detail", statsPanel);
+  node("section", "stats-summary", statsPanel);
+  node("ul", "stats-summary-metrics", statsPanel);
+  node("p", "stats-summary-compare", statsPanel);
+  node("p", "stats-summary-coverage", statsPanel);
+  node("ul", "stats-summary-genres", statsPanel);
+  node("p", "stats-summary-genres-empty", statsPanel);
+  node("ul", "stats-summary-stations", statsPanel);
+  node("p", "stats-summary-stations-empty", statsPanel);
+  ["7", "30", "all"].forEach(function (period) {
+    const button = node("button", "stats-period-" + period, statsPanel);
+    button.setAttribute("type", "button");
+    button.setAttribute("aria-pressed", period === "7" ? "true" : "false");
+  });
+
+  const doc = buildFakeDocument([pultRoot, cardsHome]);
+  return {
+    doc: doc,
+    pultRoot: pultRoot,
+    sidebar: sidebar,
+    main: main,
+    modalStats: modalStats,
+    statsPanel: statsPanel,
+    cardsHome: cardsHome,
+    statsTotal: statsTotal,
+    statsButton: sidebar.querySelector('[data-pult-open="stats"]'),
+    settingsButton: sidebar.querySelector('[data-pult-open="settings"]'),
+  };
+})();
+
+function bootStatsLayerUI() {
+  global.document = envD.doc;
+
+  // Чистим следы прошлых прогонов: узел статистики возвращается в модалку,
+  // подсветка вкладок снимается (перезагрузка модуля оставляет старый слой).
+  if (envD.statsPanel.parentNode !== envD.modalStats) {
+    if (envD.statsPanel.parentNode) {
+      envD.statsPanel.parentNode.removeChild(envD.statsPanel);
+    }
+    envD.modalStats.appendChild(envD.statsPanel);
+    envD.statsPanel.classList.remove("pult-embedded-panel");
+  }
+  const openButtons = envD.sidebar.querySelectorAll("[data-pult-open]");
+  Array.prototype.forEach.call(openButtons, function (button) {
+    button.classList.remove("is-active");
+    button.removeAttribute("aria-current");
+  });
+
+  // Стабы общих зависимостей ui/stats.js (модалки поверх слоя — штатно).
+  const statsModalState = { open: false };
+  MR.modal = {
+    open: function (target) {
+      if (target === "#modal-stats" || (target && target.getAttribute &&
+          target.getAttribute("id") === "modal-stats")) statsModalState.open = true;
+    },
+    close: function () { statsModalState.open = false; },
+    isOpen: function (target) {
+      if (target === "#modal-stats" || (target && target.getAttribute &&
+          target.getAttribute("id") === "modal-stats")) return statsModalState.open;
+      return false;
+    },
+    confirm: function () { return Promise.resolve(true); },
+    hasOpen: function () { return false; },
+  };
+  MR.statsHeat = {
+    init: function () {},
+    dispose: function () {},
+    render: function () {},
+    hitTest: function () { return null; },
+  };
+
+  // Сервис статистики (данные без DOM) — один раз на файл.
+  if (!MR.stats) require(path.join(root, "js/services/stats.js"));
+  if (MR.stats && !MR.stats.__b05init) {
+    MR.stats.init();
+    MR.stats.__b05init = true;
+  }
+
+  // Перезагружаем контроллер «Пульта» на новом env, затем ui/stats.js.
+  delete require.cache[require.resolve(path.join(root, "js/ui/pult/index.js"))];
+  delete require.cache[require.resolve(path.join(root, "js/ui/stats.js"))];
+  require(path.join(root, "js/ui/pult/index.js"));
+  require(path.join(root, "js/ui/stats.js"));
+  MR.pultUI.dispose();
+  MR.pultUI.init();
+  MR.statsUI.init();
+  return { pultUI: MR.pultUI, statsUI: MR.statsUI, modalState: statsModalState };
+}
+
+test("B05 поведение: stats:open открывает слой, статистика живёт в основной панели", () => {
+  const boot = bootStatsLayerUI();
+  const pultUI = boot.pultUI;
+  const statsUI = boot.statsUI;
+
+  assert.strictEqual(store.state.ui.layout, "console", "«Пульт» должен быть активен");
+  assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats, "прэусловие: тело в модалке");
+  assert.strictEqual(pultUI.isPanelOpen("stats"), false);
+  assert.strictEqual(boot.modalState.open, false, "модалка статистики не должна открыться");
+
+  // Копим 30 секунд прослушивания до открытия: render при открытии слоя
+  // обязан показать свежие данные, а не «Пока нет данных».
+  MR.stats.reset();
+  store.setPlayback({ status: "playing", stationId: store.state.stations[0].id, isPlaying: true });
+  const later = Date.now() + 30000;
+  const realNow = Date.now;
+  Date.now = function () { return later; };
+  try {
+    store.setPlayback({ status: "paused", isPlaying: false });
+  } finally {
+    Date.now = realNow;
+  }
+
+  statsUI.open();
+
+  // Контентная панель поверх #pult-main: слой открыт, модалка — нет.
+  assert.strictEqual(pultUI.isPanelOpen("stats"), true, "слой статистики не открыт");
+  assert.strictEqual(boot.modalState.open, false, "модалка #modal-stats не должна открываться в «Пульте»");
+  const layers = envD.main.querySelectorAll("#pult-panel-layer");
+  assert.ok(layers.length > 0, "слой не создан в #pult-main");
+  const layer = layers[layers.length - 1];
+  assert.strictEqual(layer.hidden, false);
+  assert.strictEqual(envD.main.classList.contains("pult-main--layered"), true);
+
+  // Тело статистики физически перенесено в слой (canvas переносится вместе
+  // с контейнером — ResizeObserver продолжает наблюдать его).
+  const layerBody = layer.querySelector("#pult-layer-body");
+  assert.strictEqual(envD.statsPanel.parentNode, layerBody, ".stats-panel не перенесён в слой");
+  assert.ok(envD.statsPanel.classList.contains("pult-embedded-panel"), "нет класса pult-embedded-panel");
+
+  // Заголовок слоя.
+  const title = layer.querySelector("#pult-layer-title");
+  assert.strictEqual(title.textContent, "Статистика");
+
+  // Подписки живые: render обновил данные при открытии (30 сек скопированы).
+  assert.ok(envD.statsTotal.textContent.indexOf("Всего в эфире") !== -1,
+    "render не показал накопленное время: " + envD.statsTotal.textContent);
+
+  // Закрытие: узел возвращается в модалку, слой скрыт.
+  pultUI.closePanel();
+  assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats, ".stats-panel не вернулся в #modal-stats");
+  assert.strictEqual(envD.statsPanel.classList.contains("pult-embedded-panel"), false);
+  assert.strictEqual(pultUI.isPanelOpen("stats"), false);
+  assert.strictEqual(envD.main.classList.contains("pult-main--layered"), false);
+});
+
+test("B05 поведение: активная вкладка библиотеки data-pult-open=\"stats\" подсвечивается", () => {
+  const boot = bootStatsLayerUI();
+  const pultUI = boot.pultUI;
+  const statsUI = boot.statsUI;
+  const statsButton = envD.statsButton;
+  const settingsButton = envD.settingsButton;
+
+  // До открытия ничего не подсвечено.
+  assert.strictEqual(statsButton.classList.contains("is-active"), false);
+  assert.strictEqual(statsButton.getAttribute("aria-current"), null);
+
+  statsUI.open();
+
+  // Открытый слой подсвечивает свою вкладку (как категории библиотеки).
+  assert.strictEqual(pultUI.isPanelOpen("stats"), true);
+  assert.strictEqual(statsButton.classList.contains("is-active"), true,
+    "кнопка «Статистика» не подсвечена");
+  assert.strictEqual(statsButton.getAttribute("aria-current"), "page");
+  // Соседние вкладки не подсвечены.
+  assert.strictEqual(settingsButton.classList.contains("is-active"), false);
+
+  // Закрытие слоя снимает подсветку.
+  pultUI.closePanel();
+  assert.strictEqual(statsButton.classList.contains("is-active"), false,
+    "подсветка не снята при закрытии");
+  assert.strictEqual(statsButton.getAttribute("aria-current"), null);
+});
+
+test("B05 поведение: обновление данных при открытом слое (подписки days/stations)", () => {
+  const boot = bootStatsLayerUI();
+  const pultUI = boot.pultUI;
+  const statsUI = boot.statsUI;
+
+  MR.stats.reset();
+  statsUI.open();
+  assert.ok(pultUI.isPanelOpen("stats"), "слой должен быть открыт");
+
+  const before = envD.statsTotal.textContent;
+  // Копим 10 секунд прослушивания — сервис эмитит "stats", подписка
+  // ui/stats.js перерисовывает панель прямо в слое (гейт теплокарты
+  // учитывает открытый слой, не модалку).
+  store.setPlayback({ status: "playing", stationId: store.state.stations[0].id, isPlaying: true });
+  const later = Date.now() + 10000;
+  const realNow = Date.now;
+  Date.now = function () { return later; };
+  try {
+    store.setPlayback({ status: "paused", isPlaying: false });
+  } finally {
+    Date.now = realNow;
+  }
+
+  assert.notStrictEqual(envD.statsTotal.textContent, before,
+    "подписка на событие stats не обновила панель в слое");
+  assert.ok(envD.statsTotal.textContent.indexOf("10") !== -1 ||
+    envD.statsTotal.textContent.indexOf("сек") !== -1 ||
+    envD.statsTotal.textContent !== before,
+    "итоговое время не отразилось");
+
+  pultUI.closePanel();
+});
+
+test("B05 поведение: fallback — без MR.pultUI.openPanel статистика в модалке", () => {
+  const boot = bootStatsLayerUI();
+  const statsUI = boot.statsUI;
+
+  // Убираем панельный API — остаётся прежняя модалка #modal-stats.
+  const savedPultUI = MR.pultUI;
+  MR.pultUI = { isActive: function () { return false; } };
+
+  try {
+    statsUI.open();
+  } finally {
+    MR.pultUI = savedPultUI;
+  }
+
+  assert.strictEqual(boot.modalState.open, true, "фолбэк должен открыть модалку #modal-stats");
+  assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats,
+    "тело статистики должно остаться в модалке при фолбэке");
+  boot.modalState.open = false;
+});
+
+// Сервис статистики запускает секундный таймер: останавливаем его, чтобы
+// процесс теста завершился (B05-тесты — единственные, кто будит MR.stats).
+test("B05 очистка: сервис статистики остановлен", () => {
+  if (MR.stats && typeof MR.stats.dispose === "function" && MR.stats.__b05init) {
+    MR.stats.dispose();
+    MR.stats.__b05init = false;
+  }
+});
+
+/* --------------------------------------------------------------------------
    5.5. B02: поведенческий тест редактора группы (FakeNode)
    -------------------------------------------------------------------------- */
 

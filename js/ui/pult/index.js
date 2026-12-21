@@ -22,8 +22,9 @@
   const panels = {
     equalizer: { node: "#panel-equalizer", title: "Эквалайзер", subtitle: "10 полос и предусиление" },
     recordings: { node: "#panel-recordings", title: "Записи эфира", subtitle: "Личные копии фрагментов" },
-    // «info» (Источники и сеть) открывается контентным слоем openInfoLayer(),
-    // не модалкой: плеер и строка состояния остаются доступными (B03).
+    // «info» (Источники и сеть) и «stats» (Статистика) открываются
+    // контентным слоем (openInfoLayer / MR.statsUI.openStatsPanel),
+    // не модалкой: плеер и строка состояния остаются доступными (B03/B05).
   };
 
   let root = null;
@@ -237,6 +238,9 @@
       return;
     }
     if (kind === "stats") {
+      // B05: команда маршрутизируется в ui/stats.js — там открытый «Пульт»
+      // переводит статистику в контентный слой (openStatsPanel), «Карточки»
+      // оставляют прежнюю модалку #modal-stats.
       MR.commands.run("stats:open");
       return;
     }
@@ -482,9 +486,30 @@
       if (ctx && ctx.icons) ctx.icons.apply(nodes.layer);
     }
 
+    // Открытая контентная панель подсвечивает свою ссылку в библиотеке
+    // (data-pult-open со значением, равным id слоя, B05).
+    updateOpenPanelHighlight();
+
     // Фокус: «Назад» (или шапка) — первый интерактивный элемент слоя.
     if (closable) nodes.back.focus();
     return true;
+  }
+
+  /**
+   * Подсветка активной вкладки библиотеки для контентного слоя: кнопка
+   * [data-pult-open] со значением, равным id открытого слоя, получает
+   * .is-active и aria-current (как категории, B05).
+   */
+  function updateOpenPanelHighlight() {
+    if (!root) return;
+    const buttons = dom.$$("[data-pult-open]", root);
+    Array.prototype.forEach.call(buttons, function (button) {
+      const active = Boolean(layerState.id) &&
+        layerState.id === button.getAttribute("data-pult-open");
+      button.classList.toggle("is-active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
   }
 
   function closePanelLayer(restoreFocus) {
@@ -501,6 +526,9 @@
       if (nodes.body) nodes.body.textContent = "";
       if (nodes.actions) nodes.actions.textContent = "";
     }
+
+    // Слой закрыт — вкладка библиотеки перестаёт быть активной (B05).
+    updateOpenPanelHighlight();
 
     if (typeof spec.onClose === "function") spec.onClose();
 

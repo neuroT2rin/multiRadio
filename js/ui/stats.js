@@ -24,6 +24,15 @@
   let genresList = null;
   let emptyLabel = null;
 
+  /** Контентная панель «Пульта» доступна? */
+  function pultPanelApi() {
+    if (MR.pultUI && typeof MR.pultUI.isActive === "function" &&
+        MR.pultUI.isActive() && typeof MR.pultUI.openPanel === "function") {
+      return MR.pultUI;
+    }
+    return null;
+  }
+
   function formatMinutes(seconds) {
     const minutes = Math.round(seconds / 60);
     if (minutes < 1) return "< 1 мин";
@@ -282,8 +291,70 @@
     renderSummary();
   }
 
+  /**
+   * Контентный слой статистики в «Пульте» (B05): физический перенос тела
+   * модалки .modal__body.stats-panel в .pult-layer__body и возврат на место
+   * при закрытии (паттерн openInfoLayer / #info-card). Canvas тепловой карты
+   * не пересоздаётся: ResizeObserver в stats-heatmap.js наблюдает контейнер
+   * #stats-heat-canvas-wrap и перемеряет его в новом контейнере сам.
+   */
+  function openStatsPanel() {
+    const pult = pultPanelApi();
+    // Тело модалки статистики (.modal__body.stats-panel) — единственный
+    // узел с этим классом в разметке.
+    const source = dom.$(".stats-panel");
+    if (!pult || !source) return false;
+
+    // Повторное открытие того же слоя — переиспользование без mount.
+    if (typeof pult.isPanelOpen === "function" && pult.isPanelOpen("stats")) {
+      render();
+      renderHeatmap(true);
+      return true;
+    }
+
+    let home = null;
+
+    pult.openPanel({
+      id: "stats",
+      title: "Статистика",
+      subtitle: "Время прослушивания по станциям и жанрам",
+      mount: function (body) {
+        home = {
+          parent: source.parentNode,
+          next: source.nextSibling,
+          hidden: source.hidden,
+        };
+        source.classList.add("pult-embedded-panel");
+        source.hidden = false;
+        body.appendChild(source);
+        // Свежие данные и принудительная пересборка карты: canvas меряет
+        // контейнер уже видимым внутри слоя.
+        render();
+        renderHeatmap(true);
+      },
+      onClose: function () {
+        if (!home) return;
+        if (source.parentNode) source.parentNode.removeChild(source);
+        if (home.parent) {
+          if (home.next && home.next.parentNode === home.parent) {
+            home.parent.insertBefore(source, home.next);
+          } else {
+            home.parent.appendChild(source);
+          }
+        }
+        source.classList.remove("pult-embedded-panel");
+        home = null;
+      },
+    });
+    return true;
+  }
+
   /** Открывает панель со свежими данными. */
   function open() {
+    // «Пульт» (B05): статистика выводится контентным слоем основной панели
+    // с подсветкой активной вкладки библиотеки, а не модалкой.
+    if (openStatsPanel()) return;
+
     render();
     // Модалка ещё закрыта — открываем окно и пересобираем календарь
     // принудительно (canvas меряет контейнер уже видимым).
@@ -688,9 +759,13 @@
    */
   function renderHeatmap(force) {
     if (!heatWrap) return;
+    // Панель видима, если открыта модалка (Карточки) или контентный слой
+    // статистики в «Пульте» (B05); иначе тяжёлую работу пропускаем.
+    const pultLayerOpen = MR.pultUI && typeof MR.pultUI.isPanelOpen === "function" &&
+      MR.pultUI.isPanelOpen("stats");
     const modalOpen = MR.modal && typeof MR.modal.isOpen === "function" &&
       MR.modal.isOpen("#modal-stats");
-    if (!force && !modalOpen) return;
+    if (!force && !modalOpen && !pultLayerOpen) return;
 
     readStatsSnapshot();
     const signature = JSON.stringify(heatSnapshot.days);
