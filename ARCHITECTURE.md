@@ -5,7 +5,7 @@
 > глубокое описание потоков данных и инвариантов; к нему обращаются при
 > изменении архитектуры.
 >
-> Версия: **3.7.2** · обновлено: 2026-12-20.
+> Версия: **3.7.3** · обновлено: 2026-12-20.
 
 Документ для людей и нейросетей: где что лежит, кто за что отвечает,
 как модули общаются и куда добавлять новое.
@@ -47,7 +47,7 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → info → stats-heatmap → stats → sleep-timer → voice-search → recorder → recordings → timemachine
 → theme → panels → wallpaper → performance → pip → command-palette → shortcuts
 → visualizer/mini → visualizer/background → visualizer/index
-→ pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus → pult/index
+→ pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus → pult/group-edit → pult/index
 → main
 ```
 
@@ -74,6 +74,20 @@ visualizer → wallpaper → panels → nav-view → repair → reorder → pult
 разные файлы с одинаковыми именами: первые рисуют интерфейс, вторые работают
 с данными и браузерными API.
 
+## Панельные слои «Пульта» (B03/B04/B05/B10)
+
+Основная панель `#pult-main` может показывать контентный слой
+`#pult-panel-layer` вместо таблицы (`MR.pultUI.openPanel({id, title,
+subtitle, mount, onClose, closable})`): шапка/таблица скрываются классом
+`.pult-main--layered`, плеер и строка состояния остаются видимыми и
+кликабельными. Слой используют: «Источники и сеть» (перенос `#info-card`),
+настройки «Пульта» (`pult/settings.js` строит контент через
+`buildDom`/`mountInto`), статистика (перенос `.stats-panel` с живым heatmap
+canvas — ResizeObserver переезжает вместе с контейнером) и поиск по
+каталогам (перенос `.modal__panel`). Ссылка библиотеки
+`[data-pult-open]` с тем же id подсвечивается как активная вкладка
+(`setOpenSourceActive`). Fallback при недоступном слое — прежние модалки.
+
 ## Карта модулей
 
 | Файл | Ответственность |
@@ -91,7 +105,7 @@ visualizer → wallpaper → panels → nav-view → repair → reorder → pult
 | `js/services/audio.js` | `<audio>` + цепочка Web Audio `source → gain → preamp → EQ×10 → analyser → destination` (P0: `preampNode` — отдельный GainNode перед полосами, −12…0 дБ, не пересекается с громкостью/затуханием), перебор источников по убыванию битрейта (с учётом лимита/ручного выбора качества — F2), таймаут 12 с, сторож зависания 15 с с гейтом живости (B6: `gateLiveness` — спуриозные `waiting`/`stalled`/`error` при движущемся `currentTime` подавляются, окно 3 с), автоповтор по `online`, режим совместимости, громкость, EQ, захват потока для записи, PCM-ответвление (T3: AudioWorklet `mr-pcm-tap` через Blob-URL с fallback на `ScriptProcessorNode`) и шина буфера, плавное затухание `fadeOut`/`cancelFade`, случайная станция `random`; арбитраж слышимых источников `beginAudibleSession`/`endAudibleSession` (A1). |
 | `js/services/media-session.js` | Опциональная интеграция Media Session API: метаданные станции или текущего трека (`MR.nowPlaying.get()` — F1: трек в `title`, исполнитель в `artist`; событие `nowplaying` обновляет метаданные), `playbackState`, обработчики play/pause/stop/prev/next, PNG-обложка из эмодзи; без API молча выключается. |
 | `js/services/network.js` | `online/offline`, `navigator.connection`, проверка контрольных хостов. |
-| `js/services/health.js` | Проверка каждого URL через `Audio(preload=metadata)`, пул 10, дедупликация, пропуск играющего адреса, прогресс, Probe по источникам; единый планировщик автопроверки (H1): первичная очередь всех непроверенных + повторная видимых строк по `recheckIntervalMs`, одна фоновая проба за раз, паузы hidden/офлайн/connecting; A5-сверка подписи перед записью результата. |
+| `js/services/health.js` | Проверка каждого URL через `Audio(preload=metadata)`, пул 10, дедупликация, пропуск играющего адреса, прогресс, Probe по источникам; единый планировщик автопроверки (H1): первичная очередь всех непроверенных + повторная видимых строк по `recheckIntervalMs`, одна фоновая проба за раз, паузы hidden/офлайн/connecting; A5-сверка подписи перед записью результата; периодическая проверка со степенями (B22): интервал-таймер `ui.autocheckIntervalSec` (10–600 с) в режимах `visible`/`all`/`off` ставит задачи в повторную очередь, непроверенные видимые строки уходят в первичную сразу. |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, метаданные-дедупликация, пул проверки видимых результатов. |
 | `js/services/playlist.js` | Разбор M3U/M3U8/PLS/XSPF и экспорт M3U/XSPF: только `http(s)`, лимит станций и 2 МБ, дедупликация URL, уникальные имена, добавление через `store.addStation`; манифесты HLS распознаются по тегам `#EXT-X-…` и отклоняются (A6). |
 | `js/services/stats.js` | Статистика прослушивания: секунды по станциям и жанрам, дневные итоги `days`, сводка за период `getPeriodSummary`/`getPeriodStationRating` (S3), импорт/экспорт своей статистики (S4), срез счётчика удалённой станции для возврата (D8); отдельный ключ localStorage; в производительном режиме счётчики замораживаются и продолжаются после выхода с текущего момента. |
@@ -100,7 +114,7 @@ visualizer → wallpaper → panels → nav-view → repair → reorder → pult
 | `js/services/timemachine.js` | PCM-буфер последних минут (перенос дробной фазы децимации между блоками — T5), непрерывные сегменты через шину AudioContext, беззвучный живой эфир, экспорт WAV и выбранного диапазона `exportClip` (F3). |
 | `js/services/now-playing.js` | «Что сейчас в эфире» (F1): исполнитель и трек играющей станции; один каталог — SomaFM (`api.somafm.com/songs/<channel>.json`, CORS без ключа), адаптер выбирается по домену потока. Опрос только при `playing`, смена станции сбрасывает подпись (token отбрасывает поздние ответы), в отмотке подпись скрыта и опрос остановлен, пауза/стоп снимают цепочку. Результат — событие стора `nowplaying` + `subscribe(fn)`. |
 | `js/services/share.js` | Кодирование/разбор ссылок `#share=` (base64url, лимит ~12k) и прямой `#bg=<url>`; приём и добавление станций, групп и фонов, копирование, merge-импорт источников дубликата. |
-| `js/services/qr.js` | Собственный QR Code Model 2 (byte mode, версии 1–10, уровень L, Рид–Соломон по GF(256)) без зависимостей. |
+| `js/services/qr.js` | Собственный QR Code Model 2 (byte mode, версии 1–40, уровень L, multi-block Рид–Соломон по GF(256), BCH-строки формата/версии) без зависимостей; до ~2953 байт. |
 | `js/ui/commands.js` | Шина `data-command` → обработчик; регистрация команд модулями. |
 | `js/ui/toast.js` | Уведомления; подписан на `store.on('notice')`; `show(message, {action:{label,onClick}})` рисует кнопку действия (например, «Вернуть»). |
 | `js/ui/modal.js` | Открытие/закрытие, Escape, backdrop, focus trap, стек модалок (`z-index` по глубине), `confirm()` через Promise. |
@@ -139,6 +153,7 @@ visualizer → wallpaper → panels → nav-view → repair → reorder → pult
 | `js/ui/pult/table.js` | Таблица «Пульта»: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием, без drag/reorder; сохранение фокуса при перерисовке (`captureFocus`/`restoreFocus`). |
 | `js/ui/pult/player.js` | Закреплённый плеер и строка состояния «Пульта»: станция/жанр/трек, транспорт, запись, canvas `#pult-wave`, громкость, часы, таймер сна, сеть/битрейт/счётчик; своего rAF нет. |
 | `js/ui/pult/settings.js` | Собственные настройки «Пульта»: вкладки «Интерфейс / Панели / Таблица / Фон / Акцент», тема, компоновка, панели/колонки/акцент; вкладка «Фон» временно переносит общую галерею и возвращает её при закрытии; «Дополнительные настройки» → `settings:open-legacy`. |
+| `js/ui/pult/group-edit.js` | Редактирование группы в основной панели «Пульта» (B02): все станции с чекбоксами, `store.updateGroup` полным списком |
 | `js/ui/pult/menus.js` | Верхние меню «Пульт / Вид / Плеер / Библиотека / Справка / mobile» и меню строки с подменю «Переместить в группу»; фокус, стрелки, Esc, клик-вне, `aria-checked`; DOM через `dom.el`/`textContent`. |
 | `js/ui/pult/index.js` | Контроллер «Пульта»: активация по `ui.layout`, `#pult-root`, категории ↔ фильтры, мобильная библиотека (`inert`/focus trap), маршрутизация `view:*`, перенос общих панелей/модалок, команды `pult:show-all`/`pult:clear-search`, публичный `MR.pultUI`. |
 | `js/main.js` | Инициализация в правильном порядке (включая `mediaSession.init()`, `MR.pultUI.init()` до визуализатора, `MR.pip.init()` — после performance, до command-palette — и `shortcuts.init()`), uptime, один `boot()` без повторов, восстановление после bfcache (`pageshow.persisted` — T6), предупреждение `beforeunload` при незавершённой записи (D10), очистка при фактическом `pagehide` (включая `MR.pultUI.dispose()` и `MR.pip.dispose()`). |
@@ -1098,6 +1113,19 @@ warning-тост и состояние не ломается). Пульт — к
   `html[data-layout="console"]`, в «Карточках» `#pult-root` скрыт.
 - UI «машины времени» (ползунок/фрагмент) и голосового поиска остаётся в
   старом плеере/шапке и доступен в «Карточках»; в «Пультах» его нет.
+
+### Периодическая проверка со степенями (B22)
+
+Планировщик `health.js` держит один интервал-таймер: «Относительная»
+степень (`ui.autocheckMode = "visible"`, дефолт) ставит повторные задачи
+только для видимых строк, «Абсолютная» (`"all"`) — для всех станций,
+«Отключено» (`"off"`) — таймер снят. Интервал `ui.autocheckIntervalSec`
+(10–600 с, дефолт 30) хранится в `autocheckTimerMs` (в браузере
+`setInterval` возвращает Number — свойство на него не ставится,
+strict TypeError). Смена режима/интервала пересоздаёт таймер,
+`dispose` снимает. Непроверенные видимые станции уходят в первичную
+очередь сразу из `noteStationVisible`. Настройки — сегменты и поле
+интервала в «Настройки → Проверка станций».
 
 ## Добавление нового кода
 

@@ -1541,10 +1541,11 @@ test("B05 контракт: stats.js открывает слой статист�
   assert.ok(statsJs.includes('MR.modal.open("#modal-stats")'), "фолбэк-модалка потеряна");
   // Гейт тепловой карты учитывает открытый слой (не только модалку).
   assert.ok(statsJs.includes('MR.pultUI.isPanelOpen'), "renderHeatmap не знает о слое");
-  // Подсветка активной вкладки библиотеки: универсальный механизм в контроллере.
-  assert.ok(pultIndexJs.includes("function updateOpenPanelHighlight"), "нет подсветки data-pult-open");
+  // Подсветка активной вкладки библиотеки: универсальный механизм в контроллере
+  // (в финальной версии B04 — setOpenSourceActive).
+  assert.ok(pultIndexJs.includes("function setOpenSourceActive"), "нет подсветки data-pult-open");
   assert.ok(pultIndexJs.includes('[data-pult-open]'), "подсветка не ищет кнопки библиотеки");
-  assert.ok(/updateOpenPanelHighlight\(\)/.test(pultIndexJs), "слой не обновляет подсветку");
+  assert.ok(/setOpenSourceActive\((?:true|false)\)/.test(pultIndexJs), "слой не обновляет подсветку");
   // Кнопка статистики в библиотеке ведёт в слой (id совпадает со значением
   // data-pult-open — универсальный механизм B05).
   assert.ok(index.includes('data-pult-open="stats"'), "в библиотеке нет кнопки stats");
