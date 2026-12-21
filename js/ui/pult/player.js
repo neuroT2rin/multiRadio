@@ -11,6 +11,9 @@
  * визуализатора «Карточек» (wave/ribbon/sparkle), но математика из
  * visualizer/mini.js адаптирована под горизонтальную полосу: 72 опорные
  * точки, косинусная выборка спектра, Catmull-Rom, ATTACK/RELEASE.
+ * Дополнительные режимы spectrum/aurora/tunnel (B13+); режимы
+ * orbit/spiral/voice убраны из полосы (№5) и остаются только в фоновой
+ * визуализации «Карточек» (visualizer/background.js).
  * Буферы точек создаются один раз (init/measure), в кадре нет аллокаций;
  * свечение — globalAlpha + globalCompositeOperation:"lighter" одним
  * акцентным цветом waveColor. Perf-гейт уже в visualizer/index.js
@@ -45,15 +48,8 @@
   const AURORA_STEP = 24;
   /** «Спектр»: 48 зеркальных полос (24 левых + 24 правых). */
   const SPECTRUM_BARS = 48;
-  /** «Орбита»: 3 планеты со следами. */
-  const ORBIT_SATS = 3;
   /** «Туннель»: 10 перспективных колец. */
   const TUNNEL_RINGS = 10;
-  /** «Спираль»: два рукава, шаг оси. */
-  const SPIRAL_ARMS = 2;
-  const SPIRAL_STEPS = 40;
-  /** «Голос»: число точек осциллограммы. */
-  const VOICE_POINTS = 64;
 
   let ctx = null;
   let els = null;
@@ -87,17 +83,11 @@
   let sparkFloorCache = new Map();
   let waveMode = "wave";
 
-  // Буферы дополнительных режимов (spectrum/aurora/orbit/tunnel/spiral/voice).
+  // Буферы дополнительных режимов (spectrum/aurora/tunnel).
   let spectrumBarLevels = new Float32Array(SPECTRUM_BARS / 2);
-  let orbitSats = [];
   let tunnelCamera = 0;
   let tunnelSpeed = 0;
   let tunnelLastAt = 0;
-  let spiralSpin = 0;
-  let spiralLastAt = 0;
-  let voiceWave = new Float32Array(VOICE_POINTS);
-  let voiceBands = [0, 0, 0];
-  let voiceLastAt = 0;
 
   function formatPercent(volume) {
     return Math.round(Math.max(0, Math.min(1, Number(volume) || 0)) * 100) + "%";
@@ -362,24 +352,11 @@
     }
     sparks = [];
     lastSparkFrameAt = 0;
-    // Дополнительные режимы: полосы, орбиты, туннель, спираль, голос.
+    // Дополнительные режимы: полосы и туннель.
     spectrumBarLevels = new Float32Array(SPECTRUM_BARS / 2);
-    orbitSats = [];
-    for (let i = 0; i < ORBIT_SATS; i += 1) {
-      orbitSats.push({
-        speed: 0.0009 + i * 0.00035,
-        offset: i * 2.1,
-        size: 1.1 + (i % 2) * 0.5,
-      });
-    }
     tunnelCamera = 0;
     tunnelSpeed = 0;
     tunnelLastAt = 0;
-    spiralSpin = 0;
-    spiralLastAt = 0;
-    voiceWave = new Float32Array(VOICE_POINTS);
-    voiceBands = [0, 0, 0];
-    voiceLastAt = 0;
     if (sparkFloorCache) sparkFloorCache.clear();
   }
 
@@ -714,34 +691,17 @@
   /* кешированные градиенты по квантованным уровням, буферы вне кадра.       */
   /* ======================================================================== */
 
-  /** Общие данные кадра для новых режимов: уровень/полосы/спектр. */
+  /** Общие данные кадра для дополнительных режимов: уровень/полосы/спектр. */
   function readAnalysis(analysis) {
     const active = Boolean(analysis && analysis.active);
     return {
       active: active,
       level: active ? ctx.utils.clamp(analysis.level, 0, 1) : 0,
       bass: active ? ctx.utils.clamp(analysis.bass, 0, 1) : 0,
-      mid: active ? ctx.utils.clamp(analysis.mid, 0, 1) : 0,
       treble: active ? ctx.utils.clamp(analysis.treble, 0, 1) : 0,
       beat: active && Boolean(analysis.beat),
       spectrum: active && analysis.spectrum ? analysis.spectrum : null,
-      wave: active && analysis.wave ? analysis.wave : null,
     };
-  }
-
-  /** Полоса лог-частот: средняя энергия в диапазоне Гц (анализатор лог). */
-  function bandAverage(spectrum, fromHz, toHz) {
-    if (!spectrum) return 0;
-    const steps = spectrum.length;
-    const minLog = Math.log(30);
-    const maxLog = Math.log(16000);
-    const from = ctx.utils.clamp(
-      Math.floor((steps * (Math.log(fromHz) - minLog)) / (maxLog - minLog)), 0, steps - 1);
-    const to = ctx.utils.clamp(
-      Math.ceil((steps * (Math.log(toHz) - minLog)) / (maxLog - minLog)), from + 1, steps);
-    let sum = 0;
-    for (let i = from; i < to; i += 1) sum += spectrum[i];
-    return sum / (to - from);
   }
 
   /* ---------------------------- Режим «spectrum» -------------------------- */
@@ -860,69 +820,6 @@
     drawBaseline();
   }
 
-  /* ----------------------------- Режим «orbit» ---------------------------- */
-  /* Орбиты: 3 «планеты» бегут по эллиптическим орбитам вокруг центра,       */
-  /* радиус ядра и яркость зависят от level/bass; следы — точки.            */
-
-  function drawOrbitMode(analysis) {
-    const data = readAnalysis(analysis);
-    const now = global.performance.now();
-    const cx = waveWidth / 2;
-    const cy = waveHeight / 2;
-    const base = Math.min(waveWidth, waveHeight);
-    const coreRadius = base * (0.12 + data.level * 0.1 + data.bass * 0.06);
-
-    c2d.save();
-    c2d.globalCompositeOperation = "lighter";
-
-    // Ядро: пульсирующий акцентный диск (радиус зависит от уровня).
-    c2d.globalAlpha = ctx.utils.clamp(0.25 + data.level * 0.4, 0.15, 0.7);
-    c2d.fillStyle = waveColor;
-    c2d.beginPath();
-    c2d.arc(cx, cy, coreRadius, 0, Math.PI * 2);
-    c2d.fill();
-
-    // Двойной ореол.
-    c2d.globalAlpha = ctx.utils.clamp(0.1 + data.level * 0.2, 0.06, 0.35);
-    c2d.strokeStyle = waveColor;
-    c2d.lineWidth = 1;
-    for (let ring = 0; ring < 2; ring += 1) {
-      c2d.beginPath();
-      c2d.arc(cx, cy, coreRadius * (1.5 + ring * 0.7), 0, Math.PI * 2);
-      c2d.stroke();
-    }
-
-    // Планеты на вытянутых эллиптических орбитах (горизонтальная полоса:
-    // rx много больше ry) со следами из точек.
-    for (let i = 0; i < ORBIT_SATS; i += 1) {
-      const sat = orbitSats[i];
-      const angle = now * sat.speed + sat.offset;
-      const radius = base * (0.28 + i * 0.16);
-      const x = cx + Math.cos(angle) * radius * 2.4;
-      const y = cy + Math.sin(angle) * radius * 0.28;
-
-      // След: хвост из 8 точек позади планеты.
-      for (let k = 7; k >= 1; k -= 1) {
-        const trailAngle = angle - k * 0.12;
-        const tx = cx + Math.cos(trailAngle) * radius * 2.4;
-        const ty = cy + Math.sin(trailAngle) * radius * 0.28;
-        const alpha = (1 - k / 8) * 0.2;
-        c2d.globalAlpha = alpha;
-        c2d.beginPath();
-        c2d.arc(tx, ty, Math.max(0.4, sat.size * (1 - k / 12)), 0, Math.PI * 2);
-        c2d.fill();
-      }
-
-      c2d.globalAlpha = ctx.utils.clamp(0.35 + data.level * 0.4, 0.2, 0.8);
-      c2d.beginPath();
-      c2d.arc(x, y, sat.size * (1 + data.level * 0.5), 0, Math.PI * 2);
-      c2d.fill();
-    }
-
-    c2d.restore();
-    drawBaseline();
-  }
-
   /* ----------------------------- Режим «tunnel» --------------------------- */
   /* Туннель: перспективные «кольца» (эллипсы), летящие к зрителю вдоль     */
   /* горизонтальной оси полосы; скорость зависит от громкости/темпа.        */
@@ -969,155 +866,6 @@
     drawBaseline();
   }
 
-  /* ----------------------------- Режим «spiral» --------------------------- */
-  /* Спираль: две симметричные спирали Архимеда из центра, раскручивающиеся  */
-  /* по горизонтали; полосы спектра светятся вдоль оси.                     */
-
-  function drawSpiralMode(analysis) {
-    const data = readAnalysis(analysis);
-    const now = global.performance.now();
-    const dt = spiralLastAt ? Math.min((now - spiralLastAt) / 1000, 0.08) : 0.016;
-    spiralLastAt = now;
-
-    // Вращение: спокойный дрейф, ускоряющийся громкостью.
-    spiralSpin += dt * (0.35 + data.level * 1.1 + data.treble * 0.4);
-
-    const cx = waveWidth / 2;
-    const cy = waveHeight / 2;
-    const base = Math.min(waveWidth, waveHeight);
-    const inner = base * 0.06;
-    const outer = base * 0.52;
-
-    c2d.save();
-    c2d.globalCompositeOperation = "lighter";
-    c2d.lineCap = "round";
-    c2d.strokeStyle = waveColor;
-
-    for (let arm = 0; arm < SPIRAL_ARMS; arm += 1) {
-      const armOffset = Math.PI * arm;
-
-      // Ось спирали.
-      c2d.globalAlpha = 0.12;
-      c2d.lineWidth = 0.9;
-      c2d.beginPath();
-      for (let s = 0; s <= SPIRAL_STEPS; s += 1) {
-        const t = s / SPIRAL_STEPS;
-        const angle = armOffset + t * Math.PI * 3 + spiralSpin;
-        const radius = inner + (outer - inner) * t;
-        const x = cx + Math.cos(angle) * radius * 1.9;
-        const y = cy + Math.sin(angle) * radius * 0.42;
-        if (s === 0) c2d.moveTo(x, y);
-        else c2d.lineTo(x, y);
-      }
-      c2d.stroke();
-
-      // Полосы спектра вдоль оси: точки, вынесенные наружу.
-      if (data.spectrum) {
-        const count = data.spectrum.length;
-        for (let i = 0; i < count; i += 2) {
-          const t = (i + 0.5) / count;
-          const value = Math.pow(ctx.utils.clamp(data.spectrum[i], 0, 1), 0.9);
-          if (value < 0.04) continue;
-          const angle = armOffset + t * Math.PI * 3 + spiralSpin;
-          const radius = inner + (outer - inner) * t;
-          const x = cx + Math.cos(angle) * radius * 1.9;
-          const y = cy + Math.sin(angle) * radius * 0.42;
-          c2d.globalAlpha = ctx.utils.clamp(0.1 + value * 0.7, 0.06, 0.85);
-          c2d.beginPath();
-          c2d.arc(x, y, 0.6 + value * 2.2, 0, Math.PI * 2);
-          c2d.fill();
-        }
-      }
-    }
-
-    c2d.restore();
-    drawBaseline();
-  }
-
-  /* ----------------------------- Режим «voice» ---------------------------- */
-  /* «Голос»: сглаженная осциллограмма из analysis.wave + три формантные     */
-  /* дуги (200–800 / 800–2000 / 2000–4500 Гц), минималистичные, акцентом.    */
-
-  function drawVoiceMode(analysis) {
-    const data = readAnalysis(analysis);
-    const now = global.performance.now();
-    const dt = voiceLastAt ? Math.min((now - voiceLastAt) / 1000, 0.08) : 0.016;
-    voiceLastAt = now;
-    const middle = waveHeight / 2;
-    const halfSpan = waveWidth * 0.42;
-
-    // Форманты: сглаженные полосы (attack/release через exp).
-    const targets = [
-      bandAverage(data.spectrum, 200, 800),
-      bandAverage(data.spectrum, 800, 2000),
-      bandAverage(data.spectrum, 2000, 4500),
-    ];
-    for (let i = 0; i < 3; i += 1) {
-      const tau = targets[i] > voiceBands[i] ? 0.05 : 0.22;
-      voiceBands[i] += (targets[i] - voiceBands[i]) * (1 - Math.exp(-dt / tau));
-    }
-
-    // Осциллограмма: 64 точки из analysis.wave, сглаженные.
-    const wave = data.wave;
-    const waveLength = wave ? wave.length : 0;
-    for (let i = 0; i < VOICE_POINTS; i += 1) {
-      let target = 0;
-      if (waveLength > 1) {
-        const index = Math.round((i / (VOICE_POINTS - 1)) * (waveLength - 1));
-        target = (wave[index] - 128) / 128;
-      }
-      voiceWave[i] += (target - voiceWave[i]) * (1 - Math.exp(-dt / 0.035));
-    }
-
-    c2d.save();
-    c2d.globalCompositeOperation = "lighter";
-    c2d.lineCap = "round";
-    c2d.lineJoin = "round";
-
-    // Осевая линия.
-    c2d.globalAlpha = 0.12;
-    c2d.strokeStyle = waveColor;
-    c2d.lineWidth = 1;
-    c2d.beginPath();
-    c2d.moveTo(waveWidth / 2 - halfSpan, middle);
-    c2d.lineTo(waveWidth / 2 + halfSpan, middle);
-    c2d.stroke();
-
-    // Осциллограмма (центральная, «тело голоса»).
-    const amplitude = waveHeight * 0.34 * (0.25 + data.level * 0.9);
-    const x0 = waveWidth / 2 - halfSpan;
-    const stepX = (halfSpan * 2) / (VOICE_POINTS - 1);
-    c2d.globalAlpha = ctx.utils.clamp(0.3 + data.level * 0.5, 0.2, 0.8);
-    c2d.lineWidth = 1.2;
-    c2d.beginPath();
-    for (let i = 0; i < VOICE_POINTS; i += 1) {
-      const y = middle + voiceWave[i] * amplitude;
-      if (i === 0) c2d.moveTo(x0, y);
-      else c2d.lineTo(x0 + i * stepX, y);
-    }
-    c2d.stroke();
-
-    // Формантные дуги: верхняя/нижняя половинки эллипса, разрывы по бокам.
-    for (let band = 0; band < 3; band += 1) {
-      const value = voiceBands[band];
-      const rx = halfSpan * (0.35 + band * 0.18) * (1 + value * 0.3);
-      const ry = waveHeight * (0.18 + band * 0.08) * (1 + value * 0.25);
-      const gap = 0.2 + (1 - value) * 0.1;
-      const cx = waveWidth / 2;
-
-      c2d.globalAlpha = ctx.utils.clamp(0.1 + value * 0.5, 0.06, 0.6);
-      c2d.lineWidth = 0.8 + value * 1.6;
-      c2d.beginPath();
-      c2d.ellipse(cx, middle, rx, ry, 0, Math.PI + gap, Math.PI * 2 - gap);
-      c2d.stroke();
-      c2d.beginPath();
-      c2d.ellipse(cx, middle, rx, ry, 0, gap, Math.PI - gap);
-      c2d.stroke();
-    }
-
-    c2d.restore();
-  }
-
   /* --------------------------- Точка входа кадра -------------------------- */
 
   function drawWave(analysis) {
@@ -1150,23 +898,8 @@
       return;
     }
 
-    if (waveMode === "orbit") {
-      drawOrbitMode(analysis);
-      return;
-    }
-
     if (waveMode === "tunnel") {
       drawTunnelMode(analysis);
-      return;
-    }
-
-    if (waveMode === "spiral") {
-      drawSpiralMode(analysis);
-      return;
-    }
-
-    if (waveMode === "voice") {
-      drawVoiceMode(analysis);
       return;
     }
 

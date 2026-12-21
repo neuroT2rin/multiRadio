@@ -41,10 +41,7 @@
     sparkle: "Искры",
     spectrum: "Спектр",
     aurora: "Сияние",
-    orbit: "Орбита",
     tunnel: "Туннель",
-    spiral: "Спираль",
-    voice: "Голос",
   };
   const COLUMN_LABELS = {
     genre: ["Жанр", "Показывать колонку жанра"],
@@ -175,8 +172,9 @@
 
     // Режим полосы потока — отдельная настройка «Пульта» (ui.pult.waveMode),
     // независимая от мини-визуализатора «Карточек» (ui.miniMode). Три
-    // базовых режима + шесть «больших» визуализаций в минималистичном
-    // стиле «Пульта» (только акцентный цвет, без цветных градиентов).
+    // базовых режима + «большие» визуализации spectrum/aurora/tunnel в
+    // минималистичном стиле «Пульта» (только акцентный цвет, без цветных
+    // градиентов); режимы orbit/spiral/voice из полосы убраны (№5).
     const waveModeSpec = (MR.config && MR.config.pult && MR.config.pult.waveModes) ||
       ["wave", "ribbon", "sparkle"];
     const waveMode = segmented(waveModeSpec.map(function (value) {
@@ -184,7 +182,7 @@
     }), ctx.store.state.ui.pult.waveMode || "wave", function (value) {
       ctx.store.setPultPrefs({ waveMode: value });
     });
-    section.appendChild(row("Полоса потока", "Визуализация звука в панели плеера: от Волны до Голоса.", waveMode));
+    section.appendChild(row("Полоса потока", "Визуализация звука в панели плеера: от Волны до Туннеля.", waveMode));
     controls.waveMode = Array.prototype.slice.call(waveMode.querySelectorAll("[data-value]"));
 
     section.appendChild(dom.el("p", {

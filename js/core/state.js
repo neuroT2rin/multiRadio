@@ -181,7 +181,12 @@
           columns: { genre: true, bitrate: true, favorite: true },
           sort: { key: "name", dir: "asc" },
           accent: "auto",
-          /** Режим полосы потока (B13): wave/ribbon/sparkle + «большие». */
+          /**
+           * Режим полосы потока (B13): wave/ribbon/sparkle + «большие»
+           * spectrum/aurora/tunnel. Удалённые режимы orbit/spiral/voice
+           * при hydrate откатываются к "wave" (№5, валидация в
+           * normalizePultPrefs по config.pult.waveModes).
+           */
           waveMode: "wave",
         },
         /**
@@ -3005,7 +3010,8 @@
       accent: spec.accents.indexOf(source.accent) !== -1 ? source.accent : "auto",
       // Режим полосы потока «Пульта» (B13) — из config.pult.waveModes
       // (те же имена, что у мини-визуализатора «Карточек», плюс
-      // «большие» визуализации в стиле «Пульта»).
+      // «большие» визуализации в стиле «Пульта»; удалённые режимы
+      // orbit/spiral/voice откатываются к дефолту "wave", №5).
       waveMode: spec.waveModes.indexOf(source.waveMode) !== -1 ? source.waveMode : "wave",
     };
   }

@@ -675,32 +675,54 @@ test("B13: плеер рисует полосу потока в трёх реж�
   assert.ok(!/function drawWave\([\s\S]*?createLinearGradient/.test(playerJs), "градиент в drawWave");
 });
 
-test("B13+: полоса потока «Пульта» поддерживает все девять режимов", () => {
-  // Шесть «больших» визуализаций адаптированы под горизонтальную полосу.
-  ["spectrum", "aurora", "orbit", "tunnel", "spiral", "voice"].forEach(function (mode) {
+test("B13+: полоса потока «Пульта» поддерживает шесть режимов", () => {
+  // «Большие» визуализации spectrum/aurora/tunnel адаптированы под полосу;
+  // режимы orbit/spiral/voice удалены из полосы (№5).
+  ["spectrum", "aurora", "tunnel"].forEach(function (mode) {
     assert.ok(playerJs.includes('waveMode === "' + mode + '"'),
       "нет ветки " + mode + " в drawWave");
     assert.ok(playerJs.includes("draw" + mode.charAt(0).toUpperCase() + mode.slice(1) + "Mode"),
       "нет отрисовщика " + mode);
   });
-  // config.pult.waveModes знает все девять режимов.
+  ["orbit", "spiral", "voice"].forEach(function (mode) {
+    assert.ok(!playerJs.includes('waveMode === "' + mode + '"'),
+      "осталась ветка удалённого режима " + mode);
+    assert.ok(!playerJs.includes("draw" + mode.charAt(0).toUpperCase() + mode.slice(1) + "Mode"),
+      "остался отрисовщик удалённого режима " + mode);
+  });
+  // config.pult.waveModes знает ровно шесть режимов.
   assert.deepStrictEqual(config.pult.waveModes, [
-    "wave", "ribbon", "sparkle", "spectrum", "aurora", "orbit", "tunnel", "spiral", "voice",
+    "wave", "ribbon", "sparkle", "spectrum", "aurora", "tunnel",
   ]);
-  // store применяет и сохраняет каждый из новых режимов.
-  ["spectrum", "aurora", "orbit", "tunnel", "spiral", "voice"].forEach(function (mode) {
+  // store применяет и сохраняет каждый из оставшихся режимов.
+  ["spectrum", "aurora", "tunnel"].forEach(function (mode) {
     store.setPultPrefs({ waveMode: mode });
     assert.strictEqual(store.state.ui.pult.waveMode, mode, "не применился " + mode);
   });
   const snapshot = store.serialize();
-  assert.strictEqual(snapshot.ui.pult.waveMode, "voice");
+  assert.strictEqual(snapshot.ui.pult.waveMode, "tunnel");
   store.setPultPrefs({ waveMode: "wave" });
-  // Буферы новых режимов живут в resetWaveState (сброс при смене/resize).
+  // Буферы оставшихся режимов живут в resetWaveState (сброс при смене/resize).
   assert.ok(playerJs.includes("spectrumBarLevels"));
-  assert.ok(playerJs.includes("orbitSats"));
   assert.ok(playerJs.includes("tunnelCamera"));
-  assert.ok(playerJs.includes("spiralSpin"));
-  assert.ok(playerJs.includes("voiceBands"));
+});
+
+test("№5: удалённые режимы orbit/spiral/voice мигрируют к дефолту wave", () => {
+  // Снимок с удалённым режимом при hydrate откатывается к "wave".
+  const snapshot = store.serialize();
+  const stations = snapshot.stations;
+  ["orbit", "spiral", "voice"].forEach(function (mode) {
+    const saved = JSON.parse(JSON.stringify(snapshot));
+    saved.ui.pult.waveMode = mode;
+    store.hydrate(saved);
+    assert.strictEqual(store.state.ui.pult.waveMode, "wave",
+      "удалённый режим " + mode + " не откатился к wave");
+  });
+  // setPultPrefs с удалённым значением тоже нормализуется к "wave".
+  store.setPultPrefs({ waveMode: "orbit" });
+  assert.strictEqual(store.state.ui.pult.waveMode, "wave");
+  store.hydrate({ version: 2, stations: stations });
+  assert.strictEqual(store.state.ui.pult.waveMode, "wave");
 });
 
 test("B13+: общие настройки знают мини-визуализацию потока (ui.miniMode)", () => {
@@ -723,12 +745,16 @@ test("B13+: общие настройки знают мини-визуализа
 });
 
 test("B13: настройки «Пульта» — сегмент «Полоса потока» с режимами", () => {
-  // Сегментированный контрол во вкладке «Панели»: Волна/Ленты/Искры + 6 новых.
+  // Сегментированный контрол во вкладке «Панели»: Волна/Ленты/Искры + 3 «больших».
   assert.ok(settingsJs.includes("WAVE_MODE_LABELS"), "нет карты подписей режимов");
-  ["Волна", "Ленты", "Искры", "Спектр", "Сияние", "Орбита", "Туннель", "Спираль", "Голос"]
+  ["Волна", "Ленты", "Искры", "Спектр", "Сияние", "Туннель"]
     .forEach(function (label) {
       assert.ok(settingsJs.includes(label), "нет подписи режима " + label);
     });
+  // Удалённые режимы (№5) в подписях полосы больше не упоминаются.
+  ["Орбита", "Спираль", "Голос"].forEach(function (label) {
+    assert.ok(!settingsJs.includes(label + '"'), "осталась подпись удалённого режима " + label);
+  });
   assert.ok(settingsJs.includes("Полоса потока"));
   // Сегмент строится из config.pult.waveModes — все режимы из конфига.
   assert.ok(settingsJs.includes("config.pult.waveModes"), "сегмент не из конфига");
