@@ -53,6 +53,7 @@ global.dispatchWindowEvent = function (type, event) {
 const documentListeners = {};
 
 const uptimeLabel = { textContent: "" };
+let liveUptimeLabel = uptimeLabel;
 const fakeDocument = {
   readyState: "complete", // dom.ready вызовет boot синхронно при загрузке main.js
   addEventListener(type, handler) {
@@ -67,7 +68,8 @@ const fakeDocument = {
     (documentListeners[type] || []).slice().forEach(function (handler) { handler(event); });
   },
   querySelector(selector) {
-    return selector === "#uptime" ? uptimeLabel : null;
+    if (selector === "#uptime") return liveUptimeLabel;
+    return null;
   },
   querySelectorAll() { return []; },
 };
@@ -326,6 +328,22 @@ test("T6: uptime продолжает тикать с прежней точки 
   assert.strictEqual(uptimeLabel.textContent, "Время работы: 00:01:07",
     "после второго цикла время продолжается, получили " + uptimeLabel.textContent);
   assert.strictEqual(activeIntervalCount(), 1, "после второго цикла интервал один");
+});
+
+test("№25: тик пишет в текущий узел #uptime — пересозданный подвал не замерзает", () => {
+  // Подвал — общий узел страницы; если #uptime пересоздан (DOM-перемещения
+  // общих панелей), тик обязан находить живой узел заново, а не писать
+  // в ссылку, снятую при старте (иначе плашка замирает на «00:00:00»).
+  const detached = liveUptimeLabel;
+  liveUptimeLabel = { textContent: "" };
+  fakeNow += 1000;
+  runIntervals();
+  assert.strictEqual(liveUptimeLabel.textContent, "Время работы: 00:01:08",
+    "тик обновил новый узел #uptime, получили " + liveUptimeLabel.textContent);
+  assert.strictEqual(detached.textContent, "Время работы: 00:01:07",
+    "в снятый с DOM узел больше не пишем");
+  // Возвращаем узел, чтобы следующие проверки видели прежний объект.
+  liveUptimeLabel = detached;
 });
 
 test("T6: два полных bfcache-цикла — управление не задвоено (N и палитра работают по разу)", () => {

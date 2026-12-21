@@ -75,18 +75,28 @@
     cleanup();
   }
 
-  function startUptime() {
+  /**
+   * №25: единый рендер uptime (одна точка форматирования для старта и
+   * возобновления — прежде две копии колбэка могли разойтись). Узел #uptime
+   * запрашивается на каждом тике: ссылка, снятая при старте, могла уйти
+   * в detached DOM (подвал — общий узел, общие панели между представлениями
+   * физически перемещаются) — тогда интервал писал бы в снятый узел, а
+   * плашка в подвале замирала на стартовом «00:00:00».
+   * Время считается от startedAt по Date.now(), поэтому возврат из скрытой
+   * вкладки не «догоняет» секунды — показывается честный прошедший интервал.
+   */
+  function renderUptime() {
     const label = dom.$("#uptime");
     if (!label) return;
+    label.textContent = "Время работы: " + MR.utils.formatDuration(Date.now() - startedAt);
+  }
 
+  function startUptime() {
+    if (uptimeTimer) clearInterval(uptimeTimer);
     startedAt = Date.now();
-
-    function tick() {
-      label.textContent = "Время работы: " + MR.utils.formatDuration(Date.now() - startedAt);
-    }
-
-    tick();
-    uptimeTimer = setInterval(tick, 1000);
+    if (!dom.$("#uptime")) return;
+    renderUptime();
+    uptimeTimer = setInterval(renderUptime, 1000);
   }
 
   /**
@@ -105,11 +115,9 @@
    */
   function resumeUptime() {
     if (!booted || cleanedUp || uptimeTimer) return;
-    const label = dom.$("#uptime");
-    if (!label) return;
-    uptimeTimer = setInterval(function () {
-      label.textContent = "Время работы: " + MR.utils.formatDuration(Date.now() - startedAt);
-    }, 1000);
+    if (!dom.$("#uptime")) return;
+    renderUptime();
+    uptimeTimer = setInterval(renderUptime, 1000);
   }
 
   /** Финальный cleanup — только при настоящем уходе со страницы. */
