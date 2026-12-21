@@ -3319,8 +3319,12 @@ html[data-layout="console"] .health-progress__label {
    переносится из модалки: снимаем модальную геометрию (ширина/высота/тень/
    рамку/анимацию), заголовок дублирует шапку слоя — прячем; прокрутку
    результатов держит .pult-layer__body, а не собственный max-height
-   .search-results. Меню групп остаётся absolute относительно панели. */
-.pult-layer__body .pult-search-panel {
+   .search-results. Меню групп остаётся absolute относительно панели.
+   №24: селекторы с префиксом html[data-layout="console"] специфичнее
+   модального ограничения html[data-layout="console"] .modal__panel--search
+   (мин(94vw, 760px)) — панель раскладывается на всю ширину слоя, а не
+   «застревает» на модальных 760px. */
+html[data-layout="console"] .pult-layer__body .pult-search-panel {
   width: 100%;
   max-height: none;
   padding: 0 !important;
@@ -3330,39 +3334,89 @@ html[data-layout="console"] .health-progress__label {
   animation: none;
 }
 
-.pult-layer__body .pult-search-panel .modal__header {
+html[data-layout="console"] .pult-layer__body .pult-search-panel .modal__header {
   display: none;
 }
 
-.pult-layer__body .pult-search-panel .modal__body {
+html[data-layout="console"] .pult-layer__body .pult-search-panel .modal__body {
   max-height: none;
   padding: 12px 14px 14px;
   overflow: visible;
 }
 
-.pult-layer__body .pult-search-panel .search-results {
+html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results {
   max-height: none;
   padding-right: 0;
   overflow: visible;
 }
 
+/* №24: эргономика фильтров на всю ширину слоя — все четыре поля (запрос,
+   страна, жанр, язык) встают в один ряд, запрос вдвое шире селектов, а не
+   сжимаются в колонку; узкие экраны складываются media-блоками ниже. */
+html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters {
+  grid-template-columns: minmax(220px, 2.4fr) minmax(130px, 1fr) minmax(150px, 1fr) minmax(120px, 1fr);
+}
+
+html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters__query {
+  grid-column: auto;
+}
+
+/* №24: плитки — число карточек в ряду считает сам CSS по ширине контейнера
+   (auto-fill + minmax), фиксированного числа колонок нет. В слое «Пульта»
+   плитка компактнее модальной (240px против 300px) — широкая панель
+   используется плотнее. */
+html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results--grid {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
 /* Тумблер вида и тулбар поиска — в тонкую строку «Пульта». */
-.pult-layer__body .pult-search-panel .search-toolbar {
+html[data-layout="console"] .pult-layer__body .pult-search-panel .search-toolbar {
   margin: 10px 0 8px;
 }
 
 /* Карточки и меню групп под нейтральные поверхности «Пульта» (обе темы). */
-.pult-layer__body .pult-search-panel .search-card {
+html[data-layout="console"] .pult-layer__body .pult-search-panel .search-card {
   background: var(--pult-hover);
   border-color: var(--pult-line);
 }
 
-.pult-layer__body .pult-search-panel .search-card:hover {
+html[data-layout="console"] .pult-layer__body .pult-search-panel .search-card:hover {
   background: var(--pult-active);
   border-color: var(--pult-line);
 }
 
-.pult-layer__body .pult-search-panel .search-add-menu {
+html[data-layout="console"] .pult-layer__body .pult-search-panel .search-add-menu {
   background: var(--pult-popover);
   border-color: var(--pult-line);
+}
+
+/* №24: узкие экраны — фильтры складываются (≤760px: запрос на всю строку,
+   остальные попарно; ≤430px: одна колонка), плитки мельчают до одной
+   колонки — считаются всё той же формулой auto-fill. */
+@media (max-width: 760px) {
+  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters__query {
+    grid-column: 1 / -1;
+  }
+
+  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results--grid {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  }
+}
+
+@media (max-width: 430px) {
+  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters__query {
+    grid-column: auto;
+  }
+
+  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results--grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
