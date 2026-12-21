@@ -1,6 +1,6 @@
 /**
  * tests/perf-recent.test.js — CSS-контракт №31: чип «🕘 Недавние» скрыт
- * в производительном режиме.
+ * в минималистичном режиме.
  * Запуск: node tests/perf-recent.test.js
  *
  * Проверяется текст CSS/HTML/JS без браузера (по образцу ui-fixes.test.js):
@@ -93,7 +93,7 @@ function test(name, fn) {
 
 console.log("\nPerf: скрытие чипа «Недавние» (№31)");
 
-/* --- №31: чип и «Очистить» скрыты в производительном режиме --- */
+/* --- №31: чип и «Очистить» скрыты в минималистичном режиме --- */
 
 test("№31: чип #filter-recent скрыт в body.is-perf-mode", () => {
   assert.ok(selectorDeclared(perfCss, "body.is-perf-mode #filter-recent"),

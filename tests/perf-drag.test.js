@@ -1,5 +1,5 @@
 /**
- * tests/perf-drag.test.js — перетаскивание избранного в производительном
+ * tests/perf-drag.test.js — перетаскивание избранного в минималистичном
  * режиме, без браузера. Запуск: node tests/perf-drag.test.js
  *
  * Проверяет контракт ui/stations.js::attachReorder (заглушка MR.reorder):
@@ -362,7 +362,7 @@ function rowIds(container) {
   );
 }
 
-console.log("\nPerf-drag: перетаскивание избранного в производительном режиме");
+console.log("\nPerf-drag: перетаскивание избранного в минималистичном режиме");
 
 test("reorder.attach вызван для списка станций и списка избранного", () => {
   assert.strictEqual(attachCalls.length, 2);
@@ -370,7 +370,7 @@ test("reorder.attach вызван для списка станций и спис
   assert.strictEqual(attachCalls[1].container, favoritesList);
 });
 
-/* Базовое состояние: два избранного, производительный режим. */
+/* Базовое состояние: два избранного, минималистичный режим. */
 store.toggleFavorite("fip");
 store.toggleFavorite("dfm");
 store.setPerfMode(true);

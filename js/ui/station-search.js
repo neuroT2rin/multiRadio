@@ -6,7 +6,7 @@
  * результаты дорисовываются после каждого ответившего сервиса. Проверка
  * работоспособности запускается только для видимых карточек (IntersectionObserver);
  * кнопка «↻ Проверить видимые» перепроверяет их вручную с refresh: true —
- * мимо кеша проб в MR.radioSearch (в производительном режиме скрыта).
+ * мимо кеша проб в MR.radioSearch (в минималистичном режиме скрыта).
  *
  * B10: в «Пульте» поиск открывается контентным слоем основной панели
  * (MR.pultUI.openPanel, id "search") — физический перенос .modal__panel
@@ -598,12 +598,12 @@
     if (!state.open || !isSearchVisible()) return;
     if (!MR.radioSearch || typeof MR.radioSearch.probeStation !== "function") return;
 
-    // Единый гейт с авто-пробами и предпрослушиванием: в производительном
+    // Единый гейт с авто-пробами и предпрослушиванием: в минималистичном
     // режиме проверок и сетевых запросов нет.
     if (store.state.ui.perfMode) {
       store.emit("notice", {
         level: "info",
-        message: "В производительном режиме проверки отключены.",
+        message: "В минималистичном режиме проверки отключены.",
       });
       return;
     }
@@ -678,7 +678,7 @@
     );
   }
 
-  /** Видимость кнопки: производительный режим и пустой список её скрывают. */
+  /** Видимость кнопки: минималистичный режим и пустой список её скрывают. */
   function syncRecheckVisibility() {
     if (!recheckButton) return;
     recheckButton.hidden = Boolean(store.state.ui.perfMode) || !state.cardNodes.size;
@@ -1321,7 +1321,7 @@
     if (store.state.ui.perfMode) {
       store.emit("notice", {
         level: "info",
-        message: "В производительном режиме поиск по каталогам отключён.",
+        message: "В минималистичном режиме поиск по каталогам отключён.",
       });
       return;
     }
@@ -1434,7 +1434,7 @@
     if (clearButton) clearButton.addEventListener("click", resetFilters);
     if (recheckButton) recheckButton.addEventListener("click", runRecheck);
 
-    // Производительный режим: кнопка перепроверки скрывается/появляется.
+    // Минималистичный режим: кнопка перепроверки скрывается/появляется.
     offUi = store.on("ui", syncRecheckVisibility);
 
     viewButtons.forEach(function (button) {

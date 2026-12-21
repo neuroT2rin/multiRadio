@@ -271,7 +271,7 @@ test("переназначение цифры обновляет заголов�
   assert.strictEqual(salad.title, "1 · Groove Salad");
 });
 
-test("производительный режим: цифра видна только у избранной станции", () => {
+test("минималистичный режим: цифра видна только у избранной станции", () => {
   store.resetAll();
   store.setStationHotkey("4", "fip");        // не ★
   store.setStationHotkey("5", "groove-salad");

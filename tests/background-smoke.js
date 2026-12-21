@@ -379,7 +379,7 @@ async function main() {
     requestsSince(/\/3840px-/).length === 0, requestsSince(/\/3840px-/).join(", "));
 
   /* ------------------------------------------------------------------ */
-  console.log("\nПроизводительный режим и выключенная визуализация");
+  console.log("\nМинималистичный режим и выключенная визуализация");
   await evaluate("MR.store.setPerfMode(true)");
   await sleep(350);
   const perf = await evaluate(`(() => ({

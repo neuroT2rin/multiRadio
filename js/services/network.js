@@ -62,7 +62,7 @@
   }
 
   async function check() {
-    // Производительный режим не тратит трафик на контрольные запросы.
+    // Минималистичный режим не тратит трафик на контрольные запросы.
     if (isPerfMode()) {
       skippedInPerf = true;
       return;
@@ -122,7 +122,7 @@
     const online = global.navigator ? global.navigator.onLine !== false : true;
     store.setNetwork(Object.assign({
       online: online,
-      // В производительном режиме проверка не идёт — не оставляем «Проверка…».
+      // В минималистичном режиме проверка не идёт — не оставляем «Проверка…».
       status: online ? (isPerfMode() ? "online" : "checking") : "offline",
     }, readConnection()));
 
@@ -158,7 +158,7 @@
     };
     document.addEventListener("visibilitychange", visibilityHandler);
 
-    // Выход из производительного режима возобновляет контроль сети.
+    // Выход из минималистичного режима возобновляет контроль сети.
     offUi = store.on("ui", function () {
       if (isPerfMode()) return;
       if (skippedInPerf || store.state.network.status === "checking" ||

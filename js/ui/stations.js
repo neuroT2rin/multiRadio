@@ -486,7 +486,7 @@
     if (store.state.ui.perfMode) {
       emptyMessage = {
         title: "В избранном пусто",
-        text: "Производительный режим показывает только избранные станции. Выключите его в меню «Вид», чтобы увидеть все.",
+        text: "Минималистичный режим показывает только избранные станции. Выключите его в меню «Вид», чтобы увидеть все.",
       };
     } else if (store.state.filters.workingOnly) {
       emptyMessage = {
@@ -512,7 +512,7 @@
 
     // Обновляем набор строк наблюдателя: планировщик health должен знать,
     // какие строки активной панели реально показаны (в т.ч. после смены
-    // фильтров, поиска и производительного режима).
+    // фильтров, поиска и минималистичного режима).
     observeRows();
 
     if (countLabel) {
@@ -685,7 +685,7 @@
    */
   function allowGroupDrop(sourceId, groupId) {
     if (!sourceId || !groupId) return false;
-    // В производительном режиме (и при скрытых группах) карточек групп нет.
+    // В минималистичном режиме (и при скрытых группах) карточек групп нет.
     if (store.state.ui && store.state.ui.perfMode) return false;
     if (!store.findStation(sourceId)) return false;
     return Boolean(store.getGroup(groupId));
@@ -724,7 +724,7 @@
     MR.reorder.attach(list, {
       kind: "station",
       allowDrop: function () {
-        // В производительном режиме список — это избранное (вкладки скрыты):
+        // В минималистичном режиме список — это избранное (вкладки скрыты):
         // разрешаем перестановку порядка избранного без фильтра группы.
         if (store.state.ui.perfMode) return true;
         return Boolean(store.state.filters.groupId) && !isRecentOnlyView();
@@ -735,7 +735,7 @@
       onDragEnd: finishDrag,
       onDrop: function (sourceId, targetId, place) {
         if (isRecentOnlyView()) return false;
-        // В производительном режиме видимые строки — избранное: порядок
+        // В минималистичном режиме видимые строки — избранное: порядок
         // живёт в store.moveFavorite и переживает выход из режима и reload.
         if (store.state.ui.perfMode) {
           return store.moveFavorite(sourceId, targetId, place);
@@ -752,7 +752,7 @@
           );
           return;
         }
-        // В производительном режиме drop разрешён всегда — сюда попасть
+        // В минималистичном режиме drop разрешён всегда — сюда попасть
         // не должны, но тост про «Все станции» там будет ложным.
         if (store.state.ui.perfMode) return;
         MR.toast.info(
@@ -851,7 +851,7 @@
     store.on("health", scheduleHealthRender);
     store.on("ui", function () {
       applyViewMode();
-      // Настройки вида могут менять состав списка (например, производительный режим).
+      // Настройки вида могут менять состав списка (например, минималистичный режим).
       scheduleRender();
     });
 

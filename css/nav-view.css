@@ -174,10 +174,11 @@ html[data-theme="light"] .nav-menu--view {
   border-color: var(--accent);
 }
 
-/* --- Плавающий мини-плеер (U4): toggle в одном стиле с фоном ------------ */
+/* --- Плавающий мини-плеер (U4): toggle в одном стиле с фоном.
+   №29: отдельная секция .view-section (своя строка-позиция в меню «Вид»). --- */
 
 .nav-menu--view .view-pip-toggle {
-  margin-top: 2px;
+  margin-top: 0;
   padding: 10px 12px;
   background: var(--view-tile-bg);
   border: 1px solid var(--border-soft);

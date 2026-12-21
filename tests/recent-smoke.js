@@ -3,7 +3,7 @@
  * Запуск: node tests/recent-smoke.js <url> <ws-endpoint> [outDir]
  *
  * Проверяет: фильтр «Недавние», порядок по времени прослушивания, счётчик,
- * очистку истории, сочетание с группой, производительный режим, reload,
+ * очистку истории, сочетание с группой, минималистичный режим, reload,
  * сохранение в localStorage и отсутствие горизонтального скролла на 390px.
  */
 "use strict";
@@ -207,7 +207,7 @@ async function main() {
     pressed: await evaluate(`document.querySelector("#filter-recent").getAttribute("aria-pressed")`),
   };
 
-  // Производительный режим: фильтр «Недавние» не мешает избранному.
+  // Минималистичный режим: фильтр «Недавние» не мешает избранному.
   await evaluate(`(() => {
     MR.store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
     MR.store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });

@@ -163,21 +163,21 @@
               </div>
             </section>
 
-            <div class="nav-divider"></div>
+            <section class="view-section" role="group" aria-label="Минималистичный режим">
+              <button class="nav-item view-perf-toggle" type="button" role="menuitemcheckbox" aria-checked="false" data-command="ui:perf-mode" title="Только плеер и избранные станции, без визуализации и проверок">
+                <span class="nav-item__ico" aria-hidden="true">⚡</span>
+                <span class="view-perf-toggle__text">Минималистичный режим</span>
+                <span class="view-perf-toggle__check" aria-hidden="true">✓</span>
+              </button>
+            </section>
 
-            <button class="nav-item view-perf-toggle" type="button" role="menuitemcheckbox" aria-checked="false" data-command="ui:perf-mode" title="Только плеер и избранные станции, без визуализации и проверок">
-              <span class="nav-item__ico" aria-hidden="true">⚡</span>
-              <span class="view-perf-toggle__text">Производительный режим</span>
-              <span class="view-perf-toggle__check" aria-hidden="true">✓</span>
-            </button>
-
-            <div class="nav-divider"></div>
-
-            <button class="nav-item view-pip-toggle" type="button" id="view-pip-toggle" role="menuitemcheckbox" aria-checked="false" data-command="ui:pip" title="Мини-плеер поверх других окон (Document PiP)">
-              <span class="nav-item__ico" aria-hidden="true">🪟</span>
-              <span class="view-pip-toggle__text">Плавающий мини-плеер</span>
-              <span class="view-pip-toggle__check" aria-hidden="true">✓</span>
-            </button>
+            <section class="view-section" role="group" aria-label="Плавающий мини-плеер">
+              <button class="nav-item view-pip-toggle" type="button" id="view-pip-toggle" role="menuitemcheckbox" aria-checked="false" data-command="ui:pip" title="Мини-плеер поверх других окон (Document PiP)">
+                <span class="nav-item__ico" aria-hidden="true">🪟</span>
+                <span class="view-pip-toggle__text">Плавающий мини-плеер</span>
+                <span class="view-pip-toggle__check" aria-hidden="true">✓</span>
+              </button>
+            </section>
           </div>
         </div>
 
@@ -256,9 +256,9 @@
       </nav>
 
       <div class="header-meta">
-        <button class="perf-badge" type="button" id="perf-badge" data-command="ui:perf-mode" aria-pressed="false" title="Производительный режим включён — нажмите, чтобы выключить">
+        <button class="perf-badge" type="button" id="perf-badge" data-command="ui:perf-mode" aria-pressed="false" title="Минималистичный режим включён — нажмите, чтобы выключить">
           <span class="perf-badge__dot" aria-hidden="true"></span>
-          <span class="perf-badge__label">Производительный</span>
+          <span class="perf-badge__label">Минималистичный</span>
         </button>
         <button class="icon-btn theme-btn" type="button" id="theme-toggle" data-command="ui:theme" aria-pressed="false" aria-label="Включить светлую тему" title="Светлая тема">
           <span id="theme-icon" aria-hidden="true">☀</span>
@@ -581,7 +581,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v3.13.0</span>
+        <span id="footer-version" class="footer-version">v3.13.1</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -798,7 +798,7 @@
           </label>
           <label class="settings-row" for="setting-perf-mode">
             <span class="settings-row__text">
-              <span class="settings-row__title">Производительный режим</span>
+              <span class="settings-row__title">Минималистичный режим</span>
               <span class="settings-row__hint">Только плеер и избранные станции: без визуализации, проверок, буфера, записи и статистики. Максимальная отзывчивость.</span>
             </span>
             <span class="switch switch--inline">
@@ -947,7 +947,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">3.13.0</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">3.13.1</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>

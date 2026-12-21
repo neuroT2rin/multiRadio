@@ -181,7 +181,7 @@ test("B1: режим визуализации и perf-режим по-прежн
   const perf = fs.readFileSync(
     path.join(__dirname, "..", "css", "performance.css"), "utf8");
   assert.ok(perf.includes("body.is-perf-mode .health-progress"),
-    "нет скрытия полосы в производительном режиме");
+    "нет скрытия полосы в минималистичном режиме");
 });
 
 /* --- B2: стабильная геометрия тулбара --- */

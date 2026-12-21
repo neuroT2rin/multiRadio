@@ -452,7 +452,7 @@
       const token = ++measureToken;
       requestAnimationFrame(function () {
         if (token !== measureToken) return;
-        // Панель может быть скрыта (производительный режим / мобильный drawer):
+        // Панель может быть скрыта (минималистичный режим / мобильный drawer):
         // тогда размеры нулевые и max-height ставить нельзя.
         if (!container.getClientRects().length) return;
         const cards = container.querySelectorAll(".group-card");

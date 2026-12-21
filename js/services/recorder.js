@@ -321,7 +321,7 @@
     if (store.state.ui.perfMode) {
       store.emit("notice", {
         level: "info",
-        message: "В производительном режиме запись отключена.",
+        message: "В минималистичном режиме запись отключена.",
       });
       return false;
     }

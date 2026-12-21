@@ -7,7 +7,7 @@
  * разрешает очередь проб и не ломает идущие; refresh идёт мимо кеша проб,
  * параллельные refresh-вызовы делят одну пробу (без гонки); кнопка
  * «↻ Проверить видимые» в панели поиска: refresh: true, запрет параллельных
- * прогонов, гейт производительного режима, отмена новым поиском
+ * прогонов, гейт минималистичного режима, отмена новым поиском
  * (DOM подменён минимальными узлами, как в tests/station-form.test.js).
  */
 "use strict";
@@ -808,7 +808,7 @@ function recordWith(sources) {
     MR.modal.close(uiModal);
   });
 
-  await test("производительный режим: кнопка скрыта, клик даёт тост и не запускает пробы", async () => {
+  await test("минималистичный режим: кнопка скрыта, клик даёт тост и не запускает пробы", async () => {
     const records = [fakeRecord("Г", "https://example.com/ui-d.mp3")];
     openSearchPanel(records);
     resolveAll(recheckPending.slice(), { state: "online", title: "Поток отвечает" });
@@ -826,7 +826,7 @@ function recordWith(sources) {
     uiRecheck.click();
     assert.strictEqual(refreshCalls().length, 0, "в perfMode пробы не запускаются");
     assert.strictEqual(
-      notices.some((item) => item.level === "info" && /производительном режиме/.test(item.message)),
+      notices.some((item) => item.level === "info" && /минималистичном режиме/.test(item.message)),
       true,
       "клик в perfMode показывает info-тост"
     );

@@ -3,7 +3,7 @@
  * Запуск: node tests/recent.test.js
  *
  * Проверяется: порядок «новые первыми», отсутствие дублей, лимит, фильтр
- * «Недавние» (включая группу и производительный режим), persist/импорт/удаление.
+ * «Недавние» (включая группу и минималистичный режим), persist/импорт/удаление.
  */
 "use strict";
 
@@ -162,7 +162,7 @@ test("фильтр «Недавние» задаёт порядок и совм�
   assert.strictEqual(store.state.filters.recentOnly, false);
 });
 
-test("в производительном режиме фильтр «Недавние» и скрытые фильтры не мешают избранному", () => {
+test("в минималистичном режиме фильтр «Недавние» и скрытые фильтры не мешают избранному", () => {
   reset();
   store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
   store.setPlayback({ status: "playing", stationId: "dfm", isPlaying: true });

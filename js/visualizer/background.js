@@ -1547,7 +1547,7 @@
 
   function draw(analysis, dtMs, now) {
     if (!ctx) return;
-    // В производительном режиме кадры не рисуем (resize()/setMode() зовут draw
+    // В минималистичном режиме кадры не рисуем (resize()/setMode() зовут draw
     // напрямую, поэтому проверка нужна и здесь).
     if (MR.store && MR.store.state.ui && MR.store.state.ui.perfMode) return;
     if (!width || !height) {

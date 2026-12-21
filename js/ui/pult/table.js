@@ -288,7 +288,7 @@
 
     if (state.ui.perfMode && !state.favorites.size) {
       emptyTitle.textContent = "В избранном пусто";
-      emptyText.textContent = "Производительный режим показывает только избранные станции.";
+      emptyText.textContent = "Минималистичный режим показывает только избранные станции.";
       setEmptyAction("", "");
     } else if (!state.stations.length) {
       emptyTitle.textContent = "Станций пока нет";

@@ -30,7 +30,7 @@
     const current = event.currentTarget;
     let nextIndex = null;
 
-    // Скрытые разделы (например, в производительном режиме) не участвуют.
+    // Скрытые разделы (например, в минималистичном режиме) не участвуют.
     const visibleTabs = tabs.filter(function (tab) {
       return tab.offsetParent !== null && !tab.hidden;
     });

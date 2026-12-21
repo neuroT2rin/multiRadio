@@ -654,7 +654,7 @@
     root.classList.toggle("pult--no-status", prefs.panels.status === false);
     root.classList.toggle("pult--no-groups", prefs.panels.groups === false);
 
-    // Производительный режим: в «Карточках» из него видно только избранное;
+    // Минималистичный режим: в «Карточках» из него видно только избранное;
     // в «Пультах» убираем библиотеку и поиск, оставляя таблицу избранного.
     root.classList.toggle("pult--perf", Boolean(ui.perfMode));
     if (ui.perfMode && sidebarOpen) closeSidebar(false);

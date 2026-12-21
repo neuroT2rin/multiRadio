@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.13.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.13.1** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 > **Схема версионирования (обязательна для каждого коммита):**
@@ -54,7 +54,7 @@ grep -n "data-command=" index.html
 grep -rn "MR.store.on(" js/ui js/visualizer
 grep -n "function renderProgress" js/ui/header.js
 grep -n "case\|drawSpectrum\|drawAurora\|drawOrbit" js/visualizer/background.js
-grep -rn "perfMode" js/                          # где учтён производительный режим
+grep -rn "perfMode" js/                          # где учтён минималистичный режим
 grep -n "function getOrderedStations\|function isStationWorking" js/core/state.js
 ```
 
@@ -74,7 +74,7 @@ MultiRadio — одностраничное интернет-радио **без
   Кнопка ★ в карточке «сейчас играет» (`#player-favorite-btn`) добавляет или
   убирает текущую станцию из избранного (то же делает клавиша `F`).
 - Случайная станция: пункт «Радио → 🎲 Случайная станция» (`playback:random`)
-  включает случайную станцию из видимого списка (избранное в производительном
+  включает случайную станцию из видимого списка (избранное в минималистичном
   режиме, фильтр группы/поиска), не повторяя текущую, если есть выбор.
 - 10-полосный эквалайзер (Web Audio `BiquadFilterNode`) с предусилением
   (P0: ползунок −12…0 дБ перед полосами, отдельный GainNode в графе,
@@ -102,7 +102,7 @@ MultiRadio — одностраничное интернет-радио **без
   неотрывно следует за указателем; на скорости она объёмно доворачивается по
   X/Y и разворачивает стороны вокруг Z, а после остановки пружина возвращает
   наклон в нейтраль.
-  Порядок сохраняется: избранное (в т.ч. перетаскиванием в производительном
+  Порядок сохраняется: избранное (в т.ч. перетаскиванием в минималистичном
   режиме), станции внутри группы, порядок групп.
   Цель перестановки — слот исходной раскладки под указателем; щель показывает
   этот слот и не перескакивает от собственного перемещения (базовая геометрия
@@ -174,7 +174,7 @@ MultiRadio — одностраничное интернет-радио **без
   библиотека раскрывается поверх таблицы, фону ставится `inert`, `Esc`
   закрывает. UI «машины времени» и голосового поиска остаётся в «Карточках»
   (старый плеер/шапка); в «Пультах» его нет.
-- Производительный режим: остаётся плеер и избранные станции, без
+- Минималистичный режим: остаётся плеер и избранные станции, без
   визуализации, проверок, буфера, записи и статистики.
 - Всё состояние — `localStorage`, экспорт/импорт JSON, миграция v1. Если
   localStorage недоступен или переполнен, часть данных живёт в памяти; их число
@@ -204,7 +204,7 @@ MultiRadio — одностраничное интернет-радио **без
   кнопка ▶ в карточке результата слушает поток до добавления (один `Audio` на
   панель, повторный клик/перерисовка/закрытие останавливают), а кнопка
   «↻ Проверить видимые» в тулбаре перепроверяет health всех видимых карточек
-  вручную — пробы с `refresh: true` мимо кеша проб (в производительном режиме
+  вручную — пробы с `refresh: true` мимо кеша проб (в минималистичном режиме
   кнопка скрыта; на время прогона она disabled с подписью «Проверка…» и
   спиннером).
 - У кнопки LIVE — бейдж отставания от эфира (`−5 с`), пока слушается буфер.
@@ -273,7 +273,7 @@ MultiRadio — одностраничное интернет-радио **без
   которые недавно играли (последние 20, новые первыми), с поиском, фильтром
   группы и «Только рабочие»; кнопка «Очистить» видна только при открытом
   фильтре. История обновляется только при переходе в `playing`, хранится в
-  снимке (`state.recent`) и переживает reload; в производительном режиме
+  снимке (`state.recent`) и переживает reload; в минималистичном режиме
   фильтр не действует (только избранное).
 - **Последняя станция при запуске**: после загрузки плеер показывает станцию
   `recent[0]` в статусе `idle` (без автозапуска — звук стартует по ▶ или
@@ -298,7 +298,7 @@ MultiRadio — одностраничное интернет-радио **без
   «Данные → Командная палитра», `ui:command-palette`): единый поиск по командам
   приложения и станциям из стора; подсказка фильтрует по всем словам запроса,
   стрелки/`Home`/`End` выбирают строку, `Enter`/клик выполняют, `Esc` закрывает.
-  В производительном режиме из станций остаются только видимые (избранные).
+  В минималистичном режиме из станций остаются только видимые (избранные).
   Открытие идёт через `MR.modal` (focus trap и возврат фокуса), поэтому в полях
   ввода и при уже открытом окне `Ё`/`` ` `` не срабатывает.
 - **Плавающий мини-плеер (Document PiP, U4)**: «Вид → Плавающий мини-плеер»
@@ -336,7 +336,7 @@ MultiRadio — одностраничное интернет-радио **без
   вставки (как `#favorites-list`), в «Все станции» — результат
   `store.getVisibleStations()` (поиск, группа, «Только рабочие», «Недавние»);
   в «Эквалайзере»/«Записях» — те же `getVisibleStations()`; в
-  производительном режиме — избранные.
+  минималистичном режиме — избранные.
 - Экспорт и импорт XSPF: кнопка «🎼 Экспорт XSPF» в «Настройках → Данные» и
   «Экспорт плейлиста XSPF» в меню «Данные» скачивает
   `multiradio-playlist-YYYY-MM-DD.xspf` (`toXspf`); в собственном
@@ -455,7 +455,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 обязан идти после `components.css` (перекрывает `.card`), `nav-view.css` — после
 `layout.css` (меню «Вид»), `wallpaper.css` — после `visualizer.css` (слой фона и
 галерея), `pult.css` — перед `performance.css` (отдельное представление и его
-общие модалки; производительный режим остаётся последним).
+общие модалки; минималистичный режим остаётся последним).
 
 Зависимости направлены **вниз**: `ui/` и `visualizer/` знают о `core/` и
 `services/`; `services/` знают о `core/`; `core/` не знает о UI/DOM
@@ -478,7 +478,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
 | `js/services/analyser.js` | Один `AnalyserNode` на всё приложение | `attach(node)`, `detach()`, `read(now)`, `size`, `isAttached` |
 | `js/services/audio.js` | `<audio>` + Web Audio, перебор источников по битрейту, compat-режим, громкость, EQ, шина буфера, плавное затухание; PCM-tap для «машины времени» (T3): при доступном `ctx.audioWorklet` модуль `mr-pcm-tap` грузится Blob-URL (`addModule` с тайм-аутом 3 с, `URL.revokeObjectURL` в `teardownGraph`/отказе), данные идут через `port.onmessage` узла (`Float32Array`-копия, transfer `[data.buffer]`); отказ `addModule` (SecurityError на `file://`), тайм-аут или отсутствие `audioWorklet` — возврат к прежнему пути: `ScriptProcessorNode` (4096×1×1, `onaudioprocess`) дословно; арбитраж слышимых источников (A1): `beginAudibleSession(owner)`/`endAudibleSession(owner)` — один слышимый источник (эфир/превью/запись), последний выбор выигрывает, `playStation`/`stop` вытесняют владельца (`supersedeAudibleOwner`), эфир не возобновляется сам после `endAudibleSession`; гейт живости (B6): `waiting`/`stalled`/`error` при звучавшем эфире откладываются на `livenessGraceMs` (3 с) и сверяются с продвижением `audioEl.currentTime` — движущаяся позиция подавляет ложный сигнал, стоячая даёт штатную обработку (см. §8) | `init`, `dispose`, `playStation`, `toggle`, `pause`, `stop`, `cancelPendingStart`, `next`, `prev`, `random`, `beginAudibleSession`, `endAudibleSession`, `isCompat`, `isGraphReady`, `isGraphFailed`, `autoCompatStationId` (№18), `getSourceLabel`, `getBufferBus`, `setBufferSilent`, `fadeOut(ms, done)`, `cancelFade`, `isFading`, `getFadeFactor`, `createPCMTap(onSamples) → {disconnect} \| null` |
-| `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в производительном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
+| `js/services/network.js` | online/offline, `navigator.connection`, контрольные запросы (в минималистичном режиме не выполняются; одноразовый `rerun` при событии во время прогона, `generation` отсекает устаревший прогон, `dispose` снимает слушатели и не оставляет `checking`) | `init`, `check`, `dispose` |
 | `js/services/media-session.js` | Системные медиаклавиши и метаданные (Media Session API): станция, `playbackState`, обработчики play/pause/stop/prev/next; PNG-обложка с эмодзи; F1: при известном треке текущей станции (`MR.nowPlaying.get()`) ОС получает `title` = трек и `artist` = исполнитель, иначе имя станции; событие `nowplaying` тоже обновляет метаданные | `init`, `dispose`, `sync`, `isSupported` |
 | `js/services/health.js` | Проверка источников через `Audio(preload=metadata)`, пул, прогресс; автопроверка — единый планировщик H1 с двумя очередями задач (первичная всех непроверенных + повторная видимых по `recheckIntervalMs`), одна фоновая проба за раз с паузой, строгий приоритет первичных с гарантированной долей повторных — одна повторная на `recheckFairShare` (4) первичных (№9), паузы при hidden/офлайне/connecting/buffering, A5-сверка подписи перед записью; `runGeneration` глушит устаревший прогон после `dispose` | `init`, `run({manual, stationIds})`, `runUnverified(reason)`, `dispose`, `isRunning`, `setObservableStations(ids)`, `noteStationVisible(id)`, `noteStationHidden(id)`, `schedulerStats()` |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, дедупликация, проверка источников; `probeStation` перебирает все источники, `probeSource` проверяет один URL, общая проба URL не зависит от сигнала одного вызывающего, `dispose` разрешает очередь | `init`, `dispose`, `search(filters)`, `getFallbackMatches(filters)`, `probeStation(record, {signal, refresh})`, `probeSource(url, {signal, refresh})`, `probe` |
@@ -501,16 +501,16 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп; T1: сохранение фокуса при перерисовке — по `data-group-id`+command, соседняя карточка при исчезновении | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
-| `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
+| `js/ui/performance.js` | Минималистичный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
 | `js/ui/pip.js` | Мини-плеер поверх других окон (Document Picture-in-Picture API, U4): пульт того же `MR.audio` (▶/пауза, ⏭, громкость, mute) в отдельном PiP-окне 320×160; кнопки зовут те же публичные методы (`MR.audio.toggle/next`, `store.setVolume/toggleMute`), второй поток не создаётся; двустороннее обновление по событиям стора (`playback`/`volume`/`stations`); тема фиксируется при открытии (тёмная/светлая), стили — инлайн-строкой `<style>` внутри PiP-документа (окно чужое, внешние css не подключаются); закрытие (pagehide/unload) чистит слушатели, повторное открытие пересоздаёт окно без дублей (счётчик сессии отбрасывает устаревший resolve `requestWindow`); без API пункт меню/палитры скрыт, `toggle()` — no-op с info-тостом | `init`, `dispose`, `isOpen`, `toggle`, `open`, `close`, getter `supported` |
-| `js/ui/command-palette.js` | Командная палитра (хоткей `Ё`/`` ` `` — Backquote, №28): статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд и станций рисуются собственными SVG-иконками (`MR.pultIcons.forCommand`) вместо эмодзи | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
+| `js/ui/command-palette.js` | Командная палитра (хоткей `Ё`/`` ` `` — Backquote, №28): статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в минималистичном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд и станций рисуются собственными SVG-иконками (`MR.pultIcons.forCommand`) вместо эмодзи | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
 | `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ё`/`` ` `` (Backquote) для палитры (№28, без модификаторов; Shift+~ не перехватывается); `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций (в «Пультах» — `#pult-search` через `MR.pultUI.focusSearch`); радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit` (запуск назначенной станции, назначение при открытом меню, perfMode-гейт); `isOverlayOpen` учитывает открытые меню строки и библиотеку «Пульта» | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант; отдельная переменная `--wallpaper-accent` (палитра обоев как есть) питает свотч «Из фона» в настройках «Пульта», не завися от выбранного акцента (B14) | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия; при заполненной станции (maxSources) — режим замены: выбор заменяемой строки (радиокнопки `#repair-old`, сломанный по health предвыбран) и одного найденного потока, замена — через `MR.stationForm.replaceSource` (черновик) | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы; №18: при compat-режиме и звучащей станции, для которой EQ потенциально доступен (compat не включён авто-фолбэком по CORS именно для неё — `MR.audio.autoCompatStationId`), слушатель `playback` (status `playing`) показывает info-тост «Для этой станции доступен эквалайзер» с кнопкой «Включить поддержку» → `store.setCompatMode(false)` (путь B21), audio.js пересобирает граф и перезапускает станцию тем же источником; один тост на станцию (`eqOfferStationId`), в `perfMode` не показывается; `dispose()` снимает подписку | `init`, `dispose`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки» и «Ссылка»; `replaceSource(index, {url, bitrate})` меняет ровно одну строку черновика без перестановки остальных (F11, режим замены «Найти потоки») | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)`, `replaceSource(index, source)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
-| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), компоновка (`#setting-layout` → `store.setLayout`), визуализация потока «Карточек» (`#setting-mini-mode` → `setMiniMode`, B13), прозрачность, производительный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); в «Пультах» `settings:open` открывает собственные настройки (`MR.pultUI.openSettings`), старое окно — только по `settings:open-legacy`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии | `init`, `open` |
+| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), компоновка (`#setting-layout` → `store.setLayout`), визуализация потока «Карточек» (`#setting-mini-mode` → `setMiniMode`, B13), прозрачность, минималистичный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); в «Пультах» `settings:open` открывает собственные настройки (`MR.pultUI.openSettings`), старое окно — только по `settings:open-legacy`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
@@ -522,7 +522,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера; режим выбора фрагмента (F3): кнопка `#timemachine-clip` (`timemachine:clip`) поднимает слой `#timemachine-clip-layer` с ручками начала/конца и подсветкой диапазона, границы — отступы от живого края (`clipStart` ≥ `clipEnd` + 1), тянуть/кликать по шкале (два клика)/стрелки/Esc; экспорт диапазона — `exportClip(clipEnd, duration)`, вытесненное начало → warning без скачивания, позиция прослушивания не меняется | `init`, `render`, `exportClip`, `dispose`, `toggleClipMode(force)`, `isClipMode`, `setClipBounds(start, end)`, `getClipBounds`, `clipStartDisplaced`, `exportClipRange` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима); адаптивное качество: DPR-лимит и число искр от профиля (`qualityProfile`) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
-| `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в производительном режиме; в «Пультах» `showBackground()` false, фоновая визуализация и полноэкранный режим запрещены (info-тост), а анализ рисует полосу `#pult-wave` через `MR.pultUI.drawWave`; `bgEnabled`/`vizMode` не сбрасываются | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
+| `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в минималистичном режиме; в «Пультах» `showBackground()` false, фоновая визуализация и полноэкранный режим запрещены (info-тост), а анализ рисует полосу `#pult-wave` через `MR.pultUI.drawWave`; `bgEnabled`/`vizMode` не сбрасываются | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
 | `js/ui/pult/icons.js` | Минималистичные SVG-иконки «Пульта» (`currentColor`, без эмодзи и внешних библиотек; для кнопки темы — `theme`/`moon`, при `auto` показывается фактическая тема), карта команд палитры (`COMMAND_ICONS`, `forCommand(id)`), заполнение `[data-pult-icon]` | `MR.pultIcons`: `create`, `apply`, `set`, `forCommand` |
 | `js/ui/pult/library.js` | Левая библиотека: категории, счётчики, группы, активные состояния, заголовок/мета; клики по `data-pult-category`/`data-pult-group` | `MR.pult.library`: `init`, `render` |
 | `js/ui/pult/table.js` | Таблица станций: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием (`pult-empty-action`), без перетаскивания; фокус при перерисовке (`captureFocus`/`restoreFocus`) | `MR.pult.table`: `init`, `render`, `sortStations` |
@@ -544,7 +544,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `css/pult.css` | «Пульт» (U3): токены `--pult-*` (тёмная/светлая, полупрозрачные поверхности для обоев, тёплый акцент и палитры «Из фона»), собственный каркас `#pult-root` (топбар, библиотека, таблица, плеер, строка состояния), меню/формы/модалки/тосты, настройки и вкладка «Фон», адаптив, показ/скрытие панелей; старый экран скрыт в `console`, `#pult-root` вне `console` скрыт; подключается до `performance.css` | `html[data-layout="console"]`, `#pult-root`, `.pult-*`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--sidebar-open`, `.pult-menu*`, `.pult-background`, `.pult-only`/`.cards-only`, `.shortcut-row--cards-only`; `html[data-theme="light"][data-layout="console"]` |
 | `css/repair.css` | Окно «Корректировка станции»: чек-лист найденных потоков и секция замены при заполненной станции | `.repair-list`, `.repair-item`, `.repair-status`, `.repair-replace`, `.repair-old`, `.repair-old__item` |
 | `css/reorder.css` | Призрак перетаскивания (карточка/папка), щель и подсветка группы-цели | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering`, `.group-card.is-reorder-target` |
-| `css/performance.css` | Производительный режим: скрытие тяжёлого UI, бейдж, пункт меню, заголовок «Избранные» вместо вкладок | `body.is-perf-mode`, `.perf-badge`, `.perf-favorites-label` |
+| `css/performance.css` | Минималистичный режим: скрытие тяжёлого UI, бейдж, пункт меню, заголовок «Избранные» вместо вкладок | `body.is-perf-mode`, `.perf-badge`, `.perf-favorites-label` |
 
 ---
 
@@ -591,7 +591,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
         bufferEnabled, bufferMinutes,   // 1|2|3|5|10, по умолчанию 3
         autoHealthCheck,                // по умолчанию true
         panelOpacity: 'solid'|'soft'|'glass',   // по умолчанию 'soft'
-        perfMode,                       // производительный режим, по умолчанию false
+        perfMode,                       // минималистичный режим, по умолчанию false
         stationHotkeys,               // радиокнопки 1–9 (F15): { "1": stationId, … }
         pult,                         // настройки «Пульта» (U3): panels/columns/sort/accent +
                                       //   waveMode 'wave'|'ribbon'|'sparkle'|'spectrum'|'aurora'|'tunnel' (B13);
@@ -606,9 +606,9 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 группы в порядке `state.groups`, внутри каждой её `stationIds`, затем станции
 без группы в порядке `state.stations`. Порядок избранного — порядок вставки в
 `Set` (поэтому `moveFavorite` пересобирает Set). С фильтром `recentOnly`
-(вне производительного режима) порядок — `state.recent` (новые первыми);
+(вне минималистичного режима) порядок — `state.recent` (новые первыми);
 если одновременно выбран `groupId`, остаются только станции этой группы.
-В производительном режиме `recentOnly` (и остальные скрытые фильтры — группа,
+В минималистичном режиме `recentOnly` (и остальные скрытые фильтры — группа,
 `workingOnly`, поиск) игнорируется: `getVisibleStations()` оставляет только
 избранное в порядке вставки `Set` (как в «Избранных»), этот порядок можно
 перетаскивать (`moveFavorite`).
@@ -700,7 +700,7 @@ warning-тостом на запуск; при `mode:"manual"` выбранны�
 | `health` | — | результат проверки |
 | `health:progress` | `state.healthProgress`* | старт/шаг/финиш проверки |
 | `network` | `state.network`* | смена сети |
-| `ui` | — | фон/режим/мини-режим/выбранный фон/панели/compat/буфер/автопроверка/производительный режим/радиокнопки станций (F15)/компоновка `layout` (U3) |
+| `ui` | — | фон/режим/мини-режим/выбранный фон/панели/compat/буфер/автопроверка/минималистичный режим/радиокнопки станций (F15)/компоновка `layout` (U3) |
 | `timemachine` | — | позиция в буфере эфира (живой эфир / отмотка) |
 | `stats` | — | обновилась статистика прослушивания |
 | `record` | — | старт/стоп записи (кнопка REC) |
@@ -1055,9 +1055,11 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 1) строка-переключатель «Фоновая визуализация» (`ui:toggle-bg`) — первая,
    без заголовка «Фон»; 2) плитка 3×2 «Режим визуализации» (`ui:mode`);
 3) ряд «Полоса потока» (`ui:mini-mode`); 4) ряд «Панели» (`ui:panel-opacity`);
-5) после разделителя — «Производительный режим» (`ui:perf-mode`);
-6) после второго разделителя — «Плавающий мини-плеер» (`ui:pip`, Document PiP,
-   скрыт без API).
+5) секция `.view-section` «Минималистичный режим» (`ui:perf-mode`) — №29:
+   отдельная секция-строка со своим toggle;
+6) секция `.view-section` «Плавающий мини-плеер» (`ui:pip`, Document PiP,
+   скрыт без API) — №29: отдельная секция-строка со своим toggle, а не одна
+   общая позиция с «Минималистичным режимом».
 
 **«Пульт» (U3, `html[data-layout="console"]`).** Отдельное представление
 `#pult-root`; старые `.app-header`/`.app-container`/`.app-footer` скрыты CSS,
@@ -1204,7 +1206,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]`, `.repair-replace`, `.repair-old`, `.repair-old__item[.is-selected]`, `.repair-old__input/__body/__url/__bitrate` |
 | Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied/--over-group`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__head/__name/__meta/__meta-text/__chip/__dot`, `.reorder-ghost__target[.is-current]`, `.reorder-gap[--grid]`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied`, `body.is-reordering--over-group`, `.group-card.is-reorder-target[--current]` |
-| Производительный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle`, `.perf-favorites-label` |
+| Минималистичный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle`, `.perf-favorites-label` |
 | Горячие клавиши | `#modal-shortcuts`, `.shortcuts-grid`, `.shortcuts-group`, `.shortcuts-group__title`, `.shortcuts-list`, `.shortcut-row`, `.kbd` |
 | Командная палитра | `#modal-palette`, `.modal__panel--palette`, `.palette__header/__body/__input/__list/__empty`, `.palette-item[.is-active]`, `.palette-item__button/__icon/__body/__title/__hint/__kind` |
 
@@ -1369,7 +1371,7 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
   из `recent`, но статус `idle` и src пуст — `toggle()` запускает эту станцию
   с `urlIndex=0` (автозапуска при `hydrate` нет).
 - `next()`/`prev()` идут по **видимому** списку (`getVisibleStations()`), поэтому
-  в производительном режиме листают только избранное, а при фильтре группы —
+  в минималистичном режиме листают только избранное, а при фильтре группы —
   станции этой группы. Если видимый список пуст — по всем станциям.
 - **Возврат сети** (`online` на `window`): если `playback.status === "error"` и
   `playback.stationId` указывает на существующую станцию, `audio.js` через
@@ -1492,7 +1494,7 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
 - **Экономия в простое:** если музыка на паузе, фон выключен и эквалайзер не
   показан, кадр не читает анализатор и ничего не рисует — обновляется только
   подсказка `#mini-hint` (~1.4 раза в секунду). Не добавляй работу в этот путь.
-- **Производительный режим** (`ui.perfMode`) полностью останавливает цикл
+- **Минималистичный режим** (`ui.perfMode`) полностью останавливает цикл
   (`stopLoop()`), прячет canvas и запрещает `ui:viz-mode` с тостом. Выход из
   режима возвращает цикл через `applyUi()`; `MR.visualizer.setPerfMode(bool)`
   — принудительное применение, `isPerfMode` — чтение флага.
@@ -1627,12 +1629,12 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
   идёт, новые запросы ставятся в очередь (один отложенный прогон);
 - переключатель — `#setting-auto-health` («Проверять новые станции в фоне»);
   вручную — `MR.health.run({manual:true})`, работает всегда, кроме
-  производительного режима;
+  минималистичного режима;
 - `run({stationIds})` ограничивает прогон списком; `runUnverified(reason)` —
   только непроверенные; повторный запуск при `running` игнорируется
   (для manual — тост). Исключение внутри прогона не оставляет `running=true`
   (обёртка try/catch);
-- в производительном режиме `run()` сразу возвращает `{ok:false, reason:"perf-mode"}`.
+- в минималистичном режиме `run()` сразу возвращает `{ok:false, reason:"perf-mode"}`.
 - `runGeneration` растёт в `dispose()`: текущий прогон перестаёт писать
   `health`/`health:progress` и не сбрасывает `running`/очередь нового прогона.
   `store.setHealth` игнорирует удалённую станцию (как и `setHealthBatch`).
@@ -1644,7 +1646,7 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
 
 **Network** (`services/network.js`): `navigator.onLine`, `navigator.connection`,
 проверка двух control-хостов через `fetch(..., {mode:'no-cors'})` (в
-производительном режиме запросы не выполняются).
+минималистичном режиме запросы не выполняются).
 Статусы: `online` / `restricted` (возможен VPN/фильтр) / `offline`.
 VPN точно определить нельзя — не обещать этого.
 Событие `online`/возврат вкладки во время идущего `check()` ставит `rerun`
@@ -1652,7 +1654,7 @@ VPN точно определить нельзя — не обещать это�
 В `perfMode` проверка не запускается и статус не остаётся `checking`; выход
 из режима возобновляет контроль (`skippedInPerf`). `dispose()` увеличивает
 `generation`, снимает все слушатели и не оставляет `checking`. В
-производительном режиме запросы не выполняются.
+минималистичном режиме запросы не выполняются.
 
 **Прогресс проверки (fixed-полоса внизу):** `health:progress` →
 `ui/header.js::renderProgress`: `hidden=false` + `.is-active`, ширина
@@ -1675,11 +1677,21 @@ VPN точно определить нельзя — не обещать это�
 !important }` (css/pult.css). В «Карточках» полоса работает как раньше
 (B1-контракт tests/ui-fixes.test.js).
 
-### 10.1 Производительный режим (`ui.perfMode`)
+### 10.1 Минималистичный режим (`ui.perfMode`)
 
 Включается в меню «Вид» (`ui:perf-mode`), в настройках (`#setting-perf-mode`)
 и бейджем `#perf-badge` в шапке (он же — быстрый выход). Оркестратор —
 `js/ui/performance.js`, оформление — `css/performance.css`.
+
+№29: режим переименован для пользователя в «Минималистичный» (было
+«Минималистичный»). **Технические имена НЕ переименованы** и остаются
+контрактом: `ui.perfMode` / `perfMode`, `ui:perf-mode`, `body.is-perf-mode`,
+`html[data-perf]`, `#perf-badge`, `#setting-perf-mode`, `.view-perf-toggle`,
+`.perf-favorites-label`, CSS-файл `performance.css`, `js/ui/performance.js`,
+`reason:"perf-mode"`, `setPerfMode`/`getVisibleStations` — все localStorage-поля
+(снимок `ui.perfMode`) и ключи хранилища те же; переименованы только
+человеческие подписи (меню «Вид», настройки, бейдж, тосты, заголовок пустого
+«Избранного», палитра), README/AI_PROMPT/комментарии.
 
 Что выключается (проверять при правках любого из модулей):
 1. **Визуализация** — цикл rAF остановлен, `#bg-visualizer` и `.mini-visualizer`
@@ -1772,7 +1784,7 @@ VPN точно определить нельзя — не обещать это�
 | Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`, `replaceSource`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы; F11: `tests/repair-replace.test.js` — режим замены при 6/6, отмена сохраняет прежний URL, замена ровно одного источника |
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
 | Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` | те же | плитка 3×2, сегменты, клавиатура, 390px drawer |
-| Производительный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное (порядок перетаскивается), вкладки заменены заголовком «Избранные», reload |
+| Минималистичный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное (порядок перетаскивается), вкладки заменены заголовком «Избранные», reload |
 | Плавающий мини-плеер (PiP, U4) | `ui/pip.js`, `index.html` (меню «Вид», порядок script), `ui/command-palette.js` (пункт `ui:pip`), `main.js` | те же | `tests/pip.test.js` (12): скрытие пункта/тост без API, открытие и пульт, кнопки зовут toggle/next/setVolume/toggleMute, события стора обновляют PiP, закрытие чистит слушатели, повторное открытие без дублей, dispose, warning при NotAllowedError, тема light/dark, команда из шины |
 | «Только рабочие» | `state.js` (`isStationWorking`, `getVisibleStations`), `ui/stations.js` | те же | живая станция видна, мёртвая/непроверенная скрыта, обновление во время проверки |
 | Перетаскивание порядка | `js/ui/reorder.js`, `css/reorder.css`, `state.js` (`moveFavorite`/`moveGroupStation`/`moveGroup`/`assignStationToGroup`), `ui/stations.js`, `ui/groups.js` | те же | `tests/drag-visual.js` (`ok: true`): якорь, компактность, лаг/возврат, группы; touch; reload; `tests/perf-drag.test.js` — drag избранного в perf-режиме |
@@ -1862,12 +1874,12 @@ VPN точно определить нельзя — не обещать это�
 2. Тяжёлую работу не запускай в `init()` без задержки: дай интерфейсу
    отрисоваться (`setTimeout(..., 250)`).
 3. Не плоди таймеры: один `setInterval` на сервис, очистка в `dispose()`.
-4. Проверить, что выход из производительного режима возвращает сервис в работу.
+4. Проверить, что выход из минималистичного режима возвращает сервис в работу.
 
 ### J. Добавить перетаскивание/порядок
 1. Порядок живёт в сторе: `group.stationIds`, массив `state.groups`,
    порядок вставки `favorites`. Новый порядок — новое действие стора,
-   не прямая мутация из UI. В производительном режиме drag в `#stations-list`
+   не прямая мутация из UI. В минималистичном режиме drag в `#stations-list`
    идёт через `moveFavorite` (видимые строки — избранное), порядок видимого
    списка обязан совпадать с порядком `favorites`, иначе карточка вернётся
    на старое место после drop.
@@ -1998,7 +2010,7 @@ VPN точно определить нельзя — не обещать это�
   превратит их в отдельные станции. Экспорт M3U и XSPF берёт станции из
   `store.getPanelStations()` (то, что показано на активной панели: в «Избранных» —
   избранные в порядке `Set`, иначе `getVisibleStations()` с фильтрами), а не все
-  `state.stations`; в производительном режиме — только избранные. Имя в EXTINF
+  `state.stations`; в минималистичном режиме — только избранные. Имя в EXTINF
   не может содержать перевод строки (сворачивается в пробел), запятые допустимы.
 - Поиск станций (`ui/station-search.js` + `services/radio-search.js`) полностью
   асинхронный: новый запрос отменяет предыдущий (`AbortController`), провайдеры
@@ -2021,7 +2033,7 @@ VPN точно определить нельзя — не обещать это�
    disabled с подписью «Проверка…» и вращающейся иконкой (`.is-busy` +
    `@keyframes spin` из base.css); новый поиск и закрытие панели отменяют
    прогон по сигналу, итог сводится по online/fallback/offline/unknown и
-   обновляет точки карточек. В производительном режиме кнопка скрыта
+   обновляет точки карточек. В минималистичном режиме кнопка скрыта
    (подписка на событие `ui`), а клик в этом режиме даёт info-тост — единый
    гейт с ▶-предпрослушиванием и health-точками.
    Предпрослушивание (`.search-card__preview`)
@@ -2207,7 +2219,7 @@ VPN точно определить нельзя — не обещать это�
 - **Порядок списков** (`getVisibleStations`) строится по группам, а не по
   порядку ввода. Не сортируй `state.stations` и не полагайся на него в UI:
   порядок задают `group.stationIds` и порядок `state.groups`. Исключение —
-  производительный режим: там список — избранное, и порядок задаёт
+  минималистичный режим: там список — избранное, и порядок задаёт
   порядок вставки `state.favorites` (его меняет `moveFavorite`), как
   в «Избранных», чтобы drag-перестановка работала и не было кадра отката.
 - **Недавние** живут только в `state.recent` (`[{ id, at }]`), а не в статистике
@@ -2224,7 +2236,7 @@ VPN точно определить нельзя — не обещать это�
   автозапуск и покажет `blocked`.
 - **Случайная станция** (`audio.random`) берёт список из `playbackOrder()` —
   это `getVisibleStations()` с фолбэком на все станции, поэтому уважает
-  производительный режим, фильтр группы и поиск. Текущая станция исключается
+  минималистичный режим, фильтр группы и поиск. Текущая станция исключается
   из пула, если станций больше одной; не выбирай напрямую из `state.stations`
   и не добавляй отдельную кнопку в элементы управления плеера без нужды.
 - **Перерисовки от проверки станций сглажены**: `health` → 220 мс троттлинг
@@ -2280,9 +2292,9 @@ VPN точно определить нельзя — не обещать это�
   регистрацию в `pointerdown`/`teardown`: добавленный в середине касания
   слушатель iOS Safari не учитывает для текущего жеста — `touch-action: pan-y`
   разрешает композитору скролл, и страница со списком «едут» под призраком.
-- **Производительный режим** глушит сервисы (§10.1). Если добавляешь фоновую
+- **Минималистичный режим** глушит сервисы (§10.1). Если добавляешь фоновую
   работу (таймер, сеть, canvas, аудио-захват) — проверь `ui.perfMode`.
-- В производительном режиме фильтр избранного применяется в сторе
+- В минималистичном режиме фильтр избранного применяется в сторе
   (`getVisibleStations`), а не в UI: не дублируй фильтрацию в `stations.js`.
 - Колесо громкости: `preventDefault()` только когда курсор реально над
   `.volume-control`; `ctrlKey` (зум) и `deltaY === 0` игнорируются. Подсказка
@@ -2296,7 +2308,7 @@ VPN точно определить нельзя — не обещать это�
   клавиши), гейты `isTypingTarget`/`isOverlayOpen` обязательны — Ё вводят
   в текстовых полях. `/` (без Shift) вызывает `focusSearch()`: переключает на раздел
   «Станции», в `requestAnimationFrame` ставит фокус и выделяет
-  `#stations-search`; в производительном режиме показывает тост, потому что
+  `#stations-search`; в минималистичном режиме показывает тост, потому что
   поиск скрыт. **Радиокнопки 1–9 (F15)**: `Digit1..Digit9`/`Numpad1..9` без
   Shift дают действие `station-N`; при открытом меню назначения (кнопка ⌗
   в строке, `station:assign-hotkey`) цифра закрепляется за станцией через
@@ -2394,13 +2406,13 @@ VPN точно определить нельзя — не обещать это�
   сразу в `src` и не убирай проверку `loadedId !== id` — иначе каждый
   `ui`-эвент (тема, режим, панели) перезапускает загрузку. Ошибка крупного
   варианта не должна гасить фон: остаётся превью (`fullFailedId`).
-  В производительном режиме загрузка не начинается, при выходе — стартует:
+  В минималистичном режиме загрузка не начинается, при выходе — стартует:
   `handleImageLoad()` не просит крупный вариант при `isPerfMode()`, а `apply()`
   после выхода из режима сам вызывает `upgradeToFull()` для уже загруженного
   превью. `paletteToken` растёт при смене id фона (даже если новая палитра
   берётся из каталога, а фон в perf-режиме/заблокирован) — незавершённое
   извлечение прошлого фона не перекрасит новый.
-  В производительном режиме загрузка не начинается, при выходе — стартует.
+  В минималистичном режиме загрузка не начинается, при выходе — стартует.
 - `#bg-wallpaper` — отдельный слой **перед** `#bg-visualizer`. Не переноси его
   внутрь визуализатора: при `ui.bgEnabled=false` контейнер получает
   `is-hidden`, и фон исчез бы вместе с ним.
@@ -2680,7 +2692,7 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
   избранного/группы/групп после reload;
 - «Только рабочие»: пусто без проверок, 1–2 живые станции, обновление во время
   проверки, счётчик «N из M»;
-- производительный режим: `body.is-perf-mode`, остановка rAF (счётчик кадров),
+- минималистичный режим: `body.is-perf-mode`, остановка rAF (счётчик кадров),
   запрет проверок/поиска/записи, только избранное, выход по бейджу, persist;
 - колесо громкости: `+5%` за деление, `defaultPrevented`, подсказка, mute;
 - корректировка станции: окно поверх формы, дедуп URL, лимит 6, сохранение формы.
@@ -2694,7 +2706,7 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 - прогресс-бар появляется при проверке и исчезает;
 - кнопка «Визуализация» скрывает панели, фон занимает экран, `Esc` возвращает всё;
 - мобильная ширина 390px без горизонтального скролла;
-- производительный режим включается/выключается без перезагрузки, бейдж виден;
+- минималистичный режим включается/выключается без перезагрузки, бейдж виден;
 - перетаскивание мышью и пальцем не мешает обычному клику по станции;
 - командная палитра открывается по `Ё`/`` ` `` (Backquote) и из «Данные → Командная палитра»,
   фильтрует команды/станции, `Enter` запускает, `Esc` закрывает, в поле ввода и
@@ -2719,7 +2731,7 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
       `tests/drag-visual.js` (`ok: true`), для фонов —
       `tests/backgrounds.test.js` и `tests/background-smoke.js`.
 - [ ] Для визуальных правок проверены 390px и 1440px, светлая тема.
-- [ ] Новая фоновая работа гейтится производительным режимом.
+- [ ] Новая фоновая работа гейтится минималистичным режимом.
 - [ ] Для новой команды/модуля/поля обновлены `AI_PROMPT.md` и, при
       необходимости, `ARCHITECTURE.md`/`README.md`.
 - [ ] В ответе указано, какие файлы изменены и чем проверено.
@@ -2804,5 +2816,5 @@ error при живой позиции, настоящая тишина/ошиб
 
 #### Сырые цели от главного лида:
 
-(выполнено: перетаскивание избранных в производительном режиме — §10.1 п.6,
+(выполнено: перетаскивание избранных в минималистичном режиме — §10.1 п.6,
 `tests/perf-drag.test.js`)

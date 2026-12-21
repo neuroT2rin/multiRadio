@@ -1,5 +1,5 @@
 /* ==========================================================================
-   performance.css — производительный режим.
+   performance.css — минималистичный режим.
 
    Включается классом body.is-perf-mode (и html[data-perf="on"]).
    Остаётся плеер, избранные станции и управление громкостью; визуализация,
@@ -54,7 +54,7 @@ body.is-perf-mode .toolbar {
 body.is-perf-mode .toolbar__count {
   margin-left: 0;
   font-size: 0.78rem;
-  /* B2: в производительном режиме текст всегда «N из M станций» —
+  /* B2: в минималистичном режиме текст всегда «N из M станций» —
      ячейка остаётся стабильной, как в обычном режиме. */
   min-width: 0;
   text-align: left;
@@ -138,13 +138,14 @@ body.is-perf-mode .perf-badge {
   }
 }
 
-/* Пункт меню «Производительный режим» — в одном стиле с переключателем фона. */
+/* Пункт меню «Минималистичный режим» — в одном стиле с переключателем фона.
+   №29: живёт в собственной секции .view-section в меню «Вид». */
 .view-perf-toggle {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  margin-top: 2px;
+  margin-top: 0;
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border-soft);

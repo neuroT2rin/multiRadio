@@ -84,7 +84,7 @@
     store.emit("timemachine");
   }
 
-  /** Запись буфера включена в настройках (по умолчанию — да) и не запрещена режимом производительности. */
+  /** Запись буфера включена в настройках (по умолчанию — да) и не запрещена минималистичным режимом. */
   function isEnabled() {
     if (store.state.ui.perfMode) return false;
     return store.state.ui.bufferEnabled !== false;

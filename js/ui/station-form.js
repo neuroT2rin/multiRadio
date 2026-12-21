@@ -90,7 +90,7 @@
     }
   }
 
-  /** В производительном режиме проверка не запускается, кнопка скрыта. */
+  /** В минималистичном режиме проверка не запускается, кнопка скрыта. */
   function applyPerfMode() {
     if (!sourcesList) return;
     const perf = isPerfMode();
@@ -639,7 +639,7 @@
 
     MR.commands.register("station:add", function () { open({ mode: "add" }); });
 
-    // Кнопки проверки скрываются и перестают работать в производительном режиме.
+    // Кнопки проверки скрываются и перестают работать в минималистичном режиме.
     store.on("ui", applyPerfMode);
 
     form.addEventListener("submit", handleSubmit);

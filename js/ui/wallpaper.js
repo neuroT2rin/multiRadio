@@ -18,7 +18,7 @@
  * из превью (`thumb` или `currentSrc`): 3840 px ради 32×32-сэмплов не качаем.
  *
  * Своего rAF и постоянных таймеров нет: единственный таймер — страж загрузки
- * изображения на 8 с. В производительном режиме фон скрыт CSS, а загрузка и
+ * изображения на 8 с. В минималистичном режиме фон скрыт CSS, а загрузка и
  * извлечение палитры не запускаются (экономия сети и CPU).
  */
 (function (global) {
@@ -569,7 +569,7 @@
     img.removeAttribute("sizes");
     img.fetchPriority = "high";
 
-    // Превью уже в памяти (например, вернулись из производительного режима) —
+    // Превью уже в памяти (например, вернулись из минималистичного режима) —
     // событие load не придёт, крупный вариант просим сразу.
     if (img.getAttribute("src") === thumb && img.complete && img.naturalWidth > 0) {
       upgradeToFull(img, bg);
@@ -591,7 +591,7 @@
   function handleImageLoad() {
     if (loadedStage !== "thumb" || loadedId !== appliedId) return;
     if (loadedId === fullFailedId) return; // крупный уже падал — не зацикливаемся
-    if (isPerfMode()) return; // в производительном режиме крупный не запрашиваем
+    if (isPerfMode()) return; // в минималистичном режиме крупный не запрашиваем
     const bg = findBackground(loadedId);
     if (!bg) return;
     if (!allowsLargeImage()) return;
@@ -672,7 +672,7 @@
     const img = ensureImage(node);
     const root = document.documentElement;
     // Смена фона отменяет незавершённое извлечение палитры прошлого фона,
-    // даже если новый применяется из каталога или в производительном режиме.
+    // даже если новый применяется из каталога или в минималистичном режиме.
     const changed = appliedId !== id;
     if (changed) paletteToken += 1;
     // Выбрали другой фон — снимаем отметку о прошлой неудаче: вернувшись
@@ -681,13 +681,13 @@
     const blocked = failedUrl === bg.url;
     const perf = isPerfMode();
 
-    // Загрузка идёт один раз на фон: в производительном режиме не начинается,
+    // Загрузка идёт один раз на фон: в минималистичном режиме не начинается,
     // при выходе из него — стартует (loadedId ещё не совпадает с id).
     if (!perf && !blocked && loadedId !== id) {
       startThumbLoad(img, bg);
     } else if (!perf && !blocked && loadedId === id && loadedStage === "thumb" &&
                loadedId !== fullFailedId && img.complete && img.naturalWidth > 0) {
-      // Превью уже загрузилось, пока действовал производительный режим, —
+      // Превью уже загрузилось, пока действовал минималистичный режим, —
       // после выхода просим крупный вариант.
       upgradeToFull(img, bg);
     }
@@ -708,7 +708,7 @@
       return;
     }
 
-    // 2. Производительный режим: фон скрыт, canvas-разбор не запускаем.
+    // 2. Минималистичный режим: фон скрыт, canvas-разбор не запускаем.
     //    При битой картинке извлечение тоже бессмысленно.
     if (perf || blocked) return;
 

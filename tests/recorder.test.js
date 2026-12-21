@@ -497,7 +497,7 @@ async function recordOnce(chunkSize) {
     clickPultRecord();
     assert.strictEqual(recorder.isRecording(), false, "в perfMode запись не начинается");
     assert.ok(notices.some((notice) => notice.level === "info" &&
-      /производительном режиме запись отключена/.test(notice.message)),
+      /минималистичном режиме запись отключена/.test(notice.message)),
       "штатный info-тост об отключённой записи");
 
     store.setPerfMode(false);

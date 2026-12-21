@@ -354,7 +354,7 @@ async function test(name, fn) {
       const second = store.state.playback.stationId;
       assert.ok(second && second !== first, "текущая станция не повторяется");
 
-      // Производительный режим сужает список до избранного.
+      // Минималистичный режим сужает список до избранного.
       store.setPerfMode(true);
       store.toggleFavorite("groove-salad");
       MR.audio.random();

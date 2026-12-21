@@ -922,7 +922,7 @@ test("setPanelOpacity возвращает фактическое значени
   assert.strictEqual(store.state.ui.panelOpacity, "glass");
 });
 
-console.log("\nПроизводительный режим");
+console.log("\nМинималистичный режим");
 test("по умолчанию выключен и сохраняется в снимке", () => {
   reset();
   assert.strictEqual(store.state.ui.perfMode, false);
@@ -937,7 +937,7 @@ test("по умолчанию выключен и сохраняется в сн
   assert.strictEqual(store.state.ui.perfMode, false);
 });
 
-test("в производительном режиме видно только избранное", () => {
+test("в минималистичном режиме видно только избранное", () => {
   reset();
   assert.ok(store.state.stations.length > 2);
   const all = store.state.stations.length;
@@ -984,7 +984,7 @@ test("getPanelStations: избранные в разделе «Избранны�
     ["fip", "groove-salad", "dfm"]
   );
 
-  // Производительный режим оставляет только избранные в обоих разделах.
+  // Минималистичный режим оставляет только избранные в обоих разделах.
   store.setPerfMode(true);
   assert.deepStrictEqual(
     store.getPanelStations().map((s) => s.id),

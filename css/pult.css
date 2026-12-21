@@ -1569,7 +1569,7 @@ html[data-layout="console"] .pult-layer__body #info-card .info-source.is-over-li
   display: none;
 }
 
-/* Производительный режим: остаются плеер, статус и таблица избранного. */
+/* Минималистичный режим: остаются плеер, статус и таблица избранного. */
 .pult--perf .pult-sidebar,
 .pult--perf .pult-sidebar-scrim,
 .pult--perf .pult-toolbar,
