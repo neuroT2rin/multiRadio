@@ -1363,6 +1363,8 @@ html[data-layout="console"] .pult-layer__body #info-card .info-source.is-over-li
   justify-content: flex-end;
   gap: 6px;
   min-width: 0;
+  /* №10: подсказка громкости колесом позиционируется от блока. */
+  position: relative;
 }
 
 .pult-player__vol {
@@ -1407,6 +1409,45 @@ html[data-layout="console"] .pult-layer__body #info-card .info-source.is-over-li
 .pult-range:focus-visible {
   outline: 1px solid var(--pult-accent);
   outline-offset: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   №10: громкость колесом мыши — подсказка и обратная связь в плеере «Пульта»
+   (паттерн .volume-wheel-hint из player.css, переосмысленный под токены
+   «Пульта»: тонкая строка, акцент, кромка --pult-line).
+   -------------------------------------------------------------------------- */
+
+.pult-player__volume.is-wheeling .pult-range {
+  box-shadow: 0 0 0 3px var(--pult-accent-soft);
+}
+
+.pult-player__volume.is-wheeling .pult-player__vol {
+  color: var(--pult-accent);
+}
+
+.pult-volume-hint {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 5px);
+  z-index: 3;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--pult-accent-ink);
+  white-space: nowrap;
+  background: var(--pult-accent);
+  border-radius: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition: opacity 0.16s ease-out, transform 0.16s ease-out;
+}
+
+.pult-volume-hint.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 /* --------------------------------------------------------------------------
@@ -3389,6 +3430,12 @@ html[data-layout="console"] .health-progress {
   .pult-modal__panel {
     animation: none;
     transition: none;
+  }
+
+  /* №10: подсказка громкости появляется/гаснет без движения. */
+  .pult-volume-hint {
+    transition: none;
+    transform: none;
   }
 }
 

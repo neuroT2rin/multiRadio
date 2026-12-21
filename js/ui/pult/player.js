@@ -51,6 +51,17 @@
   /** «Туннель»: 10 перспективных колец. */
   const TUNNEL_RINGS = 10;
 
+  /* Громкость колесом мыши (№10): шаг и нормализация дельты — те же
+     константы, что в js/ui/player.js (карточный плеер), чтобы жест
+     ощущался одинаково в обеих компоновках. */
+  const WHEEL_STEP = 0.05;
+  const WHEEL_NOTCH_PX = 120;
+  const WHEEL_LINE_PX = 16;
+  const WHEEL_PAGE_PX = 400;
+  const WHEEL_THROTTLE_MS = 40;
+  const WHEEL_HINT_MS = 850;
+  const WHEEL_ACC_LIMIT = WHEEL_NOTCH_PX * 2;
+
   let ctx = null;
   let els = null;
   let tickTimer = null;
@@ -59,6 +70,12 @@
   let lastAnalysis = null;
   let checkHideTimer = null;
   let checkOff = null;
+
+  // №10: громкость колесом — накопитель дельты, троттлинг шага и подсказка.
+  let wheelHint = null;
+  let wheelAccumulator = 0;
+  let wheelLastStepAt = 0;
+  let wheelHintTimer = null;
 
   // Canvas полосы потока.
   let canvas = null;
@@ -167,6 +184,95 @@
     els.volume.value = String(percent);
     els.volume.style.setProperty("--range-progress", percent + "%");
     els.volumeValue.textContent = formatPercent(store.state.volume);
+    if (wheelHint) wheelHint.textContent = formatPercent(store.state.volume);
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Громкость колесом мыши (№10): паттерн js/ui/player.js, адаптированный    */
+  /* под плеер «Пульта». Шаг ±5%, мелкие дельты копятся, preventDefault —     */
+  /* прокрутка страницы не уводит блок громкости, подсказка всплывает над     */
+  /* блоком и гаснет сама.                                                    */
+  /* ------------------------------------------------------------------------ */
+
+  /** Нормализует deltaY колеса в пиксели: pixels · lines ×16 · pages ×400. */
+  function normalizeWheelDelta(event) {
+    const delta = Number(event.deltaY);
+    if (!Number.isFinite(delta) || delta === 0) return 0;
+
+    if (event.deltaMode === 1) return delta * WHEEL_LINE_PX;
+    if (event.deltaMode === 2) return (delta > 0 ? 1 : -1) * WHEEL_PAGE_PX;
+    return delta;
+  }
+
+  /** Подсказка «N%» над блоком громкости — создаётся лениво, живёт в .pult-player__volume. */
+  function ensureWheelHint() {
+    if (wheelHint && wheelHint.parentNode === els.volumeBox) return wheelHint;
+
+    wheelHint = dom.el("span", {
+      class: "pult-volume-hint",
+      attrs: { "aria-hidden": "true" },
+      text: formatPercent(ctx.store.state.volume),
+    });
+    els.volumeBox.appendChild(wheelHint);
+    return wheelHint;
+  }
+
+  function hideWheelFeedback() {
+    wheelHintTimer = null;
+    wheelAccumulator = 0; // жест закончился — не копим дельту между прокрутками
+    if (els && els.volumeBox) els.volumeBox.classList.remove("is-wheeling");
+    if (wheelHint) wheelHint.classList.remove("is-visible");
+  }
+
+  function showWheelFeedback() {
+    if (!els || !els.volumeBox) return;
+
+    const hint = ensureWheelHint();
+    hint.textContent = formatPercent(ctx.store.state.volume);
+    hint.classList.add("is-visible");
+    els.volumeBox.classList.add("is-wheeling");
+
+    if (wheelHintTimer) global.clearTimeout(wheelHintTimer);
+    wheelHintTimer = global.setTimeout(hideWheelFeedback, WHEEL_HINT_MS);
+  }
+
+  /** Колесо над блоком громкости «Пульта»: 5% за деление. */
+  function onVolumeWheel(event) {
+    if (!els || !els.volumeBox) return;
+
+    const delta = normalizeWheelDelta(event);
+    if (!delta) return;
+    if (event.ctrlKey) return; // Ctrl+колесо — масштаб браузера
+
+    // Курсор над блоком громкости — прокрутку забираем себе.
+    event.preventDefault();
+
+    wheelAccumulator = ctx.utils.clamp(
+      wheelAccumulator + delta,
+      -WHEEL_ACC_LIMIT,
+      WHEEL_ACC_LIMIT
+    );
+
+    showWheelFeedback();
+
+    const now = Date.now();
+    if (now - wheelLastStepAt < WHEEL_THROTTLE_MS) return;
+
+    const notches = Math.trunc(wheelAccumulator / WHEEL_NOTCH_PX);
+    if (!notches) return;
+
+    const sign = notches < 0 ? -1 : 1; // вверх (deltaY < 0) — громче
+    wheelAccumulator -= sign * WHEEL_NOTCH_PX;
+    wheelLastStepAt = now;
+
+    const next = ctx.utils.clamp(ctx.store.state.volume - sign * WHEEL_STEP, 0, 1);
+    if (next === ctx.store.state.volume) return;
+
+    if (ctx.store.state.muted) {
+      ctx.store.toggleMute();
+      if (MR.toast) MR.toast.success("Звук включён", { timeout: 1800 });
+    }
+    ctx.store.setVolume(next);
   }
 
   function renderRecord() {
@@ -957,6 +1063,7 @@
       muteIcon: dom.$("#pult-mute-icon", ctx.root),
       volume: dom.$("#pult-volume", ctx.root),
       volumeValue: dom.$("#pult-volume-value", ctx.root),
+      volumeBox: dom.$(".pult-player__volume", ctx.root),
       record: dom.$("#pult-record", ctx.root),
       rec: dom.$("#pult-rec", ctx.root),
       net: dom.$("#pult-net", ctx.root),
@@ -983,6 +1090,12 @@
       els.volume.addEventListener("input", function () {
         ctx.store.setVolume(Number(els.volume.value) / 100);
       });
+      els.volume.title = "Громкость: колесо мыши при наведении, клавиши = / + и −";
+    }
+
+    // №10: колесо мыши над блоком громкости меняет громкость ±5%.
+    if (els.volumeBox) {
+      els.volumeBox.addEventListener("wheel", onVolumeWheel, { passive: false });
     }
 
     if (els.info) {
@@ -1015,6 +1128,19 @@
       checkOff = null;
     }
     hideCheck();
+    // №10: чистим колесо громкости — таймер подсказки, накопитель и классы.
+    if (wheelHintTimer !== null) {
+      global.clearTimeout(wheelHintTimer);
+      wheelHintTimer = null;
+    }
+    if (els && els.volumeBox) {
+      els.volumeBox.classList.remove("is-wheeling");
+      els.volumeBox.removeEventListener("wheel", onVolumeWheel);
+    }
+    if (wheelHint) wheelHint.classList.remove("is-visible");
+    wheelHint = null;
+    wheelAccumulator = 0;
+    wheelLastStepAt = 0;
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;

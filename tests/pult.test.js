@@ -3642,6 +3642,16 @@ class FakeNode {
       },
     });
   }
+  // №10: dom.el задаёт класс через className — синхронизируем с classList
+  // (в реальном DOM эти представления — одно и то же).
+  get className() { return Array.from(this.classList.set).join(" "); }
+  set className(value) {
+    const self = this;
+    self.classList.set.clear();
+    String(value).split(/\s+/).filter(Boolean).forEach(function (name) {
+      self.classList.add(name);
+    });
+  }
   appendChild(node) {
     if (!node) return node;
     node.parentNode = this;
@@ -3706,7 +3716,14 @@ const statusEnv = (function () {
   function node(tag, id, parent, cls) {
     const el = new FakeNode(tag);
     if (id) el.setAttribute("id", id);
-    if (cls) el.setAttribute("class", cls);
+    if (cls) {
+      // №10: класс нужен и как атрибут, и в classList — селекторы
+      // .pult-player__volume в dom.$ идут через classList.contains.
+      el.setAttribute("class", cls);
+      String(cls).split(/\s+/).filter(Boolean).forEach(function (name) {
+        el.classList.add(name);
+      });
+    }
     if (parent) parent.appendChild(el);
     return el;
   }
@@ -3717,10 +3734,13 @@ const statusEnv = (function () {
   node("span", "pult-track", player);
   node("button", "pult-play", player);
   node("span", "pult-play-icon", player);
-  node("button", "pult-mute", player);
-  node("span", "pult-mute-icon", player);
-  node("input", "pult-volume", player);
-  node("span", "pult-volume-value", player);
+  // №10: блок громкости — контейнер .pult-player__volume (как в index.html),
+  // колесо мыши вешается именно на него.
+  const volumeBox = node("div", null, player, "pult-player__volume");
+  node("button", "pult-mute", volumeBox);
+  node("span", "pult-mute-icon", volumeBox);
+  node("input", "pult-volume", volumeBox);
+  node("span", "pult-volume-value", volumeBox);
   node("button", "pult-record", player);
   node("span", "pult-rec", status, "pult-status__item pult-status__rec");
   node("span", "pult-net-dot", status, "pult-status__dot");
@@ -3747,6 +3767,7 @@ const statusEnv = (function () {
 
   return {
     root: pultRoot, status: status, check: check, checkText: checkText,
+    player: player, volumeBox: volumeBox,
     documentElement: documentElement,
   };
 })();
@@ -3778,6 +3799,13 @@ function bootCheckPlayer() {
     actions: { openPanel: function () {} },
   });
   return playerModule;
+}
+
+/** Доставка события узлу (слушатели хранятся в _listeners). */
+function fire(node, type, event) {
+  (node._listeners[type] || []).slice().forEach(function (handler) {
+    handler(event);
+  });
 }
 
 test("№1 поведение: индикатор появляется по health:progress и считает станции", () => {
@@ -3862,6 +3890,131 @@ test("№1 поведение: без прогона индикатор скры
 
   // Восстанавливаем состояние для последующих тестов.
   store.setHealthProgress({ running: false, finishedAt: null });
+});
+
+/* --- №10: громкость колесом мыши в плеере «Пульта» (FakeNode-DOM) --- */
+
+/** Событие колеса мыши для FakeNode (как browser WheelEvent в заглушках). */
+function makeWheelEvent(deltaY, extra) {
+  const event = Object.assign(
+    { deltaY: deltaY, deltaMode: 0, ctrlKey: false, defaultPrevented: false },
+    extra || {}
+  );
+  event.preventDefault = function () { event.defaultPrevented = true; };
+  return event;
+}
+
+test("№10 поведение: колесо над блоком громкости зовёт store.setVolume (±5%)", () => {
+  const player = bootCheckPlayer();
+  store.setVolume(0.5);
+  const box = statusEnv.volumeBox;
+  assert.ok(box, "блок громкости .pult-player__volume не построен");
+  assert.ok((box._listeners.wheel || []).length > 0,
+    "wheel-слушатель не повешен на блок громкости");
+
+  // Троттлинг шага идёт по Date.now — управляем часами, чтобы шаги шли подряд.
+  const realNow = Date.now;
+  let now = 1000000;
+  Date.now = function () { return now; };
+  try {
+    // Вверх (deltaY < 0) — громче на 5%, прокрутка перехвачена.
+    const up = makeWheelEvent(-120);
+    fire(box, "wheel", up);
+    assert.strictEqual(up.defaultPrevented, true, "preventDefault не вызван");
+    assert.strictEqual(store.state.volume, 0.55);
+    player.render(); // изолированный модуль не слушает volume — дорисовываем
+    assert.strictEqual(
+      box.querySelector("#pult-volume-value").textContent, "55%",
+      "подпись громкости не обновилась"
+    );
+
+    // Подсказка создана в блоке и показывает громкость (класс pult-volume-hint).
+    const hint = box.querySelector(".pult-volume-hint");
+    assert.ok(hint, "подсказка .pult-volume-hint не создана");
+    assert.strictEqual(hint.textContent, "55%");
+    assert.ok(hint.classList.contains("is-visible"), "подсказка не показана");
+    assert.ok(box.classList.contains("is-wheeling"), "нет is-wheeling у блока");
+
+    // Троттлинг: мелкий тик сразу после шага громкость не меняет, дельта копится.
+    fire(box, "wheel", makeWheelEvent(30));
+    assert.strictEqual(store.state.volume, 0.55);
+
+    now += 100;
+    fire(box, "wheel", makeWheelEvent(90)); // 30 + 90 = 120 → один шаг вниз
+    assert.strictEqual(store.state.volume, 0.5);
+
+    // Вниз (deltaY > 0) — тише на 5%.
+    now += 100;
+    fire(box, "wheel", makeWheelEvent(120));
+    assert.strictEqual(store.state.volume, 0.45);
+
+    // Ctrl+колесо (зум браузера) не перехватывается.
+    now += 100;
+    const zoom = makeWheelEvent(120, { ctrlKey: true });
+    fire(box, "wheel", zoom);
+    assert.strictEqual(zoom.defaultPrevented, false, "Ctrl+колесо перехвачено");
+    assert.strictEqual(store.state.volume, 0.45);
+
+    // Горизонтальная прокрутка (deltaY === 0) игнорируется.
+    now += 100;
+    const flat = makeWheelEvent(0);
+    fire(box, "wheel", flat);
+    assert.strictEqual(flat.defaultPrevented, false, "deltaY=0 перехвачен");
+    assert.strictEqual(store.state.volume, 0.45);
+
+    // Mute: прокрутка вверх при выключенном звуке включает его (как в «Карточках»).
+    store.toggleMute();
+    assert.strictEqual(store.state.muted, true);
+    store.setVolume(0.5);
+    now += 100;
+    fire(box, "wheel", makeWheelEvent(-120));
+    assert.strictEqual(store.state.muted, false, "mute не снят колесом");
+    assert.strictEqual(store.state.volume, 0.55);
+
+    // Громкость не выходит за 0..1: у краёв шаг съедается клампом.
+    store.setVolume(0.99);
+    now += 100;
+    fire(box, "wheel", makeWheelEvent(-120));
+    assert.strictEqual(store.state.volume, 1);
+    now += 100;
+    fire(box, "wheel", makeWheelEvent(120));
+    assert.strictEqual(store.state.volume, 0.95);
+  } finally {
+    Date.now = realNow;
+  }
+
+  player.dispose();
+});
+
+test("№10 поведение: dispose снимает колесо и подсказку", () => {
+  const player = bootCheckPlayer();
+  store.setVolume(0.5);
+
+  const box = statusEnv.volumeBox;
+  const realNow = Date.now;
+  Date.now = function () { return 2000000; };
+  try {
+    fire(box, "wheel", makeWheelEvent(-120));
+    assert.strictEqual(store.state.volume, 0.55);
+    const handlers = (box._listeners.wheel || []).length;
+    assert.ok(handlers > 0, "слушатель колеса пропал до dispose");
+    assert.ok(box.querySelector(".pult-volume-hint"), "подсказка не создана");
+  } finally {
+    Date.now = realNow;
+  }
+
+  player.dispose();
+
+  // Слушатель снят, класс погашен — блок громкости больше не реагирует.
+  assert.strictEqual((box._listeners.wheel || []).length, 0,
+    "dispose не снял wheel-слушатель");
+  assert.strictEqual(box.classList.contains("is-wheeling"), false,
+    "dispose не снял класс is-wheeling");
+  const after = makeWheelEvent(-120);
+  fire(box, "wheel", after);
+  assert.strictEqual(store.state.volume, 0.55, "колесо сработало после dispose");
+
+  store.setVolume(0.5);
 });
 
 // Возврат чужого окружения: стаб-плеер B04/B05 и документ асинхронных тестов.

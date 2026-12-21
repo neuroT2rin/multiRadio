@@ -33,9 +33,11 @@ global.localStorage = createStorage();
 global.Audio = function () {};
 
 function createNode(tag) {
+  // №10: классы как в DOM — Set + синхронный className (колесо громкости
+  // в pip.js переключает is-wheeling/is-visible через classList).
+  const classSet = new Set();
   const node = {
     tagName: String(tag).toUpperCase(),
-    className: "",
     dataset: {},
     attrs: {},
     children: [],
@@ -47,6 +49,23 @@ function createNode(tag) {
     id: "",
     parentNode: null,
     style: {},
+    get className() { return Array.from(classSet).join(" "); },
+    set className(value) {
+      classSet.clear();
+      String(value).split(/\s+/).filter(Boolean).forEach((name) => classSet.add(name));
+    },
+    classList: {
+      add(name) { classSet.add(String(name)); },
+      remove(name) { classSet.delete(String(name)); },
+      contains(name) { return classSet.has(String(name)); },
+      toggle(name, force) {
+        const key = String(name);
+        const next = force === undefined ? !classSet.has(key) : Boolean(force);
+        if (next) classSet.add(key);
+        else classSet.delete(key);
+        return next;
+      },
+    },
     setAttribute(name, value) { this.attrs[name] = String(value); },
     removeAttribute(name) { delete this.attrs[name]; },
     getAttribute(name) {
@@ -267,6 +286,16 @@ function assertVolumeRender(doc, percent) {
   );
 }
 
+/** Событие колеса мыши для заглушек узлов (№10). */
+function wheelEvent(deltaY, extra) {
+  const event = Object.assign(
+    { deltaY: deltaY, deltaMode: 0, ctrlKey: false, defaultPrevented: false },
+    extra || {}
+  );
+  event.preventDefault = function () { event.defaultPrevented = true; };
+  return event;
+}
+
 /** Ждёт микрозадачи (resolves промисов requestWindow). */
 function tick() {
   return new Promise((resolve) => setImmediate(resolve));
@@ -381,6 +410,96 @@ test("кнопки PiP зовут те же публичные методы (tog
 
   pip.close();
   await tick();
+});
+
+test("№10: колесо над блоком громкости меняет store.setVolume (±5%)", async () => {
+  resetCalls();
+  pipWindowStub = createPipWindow();
+  installPiPApi();
+
+  store.resetAll();
+  store.setVolume(0.5);
+
+  await pip.open();
+  await tick();
+
+  const doc = pipWindowStub.document;
+  const volumeBox = doc.getElementById("pip-volume").parentNode;
+  assert.ok(volumeBox, "блок громкости .pip-volume построен");
+  assert.strictEqual(
+    doc.getElementById("pip-volume-hint"), null,
+    "подсказка создаётся только при прокрутке (как в «Карточках»)"
+  );
+
+  // Троттлинг шага и накопитель живут по Date.now — управляем часами.
+  const realNow = Date.now;
+  let now = 1000000;
+  Date.now = function () { return now; };
+  try {
+    // Вверх (deltaY < 0) — громче на 5%, прокрутка перехвачена.
+    const up = wheelEvent(-120);
+    volumeBox.dispatch("wheel", up);
+    assert.strictEqual(up.defaultPrevented, true, "preventDefault не вызван");
+    assert.strictEqual(store.state.volume, 0.55);
+    assertVolumeRender(doc, 55);
+
+    // Подсказка создана в PiP-документе и показывает громкость.
+    const hint = doc.getElementById("pip-volume-hint");
+    assert.ok(hint, "подсказка #pip-volume-hint не создана");
+    assert.strictEqual(hint.textContent, "55%");
+    assert.ok(hint.classList.contains("is-visible"), "подсказка не показана");
+    assert.ok(volumeBox.classList.contains("is-wheeling"), "нет is-wheeling");
+
+    // Троттлинг: мгновенный мелкий тик шаг не даёт, дельта копится.
+    volumeBox.dispatch("wheel", wheelEvent(30));
+    assert.strictEqual(store.state.volume, 0.55);
+
+    now += 100;
+    volumeBox.dispatch("wheel", wheelEvent(90)); // 30 + 90 = 120 → один шаг
+    assert.strictEqual(store.state.volume, 0.5);
+
+    // Вниз (deltaY > 0) — тише на 5%.
+    now += 100;
+    volumeBox.dispatch("wheel", wheelEvent(120));
+    assert.strictEqual(store.state.volume, 0.45);
+
+    // Ctrl+колесо (зум браузера) не перехватывается.
+    now += 100;
+    const zoom = wheelEvent(120, { ctrlKey: true });
+    volumeBox.dispatch("wheel", zoom);
+    assert.strictEqual(zoom.defaultPrevented, false, "Ctrl+колесо перехвачено");
+    assert.strictEqual(store.state.volume, 0.45);
+
+    // Горизонтальная прокрутка (deltaY === 0) игнорируется.
+    now += 100;
+    const flat = wheelEvent(0);
+    volumeBox.dispatch("wheel", flat);
+    assert.strictEqual(flat.defaultPrevented, false, "deltaY=0 перехвачен");
+    assert.strictEqual(store.state.volume, 0.45);
+
+    // Mute: прокрутка вверх при выключенном звуке включает его — тихо,
+    // без тоста в главном окне (обратная связь в самом PiP).
+    store.toggleMute();
+    assert.strictEqual(store.state.muted, true);
+    store.setVolume(0.5);
+    now += 100;
+    volumeBox.dispatch("wheel", wheelEvent(-120));
+    assert.strictEqual(store.state.muted, false, "mute не снят колесом");
+    assert.strictEqual(store.state.volume, 0.55);
+    assert.strictEqual(notices.length, 0,
+      "тост из PiP не показывается: " + JSON.stringify(notices));
+  } finally {
+    Date.now = realNow;
+  }
+
+  // Закрытие окна чистит подсказку и слушателя колеса.
+  pip.close();
+  await tick();
+  assert.strictEqual(pip.isOpen(), false);
+  assert.strictEqual(
+    doc.getElementById("pip-volume-hint"), null,
+    "тело PiP-окна не очищено при закрытии"
+  );
 });
 
 test("события стора обновляют PiP-подписи: playback, volume, stations", async () => {

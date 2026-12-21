@@ -25,10 +25,20 @@
   const MR = (global.MR = global.MR || {});
   const dom = MR.dom;
   const store = MR.store;
+  const utils = MR.utils;
 
   /** Размер PiP-окна. */
   const WINDOW_WIDTH = 320;
   const WINDOW_HEIGHT = 160;
+
+  /** Громкость колесом мыши (№10): шаг и троттлинг — как в js/ui/player.js. */
+  const WHEEL_STEP = 0.05;
+  const WHEEL_NOTCH_PX = 120;
+  const WHEEL_LINE_PX = 16;
+  const WHEEL_PAGE_PX = 400;
+  const WHEEL_THROTTLE_MS = 40;
+  const WHEEL_HINT_MS = 850;
+  const WHEEL_ACC_LIMIT = WHEEL_NOTCH_PX * 2;
 
   /** Стили инлайном: окно чужое, внешние css не подключаются. */
   const PIP_STYLES = [
@@ -216,6 +226,47 @@
     "  text-align: right;",
     "  font-variant-numeric: tabular-nums;",
     "}",
+    "",
+    "/* №10: подсказка громкости при прокрутке колесом — инлайн, окно чужое. */",
+    ".pip-volume {",
+    "  position: relative;",
+    "}",
+    "",
+    ".pip-volume.is-wheeling .pip-volume__slider {",
+    "  box-shadow: 0 0 0 3px var(--pip-accent);",
+    "}",
+    "",
+    ".pip-volume__hint {",
+    "  position: absolute;",
+    "  right: 0;",
+    "  bottom: calc(100% + 4px);",
+    "  z-index: 3;",
+    "  padding: 2px 7px;",
+    "  font-size: 10px;",
+    "  font-weight: 600;",
+    "  font-variant-numeric: tabular-nums;",
+    "  line-height: 1.2;",
+    "  color: var(--pip-accent-ink);",
+    "  white-space: nowrap;",
+    "  background: var(--pip-accent);",
+    "  border-radius: 7px;",
+    "  opacity: 0;",
+    "  pointer-events: none;",
+    "  transform: translateY(3px);",
+    "  transition: opacity 0.16s ease-out, transform 0.16s ease-out;",
+    "}",
+    "",
+    ".pip-volume__hint.is-visible {",
+    "  opacity: 1;",
+    "  transform: translateY(0);",
+    "}",
+    "",
+    "@media (prefers-reduced-motion: reduce) {",
+    "  .pip-volume__hint {",
+    "    transition: none;",
+    "    transform: none;",
+    "  }",
+    "}",
   ].join("\n");
 
   let initialized = false;
@@ -231,6 +282,13 @@
   let pendingOpen = false;
   /** Растёт при teardown/init: устаревший ответ requestWindow отбрасывается. */
   let session = 0;
+
+  /** №10: блок громкости PiP-окна, его подсказка и состояние колеса мыши. */
+  let pipVolumeBox = null;
+  let pipWheelHint = null;
+  let wheelAccumulator = 0;
+  let wheelLastStepAt = 0;
+  let wheelHintTimer = null;
 
   /** Доступен ли Document PiP API. */
   function isSupported() {
@@ -323,6 +381,10 @@
     const value = doc.getElementById("pip-volume-value");
     if (value) value.textContent = percent + "%";
 
+    // №10: подсказка колеса показывает текущее значение и после смены
+    // громкости из главного окна (событие volume).
+    if (pipWheelHint) pipWheelHint.textContent = percent + "%";
+
     const muteButton = doc.getElementById("pip-mute");
     if (muteButton) {
       muteButton.setAttribute("aria-pressed", String(muted));
@@ -371,6 +433,106 @@
   }
 
   /* ------------------------------------------------------------------
+     №10: громкость колесом мыши над блоком громкости PiP (паттерн
+     js/ui/player.js, но DOM — чужой документ с инлайн-стилями: подсказка
+     строится dom.el в PiP-документе и чистится при закрытии окна).
+     ------------------------------------------------------------------ */
+
+  /** Нормализует deltaY колеса в пиксели: pixels · lines ×16 · pages ×400. */
+  function normalizeWheelDelta(event) {
+    const delta = Number(event.deltaY);
+    if (!Number.isFinite(delta) || delta === 0) return 0;
+
+    if (event.deltaMode === 1) return delta * WHEEL_LINE_PX;
+    if (event.deltaMode === 2) return (delta > 0 ? 1 : -1) * WHEEL_PAGE_PX;
+    return delta;
+  }
+
+  function hideWheelFeedback() {
+    wheelHintTimer = null;
+    wheelAccumulator = 0; // жест закончился — не копим дельту между прокрутками
+    if (pipVolumeBox) pipVolumeBox.classList.remove("is-wheeling");
+    if (pipWheelHint) pipWheelHint.classList.remove("is-visible");
+  }
+
+  function showWheelFeedback() {
+    if (!pipVolumeBox || !pipDoc()) return;
+
+    if (!pipWheelHint || pipWheelHint.parentNode !== pipVolumeBox) {
+      pipWheelHint = dom.el("span", {
+        class: "pip-volume__hint",
+        id: "pip-volume-hint",
+        attrs: { "aria-hidden": "true" },
+        text: "",
+      });
+      pipVolumeBox.appendChild(pipWheelHint);
+    }
+
+    pipWheelHint.textContent = Math.round(store.state.volume * 100) + "%";
+    pipWheelHint.classList.add("is-visible");
+    pipVolumeBox.classList.add("is-wheeling");
+
+    if (wheelHintTimer) global.clearTimeout(wheelHintTimer);
+    wheelHintTimer = global.setTimeout(hideWheelFeedback, WHEEL_HINT_MS);
+  }
+
+  /** Колесо над блоком громкости PiP: 5% за деление, store.setVolume. */
+  function onVolumeWheel(event) {
+    if (!pipVolumeBox || !isOpen()) return;
+
+    const delta = normalizeWheelDelta(event);
+    if (!delta) return;
+    if (event.ctrlKey) return; // Ctrl+колесо — масштаб браузера
+
+    // Курсор над блоком громкости — прокрутку забираем себе.
+    event.preventDefault();
+
+    wheelAccumulator = utils.clamp(
+      wheelAccumulator + delta,
+      -WHEEL_ACC_LIMIT,
+      WHEEL_ACC_LIMIT
+    );
+
+    showWheelFeedback();
+
+    const now = Date.now();
+    if (now - wheelLastStepAt < WHEEL_THROTTLE_MS) return;
+
+    const notches = Math.trunc(wheelAccumulator / WHEEL_NOTCH_PX);
+    if (!notches) return;
+
+    const sign = notches < 0 ? -1 : 1; // вверх (deltaY < 0) — громче
+    wheelAccumulator -= sign * WHEEL_NOTCH_PX;
+    wheelLastStepAt = now;
+
+    const next = utils.clamp(store.state.volume - sign * WHEEL_STEP, 0, 1);
+    if (next === store.state.volume) return;
+
+    if (store.state.muted) {
+      // Тост живёт в главном окне и из PiP не виден — включаем звук тихо:
+      // обратная связь уже здесь (подсказка «N%» и иконка mute).
+      store.toggleMute();
+    }
+    store.setVolume(next);
+  }
+
+  /** Снимает колесо громкости PiP: таймер, подсказку и накопитель. */
+  function resetWheelFeedback() {
+    if (wheelHintTimer !== null) {
+      global.clearTimeout(wheelHintTimer);
+      wheelHintTimer = null;
+    }
+    if (pipVolumeBox) {
+      pipVolumeBox.classList.remove("is-wheeling");
+      pipVolumeBox.removeEventListener("wheel", onVolumeWheel);
+    }
+    pipVolumeBox = null;
+    pipWheelHint = null;
+    wheelAccumulator = 0;
+    wheelLastStepAt = 0;
+  }
+
+  /* ------------------------------------------------------------------
      Закрытие и очистка
      ------------------------------------------------------------------ */
 
@@ -379,6 +541,9 @@
     // Устаревший ответ requestWindow (если запрос в полёте) будет отброшен.
     session += 1;
     pendingOpen = false;
+
+    // №10: чистим колесо громкости PiP — таймер, классы и накопитель.
+    resetWheelFeedback();
 
     storeOffs.forEach(function (off) {
       if (typeof off === "function") off();
@@ -525,6 +690,11 @@
     const volume = dom.el("div", { class: "pip-volume" },
       muteButton, slider, volumeValue
     );
+
+    // №10: колесо мыши над блоком громкости PiP меняет громкость того же
+    // эфира (store.setVolume); подсказку showWheelFeedback рисует инлайн.
+    pipVolumeBox = volume;
+    volume.addEventListener("wheel", onVolumeWheel, { passive: false });
 
     const controls = dom.el("div", { class: "pip-controls" },
       playButton, nextButton, volume
