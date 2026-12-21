@@ -174,10 +174,18 @@ html[data-theme="light"] .nav-menu--view {
   border-color: var(--accent);
 }
 
-/* --- Плавающий мини-плеер (U4): toggle в одном стиле с фоном.
-   №29: отдельная секция .view-section (своя строка-позиция в меню «Вид»). --- */
+/* --- Плавающий мини-плеер и минимальный режим (U4, №29): две плитки ------
+   в одном ряду секции .view-section--row (grid 2 колонки). Секция скрыта
+   [hidden] целиком без Document PiP API. */
 
-.nav-menu--view .view-pip-toggle {
+.nav-menu--view .view-section--row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.nav-menu--view .view-pip-toggle,
+.nav-menu--view .view-perf-toggle {
   margin-top: 0;
   padding: 10px 12px;
   background: var(--view-tile-bg);
@@ -185,21 +193,25 @@ html[data-theme="light"] .nav-menu--view {
   border-radius: 12px;
 }
 
-.nav-menu--view .view-pip-toggle:hover {
+.nav-menu--view .view-pip-toggle:hover,
+.nav-menu--view .view-perf-toggle:hover {
   background: var(--view-tile-hover);
   border-color: var(--border-strong);
 }
 
-.nav-menu--view .view-pip-toggle[aria-checked="true"] {
+.nav-menu--view .view-pip-toggle[aria-checked="true"],
+.nav-menu--view .view-perf-toggle[aria-checked="true"] {
   background: var(--view-active-bg);
   border-color: var(--view-accent-line);
 }
 
-.nav-menu--view .view-pip-toggle[aria-checked="true"]:hover {
+.nav-menu--view .view-pip-toggle[aria-checked="true"]:hover,
+.nav-menu--view .view-perf-toggle[aria-checked="true"]:hover {
   background: var(--view-active-hover);
 }
 
-.nav-menu--view .view-pip-toggle__check {
+.nav-menu--view .view-pip-toggle__check,
+.nav-menu--view .view-perf-toggle__check {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -213,7 +225,8 @@ html[data-theme="light"] .nav-menu--view {
   border-radius: 6px;
 }
 
-.nav-menu--view .view-pip-toggle[aria-checked="true"] .view-pip-toggle__check {
+.nav-menu--view .view-pip-toggle[aria-checked="true"] .view-pip-toggle__check,
+.nav-menu--view .view-perf-toggle[aria-checked="true"] .view-perf-toggle__check {
   color: var(--accent-ink);
   background: var(--accent);
   border-color: var(--accent);

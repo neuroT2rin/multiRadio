@@ -139,7 +139,8 @@ body.is-perf-mode .perf-badge {
 }
 
 /* Пункт меню «Минималистичный режим» — в одном стиле с переключателем фона.
-   №29: живёт в собственной секции .view-section в меню «Вид». */
+   №29: в меню «Вид» стоит в одном ряду с «Плавающим мини-плеером»
+   (секция .view-section--row, grid 2 колонки — см. nav-view.css). */
 .view-perf-toggle {
   display: flex;
   align-items: center;
