@@ -547,6 +547,96 @@ html[data-theme="light"] .timemachine-clip-layer::before {
 }
 
 /* --------------------------------------------------------------------------
+   Фокус-режим визуализации (№26): элементы тайм-машины (ползунок, LIVE,
+   бейдж, «⤓ WAV», «✂ Фрагмент») скрыты в обычном состоянии. Двойной клик
+   по визуализатору добавляет .is-focused — акцентная рамка/подсветка,
+   элементы появляются. Клик вне виджета снимает выделение (js/viz-focus).
+   Скрытие — только CSS-видимостью: логика timemachine.js не меняется,
+   состояние в снимок не пишется.
+   -------------------------------------------------------------------------- */
+
+/* Вне фокуса дополнительные элементы не видны и не занимают место. */
+.mini-visualizer:not(.is-focused) .timemachine,
+.mini-visualizer:not(.is-focused) .timemachine-live-wrap,
+.mini-visualizer:not(.is-focused) .timemachine-lag,
+.mini-visualizer:not(.is-focused) .timemachine-export,
+.mini-visualizer:not(.is-focused) .timemachine-clip,
+.mini-visualizer:not(.is-focused) .timemachine-clip-layer,
+.mini-visualizer:not(.is-focused) .timemachine-clip-label {
+  visibility: hidden;
+}
+
+/* Фокус: акцентная рамка и лёгкая подсветка. */
+.mini-visualizer.is-focused {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent),
+    0 8px 26px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+
+.mini-visualizer.is-focused canvas {
+  animation: viz-focus-pulse 1.6s var(--ease-out);
+}
+
+@keyframes viz-focus-pulse {
+  0% { opacity: 0.45; }
+  100% { opacity: 1; }
+}
+
+/* Подсказка «Двойной клик — управление» при долгом наведении (≥1 с):
+   лёгкий div-хинт, паттерн .volume-wheel-hint; исчезает при уходе/клике. */
+.viz-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  padding: 3px 9px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  color: var(--accent);
+  white-space: nowrap;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px) scale(0.96);
+  transition: opacity 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+
+.viz-hint.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viz-hint {
+    transition: none;
+    transform: translate(-50%, 0);
+  }
+
+  .mini-visualizer.is-focused canvas {
+    animation: none;
+  }
+}
+
+html[data-theme="light"] .viz-hint {
+  background: #ffffff;
+  border-color: var(--border);
+  box-shadow: 0 6px 16px rgba(22, 40, 66, 0.14);
+}
+
+html[data-theme="light"] .mini-visualizer.is-focused {
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent),
+    0 6px 20px rgba(22, 40, 66, 0.16);
+}
+
+/* --------------------------------------------------------------------------
    Вкладки
    -------------------------------------------------------------------------- */
 

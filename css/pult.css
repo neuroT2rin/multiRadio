@@ -1343,6 +1343,7 @@ html[data-layout="console"] .pult-layer__body #info-card .info-source.is-over-li
 }
 
 .pult-player__wave {
+  position: relative;
   height: 44px;
   min-width: 0;
   /* Полоса живёт на акцентном фоне плеера: акцентные волны слились бы,
@@ -1355,6 +1356,91 @@ html[data-layout="console"] .pult-layer__body #info-card .info-source.is-over-li
   width: 100%;
   height: 100%;
   color: var(--pult-accent);
+}
+
+/* --------------------------------------------------------------------------
+   Фокус-режим полосы потока «Пульта» (№26). Двойной клик по полосе
+   выделяет её акцентом и показывает контейнер кнопок
+   .pult-wave__controls (JS: ui/viz-focus.js); клик вне — снимает.
+   Кнопки — минималистичные иконки в стиле «Пульта» (MR.pultIcons):
+     • режим волны (цикл ui.pult.waveMode, store.setPultPrefs);
+     • пауза визуализации — кадр замирает (.pult-wave--paused),
+       звук и общий rAF-цикл не трогаются.
+   -------------------------------------------------------------------------- */
+
+.pult-player__wave.is-focused {
+  outline: 1px solid var(--pult-accent);
+  outline-offset: 3px;
+}
+
+.pult-wave--paused canvas {
+  opacity: 0.55;
+}
+
+.pult-wave__controls {
+  position: absolute;
+  top: -30px;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pult-wave__controls[hidden] {
+  display: none;
+}
+
+.pult-wave__ctrl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--pult-accent-ink);
+  background: var(--pult-accent);
+  border: 1px solid color-mix(in srgb, var(--pult-accent-ink) 28%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.pult-wave__ctrl:hover,
+.pult-wave__ctrl:focus-visible {
+  filter: brightness(1.12);
+}
+
+.pult-wave__ctrl:focus-visible {
+  outline: 1px solid var(--pult-accent-ink);
+  outline-offset: 1px;
+}
+
+.pult-wave__ctrl .pult-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.pult-wave__ctrl[aria-pressed="true"] {
+  color: var(--pult-accent);
+  background: var(--pult-accent-ink);
+}
+
+.pult-wave__ctrl-label {
+  color: var(--pult-accent-ink);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+/* Подсказка «Двойной клик — управление» (№26): появляется при долгом
+   наведении (≥1 с), исчезает при уходе/клике. На акцентном фоне плеера
+   читается чернилами акцента. */
+html[data-layout="console"] .pult-player__wave .viz-hint {
+  bottom: calc(100% + 4px);
+  color: var(--pult-accent-ink);
+  background: var(--pult-accent);
+  border-color: color-mix(in srgb, var(--pult-accent-ink) 28%, transparent);
 }
 
 .pult-player__volume {
@@ -3304,6 +3390,22 @@ html[data-layout="console"] .health-progress {
 
   .pult-player__wave {
     height: 24px;
+  }
+
+  /* №26: контролы фокус-режима компактнее, остаются над полосой. */
+  .pult-wave__controls {
+    top: -26px;
+    gap: 4px;
+  }
+
+  .pult-wave__ctrl {
+    width: 20px;
+    height: 20px;
+  }
+
+  .pult-wave__ctrl .pult-icon {
+    width: 12px;
+    height: 12px;
   }
 
   .pult-menu {

@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.13.4** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.14.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 > **Схема версионирования (обязательна для каждого коммита):**
@@ -149,7 +149,10 @@ MultiRadio — одностраничное интернет-радио **без
   цвета интерфейса подстраиваются под выбранный фон; без фона остаётся прежняя
   живая визуализация.
 - Визуализация: три режима полосы потока в плеере и полноэкранный Canvas
-  (6 режимов), включаемый кнопкой «Визуализация» в шапке.
+  (6 режимов), включаемый кнопкой «Визуализация» в шапке. Зона потока
+  интерактивна (№26): двойной клик выделяет её акцентом и открывает
+  дополнительные элементы (у «Карточек» — тайм-машину, у «Пульта» — свои
+  кнопки), клик вне — закрывает, долгое наведение подсказывает жест.
 - **Две компоновки интерфейса (U3):** «Пульт» — основной вид и значение по
   умолчанию; «Карточки» — прежний интерфейс. Переключаются в
   «Настройки → Внешний вид → Компоновка» (`ui.layout`), а у «Пульта» есть
@@ -208,6 +211,9 @@ MultiRadio — одностраничное интернет-радио **без
   кнопка скрыта; на время прогона она disabled с подписью «Проверка…» и
   спиннером).
 - У кнопки LIVE — бейдж отставания от эфира (`−5 с`), пока слушается буфер.
+  Элементы тайм-машины (ползунок, LIVE, бейдж, «⤓ WAV», «✂ Фрагмент»)
+  видны только в фокус-режиме визуализатора (№26: двойной клик; скрытие —
+  CSS `visibility`, логика и события не меняются).
 - Фрагмент буфера эфира в WAV: кнопка «⤓ WAV» над визуализатором скачивает
   последние 30 с (или весь буфер, если он короче) через
   `MR.timemachine.exportClip(0, 30)` без второго `AudioContext` и без влияния
@@ -411,6 +417,7 @@ js/
               info.js · stats.js · sleep-timer.js · voice-search.js · recorder.js
               recordings.js · timemachine.js · theme.js · panels.js · wallpaper.js
               performance.js · pip.js · command-palette.js · shortcuts.js
+              viz-focus.js
   ui/pult/    icons.js · library.js · table.js · player.js · settings.js · menus.js · group-edit.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
@@ -427,7 +434,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         focus-preserve.test.js · ui-fixes.test.js · timemachine-clip.test.js
         · ui-drawer-timer-align.test.js · search-utils.test.js
         canvas-quality.test.js · perf-drag.test.js · pip.test.js · pult.test.js
-        favicon.test.js
+        favicon.test.js · viz-focus.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
@@ -444,6 +451,7 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → reorder → equalizer → station-form → station-search → station-repair → settings
 → info → stats → sleep-timer → voice-search → recorder → recordings → timemachine
 → theme → panels → wallpaper → performance → pip → command-palette → shortcuts
+→ viz-focus
 → visualizer/mini → visualizer/background → visualizer/index
 → pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus → pult/group-edit → pult/index
 → main
@@ -505,6 +513,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/ui/pip.js` | Мини-плеер поверх других окон (Document Picture-in-Picture API, U4): пульт того же `MR.audio` (▶/пауза, ⏭, громкость, mute) в отдельном PiP-окне 320×160; кнопки зовут те же публичные методы (`MR.audio.toggle/next`, `store.setVolume/toggleMute`), второй поток не создаётся; двустороннее обновление по событиям стора (`playback`/`volume`/`stations`); тема фиксируется при открытии (тёмная/светлая), стили — инлайн-строкой `<style>` внутри PiP-документа (окно чужое, внешние css не подключаются); закрытие (pagehide/unload) чистит слушатели, повторное открытие пересоздаёт окно без дублей (счётчик сессии отбрасывает устаревший resolve `requestWindow`); без API пункт меню/палитры скрыт, `toggle()` — no-op с info-тостом | `init`, `dispose`, `isOpen`, `toggle`, `open`, `close`, getter `supported` |
 | `js/ui/command-palette.js` | Командная палитра (хоткей `Ё`/`` ` `` — Backquote, №28): статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в минималистичном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд и станций рисуются собственными SVG-иконками (`MR.pultIcons.forCommand`) вместо эмодзи | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
 | `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ё`/`` ` `` (Backquote) для палитры (№28, без модификаторов; Shift+~ не перехватывается); `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций (в «Пультах» — `#pult-search` через `MR.pultUI.focusSearch`); радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit` (запуск назначенной станции, назначение при открытом меню, perfMode-гейт); `isOverlayOpen` учитывает открытые меню строки и библиотеку «Пульта» | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
+| `js/ui/viz-focus.js` | Фокус-режим зоны визуализации потока (№26) для обеих компоновок: dblclick по виджету (`.mini-visualizer` / `#pult-wave-wrap`) → класс `.is-focused` (акцентная рамка) + показ дополнительных элементов («Карточки» — тайм-машина через CSS `:not(.is-focused)` → `visibility`; «Пульт» — контейнер `.pult-wave__controls` с кнопками смены режима волны (`store.setPultPrefs({waveMode})`) и паузы визуализации (`.pult-wave--paused`, кадр замирает в `pult/player.js::drawWave`)); клик вне контура — document click — снимает; долгое наведение ≥1 с → div-подсказка `.viz-hint` «Двойной клик — управление» (гаснет при уходе/клике, не показывается в фокус-режиме); `Enter` на виджете (`tabindex="0"`) дублирует dblclick, Space не трогает; фокус один на приложение; своих rAF нет, состояние в снимок не пишется | `init`, `dispose`, `setFocused`, `isFocused`, `clearFocus`, `showHintNow`, `hideHint`, `isHintVisible`, `isWavePaused`, `nextWaveMode` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант; отдельная переменная `--wallpaper-accent` (палитра обоев как есть) питает свотч «Из фона» в настройках «Пульта», не завися от выбранного акцента (B14) | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия; при заполненной станции (maxSources) — режим замены: выбор заменяемой строки (радиокнопки `#repair-old`, сломанный по health предвыбран) и одного найденного потока, замена — через `MR.stationForm.replaceSource` (черновик) | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы; №18: при compat-режиме и звучащей станции, для которой EQ потенциально доступен (compat не включён авто-фолбэком по CORS именно для неё — `MR.audio.autoCompatStationId`), слушатель `playback` (status `playing`) показывает info-тост «Для этой станции доступен эквалайзер» с кнопкой «Включить поддержку» → `store.setCompatMode(false)` (путь B21), audio.js пересобирает граф и перезапускает станцию тем же источником; один тост на станцию (`eqOfferStationId`), в `perfMode` не показывается; `dispose()` снимает подписку | `init`, `dispose`, `tick(analysis)`, `update` |
@@ -526,7 +535,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/ui/pult/icons.js` | Минималистичные SVG-иконки «Пульта» (`currentColor`, без эмодзи и внешних библиотек; для кнопки темы — `theme`/`moon`, при `auto` показывается фактическая тема), карта команд палитры (`COMMAND_ICONS`, `forCommand(id)`), заполнение `[data-pult-icon]` | `MR.pultIcons`: `create`, `apply`, `set`, `forCommand` |
 | `js/ui/pult/library.js` | Левая библиотека: категории, счётчики, группы, активные состояния, заголовок/мета; клики по `data-pult-category`/`data-pult-group` | `MR.pult.library`: `init`, `render` |
 | `js/ui/pult/table.js` | Таблица станций: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием (`pult-empty-action`), без перетаскивания; фокус при перерисовке (`captureFocus`/`restoreFocus`) | `MR.pult.table`: `init`, `render`, `sortStations` |
-| `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; полоса потока рисуется в шести режимах `ui.pult.waveMode` (B13): базовые `wave`/`ribbon`/`sparkle` (те же имена, что у мини-визуализатора «Карточек») плюс `spectrum`/`aurora`/`tunnel`, переосмысленные под горизонтальную полосу в минималистичном стиле «Пульта» (адаптация математики mini.js: 72 точки, косинусная выборка, Catmull-Rom, ATTACK/RELEASE; буферы без аллокаций в кадре); режимы `orbit`/`spiral`/`voice` из полосы удалены (№5) и живут только в фоновой визуализации «Карточек»; без своего rAF | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
+| `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; полоса потока рисуется в шести режимах `ui.pult.waveMode` (B13): базовые `wave`/`ribbon`/`sparkle` (те же имена, что у мини-визуализатора «Карточек») плюс `spectrum`/`aurora`/`tunnel`, переосмысленные под горизонтальную полосу в минималистичном стиле «Пульта» (адаптация математики mini.js: 72 точки, косинусная выборка, Catmull-Rom, ATTACK/RELEASE; буферы без аллокаций в кадре); режимы `orbit`/`spiral`/`voice` из полосы удалены (№5) и живут только в фоновой визуализации «Карточек»; без своего rAF; №26: `drawWave` замирает при классе `.pult-wave--paused` на `#pult-wave-wrap` (пауза визуализации из фокус-режима, звук не трогается) | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
 | `js/ui/pult/settings.js` | Собственные настройки «Пульта» (B04): контент — единый узел `.pult-settings`, строится `buildDom(tab)` и переносится `mountInto(host, extraNode)` в панельный слой (`MR.pultUI.openPanel` id `"settings"`) или в модалку-фолбэк `#pult-settings-modal`; вкладки «Интерфейс/Панели/Таблица/Фон/Акцент» и контролы работают в обоих хостах, «Фон» переносит `#bg-gallery` (и при переключении вкладки); вкладка «Панели» — сегмент «Полоса потока» с шестью режимами `ui.pult.waveMode` (B13, №5: orbit/spiral/voice удалены); «Дополнительные настройки…» → `settings:open-legacy` | `MR.pult.settings`: `init`, `buildDom(tab)`, `buildExtraButtonDom()`, `mountInto`, `unmount`, `selectTab`, `open(tab)` (фолбэк), `close`, `sync` |
 | `js/ui/pult/menus.js` | Верхние меню и меню строки: `app/view/playback/library/help/mobile`, подменю «Переместить в группу», фокус/стрелки/Esc/клик-вне, `aria-checked`; DOM только через `dom.el`/`textContent`, команды и стор | `MR.pult.menus`: `init`, `openTop`, `openRow`, `openMobile`, `closeAll`, `closeRow`, `isOpen`, `isRowOpen` |
 | `js/ui/pult/group-edit.js` | Редактор группы «Пульта» в контентном слое (B02/№20): и редактирование, и СОЗДАНИЕ (`open(null)`) идут одним путём — панельный слой `MR.pultUI.openPanel` (id `"group-edit"`: та же шапка «Назад», тот же список станций с чек-боксами, футер «Сохранить» (у новой — «Создать»)/«Отмена», у новой группы без «Удалить группу»; ширина контента — общая у летающих панелей `.pult-layer__body` → `var(--pult-layer-width)` №13 = 912px); слой недоступен — модалка `#pult-panel-modal` с переносом `#pult-ge-container`, не открылась и она — inline-контейнер в `#pult-main` (редактор всегда виден, никогда не «висит» невидимым: `open()` строит черновик ДО вызова слоя и гасит его при отказе); сортировка — общий `ui.pult.sort`; Esc/«Отмена»/переход в категорию — выход с подтверждением ТОЛЬКО при реальных правках (№22: имя с учётом пробелов или состав как множество — `sameIdSet`; порядок строк — сортировка таблицы, правкой не считается; успешное «Сохранить» сбрасывает dirty — закрытие после него без вопросов; при создании baseline = пустое имя + пустой состав, «Сохранить» с пустым именем — валидация стора, ошибка в строке, слой остаётся открытым; внешние правки состава, например «Переместить в группу», обновляют точку отсчёта, пока форма чиста); сохранение — `store.updateGroup(id, {name, stationIds})`/`store.addGroup` полным списком (ручной порядок хранит стор, D7) | `MR.pult.groupEdit`: `init`, `dispose`, `open(groupId)`, `close()`, `isOpen(groupId?)`, `buildDom(groupId, {onDone})`, `requestClose(reason)` |
@@ -973,6 +982,8 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           timemachine-export, timemachine-clip, timemachine-clip-layer,
           timemachine-clip-range, timemachine-clip-start, timemachine-clip-end,
           timemachine-clip-label
+          (контейнер .mini-visualizer — tabindex="0", №26: фокус-режим
+          двойным кликом; тайм-машина видна только с .is-focused)
 Вкладки:  tab-stations, tab-favorites, tab-equalizer, tab-recordings,
           panel-stations, panel-favorites, panel-equalizer, panel-recordings,
           stations-search, voice-search-btn, voice-live, filter-working,
@@ -1020,7 +1031,9 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           pult-table, pult-table-head, pult-stations, pult-empty,
           pult-empty-title, pult-empty-text, pult-empty-action,
           pult-player, pult-station, pult-meta, pult-track, pult-play,
-          pult-play-icon, pult-record, pult-wave, pult-mute, pult-volume,
+          pult-play-icon, pult-record, pult-wave (canvas), pult-wave-wrap
+          (контейнер полосы, tabindex="0", №26: фокус-режим + кнопки),
+          pult-mute, pult-volume,
           pult-volume-value, pult-status, pult-net, pult-net-dot,
           pult-playback-status, pult-bitrate, pult-count, pult-check,
           pult-check-text, pult-sleep, pult-rec,
@@ -1197,7 +1210,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
 | Импорт | `.import-drop`, `.is-dragover` |
-| Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]` |
+| Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]`, `.mini-visualizer.is-focused` (№26: фокус-режим, `.viz-hint[.is-visible]` — подсказка долгого наведения; вне фокуса элементы тайм-машины скрыты `visibility`), `.pult-wave__controls/.pult-wave__ctrl--mode/--pause/.pult-wave__ctrl-label` («Пульт», №26), `.pult-wave--paused` (заморозка кадра), `.pult-player__wave.is-focused` |
 | Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default`, `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
 | Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API) |
 | Пульт (U3) | `html[data-layout="console"]`, `#pult-root`, `.pult-topbar`, `.pult-menubar*`, `.pult-brand*`, `.pult-iconbtn`, `.pult-tree__item[.is-active]`, `.pult-group*`, `.pult-main*`, `.pult-heading*`, `.pult-toolbar`, `.pult-search*`, `.pult-toolbtn`, `.pult-table`, `.pult-th*`, `.pult-row*`, `.pult-col--*`, `.pult-empty*`, `.pult-player*`, `.pult-playbtn`, `.pult-status*`, `.pult-menu*`, `.pult-modal*`, `.pult-settings*`, `.pult-segmented*`, `.pult-checkbox*`, `.pult-accent*`, `.pult-background`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--perf`, `.pult--sidebar-open`, `.pult-panel-layer` (B03), `.pult-main--layered`, `.pult-layer__head/__title/__subtitle/__back/__body/__actions` (№4: `__close` удалён — закрывают «Назад» и Esc); плюс скрытие старого экрана в `console` |
@@ -1471,6 +1484,27 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
 
 ## 9. Визуализация
 
+- **Фокус-режим зоны визуализации (№26):** двойной клик по зоне
+  визуализации (в «Карточках» — `.mini-visualizer`, в «Пульте» —
+  `#pult-wave-wrap`) добавляет класс `.is-focused` (акцентная рамка/
+  подсветка: `--accent` / `--pult-accent`) и показывает дополнительные
+  элементы: у «Карточек» это вся тайм-машина (ползунок `#timemachine`,
+  LIVE, бейдж отставания, «⤓ WAV», «✂ Фрагмент» — скрыты CSS-правилом
+  `.mini-visualizer:not(.is-focused) …` через `visibility`, логика
+  `ui/timemachine.js` не меняется); у «Пульта» — контейнер кнопок
+  `.pult-wave__controls` (JS `ui/viz-focus.js`, стиль «Пульта»:
+  SVG-иконки `MR.pultIcons`): смена режима волны (цикл
+  `ui.pult.waveMode` через `store.setPultPrefs`) и пауза визуализации
+  (класс `.pult-wave--paused` — `drawWave` замирает, не трогая звук и
+  общий rAF). Клик вне контура виджета снимает выделение
+  (document click). Долгое наведение (≥ 1 с) показывает div-подсказку
+  `.viz-hint` «Двойной клик — управление» (паттерн `.volume-wheel-hint`,
+  `title` не подходит — всплывает сразу); гаснет при уходе/клике и не
+  показывается в фокус-режиме. `Enter` на виджете (`tabindex="0"`)
+  дублирует dblclick; Space не перехватывается (он глобально play/pause).
+  Фокус — один на приложение: включение снимает выделение с другого
+  виджета. Модуль `js/ui/viz-focus.js` (`MR.vizFocus`), своих rAF нет,
+  состояние вида в снимок не пишется.
 - **«Пульт» (U3):** в компоновке `console` `showBackground()` возвращает false:
   фоновая визуализация и полноэкранный `viz-mode` не рисуются, `.bg-visualizer`
   скрыт. Полоса потока — `#pult-wave`; её рисует тот же цикл через
@@ -1761,6 +1795,7 @@ VPN точно определить нельзя — не обещать это�
 | Зависший поток (watchdog) | `services/audio.js` (`startStallTimer`, `clearStallTimer`, `onWaiting`, `onPlaying`), `config/app.js` (`audio.stallTimeoutMs`) | те же | `tests/audio.test.js`, `tests/audio-watchdog.test.js`, `waiting` → резерв, возврат `playing` отменяет; B6: спуриозные сигналы при живой позиции подавляются |
 | Эквалайзер, пресеты, полосы, предусиление | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq` (preamp-узел), `state.js` (`saveEqPreset`, `removeEqPreset`, `applyEqPreset`, `setEqPreamp`) | те же + `index.html` (`#eq-save-row`, `#eq-preamp`), `player.css` | 10 полос, пресет, предусиление (P0: `tests/eq-preamp.test.js`), свои пресеты (`eq-presets.test.js`, `browser-smoke` `eqCustom`), метры; B21/№18: `tests/eq-compat-reset.test.js`, `tests/eq-compat-offer.test.js` (тост о доступном EQ при compat-включении станции) |
 | Визуализатор, режимы, canvas | `visualizer/*`, `analyser.js` | те же + `visualizer.css` | скриншот, `level>0`, нет ошибок, 6 режимов |
+| Фокус-режим зоны визуализации (№26) | `js/ui/viz-focus.js`, `css/player.css` (блок `.mini-visualizer:not(.is-focused)`, `.viz-hint`), `css/pult.css` (`.pult-wave__*`, `.pult-wave--paused`), `js/ui/pult/player.js` (`drawWave`-гейт паузы), `index.html` (`tabindex` виджетов, подключение скрипта) | те же | `tests/viz-focus.test.js` (15); вручную — dblclick по полосе/визуализатору в обеих компоновках, клик вне, подсказка ≥1 с, Enter, пауза визуализации «Пульта», drag-отмотка в фокус-режиме |
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layout.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
 | Таймер сна | `ui/sleep-timer.js`, меню в шапке, `services/audio.js` (`fadeOut`/`cancelFade`) | `sleep-timer.js`, `index.html`, `audio.js`, `main.js` | `tests/sleep-timer.test.js`, `tests/audio.test.js`, запуск/отмена, затухание 12 с, `Затухание…` |
 | Голосовой подбор станции | `ui/voice-search.js`, `index.html` (toolbar) | те же | `MR.voiceSearch.match()`, микрофон, fallback |
@@ -2588,6 +2623,13 @@ node tests/favicon.test.js              # 8 passed — №11: иконка вк�
                                         #   type="image/svg+xml" href="favicon.svg"> в <head>,
                                         #   относительный путь (file:// и сервер), файл валиден,
                                         #   палитра «Пульта», единственный файл-изображение в корне
+node tests/viz-focus.test.js            # 15 passed — №26: фокус-режим зоны визуализации
+                                        #   (FakeNode-DOM: dblclick → .is-focused + показ
+                                        #   контролов «Пульта», клик вне — снятие, hint-таймер
+                                        #   долгого наведения, Enter-дублирование, пауза
+                                        #   визуализации и смена waveMode через стор,
+                                        #   drag-отмотка не конфликтует, dispose; CSS-контракт
+                                        #   player.css/pult.css, подключение скриптов)
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**

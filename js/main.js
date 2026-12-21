@@ -149,6 +149,7 @@
     if (MR.wallpaper) MR.wallpaper.dispose();
     if (MR.themeUI) MR.themeUI.dispose();
     if (MR.pip) MR.pip.dispose();
+    if (MR.vizFocus) MR.vizFocus.dispose();
     if (MR.pultUI && typeof MR.pultUI.dispose === "function") MR.pultUI.dispose();
     MR.visualizer.dispose();
     MR.infoUI.dispose();
@@ -217,6 +218,9 @@
     MR.themeUI.init();
     MR.panelsUI.init();
     MR.wallpaper.init();
+    // №26: фокус-режим зоны визуализации (двойной клик, подсказка при
+    // долгом наведении) — после панелей, до «Пульта» и визуализатора.
+    if (MR.vizFocus) MR.vizFocus.init();
     // «Пульт» (U3) инициализируется до visualizer, чтобы цикл кадров сразу
     // знал о его активной полосе потока и не рисовал фоновую визуализацию.
     if (MR.pultUI && typeof MR.pultUI.init === "function") MR.pultUI.init();

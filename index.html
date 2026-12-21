@@ -332,7 +332,7 @@
         </div>
       </div>
 
-      <div class="mini-visualizer">
+      <div class="mini-visualizer" tabindex="0" role="group" aria-label="Визуализация потока">
         <canvas id="mini-canvas" aria-hidden="true"></canvas>
         <span class="mini-visualizer__hint" id="mini-hint" aria-hidden="true">визуализация потока</span>
         <div class="timemachine-live-wrap">
@@ -578,7 +578,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v3.13.4</span>
+        <span id="footer-version" class="footer-version">v3.14.0</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -944,7 +944,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">3.13.4</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">3.14.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -1429,7 +1429,7 @@
         </button>
       </div>
 
-      <div class="pult-player__wave" id="pult-wave-wrap">
+      <div class="pult-player__wave" id="pult-wave-wrap" tabindex="0" role="group" aria-label="Полоса потока">
         <canvas id="pult-wave" aria-hidden="true"></canvas>
       </div>
 
@@ -1570,6 +1570,8 @@
   <script src="js/ui/pip.js"></script>
   <script src="js/ui/command-palette.js"></script>
   <script src="js/ui/shortcuts.js"></script>
+  <!-- №26: фокус-режим зоны визуализации (двойной клик + подсказка) -->
+  <script src="js/ui/viz-focus.js"></script>
   <!-- Визуализация -->
   <script src="js/visualizer/mini.js"></script>
   <script src="js/visualizer/background.js"></script>

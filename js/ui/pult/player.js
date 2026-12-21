@@ -976,6 +976,11 @@
 
   function drawWave(analysis) {
     if (!canvas || !c2d) return;
+    // №26: пауза визуализации полосы (кнопка в фокус-режиме) — кадр
+    // замирает: ничего не очищаем и не рисуем, звук и общий rAF не трогаем.
+    if (canvas.parentElement && canvas.parentElement.classList.contains("pult-wave--paused")) {
+      return;
+    }
     // Размер/цвет читаем не каждый кадр: при resize его сбрасывает
     // ResizeObserver, а при смене темы/акцента — refreshWaveColors().
     if (!measured) measureWave(true);
