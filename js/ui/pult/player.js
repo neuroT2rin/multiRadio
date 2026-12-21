@@ -16,7 +16,9 @@
  * визуализации «Карточек» (visualizer/background.js).
  * Буферы точек создаются один раз (init/measure), в кадре нет аллокаций;
  * свечение — globalAlpha + globalCompositeOperation:"lighter" одним
- * акцентным цветом waveColor. Perf-гейт уже в visualizer/index.js
+ * акцентным цветом waveColor (кроме «sparkle»: №6 — частицы без свечения,
+ * чистые линии/точки, чтобы не подсвечивать границы виджета).
+ * Perf-гейт уже в visualizer/index.js
  * (`.pult--no-wave`/`.pult--perf` полосу скрывают).
  */
 (function (global) {
@@ -40,9 +42,16 @@
   const WAVE_FREQUENCY_CURVE = 1.5;
   /** Ленты тоньше и строже карточных: 2–3 слоя, тонкие линии. */
   const RIBBON_LAYERS = 3;
-  const SPARK_LIMIT = 40;
-  /** Кеш градиента «основания» искр: уровень квантуем (sparkFloorCache-паттерн). */
-  const SPARK_FLOOR_STEPS = 10;
+  /**
+   * №6: «Искры» без свечения. Частицы «под музыку» живут в пуле
+   * фиксированной длины (переиспользуемые объекты, §9): спавн на битах и
+   * пиках уровня, подъём/дрейф и затухание по времени жизни. Точки и
+   * чёрточки рисуются чистым акцентным цветом без ореолов/градиентов,
+   * чтобы не подсвечивать прямоугольные границы виджета.
+   */
+  const PARTICLE_POOL = 96;
+  /** Часть пула, занятая «музыкальными» частицами бита. */
+  const PARTICLE_BEAT_SHARE = 0.25;
   /** «Аврора»: два слоя сияний, шаг выборки по X. */
   const AURORA_LAYERS = 2;
   const AURORA_STEP = 24;
@@ -95,10 +104,18 @@
   let waveBottom = [];
   let waveBottomReversed = [];
   let ribbonSets = [];
-  let sparks = [];
-  let lastSparkFrameAt = 0;
-  let sparkFloorCache = new Map();
+  /** №6: пул частиц «искр» фиксированной длины — без new в кадре. */
+  let particles = [];
+  /** Число живых частиц: пул не уменьшается, хвост переиспользуется. */
+  let particleCount = 0;
+  let lastParticleFrameAt = 0;
+  /** Накопитель пиков уровня: рождает частицы без спама в каждом кадре. */
+  let particleBurstCooldown = 0;
   let waveMode = "wave";
+  /** Кеш градиентов «авроры»: квантованные уровни, сброс при resize. */
+  let auroraFloorCache = new Map();
+  /** Квантование уровня для кеша градиентов «авроры». */
+  const AURORA_FLOOR_STEPS = 10;
 
   // Буферы дополнительных режимов (spectrum/aurora/tunnel).
   let spectrumBarLevels = new Float32Array(SPECTRUM_BARS / 2);
@@ -442,9 +459,30 @@
   }
 
   /**
-   * Полный сброс буферов: пересоздаём опорные точки, гасим искры и кеш
-   * градиентов, обнуляем состояние дополнительных режимов. Вызывается при
-   * init, реальном resize и смене режима.
+   * Пул частиц «искр» (№6): все объекты создаются заранее и
+   * переиспользуются; спавн — перезапись «мертвой» ячейки, смерть —
+   * свап с хвостом. Никаких аллокаций в кадре (§9).
+   */
+  function createParticlePool(count) {
+    const pool = new Array(count);
+    for (let i = 0; i < count; i += 1) {
+      pool[i] = { x: 0, y: 0, vx: 0, vy: 0, life: 0, decay: 1, dash: 0 };
+    }
+    return pool;
+  }
+
+  function resetParticlePool() {
+    if (particleCount === 0 && particles.length === PARTICLE_POOL) return;
+    particles = createParticlePool(PARTICLE_POOL);
+    particleCount = 0;
+    lastParticleFrameAt = 0;
+    particleBurstCooldown = 0;
+  }
+
+  /**
+   * Полный сброс буферов: пересоздаём опорные точки, гасим частицы и
+   * кеш градиентов «авроры», обнуляем состояние дополнительных режимов.
+   * Вызывается при init, реальном resize и смене режима.
    */
   function resetWaveState() {
     waveLevels = new Float32Array(WAVE_POINTS);
@@ -456,14 +494,13 @@
     for (let layer = 0; layer < RIBBON_LAYERS; layer += 1) {
       ribbonSets.push(createPointSet(WAVE_POINTS));
     }
-    sparks = [];
-    lastSparkFrameAt = 0;
+    resetParticlePool();
     // Дополнительные режимы: полосы и туннель.
     spectrumBarLevels = new Float32Array(SPECTRUM_BARS / 2);
     tunnelCamera = 0;
     tunnelSpeed = 0;
     tunnelLastAt = 0;
-    if (sparkFloorCache) sparkFloorCache.clear();
+    if (auroraFloorCache) auroraFloorCache.clear();
   }
 
   /**
@@ -498,8 +535,9 @@
     waveDpr = dpr;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
-    // Градиенты «искр» привязаны к высоте полосы — после resize кеш непригоден.
-    if (sparkFloorCache) sparkFloorCache.clear();
+    // Градиенты «авроры» привязаны к высоте полосы — после resize кеш
+    // непригоден; частицы пересоздаются по тому же пулу.
+    if (auroraFloorCache) auroraFloorCache.clear();
     resetWaveState();
     if (!c2d) return true;
     c2d.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -695,83 +733,151 @@
   }
 
   /* ---------------------------- Режим «sparkle» --------------------------- */
+  /*
+   * №6: «Искры» без свечения. Прежний градиент-ореол «основания» выдавал
+   * прямоугольные границы виджета — теперь полоса рисуется чистыми
+   * акцентными линиями/точками (плоский минимализм «Пульта»): ни теней
+   * (shadow), ни размытых градиентов, ни additive-режима lighter.
+   *
+   * Частицы «под музыку»: пул фиксированной длины (PARTICLE_POOL объектов,
+   * созданных в resetWaveState — вне кадра, §9). Спавн на битах и пиках
+   * уровня (analysis.beat/level/bass), лёгкий подъём/дрейф с гравитацией,
+   * затухание по времени жизни. Тихий эфир — деликатное мерцание уже
+   * существующих частиц, без спавна.
+   */
 
-  function spawnSparks(count, level) {
-    // Сдержанные искры: мелкие, из основания, редкий спавн.
-    for (let i = 0; i < count && sparks.length < SPARK_LIMIT; i += 1) {
-      sparks.push({
-        x: Math.random(),
-        y: 1,
-        vx: (Math.random() - 0.5) * 0.04,
-        vy: -(0.1 + Math.random() * 0.22) * (0.5 + level),
-        gravity: 0.1 + Math.random() * 0.08,
-        life: 1,
-        decay: 0.7 + Math.random() * 0.9,
-        size: 0.5 + Math.random() * 1.2,
-      });
-    }
+  /** Рождает частицу в свободной ячейке пула (перезапись, без new). */
+  function spawnParticle(energy, isBeat) {
+    if (particleCount >= PARTICLE_POOL) return;
+    const p = particles[particleCount];
+    particleCount += 1;
+    p.x = 0.06 + Math.random() * 0.88;
+    p.y = 0.92 + Math.random() * 0.06;
+    // Дрейф по X и лёгкий подъём: бит подбрасывает сильнее.
+    p.vx = (Math.random() - 0.5) * 0.03;
+    p.vy = -(0.05 + Math.random() * 0.1) * (0.6 + energy) * (isBeat ? 1.8 : 1);
+    p.life = 1;
+    p.decay = 0.7 + Math.random() * 0.9;
+    // Чёрточка длиннее у битовых частиц: «искра» читается как штрих.
+    p.dash = isBeat ? 2.6 + Math.random() * 2.4 : 1 + Math.random() * 1.4;
   }
 
-  function stepSparks(dt, level, bass) {
-    const perSecond = 8 + level * 30 + bass * 14;
-    const count = Math.min(2, Math.round(perSecond * dt));
-    spawnSparks(count, level);
+  /**
+   * Обновление частиц: спавн на битах/пиках уровня, физика подъёма/дрейфа
+   * и гашение по жизни. Мёртвая частица уходит в хвост пула свапом —
+   * массив никогда не растёт и не splice-ится.
+   */
+  function stepParticles(dt, level, bass, beat) {
+    // Спавн: постоянный «фон» от громкости + всплеск на бите.
+    const baseRate = 6 + level * 26 + bass * 12;
+    let spawnCount = Math.min(3, Math.round(baseRate * dt));
+    if (beat && particleBurstCooldown <= 0) {
+      const burst = Math.max(2, Math.round((2 + level * 6) * (0.5 + PARTICLE_BEAT_SHARE)));
+      spawnCount = Math.min(PARTICLE_POOL - particleCount, spawnCount + burst);
+      particleBurstCooldown = 0.16;
+    }
+    if (particleBurstCooldown > 0) particleBurstCooldown -= dt;
 
-    for (let i = sparks.length - 1; i >= 0; i -= 1) {
-      const spark = sparks[i];
-      spark.x += spark.vx * dt;
-      spark.y += spark.vy * dt;
-      spark.vy += spark.gravity * dt;
-      spark.life -= spark.decay * dt;
-      if (spark.life <= 0 || spark.y < -0.1 || spark.x < -0.1 || spark.x > 1.1) {
-        sparks.splice(i, 1);
+    for (let i = 0; i < spawnCount; i += 1) {
+      spawnParticle(level, Boolean(beat));
+    }
+
+    let i = 0;
+    while (i < particleCount) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      // Лёгкая гравитация гасит подъём — искра всплывает и оседает.
+      p.vy += 0.09 * dt;
+      p.life -= p.decay * dt;
+
+      if (p.life <= 0 || p.y < -0.05 || p.x < -0.05 || p.x > 1.05) {
+        // Свап с последней живой: пул остаётся компактным, без splice.
+        particleCount -= 1;
+        const tail = particles[particleCount];
+        particles[particleCount] = p;
+        particles[i] = tail;
+        continue; // На позиции i теперь другая частица — проверим её же.
       }
+      i += 1;
     }
   }
 
-  function drawSparkleFloor(level, bass) {
-    // Градиент дорогой: квантуем уровень и кешируем (sparkFloorCache-паттерн).
-    const step = Math.round(ctx.utils.clamp(level, 0, 1) * SPARK_FLOOR_STEPS);
-    const bassStep = Math.round(ctx.utils.clamp(bass, 0, 1) * SPARK_FLOOR_STEPS);
-    const key = step + ":" + bassStep;
-    let floor = sparkFloorCache.get(key);
+  /**
+   * Рисование частиц: маленькие точки и чёрточки акцентным цветом без
+   * ореолов. Каждый штрих — короткая линия по вектору движения, точка —
+   * rect 2×2 (круги с arc радиусом тоже допустимы, но прямой штрих дешевле
+   * и визуально строже). globalAlpha растёт к рождению и гаснет по жизни.
+   */
+  function drawParticles(twinkle) {
+    c2d.save();
+    c2d.strokeStyle = waveColor;
+    c2d.fillStyle = waveColor;
+    c2d.lineCap = "round";
+    c2d.lineWidth = 1.2;
 
-    if (!floor) {
-      const levelValue = step / SPARK_FLOOR_STEPS;
-      const bassValue = bassStep / SPARK_FLOOR_STEPS;
-      floor = c2d.createLinearGradient(0, waveHeight, 0, 0);
-      floor.addColorStop(0, "rgba(255, 255, 255, " + (0.05 + levelValue * 0.16) + ")");
-      floor.addColorStop(0.6, "rgba(255, 255, 255, " + (0.02 + bassValue * 0.06) + ")");
-      floor.addColorStop(1, "rgba(255, 255, 255, 0)");
-      if (sparkFloorCache.size > 200) sparkFloorCache.clear();
-      sparkFloorCache.set(key, floor);
+    for (let i = 0; i < particleCount; i += 1) {
+      const p = particles[i];
+      const x = p.x * waveWidth;
+      const y = p.y * waveHeight;
+      const life = Math.max(0, p.life);
+      // Тихий эфир — деликатное мерцание существующих частиц.
+      const flicker = twinkle
+        ? 0.5 + 0.5 * Math.sin(performance.now() * 0.004 + i * 1.7)
+        : 1;
+      c2d.globalAlpha = life * 0.8 * flicker;
+
+      // Чёрточка по направлению движения.
+      const dx = p.vx * waveWidth * 0.6;
+      const dy = p.vy * waveHeight * 0.6;
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
+      const scale = p.dash / len;
+      c2d.beginPath();
+      c2d.moveTo(x, y);
+      c2d.lineTo(x - dx * scale, y - dy * scale);
+      c2d.stroke();
+
+      // Точка-«искра» на конце.
+      c2d.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
     }
 
-    c2d.save();
-    c2d.globalAlpha = 0.5;
-    c2d.fillStyle = floor;
-    c2d.fillRect(0, 0, waveWidth, waveHeight);
     c2d.restore();
   }
 
-  function drawSparkParticles() {
+  /**
+   * Основание без свечения: тонкая акцентная линия по низу полосы с
+   * плотностью точек по громкости (спектральная «гребёнка»), плюс
+   * hairline-разделитель. Никаких градиентов/заливок — границы виджета
+   * не подсвечиваются.
+   */
+  function drawSparkleFloorLine(level, spectrum) {
+    const baseY = waveHeight - 2;
     c2d.save();
-    c2d.globalCompositeOperation = "lighter";
-    c2d.fillStyle = waveColor;
+    c2d.strokeStyle = waveColor;
+    c2d.globalAlpha = 0.22 + level * 0.4;
+    c2d.lineWidth = 1;
+    c2d.beginPath();
+    c2d.moveTo(0, baseY + 0.5);
+    c2d.lineTo(waveWidth, baseY + 0.5);
+    c2d.stroke();
 
-    for (let i = 0; i < sparks.length; i += 1) {
-      const spark = sparks[i];
-      const x = spark.x * waveWidth;
-      const y = spark.y * waveHeight;
-      const life = Math.max(0, spark.life);
-      const radius = spark.size * (0.4 + life * 0.7);
-
-      c2d.globalAlpha = life * 0.75;
-      c2d.beginPath();
-      c2d.arc(x, y, radius, 0, Math.PI * 2);
-      c2d.fill();
+    // «Гребёнка» из тонких вертикальных штрихов по спектру — живой пульс
+    // основания, но плоские линии, не заливка.
+    if (spectrum) {
+      c2d.lineWidth = 1;
+      const slots = 24;
+      const slot = waveWidth / slots;
+      for (let i = 0; i < slots; i += 1) {
+        const t = i / (slots - 1);
+        const value = sampleSpectrum(spectrum, Math.pow(t, 1.4));
+        const height = 2 + value * waveHeight * 0.22;
+        c2d.globalAlpha = 0.12 + value * 0.3;
+        c2d.beginPath();
+        c2d.moveTo((i + 0.5) * slot, baseY - height);
+        c2d.lineTo((i + 0.5) * slot, baseY);
+        c2d.stroke();
+      }
     }
-
     c2d.restore();
   }
 
@@ -779,15 +885,43 @@
     const active = Boolean(analysis && analysis.active);
     const level = active ? ctx.utils.clamp(analysis.level, 0, 1) : 0;
     const bass = active ? ctx.utils.clamp(analysis.bass, 0, 1) : 0;
+    const beat = active && Boolean(analysis.beat);
+    const spectrum = active && analysis.spectrum ? analysis.spectrum : null;
 
     const nowMs = global.performance.now();
-    let dt = lastSparkFrameAt ? (nowMs - lastSparkFrameAt) / 1000 : 0.016;
-    lastSparkFrameAt = nowMs;
+    let dt = lastParticleFrameAt ? (nowMs - lastParticleFrameAt) / 1000 : 0.016;
+    lastParticleFrameAt = nowMs;
     dt = Math.min(dt, 0.06);
 
-    drawSparkleFloor(level, bass);
-    if (active) stepSparks(dt, level, bass);
-    drawSparkParticles();
+    drawSparkleFloorLine(level, spectrum);
+    // Тихий эфир: физика продолжается (оседание/мерцание), спавна нет.
+    if (active) {
+      stepParticles(dt, level, bass, beat);
+    } else {
+      stepParticles(dt, 0, 0, false);
+      // В полной тишине пул быстро пустеет — деликатная idle-искра внизу.
+      if (particleCount === 0) drawIdleSparkleDots();
+    }
+    drawParticles(!active);
+  }
+
+  /**
+   * Idle-мерцание: 14 статичных точек вдоль основания, лёгкая волна
+   * яркости — полоса не выглядит мёртвой, при этом ничего не спавнит.
+   */
+  function drawIdleSparkleDots() {
+    const baseY = waveHeight - 4;
+    c2d.save();
+    c2d.fillStyle = waveColor;
+    const count = 14;
+    const step = waveWidth / (count + 1);
+    for (let i = 0; i < count; i += 1) {
+      const x = (i + 1) * step;
+      const y = baseY - Math.sin(i * 0.7) * 2;
+      c2d.globalAlpha = 0.1 + 0.18 * Math.abs(Math.sin(performance.now() * 0.0016 + i * 1.3));
+      c2d.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
+    }
+    c2d.restore();
   }
 
   /* ======================================================================== */
@@ -883,18 +1017,18 @@
       const phase = now * (0.00022 + layer * 0.00008) + layer * 2.3;
       const frequency = (0.003 + data.treble * 0.0024) * (1 + layer * 0.3);
 
-      // Кеш градиента по квантованной энергии (sparkFloorCache-паттерн).
-      const step = Math.round(ctx.utils.clamp(data.level, 0, 1) * SPARK_FLOOR_STEPS);
+      // Кеш градиента по квантованной энергии (кеш «авроры», №6).
+      const step = Math.round(ctx.utils.clamp(data.level, 0, 1) * AURORA_FLOOR_STEPS);
       const key = "aurora" + layer + ":" + step;
-      let fill = sparkFloorCache.get(key);
+      let fill = auroraFloorCache.get(key);
       if (!fill) {
-        const alpha = 0.04 + (step / SPARK_FLOOR_STEPS) * 0.13;
+        const alpha = 0.04 + (step / AURORA_FLOOR_STEPS) * 0.13;
         fill = c2d.createLinearGradient(0, 0, 0, waveHeight);
         fill.addColorStop(0, "rgba(255,255,255,0)");
         fill.addColorStop(0.5, "rgba(255,255,255," + alpha.toFixed(3) + ")");
         fill.addColorStop(1, "rgba(255,255,255,0)");
-        if (sparkFloorCache.size > 200) sparkFloorCache.clear();
-        sparkFloorCache.set(key, fill);
+        if (auroraFloorCache.size > 200) auroraFloorCache.clear();
+        auroraFloorCache.set(key, fill);
       }
 
       // Тело сияния: путь в нормализованных координатах по вертикали,
@@ -1146,6 +1280,12 @@
     wheelHint = null;
     wheelAccumulator = 0;
     wheelLastStepAt = 0;
+    // №6: чистим пул частиц и кеш градиентов «авроры».
+    particleCount = 0;
+    particles = [];
+    lastParticleFrameAt = 0;
+    particleBurstCooldown = 0;
+    if (auroraFloorCache) auroraFloorCache.clear();
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;

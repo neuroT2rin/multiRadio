@@ -663,9 +663,10 @@ test("B13: плеер рисует полосу потока в трёх реж�
   // Свечение — акцентным цветом через lighter/globalAlpha, без цветных градиентов.
   assert.ok(playerJs.includes('globalCompositeOperation = "lighter"'));
   assert.ok(playerJs.includes("globalAlpha"));
-  // Кеш градиента «искр» по квантованным уровням (sparkFloorCache-паттерн).
-  assert.ok(playerJs.includes("sparkFloorCache"));
-  assert.ok(playerJs.includes("SPARK_FLOOR_STEPS"));
+  // Кеш градиентов режимов с заливкой по квантованным уровням («аврора»,
+  // №6: sparkle больше не рисует градиентов, кеш живёт только у aurora).
+  assert.ok(playerJs.includes("auroraFloorCache"));
+  assert.ok(playerJs.includes("AURORA_FLOOR_STEPS"));
   // Смена режима сбрасывает буферы; режим читается из ui.pult.waveMode.
   assert.ok(playerJs.includes("resetWaveState"));
   assert.ok(playerJs.includes("syncWaveMode"));
@@ -673,6 +674,38 @@ test("B13: плеер рисует полосу потока в трёх реж�
   // Бюджет кадра: никаких аллокаций буферов внутри drawWave.
   assert.ok(!/function drawWave\([\s\S]*?new Float32Array/.test(playerJs), "аллокация в drawWave");
   assert.ok(!/function drawWave\([\s\S]*?createLinearGradient/.test(playerJs), "градиент в drawWave");
+});
+
+test("№6: sparkle «Пульта» без свечения + частицы под музыку", () => {
+  // Ветка sparkle (весь раздел режима, включая частицы) должна быть
+  // изолирована от эффектов, выдающих прямоугольные границы виджета.
+  const sparkleStart = playerJs.indexOf("Режим «sparkle»");
+  const sparkleEnd = playerJs.indexOf("/* =====", sparkleStart);
+  assert.ok(sparkleStart > 0, "нет раздела sparkle");
+  const sparkleBranch = playerJs.slice(sparkleStart, sparkleEnd > 0 ? sparkleEnd : undefined);
+  // Нет свечения: ни shadowBlur, ни градиентов, ни additive lighter.
+  assert.ok(!sparkleBranch.includes("shadowBlur"), "shadowBlur в ветке sparkle");
+  assert.ok(!sparkleBranch.includes("createLinearGradient"), "градиент в ветке sparkle");
+  assert.ok(!sparkleBranch.includes("createRadialGradient"), "радиальный градиент в ветке sparkle");
+  assert.ok(!sparkleBranch.includes('globalCompositeOperation = "lighter"'),
+    "additive lighter в ветке sparkle");
+
+  // Пул частиц фиксированной длины: буфер создаётся вне кадра.
+  assert.ok(playerJs.includes("PARTICLE_POOL"), "нет пула частиц");
+  assert.ok(playerJs.includes("createParticlePool"), "нет фабрики пула");
+  assert.ok(playerJs.includes("particleCount"), "нет счётчика живых частиц");
+  // Переиспользование: смерть частицы — свап с хвостом, не splice/push.
+  assert.ok(playerJs.includes("stepParticles"), "нет обновления частиц");
+  assert.ok(!/stepParticles[\s\S]*?\.splice\(/.test(playerJs), "splice в stepParticles");
+  assert.ok(!/stepParticles[\s\S]*?\.push\(/.test(playerJs), "push в stepParticles");
+  // Спавн реагирует на музыку: бит и уровень.
+  assert.ok(playerJs.includes("analysis.beat"), "частицы не слушают бит");
+  assert.ok(playerJs.includes("spawnParticle"), "нет спавна частиц");
+  // Тихий эфир — мерцание без спавна.
+  assert.ok(playerJs.includes("drawIdleSparkleDots"), "нет idle-мерцания");
+  // dispose чистит буфер частиц.
+  assert.ok(/function dispose\([\s\S]*?particleCount = 0/.test(playerJs),
+    "dispose не чистит пул частиц");
 });
 
 test("B13+: полоса потока «Пульта» поддерживает шесть режимов", () => {
