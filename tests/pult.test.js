@@ -2941,6 +2941,184 @@ test("B05 очистка: сервис статистики остановлен
     groupEdit.close();
     groupEdit.dispose();
   });
+
+  /* ------------------------------------------------------------------------
+     №20: создание группы открывается тем же контентным слоем, что
+     редактирование — плавающей панелью с шириной летающих панелей (№13).
+     Проверяем реальный маршрут: open(null) → MR.pultUI.openPanel
+     (id "group-edit") на контроллере с FakeNode-DOM: слой построен,
+     таблица скрыта (.pult-main--layered), после «Отмена» слой закрыт.
+     Изолированный модуль (delete require.cache) не трогает синглтон B02:
+     его асинхронные продолжения после await продолжают жить.
+     ------------------------------------------------------------------------ */
+
+  test("№20: создание группы открывается контентным слоем, как редактирование", function () {
+    // Окружение контроллера: слоевой путь живой (ensureLayerNodes строит
+    // #pult-panel-layer в #pult-main). Перезагружаем контроллер на свой DOM.
+    const pultRoot = new FakeNode("div");
+    pultRoot.setAttribute("id", "pult-root");
+    const menu = new FakeNode("div");
+    menu.setAttribute("id", "pult-menu");
+    menu.hidden = true;
+    pultRoot.appendChild(menu);
+    const main = new FakeNode("main");
+    main.setAttribute("id", "pult-main");
+    pultRoot.appendChild(main);
+    const player = new FakeNode("footer");
+    player.setAttribute("id", "pult-player");
+    pultRoot.appendChild(player);
+    const status = new FakeNode("footer");
+    status.setAttribute("id", "pult-status");
+    pultRoot.appendChild(status);
+
+    const docBody = new FakeNode("body");
+    docBody.appendChild(pultRoot);
+    const docElement = new FakeNode("html");
+    docElement.appendChild(docBody);
+    function docQueryAll(selector) {
+      const found = [];
+      (function walk(node) {
+        node.children.forEach(function (child) {
+          if (child.matches(selector)) found.push(child);
+          walk(child);
+        });
+      })(docElement);
+      return found;
+    }
+
+    const savedDocument = global.document;
+    global.document = {
+      body: docBody,
+      documentElement: docElement,
+      addEventListener: function () {},
+      removeEventListener: function () {},
+      createElement: function (tag) { return new FakeNode(tag); },
+      createDocumentFragment: function () {
+        const fragment = new FakeNode("#document-fragment");
+        fragment.__isFragment = true;
+        return fragment;
+      },
+      querySelectorAll: docQueryAll,
+      querySelector: function (selector) {
+        const found = docQueryAll(selector);
+        return found.length ? found[0] : null;
+      },
+      get activeElement() { return null; },
+    };
+
+    const savedGroupEdit = MR.pult.groupEdit;
+    delete require.cache[require.resolve(path.join(root, "js/ui/pult/group-edit.js"))];
+    delete require.cache[require.resolve(path.join(root, "js/ui/pult/index.js"))];
+    require(path.join(root, "js/ui/pult/group-edit.js"));
+    require(path.join(root, "js/ui/pult/index.js"));
+    const isolatedGroupEdit = MR.pult.groupEdit;
+    const pultUI = MR.pultUI;
+
+    try {
+      pultUI.init();
+      // Контроллер сам инициализирует groupEdit (init(ctx)) и активирует
+      // представление — как в приложении.
+      assert.strictEqual(pultUI.isActive(), true, "«Пульт» должен быть активен");
+      // Без store.resetAll(): у общего стора могут быть подписки B02-теста
+      // (его async-продолжение после await читает свои группы), сброс
+      // закрыл бы его редактор через событие «группа удалена».
+      const baselineGroups = store.state.groups.slice();
+      store.state.groups.forEach(function () { return null; });
+      const ownGroupsBefore = store.state.groups.length;
+
+      // Создание (groupId = null) — тот же слой "group-edit", что у правки.
+      assert.strictEqual(isolatedGroupEdit.open(null), true, "open(null) должен открываться");
+      assert.strictEqual(pultUI.isPanelOpen("group-edit"), true,
+        "создание группы не открыло контентный слой group-edit");
+
+      // Таблица скрыта, панель-слой построена и не спрятана.
+      assert.strictEqual(main.classList.contains("pult-main--layered"), true,
+        "таблица не скрыта классом .pult-main--layered");
+      const layers = main.querySelectorAll("#pult-panel-layer");
+      assert.ok(layers.length > 0, "слой #pult-panel-layer не построен");
+      const layer = layers[layers.length - 1];
+      assert.strictEqual(layer.hidden, false, "слой должен быть видимым");
+
+      // Контент редактора — в теле слоя: та же шапка «Назад», чек-боксы,
+      // футер; у новой группы нет «Удалить группу».
+      const layerBody = layer.querySelector("#pult-layer-body");
+      assert.ok(layerBody, "нет тела слоя");
+      assert.ok(layerBody.querySelector("#pult-ge-table"),
+        "контент редактора не смонтирован в слой");
+      assert.strictEqual(layer.querySelector("#pult-layer-title").textContent,
+        "Новая группа", "заголовок слоя не про создание");
+      assert.strictEqual(layerBody.querySelector("#pult-ge-title").textContent,
+        "Новая группа");
+      const save = layerBody.querySelector("#pult-ge-save");
+      assert.strictEqual(save.textContent, "Создать", "кнопка сохранения не «Создать»");
+      assert.strictEqual(layerBody.querySelector("#pult-ge-delete").hidden, true,
+        "у новой группы не должно быть «Удалить группу»");
+      const back = layer.querySelector("button");
+      assert.ok(back, "нет кнопки «Назад» в шапке слоя");
+      assert.strictEqual(back.hidden, false, "«Назад» должна быть видимой");
+
+      // Модалка-фолбэк не открыта: путь — именно слой.
+      assert.strictEqual(Boolean(main.querySelector("#pult-ge-container")), false,
+        "контейнер inline-режима не должен создаваться в слоевом пути");
+
+      // Группа в сторе не появилась до «Создать».
+      assert.strictEqual(store.state.groups.length, ownGroupsBefore,
+        "группа не должна создаться до сохранения");
+
+      // «Отмена» (без правок): подтверждение не спрашивается, close()
+      // синхронен — слой закрыт, состояние чистое.
+      fire(layerBody.querySelector("#pult-ge-cancel"), "click");
+      assert.strictEqual(pultUI.isPanelOpen("group-edit"), false,
+        "слой group-edit не закрыт после «Отмена»");
+      assert.strictEqual(main.classList.contains("pult-main--layered"), false,
+        "класс .pult-main--layered не снят после «Отмена»");
+      assert.strictEqual(isolatedGroupEdit.isOpen(), false, "редактор не закрылся после «Отмена»");
+      assert.strictEqual(store.state.groups.length, ownGroupsBefore,
+        "группа не должна создаться при отмене");
+
+      // FakeNode не эмулирует снятие контента при закрытии слоя (в реальном
+      // DOM closePanelLayer очищает .pult-layer__body через textContent=""):
+      // повторяем это вручную, чтобы повторное открытие было единственным.
+      layerBody.children.length = 0;
+
+      // Пустое имя — валидация стора, слой остаётся открытым (№22/№20).
+      assert.strictEqual(isolatedGroupEdit.open(null), true, "повторное открытие для валидации");
+      assert.strictEqual(pultUI.isPanelOpen("group-edit"), true, "слой не переоткрылся");
+      fire(layerBody.querySelector("#pult-ge-save"), "click");
+      const errorBox = layerBody.querySelector("#pult-ge-error");
+      assert.strictEqual(errorBox.hidden, false, "пустое имя не показало ошибку");
+      assert.strictEqual(store.state.groups.length, ownGroupsBefore,
+        "«Сохранить» с пустым именем не должен создавать группу");
+      assert.strictEqual(pultUI.isPanelOpen("group-edit"), true,
+        "слой не должен закрываться при ошибке валидации");
+
+      // Успешное создание из слоя: группа в сторе, слой закрыт.
+      const nameField = layerBody.querySelector("#pult-ge-name");
+      nameField.value = "№20-группа";
+      fire(layerBody.querySelector("#pult-ge-save"), "click");
+      assert.strictEqual(store.state.groups.length, ownGroupsBefore + 1,
+        "группа не создана из слоя");
+      const created20 = store.state.groups[store.state.groups.length - 1];
+      assert.strictEqual(created20.name, "№20-группа");
+      assert.strictEqual(pultUI.isPanelOpen("group-edit"), false,
+        "слой не закрыт после успешного создания");
+      assert.strictEqual(isolatedGroupEdit.isOpen(), false, "редактор не закрылся после создания");
+
+      isolatedGroupEdit.close();
+      // Прибираем за собой: свою группу убираем, стор возвращаем к исходному.
+      if (store.getGroup(created20.id)) store.deleteGroup(created20.id);
+      assert.strictEqual(store.state.groups.length, ownGroupsBefore,
+        "созданная группа не убрана — сломает замеры других тестов");
+      void baselineGroups;
+    } finally {
+      // Изолированный модуль и контроллер освобождаются полностью: синглтон
+      // B02 (savedGroupEdit) не пострадал — его async-тест продолжается.
+      if (typeof isolatedGroupEdit.dispose === "function") isolatedGroupEdit.dispose();
+      if (typeof pultUI.dispose === "function") pultUI.dispose();
+      MR.pult.groupEdit = savedGroupEdit;
+      global.document = savedDocument;
+    }
+  });
 }
 
 /* ---- B04: настройки в панельном слое (изолировано IIFE) ---- */
