@@ -8,7 +8,7 @@
  *  - Два цикла «pagehide(persisted=true) → pageshow(persisted=true)» (уход в
  *    кеш страниц и возврат по «Назад»): cleanup (dispose-серия) НЕ выполняется,
  *    повторного boot нет, hotkeys не задвоены (N — ровно одно переключение,
- *    Ctrl/⌘+K — ровно одно открытие палитры).
+ *    Ё/` (Backquote) — ровно одно открытие палитры).
  *  - Uptime-счётчик: при уходе в кеш снимается только интервал, при возврате
  *    возобновляется с прежней точки (startedAt не сбрасывается), интервал
  *    всегда ровно один — время не удваивается и не замирает.
@@ -188,7 +188,7 @@ MR.recorder.isRecording = function () { return recorderState.recording; };
 MR.recorderUI.isBusy = function () { return recorderState.recording; };
 
 /* Горячие клавиши: как в приложении — слушатель keydown на document.
-   N переключает станцию (один вызов next), Ctrl/⌘+K открывает палитру. */
+   N переключает станцию (один вызов next), Ё/` (Backquote) открывает палитру. */
 let nextCalls = 0;
 let paletteOpens = 0;
 MR.shortcuts.handleKeydown = function (event) {
@@ -197,7 +197,7 @@ MR.shortcuts.handleKeydown = function (event) {
   }
 };
 MR.commandPalette.handleKeydown = function (event) {
-  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyK") {
+  if (event.code === "Backquote" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
     paletteOpens += 1;
   }
 };
@@ -277,14 +277,14 @@ test("T6: boot выполнен один раз — каждый модуль и
   assert.strictEqual(keydownCount(), 2, "keydown-слушателей двое: shortcuts и палитра");
 });
 
-test("T6: до ухода N переключает один раз, Ctrl/⌘+K открывает палитру один раз", () => {
+test("T6: до ухода N переключает один раз, Ё/` (Backquote) открывает палитру один раз", () => {
   nextCalls = 0;
   paletteOpens = 0;
   dispatchKeydown({ code: "KeyN" });
-  dispatchKeydown({ code: "KeyK", ctrlKey: true });
-  dispatchKeydown({ code: "KeyK", metaKey: true });
+  dispatchKeydown({ code: "Backquote", key: "ё" });
+  dispatchKeydown({ code: "Backquote", key: "`" });
   assert.strictEqual(nextCalls, 1);
-  assert.strictEqual(paletteOpens, 2, "Ctrl+K и ⌘+K — по одному открытию каждое");
+  assert.strictEqual(paletteOpens, 2, "Ё и ` — по одному открытию каждое (одна и та же физическая клавиша)");
 });
 
 test("T6: pagehide(persisted=true) — cleanup не выполняется, saveNow не зовётся", () => {
@@ -351,9 +351,9 @@ test("T6: два полных bfcache-цикла — управление не �
   nextCalls = 0;
   paletteOpens = 0;
   dispatchKeydown({ code: "KeyN" });
-  dispatchKeydown({ code: "KeyK", ctrlKey: true });
+  dispatchKeydown({ code: "Backquote", key: "ё" });
   assert.strictEqual(nextCalls, 1, "N переключает ровно один раз после возвратов");
-  assert.strictEqual(paletteOpens, 1, "Ctrl/⌘+K открывает палитру ровно один раз");
+  assert.strictEqual(paletteOpens, 1, "Ё/` (Backquote) открывает палитру ровно один раз");
   const expected = {};
   BOOT_INITS.forEach(function (name) { expected[name] = 1; });
   expected.recorder = 0;

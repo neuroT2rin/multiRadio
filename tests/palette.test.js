@@ -383,6 +383,47 @@ test("пустой результат показывает подсказку и
   assert.strictEqual(modalCloseCalls, 1);
 });
 
+test("№28: хоткей Ё/` (Backquote) без модификаторов ведёт в палитру", () => {
+  require(path.join(root, "js/ui/shortcuts.js"));
+  const shortcuts = MR.shortcuts;
+
+  // Чистая физическая клавиша Backquote (Ё/`) открывает палитру,
+  // варианты с модификаторами и Shift (заглавная Ё / ~) — нет.
+  assert.strictEqual(shortcuts.match({
+    code: "Backquote", key: "ё",
+    ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
+  }), "palette");
+  assert.strictEqual(shortcuts.match({
+    code: "Backquote", key: "`",
+    ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
+  }), "palette");
+  assert.strictEqual(shortcuts.match({
+    code: "Backquote", key: "Ё",
+    ctrlKey: false, metaKey: false, altKey: false, shiftKey: true,
+  }), null);
+  assert.strictEqual(shortcuts.match({
+    code: "Backquote", key: "`",
+    ctrlKey: true, metaKey: false, altKey: false, shiftKey: false,
+  }), null);
+  // Ctrl/⌘+K больше не перехватывается.
+  assert.strictEqual(shortcuts.match({
+    code: "KeyK", key: "k",
+    ctrlKey: true, metaKey: false, altKey: false, shiftKey: false,
+  }), null);
+
+  // Действие "palette" выполняет команду палитры — ту же, что пункт меню.
+  resetCalls();
+  assert.strictEqual(shortcuts.run("palette"), true);
+  assert.deepStrictEqual(commandCalls.map((call) => call.name), ["ui:command-palette"]);
+  assert.strictEqual(typeof handlers["ui:command-palette"], "function");
+
+  // Палитра из меню «Данные» (ui:command-palette) остаётся.
+  resetCalls();
+  handlers["ui:command-palette"]();
+  assert.strictEqual(modalOpen, true);
+  palette.close();
+});
+
 palette.dispose();
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

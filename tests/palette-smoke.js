@@ -2,7 +2,7 @@
  * tests/palette-smoke.js — проверка командной палитры в Chrome (CDP).
  * Запуск: node tests/palette-smoke.js <url> <ws-endpoint> [outDir]
  *
- * Проверяет: Ctrl+K, фокус на поле, фильтр, Enter/Esc, пункт меню,
+ * Проверяет: Ё/` (Backquote), фокус на поле, фильтр, Enter/Esc, пункт меню,
  * игнорирование в поле ввода, perfMode, 390px и светлую тему.
  */
 "use strict";
@@ -146,7 +146,7 @@ async function main() {
     document.querySelector("#modal-palette")
   )`);
 
-  const openEvent = await press("KeyK", { key: "k", ctrlKey: true });
+  const openEvent = await press("Backquote", { key: "ё" });
   await sleep(250);
   results.desktop = await evaluate(`(() => {
     const modal = document.querySelector("#modal-palette");
@@ -215,7 +215,7 @@ async function main() {
     const input = document.querySelector("#stations-search");
     input.focus();
     const event = new KeyboardEvent("keydown", {
-      code: "KeyK", key: "к", ctrlKey: true, bubbles: true, cancelable: true,
+      code: "Backquote", key: "ё", bubbles: true, cancelable: true,
     });
     input.dispatchEvent(event);
     const open = MR.modal.isOpen("#modal-palette");
@@ -241,7 +241,7 @@ async function main() {
     return true;
   })()`);
   await sleep(120);
-  await press("KeyK", { key: "k", ctrlKey: true });
+  await press("Backquote", { key: "ё" });
   await sleep(250);
   results.light = await evaluate(`(() => {
     const modal = document.querySelector("#modal-palette");
@@ -268,7 +268,7 @@ async function main() {
     document.body.focus();
     return true;
   })()`);
-  await press("KeyK", { key: "k", ctrlKey: true });
+  await press("Backquote", { key: "ё" });
   await sleep(250);
   results.mobile = await evaluate(`(() => {
     const modal = document.querySelector("#modal-palette");

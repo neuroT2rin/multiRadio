@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.11.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.11.1** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 > **Схема версионирования (обязательна для каждого коммита):**
@@ -294,13 +294,13 @@ MultiRadio — одностраничное интернет-радио **без
   В полях ввода, при открытом окне или меню клавиши не срабатывают.
   Перестановка клавиатурой зовёт `onDragStart`/`onDragEnd`, а новую позицию
   озвучивает живая область `#reorder-live` («имя: позиция N из M»).
-- **Командная палитра** (`Ctrl/⌘+K`, «Данные → Командная палитра»,
-  `ui:command-palette`): единый поиск по командам приложения и станциям из
-  стора; подсказка фильтрует по всем словам запроса, стрелки/`Home`/`End`
-  выбирают строку, `Enter`/клик выполняют, `Esc` закрывает. В производительном
-  режиме из станций остаются только видимые (избранные). Открытие идёт через
-  `MR.modal` (focus trap и возврат фокуса), поэтому в полях ввода и при уже
-  открытом окне `Ctrl/⌘+K` не срабатывает.
+- **Командная палитра** (клавиша `Ё`/`` ` `` — физическая Backquote, №28;
+  «Данные → Командная палитра», `ui:command-palette`): единый поиск по командам
+  приложения и станциям из стора; подсказка фильтрует по всем словам запроса,
+  стрелки/`Home`/`End` выбирают строку, `Enter`/клик выполняют, `Esc` закрывает.
+  В производительном режиме из станций остаются только видимые (избранные).
+  Открытие идёт через `MR.modal` (focus trap и возврат фокуса), поэтому в полях
+  ввода и при уже открытом окне `Ё`/`` ` `` не срабатывает.
 - **Плавающий мини-плеер (Document PiP, U4)**: «Вид → Плавающий мини-плеер»
   и команда `ui:pip` (меню и палитра) открывают Document Picture-in-Picture
   окно 320×160 с пультом того же `MR.audio` — станция, жанр, ▶/пауза, ⏭
@@ -497,8 +497,8 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
 | `js/ui/performance.js` | Производительный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
 | `js/ui/pip.js` | Мини-плеер поверх других окон (Document Picture-in-Picture API, U4): пульт того же `MR.audio` (▶/пауза, ⏭, громкость, mute) в отдельном PiP-окне 320×160; кнопки зовут те же публичные методы (`MR.audio.toggle/next`, `store.setVolume/toggleMute`), второй поток не создаётся; двустороннее обновление по событиям стора (`playback`/`volume`/`stations`); тема фиксируется при открытии (тёмная/светлая), стили — инлайн-строкой `<style>` внутри PiP-документа (окно чужое, внешние css не подключаются); закрытие (pagehide/unload) чистит слушатели, повторное открытие пересоздаёт окно без дублей (счётчик сессии отбрасывает устаревший resolve `requestWindow`); без API пункт меню/палитры скрыт, `toggle()` — no-op с info-тостом | `init`, `dispose`, `isOpen`, `toggle`, `open`, `close`, getter `supported` |
-| `js/ui/command-palette.js` | Командная палитра `Ctrl/⌘+K`: статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд и станций рисуются собственными SVG-иконками (`MR.pultIcons.forCommand`) вместо эмодзи | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
-| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ctrl/⌘+K` для палитры; `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций (в «Пультах» — `#pult-search` через `MR.pultUI.focusSearch`); радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit` (запуск назначенной станции, назначение при открытом меню, perfMode-гейт); `isOverlayOpen` учитывает открытые меню строки и библиотеку «Пульта» | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
+| `js/ui/command-palette.js` | Командная палитра (хоткей `Ё`/`` ` `` — Backquote, №28): статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в производительном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд и станций рисуются собственными SVG-иконками (`MR.pultIcons.forCommand`) вместо эмодзи | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
+| `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ё`/`` ` `` (Backquote) для палитры (№28, без модификаторов; Shift+~ не перехватывается); `record:toggle` через шину команд, `favorite` — текущая станция, `/` — фокус в поиске станций (в «Пультах» — `#pult-search` через `MR.pultUI.focusSearch`); радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit` (запуск назначенной станции, назначение при открытом меню, perfMode-гейт); `isOverlayOpen` учитывает открытые меню строки и библиотеку «Пульта» | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант; отдельная переменная `--wallpaper-accent` (палитра обоев как есть) питает свотч «Из фона» в настройках «Пульта», не завися от выбранного акцента (B14) | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия; при заполненной станции (maxSources) — режим замены: выбор заменяемой строки (радиокнопки `#repair-old`, сломанный по health предвыбран) и одного найденного потока, замена — через `MR.stationForm.replaceSource` (черновик) | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы; №18: при compat-режиме и звучащей станции, для которой EQ потенциально доступен (compat не включён авто-фолбэком по CORS именно для неё — `MR.audio.autoCompatStationId`), слушатель `playback` (status `playing`) показывает info-тост «Для этой станции доступен эквалайзер» с кнопкой «Включить поддержку» → `store.setCompatMode(false)` (путь B21), audio.js пересобирает граф и перезапускает станцию тем же источником; один тост на станцию (`eqOfferStationId`), в `perfMode` не показывается; `dispose()` снимает подписку | `init`, `dispose`, `tick(analysis)`, `update` |
@@ -902,7 +902,7 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 | `ui:perf-mode` | `ui/performance.js` |
 | `pult:show-all`, `pult:clear-search` | `ui/pult/index.js` (действия пустого состояния таблицы «Пульта»: вернуться ко всем станциям / сбросить поиск и фильтр) |
 | `ui:pip` | `ui/pip.js` (плавающий мини-плеер поверх других окон, Document PiP; также пункт «Плавающий мини-плеер» в меню «Вид»; без API скрыт, `toggle()` — no-op с info-тостом) |
-| `ui:command-palette` | `ui/command-palette.js` (палитра команд и станций; также `Ctrl/⌘+K` и «Данные → Командная палитра») |
+| `ui:command-palette` | `ui/command-palette.js` (палитра команд и станций; также `Ё`/`` ` `` — Backquote, и «Данные → Командная палитра») |
 | `shortcuts:open` | `ui/shortcuts.js` (окно «Горячие клавиши»; также `?`/`F1`) |
 
 Новую команду регистрировать **до** первого клика (в `init()`), иначе
@@ -1721,10 +1721,11 @@ VPN точно определить нельзя — не обещать это�
 | Задача | Читать | Править | Проверка |
 |---|---|---|---|
 | Меню, пункты, mobile drawer | `ui/nav.js`, `index.html` (header), `css/layout.css` | те же | клик/клавиатура, mobile resize |
+
 | «Пульт» — отдельное представление (U3) | `ui/pult/*`, `css/pult.css`, `index.html` (`#pult-root`, `#info-card`), `state.js` (`ui.layout`, `ui.pult`, `setLayout`, `setPultPrefs`), `ui/command-palette.js` (SVG-иконки), `ui/views.js`/`ui/settings.js` (маршрутизация `view:*`/`settings:*`), `ui/shortcuts.js` (`/`), `visualizer/index.js` (гейт + `drawWave`), `main.js` | те же | `tests/pult.test.js` (77: U3 + полоса потока 6 режимов + №5-миграция + меню строки + B03-слои + №1 индикатор проверки + №4 слой без крестика); browser-smoke `pultDefault`/`pultLayout`/`pultSort`/`pultSearch`/`pultFavorite`/`pultRowMenu`/`pultRowEdit`/`pultPanelToggle`/`pultSettings`/`pultPanels`/`pultBackground`/`pultBackgroundRestored`/`pultSearchFocus`/`pultPalette`/`pultPaletteEqualizer`/`pultPaletteSettings`/`pultBack`/`pultAudio`/`pultMobile`/`pultZoom`; обе темы, 390/720/1440, смена на ходу без обрыва звука, reload |
 | Панельные слои «Пульта» (B03) | `ui/pult/index.js` (`openPanelLayerApi`/`closePanelApi`/`isPanelOpenApi`, `openInfoLayer`, №4: без крестика — только «Назад»+Esc), `css/pult.css` (`.pult-panel-layer`, `.pult-main--layered`, `.pult-layer__*`, `html[data-layout="console"] .toast-region` с `--pult-player-offset`), `ui/pult/icons.js` (`arrowLeft`), `index.html` (`#info-card`) | те же | `tests/pult.test.js` (секция 8): API-контракт, CSS-контракт, поведение open/close/reuse на FakeNode-DOM, `#pult-info` → слой, №4: слой без `.pult-layer__close`/«Назад»+Esc закрывают; вручную — Esc/«Назад» закрывают, плеер кликабелен при открытом слое, тосты не наезжают на плеер/статус, `.health-progress` не перекрывается |
-| Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, `Ctrl/⌘+K`, поля ввода/модалки, `Esc`, цифры 1–9 |
-| Командная палитра | `ui/command-palette.js`, `ui/shortcuts.js`, `index.html` (`#modal-palette`, меню «Данные»), `css/palette.css` | те же + `main.js`, `ui/modal.js` | `tests/palette.test.js`, `tests/hotkeys-palette.test.js`, `tests/palette-smoke.js` (`ok: true`), `tests/shortcuts.test.js`, `Ctrl/⌘+K`, фильтр, стрелки/Enter/Esc, клик, perfMode, 390/1440 |
+| Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, `Ё`/`` ` `` (Backquote, №28), поля ввода/модалки, `Esc`, цифры 1–9 |
+| Командная палитра | `ui/command-palette.js`, `ui/shortcuts.js`, `index.html` (`#modal-palette`, меню «Данные»), `css/palette.css` | те же + `main.js`, `ui/modal.js` | `tests/palette.test.js`, `tests/hotkeys-palette.test.js`, `tests/palette-smoke.js` (`ok: true`), `tests/shortcuts.test.js`, `Ё`/`` ` `` (Backquote), фильтр, стрелки/Enter/Esc, клик, perfMode, 390/1440 |
 | Радиокнопки станций 1–9 (F15) | `state.js` (`stationHotkeys`, `setStationHotkey`, `getStationHotkeys`), `ui/shortcuts.js` (`runHotkeyDigit`), `ui/command-palette.js`, `ui/stations.js` (кнопка ⌗ «⌗N») | те же | `tests/hotkeys-store.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/hotkeys-palette.test.js`, `tests/hotkey-assign-toast.test.js`, назначение/замена/удаление, reload, perfMode |
 | Новая кнопка/действие | `ui/commands.js` + модуль-владелец | `index.html`, `init()` модуля | `commands.has(name)`, клик |
 | Список станций, поиск, фильтры, избранное | `ui/stations.js`, `store.getVisibleStations` | `ui/stations.js` | список/empty state/фильтр |
@@ -2281,10 +2282,13 @@ VPN точно определить нельзя — не обещать это�
   `.volume-control`; `ctrlKey` (зум) и `deltaY === 0` игнорируются. Подсказка
   `.volume-wheel-hint` создаётся в JS, её не нужно держать в разметке.
 - **Горячие клавиши** (`ui/shortcuts.js`): буквы определяются по `event.code`,
-  поэтому раскладка не важна; `Ctrl`/`Meta`/`Alt` не перехватываются, кроме
-  `Ctrl/⌘+K` (палитра), поля ввода, открытые модалки и меню
-  (`.nav-group.is-open`, drawer) игнорируются, `event.repeat` повторяет только
-  громкость. `/` (без Shift) вызывает `focusSearch()`: переключает на раздел
+  поэтому раскладка не важна; `Ctrl`/`Meta`/`Alt` не перехватываются, поля
+  ввода, открытые модалки и меню (`.nav-group.is-open`, drawer)
+  игнорируются, `event.repeat` повторяет только громкость. Палитру
+  открывает чистая `Backquote` (`Ё`/`` ` ``, №28) — без модификаторов и без
+  Shift (заглавная `Ё`/`~` не перехватывается: это текстовые варианты
+  клавиши), гейты `isTypingTarget`/`isOverlayOpen` обязательны — Ё вводят
+  в текстовых полях. `/` (без Shift) вызывает `focusSearch()`: переключает на раздел
   «Станции», в `requestAnimationFrame` ставит фокус и выделяет
   `#stations-search`; в производительном режиме показывает тост, потому что
   поиск скрыт. **Радиокнопки 1–9 (F15)**: `Digit1..Digit9`/`Numpad1..9` без
@@ -2302,7 +2306,7 @@ VPN точно определить нельзя — не обещать это�
   совпадать с окном `#modal-shortcuts` и README.
 - **Командная палитра** (`ui/command-palette.js`): открывается через
   `MR.modal`, поэтому не делай свой focus trap, обработчик `Esc` или возврат
-  фокуса. `Ctrl/⌘+K` не должен перехватываться в полях ввода и при уже
+  фокуса. `Ё`/`` ` `` (Backquote) не должен перехватываться в полях ввода и при уже
   открытом окне (это проверяет `ui/shortcuts.js`). Список пересобирается из
   стора при вводе и событиях `stations`/`favorites`/`ui`; в `perfMode`
   показывай только видимые станции. Пункт станции с назначенной цифрой
@@ -2459,7 +2463,7 @@ node tests/probe.test.js        # 11 passed — перебор источник�
 node tests/health-queue.test.js # 11 passed — H1: планировщик (одна проба за раз с паузой, чередование, звучащий URL, perfMode/тумблер, паузы без всплеска, приоритет manual, A5, dispose)
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
-node tests/palette.test.js       # 8 passed
+node tests/palette.test.js       # 9 passed — плюс №28: Backquote → ui:command-palette
 node tests/pult.test.js         # 77 passed — U3: ui.layout/ui.pult (default/serialize/
                                   #   hydrate/setLayout/setPultPrefs), старые снимки → console,
                                   #   контракт разметки/команд/CSS «Пульта», маршрутизация
@@ -2481,8 +2485,9 @@ node tests/hotkeys-store.test.js     # 12 passed — F15: назначение/�
 node tests/hotkeys-shortcuts.test.js # 6 passed — F15: Digit/Numpad, Shift-гейт,
                                      #   запуск станции, поля ввода/модалки/повторы,
                                      #   меню назначения (цифра/Esc), perfMode-гейт
-node tests/hotkeys-palette.test.js   # 6 passed — F15: пункт «N · Имя», поиск по цифре,
-                                     #   переназначение, perfMode, перерисовка по ui — палитра, фильтр, MR.modal, клавиши
+node tests/hotkeys-palette.test.js   # 7 passed — F15: пункт «N · Имя», поиск по цифре,
+                                     #   переназначение, perfMode, перерисовка по ui — палитра, фильтр, MR.modal, клавиши;
+                                     #   №28: Ё/` (Backquote) открывает палитру, Ctrl/⌘+K не работает
 node tests/recordings.test.js   # 10/10
 node tests/rec-search-filter.test.js # 9/9 — поиск по архиву (F12): фильтрация без blob (get не вызывается), звучащая запись не прерывается, пустой архив ≠ пустая выдача, сортировка date/size, счётчик «Найдено»
 node tests/recordings-idb.test.js # 6/6 — схема v2, миграция, квота, getUsage
@@ -2521,7 +2526,8 @@ node tests/now-playing.test.js          # 13 passed — F1: трек тольк�
                                         #   ответ игнорируется (token), отмотка не
                                         #   обновляет, пауза/стоп/очистка dispose,
                                         #   сеть — только заглушки fetch
-node tests/shortcuts.test.js            # 6 passed
+node tests/shortcuts.test.js            # 7 passed — №28: Ё/` (Backquote) → палитра,
+                                        #   поле ввода/модалка/Shift не открывают, Ctrl/⌘+K не работает
 node tests/recent.test.js               # 9 passed
 node tests/audio.test.js                # 21 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут; A1 арбитраж, A4 порядок панели
 node tests/audio-watchdog.test.js       # 10 passed — B6: спуриозные waiting/stalled/error при живом currentTime не глушат эфир; настоящая тишина/ошибка, сторож и автоповтор работают
@@ -2643,7 +2649,7 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 - горячие клавиши и окно подсказки: `tests/shortcuts-smoke.js` (N/P/S/M/F/R,
   `=`/`−`, `?`/`F1`, `/`, кнопка ★ в плеере, поля ввода, модалки, 390px,
   `ok: true`);
-- командная палитра: `tests/palette-smoke.js` (`Ctrl/⌘+K`, фокус, фильтр,
+- командная палитра: `tests/palette-smoke.js` (`Ё`/`` ` `` Backquote, фокус, фильтр,
   `Enter`/`Esc`, пункт меню, поле ввода, `perfMode`, 390px, светлая тема,
   `ok: true`);
 - недавние станции: `tests/recent-smoke.js` (фильтр, порядок, счётчик,
@@ -2677,7 +2683,7 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 - мобильная ширина 390px без горизонтального скролла;
 - производительный режим включается/выключается без перезагрузки, бейдж виден;
 - перетаскивание мышью и пальцем не мешает обычному клику по станции;
-- командная палитра открывается по `Ctrl/⌘+K` и из «Данные → Командная палитра»,
+- командная палитра открывается по `Ё`/`` ` `` (Backquote) и из «Данные → Командная палитра»,
   фильтрует команды/станции, `Enter` запускает, `Esc` закрывает, в поле ввода и
   при открытом окне сочетание не перехватывается; на 390px и в светлой теме
   список читаем, без горизонтального скролла;

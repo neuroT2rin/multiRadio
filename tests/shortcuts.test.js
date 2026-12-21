@@ -127,7 +127,7 @@ function keyEvent(code, extra) {
 
 console.log("\nShortcuts");
 
-test("карта клавиш не зависит от раскладки; Ctrl+K — палитра, остальные модификаторы не трогаем", () => {
+test("карта клавиш не зависит от раскладки; Ё/` (Backquote) — палитра, остальные модификаторы не трогаем", () => {
   assert.strictEqual(shortcuts.match(keyEvent("KeyN")), "next");
   assert.strictEqual(shortcuts.match(keyEvent("KeyP")), "prev");
   assert.strictEqual(shortcuts.match(keyEvent("KeyM")), "mute");
@@ -142,8 +142,18 @@ test("карта клавиш не зависит от раскладки; Ctrl+
   assert.strictEqual(shortcuts.match(keyEvent("Slash", { shiftKey: true })), "help");
   assert.strictEqual(shortcuts.match(keyEvent("KeyQ", { key: "?" })), "help");
   assert.strictEqual(shortcuts.match(keyEvent("Slash")), "search");
-  assert.strictEqual(shortcuts.match(keyEvent("KeyK", { ctrlKey: true })), "palette");
-  assert.strictEqual(shortcuts.match(keyEvent("KeyK", { metaKey: true })), "palette");
+  // Палитра: чистая Backquote (Ё в русской раскладке, ` — в английской).
+  assert.strictEqual(shortcuts.match(keyEvent("Backquote")), "palette");
+  assert.strictEqual(shortcuts.match(keyEvent("Backquote", { key: "ё" })), "palette");
+  assert.strictEqual(shortcuts.match(keyEvent("Backquote", { key: "`" })), "palette");
+  // С модификаторами и Shift (заглавная Ё / ~) палитра не открывается.
+  assert.strictEqual(shortcuts.match(keyEvent("Backquote", { shiftKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("Backquote", { ctrlKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("Backquote", { metaKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("Backquote", { altKey: true })), null);
+  // Ctrl/⌘+K больше не перехватывается — сочетание осталось браузеру.
+  assert.strictEqual(shortcuts.match(keyEvent("KeyK", { ctrlKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("KeyK", { metaKey: true })), null);
   assert.strictEqual(shortcuts.match(keyEvent("KeyK", { ctrlKey: true, shiftKey: true })), null);
   assert.strictEqual(shortcuts.match(keyEvent("KeyK", { ctrlKey: true, altKey: true })), null);
   assert.strictEqual(shortcuts.match(keyEvent("KeyK")), null);
@@ -274,19 +284,19 @@ test("клавиатурный обработчик учитывает поля 
   assert.ok(calls.includes("modal:#modal-shortcuts"));
 
   resetCalls();
-  const palette = keyEvent("KeyK", { ctrlKey: true });
+  const palette = keyEvent("Backquote", { key: "ё" });
   handler(palette);
   assert.strictEqual(palette.defaultPrevented, true);
   assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
 
-  handler(keyEvent("KeyK", { ctrlKey: true, repeat: true }));
+  handler(keyEvent("Backquote", { repeat: true })); // повтор не переоткрывает палитру
   assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
 
-  handler(keyEvent("KeyK", { ctrlKey: true, target: { tagName: "INPUT" } }));
+  handler(keyEvent("Backquote", { target: { tagName: "INPUT" } })); // печатаем «ё» в поле
   assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
 
   modalOpen = true;
-  handler(keyEvent("KeyK", { ctrlKey: true }));
+  handler(keyEvent("Backquote"));
   modalOpen = false;
   assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
 
@@ -294,6 +304,43 @@ test("клавиатурный обработчик учитывает поля 
   shortcuts.dispose();
   handler(keyEvent("KeyN"));
   assert.strictEqual(calls.filter((item) => item === "next").length, nextCallsBeforeDispose);
+});
+
+test("№28: Ё/` (Backquote) открывает палитру; в поле ввода и при открытой модалке — нет", () => {
+  store.resetAll();
+  resetCalls();
+  shortcuts.init();
+  const handler = documentListeners.keydown[0];
+
+  // Обычное нажатие (русская и английская раскладка) открывает палитру.
+  const ru = keyEvent("Backquote", { key: "ё" });
+  handler(ru);
+  assert.strictEqual(ru.defaultPrevented, true);
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  resetCalls();
+  const en = keyEvent("Backquote", { key: "`" });
+  handler(en);
+  assert.strictEqual(en.defaultPrevented, true);
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  // В поле ввода «ё» печатается, палитра не открывается.
+  resetCalls();
+  const typing = keyEvent("Backquote", { key: "ё", target: { tagName: "INPUT" } });
+  handler(typing);
+  assert.strictEqual(typing.defaultPrevented, false);
+  assert.deepStrictEqual(calls, []);
+
+  // При открытой модалке палитра не открывается.
+  resetCalls();
+  modalOpen = true;
+  const blocked = keyEvent("Backquote", { key: "ё" });
+  handler(blocked);
+  modalOpen = false;
+  assert.strictEqual(blocked.defaultPrevented, false);
+  assert.deepStrictEqual(calls, []);
+
+  shortcuts.dispose();
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

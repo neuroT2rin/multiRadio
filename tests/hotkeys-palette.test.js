@@ -315,6 +315,23 @@ test("открытая палитра перерисовывается по со
   assert.strictEqual(modalOpen, false);
 });
 
+test("№28: Ё/` (Backquote) открывает палитру, Ctrl/⌘+K больше не работает", () => {
+  require(path.join(root, "js/ui/shortcuts.js"));
+  const shortcuts = MR.shortcuts;
+
+  assert.strictEqual(shortcuts.match({ code: "Backquote", key: "ё", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false }), "palette");
+  assert.strictEqual(shortcuts.match({ code: "Backquote", key: "`", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false }), "palette");
+  assert.strictEqual(shortcuts.match({ code: "Backquote", key: "Ё", ctrlKey: false, metaKey: false, altKey: false, shiftKey: true }), null);
+  assert.strictEqual(shortcuts.match({ code: "KeyK", key: "k", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false }), null);
+  assert.strictEqual(shortcuts.match({ code: "KeyK", key: "k", ctrlKey: false, metaKey: true, altKey: false, shiftKey: false }), null);
+
+  // Хоткей ведёт в ту же палитру: команда ui:command-palette.
+  resetCalls();
+  modalOpen = false;
+  assert.strictEqual(shortcuts.run("palette"), true);
+  assert.deepStrictEqual(commandCalls.map((call) => call.name), ["ui:command-palette"]);
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));

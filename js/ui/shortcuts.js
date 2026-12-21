@@ -39,14 +39,20 @@
 
   /**
    * Чистая функция: клавиша → действие или null.
-   * Ctrl/Meta+Alt не участвуют (оставляем браузерные сочетания);
-   * исключение — Ctrl/⌘+K для командной палитры.
+   * Ctrl/Meta/Alt не участвуют (оставляем браузерные сочетания) —
+   * палитру открывает чистая физическая клавиша Backquote (Ё в русской
+   * раскладке, ` в английской). Shift+Backquote (заглавная Ё / ~) не
+   * перехватывается: это «текстовые» варианты клавиши. Гейты
+   * isTypingTarget()/isOverlayOpen() применяются в onKeydown.
    */
   function matchShortcut(event) {
     if (!event) return null;
 
-    if (event.code === "KeyK" && (event.ctrlKey || event.metaKey) &&
-        !event.altKey && !event.shiftKey) {
+    // Палитра: Backquote без модификаторов (Ё часто вводят в текст —
+    // поля ввода гейтятся ниже, поэтому палитру не открываем и с Shift).
+    if (event.code === "Backquote" &&
+        !event.ctrlKey && !event.metaKey && !event.altKey &&
+        !event.shiftKey) {
       return "palette";
     }
 
