@@ -262,6 +262,37 @@ test("station-search.js по-прежнему открывает поиск сл
     "нет функции переноса панели в слой");
 });
 
+/* --- 6: корневая причина №24 — баланс скобок CSS --- */
+
+test("все CSS-файлы сбалансированы по скобкам (незакрытый @media глотает правила)", () => {
+  /* Первопричина бага №24: в css/pult.css не закрывался
+     @media (max-width: 900px) — все B10-правила поиска в конце файла
+     оказывались вложены в него и не применялись на десктопе: панель
+     получала модальную геометрию (760×90vh), как в «Карточках». */
+  const cssDir = path.join(__dirname, "..", "css");
+  fs.readdirSync(cssDir)
+    .filter((name) => name.endsWith(".css"))
+    .forEach((name) => {
+      const text = fs.readFileSync(path.join(cssDir, name), "utf8");
+      let depth = 0;
+      let inComment = false;
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        const next = text[i + 1];
+        if (inComment) {
+          if (ch === "*" && next === "/") { inComment = false; i += 1; }
+          continue;
+        }
+        if (ch === "/" && next === "*") { inComment = true; i += 1; continue; }
+        if (ch === "{") depth += 1;
+        else if (ch === "}") depth -= 1;
+        assert.ok(depth >= 0, name + ": лишняя закрывающая скобка (позиция " + i + ")");
+      }
+      assert.strictEqual(depth, 0,
+        name + ": " + depth + " незакрытых блоков — правила после них не применяются");
+    });
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));

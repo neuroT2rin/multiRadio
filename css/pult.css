@@ -2769,6 +2769,7 @@ html[data-layout="console"] .health-progress {
   .pult-layer__body .pult-settings__tab.is-active {
     border-bottom-color: var(--pult-accent);
   }
+}
 
 /* --------------------------------------------------------------------------
    Редактирование группы в основной панели (B02)
@@ -3430,7 +3431,7 @@ html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results
   overflow: visible;
 }
 
-* №24: эргономика фильтров на всю ширину слоя — все четыре поля (запрос,
+/* №24: эргономика фильтров на всю ширину слоя — все четыре поля (запрос,
    страна, жанр, язык) встают в один ряд, запрос вдвое шире селектов, а не
    сжимаются в колонку; узкие экраны складываются media-блоками ниже. */
 html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters {
@@ -3447,6 +3448,7 @@ html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters
    используется плотнее. */
 html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results--grid {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
 
 /* №15: заглушка пустого состояния в слое «Пульта» тоже без фиксированной
    высоты модалки — сжимается по контенту. */
