@@ -1,0 +1,232 @@
+/**
+ * tests/stats-heatmap-detail.test.js — №16: детали дня тепловой карты
+ * справа от карты в «Пульте» и плашка «не выбрано» в той же колонке.
+ * Запуск: node tests/stats-heatmap-detail.test.js
+ *
+ * Статический CSS/JS-контракт без браузера:
+ *  1. В «Пульте» (контентный слой статистики, B05) панель .stats-panel —
+ *     контейнер запроса (container-type: inline-size): раскладку решает
+ *     фактическая ширина панели, а не вьюпорт (библиотека/настройки
+ *     меняют ширину области).
+ *  2. При достаточной ширине (@container min-width: 800px) секция карты —
+ *     grid из двух колонок: canvas слева (grid-area: map),
+ *     #stats-heatmap-detail справа (grid-area: side, фиксированная
+ *     колонка ~236px). Шапка/подсказка/легенда — на всю ширину.
+ *  3. Места нет (узкая панель) — фолбэк: базовая раскладка секции не
+ *     меняется (flex-колонка из components.css), деталь остаётся в потоке
+ *     ПОД картой (никакого position: fixed/absolute у .stats-heat__detail).
+ *  4. Плашка «не выбрано» — состояние контейнера деталей, а не отдельный
+ *     узел: stats.js рендерит подсказку в #stats-heatmap-detail, пока
+ *     день не выбран и открыт слой «Пульта»; в «Карточках» поведение
+ *     прежнее — детали прячутся целиком (hidden).
+ */
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+
+const root = path.join(__dirname, "..");
+const componentsCss = fs.readFileSync(path.join(root, "css", "components.css"), "utf8");
+const pultCss = fs.readFileSync(path.join(root, "css", "pult.css"), "utf8");
+const statsJs = fs.readFileSync(path.join(root, "js", "ui", "stats.js"), "utf8");
+const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+
+/* --- Разбор CSS-текста (как в ui-fixes.test.js) --- */
+
+function extractBlockAt(text, from) {
+  const open = text.indexOf("{", from);
+  if (open === -1) return null;
+  let depth = 1;
+  let i = open + 1;
+  while (i < text.length && depth > 0) {
+    const ch = text[i];
+    if (ch === "{") depth += 1;
+    else if (ch === "}") depth -= 1;
+    i += 1;
+  }
+  return { open, end: i, body: text.slice(open + 1, i - 1) };
+}
+
+function extractBaseBlock(text, selector) {
+  const probe = "\n" + selector + " {";
+  const start = text.indexOf(probe);
+  if (start === -1) return null;
+  return extractBlockAt(text, start + 1);
+}
+
+function declarations(body) {
+  return body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+}
+
+function findLine(lines, probe) {
+  return lines.find((line) => line.includes(probe));
+}
+
+let passed = 0;
+const failures = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log("  ✓ " + name);
+  } catch (error) {
+    failures.push({ name, error });
+    console.log("  ✗ " + name + " — " + error.message);
+  }
+}
+
+console.log("\n№16: детали дня справа от тепловой карты в «Пульте»");
+
+/* --- 1. Контейнер запроса — перенесённая панель статистики --- */
+
+test("№16: .stats-panel в слое «Пульта» — контейнер container-type: inline-size", () => {
+  const probe = 'html[data-layout="console"] .pult-layer__body .stats-panel';
+  const start = pultCss.indexOf(probe);
+  assert.ok(start !== -1, "нет правила контейнера для .stats-panel в pult.css");
+  const block = extractBlockAt(pultCss, start);
+  const lines = declarations(block.body);
+  const line = findLine(lines, "container-type:");
+  assert.ok(line, "нет container-type у .stats-panel");
+  assert.ok(line.includes("inline-size"),
+    "container-type должен быть inline-size: " + line);
+});
+
+/* --- 2. Раскладка «карта + колонка деталей» при достатке места --- */
+
+function extractContainerBlock() {
+  const start = pultCss.indexOf("@container (min-width: 800px)");
+  assert.ok(start !== -1, "нет @container (min-width: 800px) в pult.css");
+  return extractBlockAt(pultCss, start);
+}
+
+test("№16: @container (min-width: 800px) раскладывает секцию в две колонки", () => {
+  const block = extractContainerBlock();
+  const heat = block.body.indexOf(".stats-heatmap {");
+  assert.ok(heat !== -1, "в @container нет правила .stats-heatmap");
+  const heatBlock = extractBlockAt(block.body, heat);
+  const lines = declarations(heatBlock.body);
+  assert.ok(findLine(lines, "display: grid"), "секция не grid в широкой панели");
+  const columns = findLine(lines, "grid-template-columns:");
+  assert.ok(columns, "нет grid-template-columns");
+  assert.ok(columns.includes("236px"),
+    "колонка деталей должна быть фиксированной (~236px): " + columns);
+  assert.ok(columns.includes("minmax(0, 1fr)"),
+    "карта должна забирать остаток ширины: " + columns);
+});
+
+test("№16: карта — grid-area: map, детали — grid-area: side (справа)", () => {
+  const block = extractContainerBlock();
+  const body = block.body;
+  /* Строки областей: map слева, side справа в общем ряду (areas может
+     быть многострочной декларацией — сверяем по нормализованному тексту). */
+  const normalized = body.replace(/\s+/g, " ");
+  assert.ok(/"map side"/.test(normalized),
+    'нет ряда «map side» (карта слева, детали справа): ' + normalized.slice(
+      normalized.indexOf("grid-template-areas"), normalized.indexOf("grid-template-areas") + 120));
+
+  const detail = body.indexOf(".stats-heat__detail {");
+  assert.ok(detail !== -1, "в @container нет правила .stats-heat__detail");
+  const detailBlock = extractBlockAt(body, detail);
+  const detailLines = declarations(detailBlock.body);
+  assert.ok(findLine(detailLines, "grid-area: side"),
+    "детали не закреплены в правой колонке (grid-area: side)");
+});
+
+test("№16: шапка/подсказка/легенда на всю ширину, заглушка — под картой", () => {
+  const block = extractContainerBlock();
+  ["head", "hint", "map", "side", "empty", "legend"].forEach((area) => {
+    assert.ok(
+      block.body.includes("grid-area: " + area),
+      "нет области " + area
+    );
+  });
+});
+
+/* --- 3. Фолбэк: узкая панель — прежняя колонка, деталь в потоке --- */
+
+test("№16: фолбэк — базовая секция карты остаётся вертикальной (компоненты)", () => {
+  const base = extractBaseBlock(componentsCss, ".stats-heatmap");
+  assert.notStrictEqual(base, null, "нет базового правила .stats-heatmap");
+  const lines = declarations(base.body);
+  assert.ok(findLine(lines, "flex-direction: column"),
+    "базовая секция должна оставаться колонкой — детали под картой");
+});
+
+test("№16: деталь не вырвана из потока (без fixed/absolute)", () => {
+  const base = extractBaseBlock(componentsCss, ".stats-heat__detail");
+  assert.notStrictEqual(base, null, "нет базового правила .stats-heat__detail");
+  const lines = declarations(base.body);
+  const position = findLine(lines, "position:");
+  assert.ok(!position || (!position.includes("fixed") && !position.includes("absolute")),
+    "фолбэк-деталь должна оставаться в потоке под картой: " + position);
+  /* В @container-блоке тоже нет фиксированного позиционирования. */
+  const block = extractContainerBlock();
+  const detail = block.body.indexOf(".stats-heat__detail {");
+  const detailBlock = extractBlockAt(block.body, detail);
+  const detailLines = declarations(detailBlock.body);
+  const pos = findLine(detailLines, "position:");
+  assert.ok(!pos || (!pos.includes("fixed") && !pos.includes("absolute")),
+    "правая колонка тоже не fixed/absolute: " + pos);
+});
+
+/* --- 4. Плашка «не выбрано» — состояние контейнера деталей --- */
+
+test("№16: стиль плашки .stats-heat__detail-hint есть в components.css", () => {
+  const block = extractBaseBlock(componentsCss, ".stats-heat__detail-hint");
+  assert.notStrictEqual(block, null, "нет правила .stats-heat__detail-hint");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "margin: 0"), "плашка должна быть подписью без отступов");
+});
+
+test("№16: stats.js рендерит плашку в #stats-heatmap-detail (не отдельный узел)", () => {
+  [
+    "HEAT_EMPTY_HINT",
+    "Выберите день на карте",
+    "function renderHeatDetailEmpty",
+    "stats-heat__detail-hint",
+    "function showHeatDetail",
+  ].forEach((needle) => {
+    assert.ok(statsJs.includes(needle), "stats.js: нет " + needle);
+  });
+  /* Плашка — состояние контейнера, деталь один и тот же узел. */
+  assert.ok(statsJs.includes("function isPultStatsLayer"),
+    "нет проверки активного слоя «Пульта»");
+  assert.ok(statsJs.includes('isPanelOpen("stats")'),
+    "плашка должна включаться только для слоя статистики");
+});
+
+test("№16: «Карточки» не меняются — без слоя детали прячутся целиком", () => {
+  /* Ветвь скрытия (hidden) остаётся для модалки «Карточек». */
+  assert.ok(/heatDetail\.hidden = true/.test(statsJs),
+    "потеряно скрытие деталей в «Карточках» (hidden)");
+  /* Раскладка справа ограничена слоем «Пульта»: без
+     html[data-layout="console"] .pult-layer__body контейнер не создаётся. */
+  assert.ok(
+    pultCss.indexOf('html[data-layout="console"] .pult-layer__body .stats-panel {') !== -1,
+    "контейнер должен создаваться только в слое «Пульта»"
+  );
+});
+
+test("№16: разметка не менялась — деталь в той же секции карты", () => {
+  /* #stats-heatmap-detail остаётся ребёнком #stats-heatmap (после легенды). */
+  const detailAt = html.indexOf('id="stats-heatmap-detail"');
+  const legendAt = html.indexOf('id="stats-heatmap-legend"');
+  const sectionAt = html.indexOf('id="stats-heatmap"');
+  assert.ok(detailAt !== -1 && legendAt !== -1 && sectionAt !== -1,
+    "узлы тепловой карты не найдены");
+  assert.ok(sectionAt < legendAt && legendAt < detailAt,
+    "деталь должна оставаться в секции карты после легенды");
+  /* Новый узел-плашка в разметку не добавлялся: рядом с деталью нет
+     дополнительного элемента с подсказкой. */
+  const tag = html.slice(detailAt - 60, detailAt + 200);
+  assert.ok(!/Выберите день/.test(tag),
+    "плашка не должна жить отдельным узлом разметки");
+});
+
+console.log("\n" + passed + " passed, " + failures.length + " failed\n");
+if (failures.length) {
+  failures.forEach((item) => console.error(item.error));
+  process.exitCode = 1;
+}

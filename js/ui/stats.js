@@ -411,6 +411,15 @@
     ArrowDown: 1,
   };
 
+  /**
+   * №16: текст плашки «день не выбран». В «Пульте» колонка деталей
+   * (#stats-heatmap-detail) не исчезает, пока день не выбран: она занята
+   * подсказкой — справа от карты при достатке места, под картой на узкой
+   * панели (раскладку решает CSS). В «Карточках» детали, как раньше,
+   * скрываются полностью.
+   */
+  const HEAT_EMPTY_HINT = "Выберите день на карте — здесь появятся детали дня.";
+
   let heatWrap = null;
   let heatEmpty = null;
   let heatLegend = null;
@@ -751,6 +760,44 @@
     });
   }
 
+  /** «Пульт» активен (контентный слой статистики открыт)? */
+  function isPultStatsLayer() {
+    return !!(MR.pultUI && typeof MR.pultUI.isActive === "function" &&
+      MR.pultUI.isActive() &&
+      typeof MR.pultUI.isPanelOpen === "function" &&
+      MR.pultUI.isPanelOpen("stats"));
+  }
+
+  /**
+   * №16: контейнер деталей при отсутствии выбора дня. В «Пульте» он не
+   * пропадает: колонка деталей справа от карты (или под ней на узкой
+   * панели) занята плашкой «Выберите день…», поэтому колонка не
+   * схлопывается и раскладка не прыгает при выборе дня. В «Карточках»
+   * детали, как раньше, скрываются полностью (модалка, деталь внизу).
+   */
+  function renderHeatDetailEmpty() {
+    if (!heatDetail) return;
+    heatDetail.textContent = "";
+    heatDetail.hidden = false;
+    heatDetail.appendChild(dom.el("p", {
+      class: "stats-heat__detail-hint",
+      text: HEAT_EMPTY_HINT,
+    }));
+  }
+
+  /** Показ деталей: при выбранном дне — детали, иначе плашка (Пульт). */
+  function showHeatDetail() {
+    if (heatSelectedKey && heatParseKey(heatSelectedKey) !== null) {
+      renderHeatmapDetail(heatSelectedKey);
+      return;
+    }
+    if (isPultStatsLayer()) {
+      renderHeatDetailEmpty();
+    } else if (heatDetail) {
+      heatDetail.hidden = true;
+    }
+  }
+
   /**
    * Пересборка карты: модель + отрисовка на canvas через MR.statsHeat.
    * Клетки, подписи и выделение рисует canvas; при закрытой панели
@@ -787,11 +834,9 @@
       MR.statsHeat.render(heatModel, heatRenderOptions());
     }
 
-    if (heatSelectedKey && heatParseKey(heatSelectedKey) !== null) {
-      renderHeatmapDetail(heatSelectedKey);
-    } else if (heatDetail) {
-      heatDetail.hidden = true;
-    }
+    // №16: «Пульт» — колонка деталей занята даже без выбора дня
+    // (плашка «Выберите день…»); «Карточки» — детали скрыты, как раньше.
+    showHeatDetail();
   }
 
   /** Клик или Enter по дню: детали + выделение клетки. */
@@ -809,10 +854,16 @@
     renderHeatmapDetail(dateKey);
   }
 
-  /** Esc: снять выделение и спрятать детали. */
+  /** Esc: снять выделение и показать плашку «не выбрано» (Пульт). */
   function clearHeatSelection() {
     heatSelectedKey = null;
-    if (heatDetail) heatDetail.hidden = true;
+    // №16: в «Пульте» колонка деталей остаётся с плашкой; в «Карточках»
+    // детали, как раньше, скрываются.
+    if (isPultStatsLayer()) {
+      renderHeatDetailEmpty();
+    } else if (heatDetail) {
+      heatDetail.hidden = true;
+    }
     if (MR.statsHeat) {
       MR.statsHeat.render(heatModel, heatRenderOptions());
     }

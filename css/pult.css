@@ -3483,3 +3483,64 @@ html[data-layout="console"] .pult-layer__body .pult-search-panel .search-add-men
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* --------------------------------------------------------------------------
+   №16: статистика в контентном слое «Пульта» — детали дня справа от
+   тепловой карты. Контейнер запроса — перенесённая панель .stats-panel:
+   её фактическая ширина и решает, хватает ли места (настройки «Пульта»
+   и мобильная библиотека меняют ширину области, а не вьюпорт). При
+   ширине ≥ 800px секция карты раскладывается в две колонки — canvas
+   слева, #stats-heatmap-detail (детали дня или плашка «Выберите
+   день…», №16) справа. Места нет (узкая панель) — раскладка остаётся
+   прежней колонкой: и детали, и плашка показываются под картой и не
+   пропадают. В «Карточках» секция прежняя (модалка, деталь внизу).
+   -------------------------------------------------------------------------- */
+
+html[data-layout="console"] .pult-layer__body .stats-panel {
+  container-type: inline-size;
+}
+
+@container (min-width: 800px) {
+  /* Карта слева, колонка деталей справа; шапка/подсказка/легенда —
+     на всю ширину, заглушка «дней нет» — под картой. */
+  .stats-heatmap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 236px;
+    grid-template-areas:
+      "head head"
+      "hint hint"
+      "map  side"
+      "empty empty"
+      "legend legend";
+    align-items: start;
+    gap: 10px 16px;
+  }
+
+  .stats-heat__head {
+    grid-area: head;
+  }
+
+  .stats-heat__hint {
+    grid-area: hint;
+  }
+
+  .stats-heat__wrap {
+    grid-area: map;
+  }
+
+  .stats-heat__empty {
+    grid-area: empty;
+  }
+
+  .stats-heat__legend {
+    grid-area: legend;
+  }
+
+  /* Колонка деталей справа от карты: и детали дня, и плашка
+     «не выбрано» — одна и та же колонка (№16). */
+  .stats-heat__detail {
+    grid-area: side;
+    align-self: start;
+  }
+}
+
