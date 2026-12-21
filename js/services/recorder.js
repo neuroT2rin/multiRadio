@@ -18,6 +18,13 @@
  * Арбитраж слышимых источников (A1/A10): пока запись играет из архива,
  * эфир стоит на паузе; включение эфира или превью поиска останавливает
  * прослушивание записи, чтобы в файл не попал другой эфир.
+ *
+ * №17: если запись упёрлась в совместимый режим (Web Audio выключен, прямой
+ * захват элемента браузер не отдаёт), тост об отказе несёт кнопку «Выключить
+ * совместимый режим»: сброс идёт через store.setCompatMode(false) — тем же
+ * путём, что и кнопка B21 в эквалайзере, — эфир перезапускается пересборкой
+ * графа, и запись стартует сама при первом playing. Не вышло — штатный
+ * отказ start() (тост, при повторном compat — снова с кнопкой).
  */
 (function (global) {
   "use strict";
@@ -43,6 +50,14 @@
   // blob ещё сохраняется в архив — промис MR.recordings.save не завершился.
   // В это время isRecording() уже false, но терять запись всё ещё нельзя.
   let saving = false;
+
+  /**
+   * №17: отложенный повтор записи после сброса совместимого режима.
+   * Пока эфир перезапускается (connecting), запись не начать: статус
+   * playing вернётся событием — тогда и стартуем. Таймер — страховка.
+   */
+  let compatRetry = null;
+  const COMPAT_RETRY_TIMEOUT_MS = 15000;
 
   /** Прослушивание записи из архива: сам `<audio>` и владение арбитражем. */
   let playback = null;
@@ -252,6 +267,54 @@
     });
   }
 
+  /* ------------------------------------------------------------------------
+     №17: сброс совместимого режима из тоста о невозможности записи
+     ------------------------------------------------------------------------ */
+
+  function clearCompatRetry() {
+    if (!compatRetry) return;
+    if (compatRetry.off) compatRetry.off();
+    if (compatRetry.timer) clearTimeout(compatRetry.timer);
+    compatRetry = null;
+  }
+
+  /**
+   * Эфир вернулся в playing после пересборки графа — пробуем записать снова.
+   * Повтор идёт тем же start(): успех даст обычный rec-тост, отказ — штатный
+   * тост о невозможности (с кнопкой, если compat включился обратно).
+   */
+  function onPlaybackForCompatRetry(payload) {
+    if (!compatRetry) return;
+    const playbackState = payload || store.state.playback;
+    if (playbackState.status === "playing" && playbackState.isPlaying) {
+      clearCompatRetry();
+      start();
+    }
+  }
+
+  /**
+   * Действие тоста №17: выключить совместимый режим и снова попробовать
+   * запись. Сброс идёт тем же путём, что и кнопка B21 в эквалайзере
+   * (`eq:compat-reset`): `store.setCompatMode(false)` — audio.js по событию
+   * "ui" пересоберёт граф и перезапустит эфир (текущее воспроизведение не
+   * останавливается «вручную»). Запись стартует при первом playing;
+   * если эфир не вернулся за COMPAT_RETRY_TIMEOUT_MS — штатный отказ start().
+   */
+  function resetCompatAndRetry() {
+    if (!store.state.ui.compatMode) return;
+    clearCompatRetry();
+    store.setCompatMode(false);
+    compatRetry = {
+      off: store.on("playback", onPlaybackForCompatRetry),
+      timer: setTimeout(function () {
+        const retry = compatRetry;
+        compatRetry = null;
+        if (retry && retry.off) retry.off();
+        start();
+      }, COMPAT_RETRY_TIMEOUT_MS),
+    };
+  }
+
   function start() {
     if (recorder) return false;
 
@@ -281,10 +344,25 @@
 
     const stream = MR.audio.getCaptureStream();
     if (!stream) {
-      store.emit("notice", {
-        level: "error",
-        message: "Запись недоступна: поток без CORS или Web Audio отключён.",
-      });
+      // №17: единственная причина при включённом compat-режиме — Web Audio
+      // выключен, а прямой захват <audio> браузер не отдаёт. В том же тосте
+      // предлагаем выключить совместимый режим и попробовать запись снова.
+      // Тост с действием возможен только прямым вызовом MR.toast: шина
+      // "notice" не передаёт action.
+      if (store.state.ui.compatMode && MR.toast && typeof MR.toast.warning === "function") {
+        MR.toast.warning("Запись недоступна: поток без CORS или Web Audio отключён.", {
+          timeout: 8000,
+          action: {
+            label: "Выключить совместимый режим",
+            onClick: resetCompatAndRetry,
+          },
+        });
+      } else {
+        store.emit("notice", {
+          level: "error",
+          message: "Запись недоступна: поток без CORS или Web Audio отключён.",
+        });
+      }
       return false;
     }
 
@@ -405,6 +483,8 @@
     // Финальная выгрузка: висящее сохранение больше не считается «занятостью»
     // (его результат всё равно уже никому не нужен в этой странице).
     saving = false;
+    // №17: отложенный повтор записи больше не должен сработать.
+    clearCompatRetry();
     cleanup();
     stopPlayback();
   }

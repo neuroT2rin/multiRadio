@@ -503,6 +503,175 @@ async function recordOnce(chunkSize) {
     store.setPerfMode(false);
   });
 
+  await test("№17: отказ записи в compat-режиме — тост с действием сброса", async () => {
+    saved.length = 0;
+    notices.length = 0;
+    recordSavedEvents.length = 0;
+    toastCalls.length = 0;
+    FakeMediaRecorder.instances = [];
+    resetRecordingUIState();
+
+    store.resetAll();
+    store.setCompatMode(true);
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    const realGetCaptureStream = MR.audio.getCaptureStream;
+    MR.audio.getCaptureStream = () => null;
+
+    try {
+      assert.strictEqual(recorder.start(), false, "запись не начинается без захвата");
+      assert.strictEqual(recorder.isRecording(), false);
+
+      const warning = toastCalls.find((call) => call.level === "warning" &&
+        /Запись недоступна/.test(call.message));
+      assert.ok(warning, "показан warning-тост о невозможности записи");
+      assert.ok(warning.options.action, "у тоста есть действие");
+      assert.strictEqual(warning.options.action.label, "Выключить совместимый режим");
+      assert.strictEqual(typeof warning.options.action.onClick, "function");
+      assert.ok(!notices.some((notice) => notice.level === "error" &&
+        /Запись недоступна/.test(notice.message)),
+        "дубль через шину notice не отправляется");
+    } finally {
+      MR.audio.getCaptureStream = realGetCaptureStream;
+    }
+  });
+
+  await test("№17: клик по действию сбрасывает compat и повторяет запись", async () => {
+    saved.length = 0;
+    notices.length = 0;
+    recordSavedEvents.length = 0;
+    toastCalls.length = 0;
+    FakeMediaRecorder.instances = [];
+    resetRecordingUIState();
+    saveResult = { ok: true, persistent: true };
+
+    store.resetAll();
+    store.setCompatMode(true);
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+
+    const realGetCaptureStream = MR.audio.getCaptureStream;
+    MR.audio.getCaptureStream = () => null;
+    let action = null;
+    try {
+      recorder.start();
+      const warning = toastCalls.find((call) => call.level === "warning" &&
+        /Запись недоступна/.test(call.message));
+      assert.ok(warning, "тост с действием показан");
+      action = warning.options.action;
+    } finally {
+      MR.audio.getCaptureStream = realGetCaptureStream;
+    }
+
+    // Клик по кнопке тоста: сброс compat тем же вызовом, что и B21 в EQ.
+    const compatCalls = [];
+    const realSetCompatMode = store.setCompatMode;
+    store.setCompatMode = function (enabled) {
+      compatCalls.push(Boolean(enabled));
+      return realSetCompatMode.call(store, enabled);
+    };
+    try {
+      action.onClick();
+      assert.deepStrictEqual(compatCalls, [false],
+        "store.setCompatMode(false) вызван ровно один раз");
+      assert.strictEqual(store.state.ui.compatMode, false, "compat-режим сброшен");
+      assert.strictEqual(recorder.isRecording(), false,
+        "запись не начинается мгновенно: эфир перезапускается (connecting)");
+    } finally {
+      store.setCompatMode = realSetCompatMode;
+    }
+
+    // Эфир вернулся (playStation после пересборки графа) — запись стартует сама.
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+    assert.strictEqual(recorder.isRecording(), true, "запись началась по возврату эфира");
+    assert.ok(notices.some((notice) => notice.level === "success" &&
+      /Запись эфира началась/.test(notice.message)),
+      "штатный тост об успешном старте записи");
+
+    // Прибраться за тестом, чтобы запись не влияла на следующие.
+    recorder.stop();
+    const media = FakeMediaRecorder.instances[0];
+    media.emit("stop");
+    await sleep(10);
+  });
+
+  await test("№17: эфир вернулся, но захват всё ещё недоступен — штатный отказ", async () => {
+    saved.length = 0;
+    notices.length = 0;
+    recordSavedEvents.length = 0;
+    toastCalls.length = 0;
+    FakeMediaRecorder.instances = [];
+    resetRecordingUIState();
+
+    store.resetAll();
+    store.setCompatMode(true);
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+
+    const realGetCaptureStream = MR.audio.getCaptureStream;
+    MR.audio.getCaptureStream = () => null;
+    try {
+      recorder.start();
+      const action = toastCalls.find((call) => call.level === "warning" &&
+        /Запись недоступна/.test(call.message)).options.action;
+      action.onClick();
+      assert.strictEqual(store.state.ui.compatMode, false, "сброс выполнен");
+
+      // Поток снова упал в compat (CORS) — audio.js включил бы режим сам.
+      store.setCompatMode(true);
+
+      // Эфир снова играет (в compat) — повтор идёт штатным путём start().
+      store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+      assert.strictEqual(recorder.isRecording(), false, "запись не началась");
+      const warnings = toastCalls.filter((call) => call.level === "warning" &&
+        /Запись недоступна/.test(call.message));
+      assert.strictEqual(warnings.length, 2, "штатный отказ — тот же тост с действием");
+      assert.ok(warnings[1].options.action, "у повтора отказа есть действие");
+
+      // Дальше автоповторов нет: новые playback-события не плодят тосты.
+      store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+      assert.strictEqual(
+        toastCalls.filter((call) => /Запись недоступна/.test(call.message)).length, 2,
+        "повтор только по клику пользователя, без цикла");
+    } finally {
+      MR.audio.getCaptureStream = realGetCaptureStream;
+      store.setCompatMode(false);
+    }
+  });
+
+  await test("№17: dispose снимает отложенный повтор записи", async () => {
+    saved.length = 0;
+    notices.length = 0;
+    recordSavedEvents.length = 0;
+    toastCalls.length = 0;
+    FakeMediaRecorder.instances = [];
+    resetRecordingUIState();
+
+    store.resetAll();
+    store.setCompatMode(true);
+    store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+
+    const realGetCaptureStream = MR.audio.getCaptureStream;
+    MR.audio.getCaptureStream = () => null;
+    try {
+      recorder.start();
+      const action = toastCalls.find((call) => call.level === "warning" &&
+        /Запись недоступна/.test(call.message)).options.action;
+      action.onClick();
+      assert.strictEqual(store.state.ui.compatMode, false);
+
+      recorder.dispose();
+      // После dispose отложенный повтор не должен сработать.
+      store.setPlayback({ status: "playing", stationId: "fip", isPlaying: true });
+      assert.strictEqual(recorder.isRecording(), false, "повтор не стартует запись");
+      assert.ok(!notices.some((notice) => /Запись эфира началась/.test(notice.message)),
+        "тост старта не приходит после dispose");
+    } finally {
+      MR.audio.getCaptureStream = realGetCaptureStream;
+      store.setCompatMode(false);
+    }
+  });
+
+  // №17: снимаем возможный висящий таймер повтора, чтобы процесс не ждал его.
+  recorder.dispose();
+
   console.log("\n" + passed + " passed, " + failures.length + " failed\n");
   if (failures.length) {
     failures.forEach((item) => console.error(item.error));
