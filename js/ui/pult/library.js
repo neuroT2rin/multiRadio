@@ -4,6 +4,12 @@
  * Разметка статична (index.html), здесь только наполнение списка групп,
  * счётчики и активные состояния. Данные станций/групп выводятся через
  * textContent/dom.el; пользовательские строки не попадают в HTML.
+ *
+ * №19: при открытом контентном слое (контроллер pult/index.js) активна
+ * только кнопка панели (data-pult-open): подсветка категории/группы
+ * гаснет через refreshActive, а при закрытии возвращается тем же
+ * refreshActive. Состояние фильтров (ctx.state) не меняется — гаснет
+ * только визуальная подсветка.
  */
 (function (global) {
   "use strict";
@@ -20,6 +26,14 @@
     if (node) node.textContent = String(value);
   }
 
+  /** Открытый контентный слой «Пульта» гасит подсветку категории/группы. */
+  function contentLayerOpen() {
+    if (MR.pultUI && typeof MR.pultUI.isPanelOpen === "function") {
+      try { return MR.pultUI.isPanelOpen(); } catch (error) { return false; }
+    }
+    return false;
+  }
+
   function setActive(button, active) {
     if (!button) return;
     button.classList.toggle("is-active", active);
@@ -29,7 +43,9 @@
 
   function createGroupRow(group) {
     const count = group.stationIds.length;
-    const isActive = ctx.state.category === "group" && ctx.state.groupId === group.id;
+    // №19: при открытом слое ни одна группа не подсвечена.
+    const isActive = !contentLayerOpen() &&
+      ctx.state.category === "group" && ctx.state.groupId === group.id;
     // B02: редактируемая группа выделяется в библиотеке.
     const isEditing = MR.pult && MR.pult.groupEdit && MR.pult.groupEdit.isOpen(group.id);
 
@@ -60,6 +76,42 @@
     }, select, edit);
   }
 
+  /** Точечное обновление подсветки: категории и группы, без пересборки. */
+  function applyCategoryActive() {
+    if (!ctx) return;
+    const layerOpen = contentLayerOpen();
+    const categoryButtons = dom.$$("[data-pult-category]", ctx.root);
+    Array.prototype.forEach.call(categoryButtons, function (button) {
+      const category = button.getAttribute("data-pult-category");
+      // №19: открытый слой гасит категорию — активна только кнопка панели.
+      setActive(button, !layerOpen && ctx.state.category === category);
+    });
+    if (layerOpen) {
+      // Группы: снимаем только .is-active (редактируемая остаётся is-editing).
+      const groupNodes = groupsHost ? groupsHost.querySelectorAll(".pult-group") : [];
+      Array.prototype.forEach.call(groupNodes, function (node) {
+        const main = node.querySelector(".pult-group__main");
+        node.classList.toggle("is-active", false);
+        if (main) main.removeAttribute("aria-current");
+      });
+      return;
+    }
+    setActive(dom.$('[data-pult-category="all"]', ctx.root), ctx.state.category === "all");
+    Array.prototype.forEach.call(
+      groupsHost ? groupsHost.querySelectorAll(".pult-group") : [],
+      function (node) {
+        const main = node.querySelector(".pult-group__main");
+        const groupId = main ? main.getAttribute("data-pult-group") : null;
+        const active = ctx.state.category === "group" && groupId === ctx.state.groupId;
+        node.classList.toggle("is-active", active);
+        if (main) {
+          if (active) main.setAttribute("aria-current", "page");
+          else main.removeAttribute("aria-current");
+        }
+      }
+    );
+  }
+
   function renderGroups() {
     if (!groupsHost) return;
     const groups = ctx.store.state.groups;
@@ -85,17 +137,13 @@
     if (!ctx) return;
     const state = ctx.store.state;
 
-    const categoryButtons = dom.$$("[data-pult-category]", ctx.root);
-    Array.prototype.forEach.call(categoryButtons, function (button) {
-      const category = button.getAttribute("data-pult-category");
-      setActive(button, ctx.state.category === category);
-    });
+    // №19: при открытом контентном слое категория не подсвечена —
+    // активна только кнопка панели (updateOpenPanelHighlight в index.js).
+    applyCategoryActive();
 
     setCount("#pult-count-all", state.stations.length);
     setCount("#pult-count-favorites", state.favorites.size);
     setCount("#pult-count-recent", state.recent.length);
-
-    setActive(dom.$('[data-pult-category="all"]', ctx.root), ctx.state.category === "all");
 
     // При поиске и фильтрах активная категория остаётся, но счётчик
     // «видимых» показывает фактическое число строк в таблице.
@@ -110,6 +158,14 @@
     }
 
     renderGroups();
+  }
+
+  /**
+   * №19: подсветка категорий/групп обновляется при открытии и закрытии
+   * контентного слоя — без пересборки списка (render) и без потери фокуса.
+   */
+  function refreshActive() {
+    applyCategoryActive();
   }
 
   function init(context) {
@@ -139,5 +195,6 @@
   Pult.library = {
     init: init,
     render: render,
+    refreshActive: refreshActive,
   };
 })(window);

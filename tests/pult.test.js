@@ -2016,6 +2016,432 @@ test("B05 очистка: сервис статистики остановлен
 });
 
 /* --------------------------------------------------------------------------
+   5.6. №19: одна активная вкладка при открытом контентном слое.
+   При открытии слоя (статистика/настройки/ред. группы) активна ТОЛЬКО
+   кнопка панели: категория и выбранная группа библиотеки гаснут, при
+   закрытии — подсветка возвращается. Реальные library.js + index.js
+   на общем ctx (Proxy-dataset FakeNode, паттерн B02/B04).
+   -------------------------------------------------------------------------- */
+
+(function (test, MR, store, assert, path, root, global, require) {
+  "use strict";
+
+  const savedDocument = global.document;
+  const savedNode = global.Node;
+  const savedLibrary = MR.pult.library;
+
+  function camelToKebab(text) {
+    return String(text).replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+  }
+
+  class ClassList {
+    constructor() { this.set = new Set(); }
+    add(name) { this.set.add(String(name)); }
+    remove(name) { this.set.delete(String(name)); }
+    toggle(name, force) {
+      name = String(name);
+      const has = this.set.has(name);
+      const next = force === undefined ? !has : Boolean(force);
+      if (next) this.set.add(name); else this.set.delete(name);
+      return next;
+    }
+    contains(name) { return this.set.has(String(name)); }
+  }
+
+  function parseSelector(selector) {
+    return String(selector).split(",").map(function (part) {
+      const tokens = [];
+      let match;
+      const idRe = /#([A-Za-z0-9_-]+)/g;
+      const classRe = /\.([A-Za-z0-9_-]+)/g;
+      const attrRe = /\[([A-Za-z-]+)(?:(~?=)"([^"]*)")?\]/g;
+      while ((match = idRe.exec(part))) tokens.push({ type: "attr", name: "id", op: "=", value: match[1] });
+      while ((match = classRe.exec(part))) tokens.push({ type: "class", name: match[1] });
+      while ((match = attrRe.exec(part))) {
+        tokens.push({ type: "attr", name: match[1], op: match[2], value: match[3] });
+      }
+      return tokens;
+    });
+  }
+
+  function matchesTokens(node, tokens) {
+    return tokens.every(function (token) {
+      if (!token) return false;
+      if (token.type === "class") return node.classList.contains(token.name);
+      const value = node.getAttribute(token.name);
+      if (value === null) return false;
+      if (!token.op) return true;
+      if (token.op === "=") return value === token.value;
+      return false;
+    });
+  }
+
+  let activeNode = null;
+  const docListeners = {};
+
+  class FakeNode {
+    constructor(tagName) {
+      this.tagName = String(tagName || "div").toUpperCase();
+      this.children = [];
+      this.parentNode = null;
+      this.classList = new ClassList();
+      this.attrs = {};
+      this.style = {};
+      this.disabled = false;
+      this.hidden = false;
+      this.inert = false;
+      this.checked = false;
+      this.value = "";
+      this._text = "";
+      this._listeners = {};
+
+      Object.defineProperty(this, "textContent", {
+        configurable: true,
+        get: function () {
+          if (this.children.length) {
+            return this.children.map(function (child) { return child.textContent; }).join("");
+          }
+          return this._text;
+        },
+        set: function (value) {
+          this._text = value == null ? "" : String(value);
+          if (this._text === "") {
+            this.children.forEach(function (child) { child.parentNode = null; });
+            this.children = [];
+          }
+        },
+      });
+
+      // dataset ↔ data-атрибуты: createGroupRow пишет dataset,
+      // селекторы читают атрибуты — как в настоящем DOM.
+      const self = this;
+      this.dataset = new Proxy({}, {
+        get(target, prop) {
+          if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+          return self.getAttribute(camelToKebab(prop));
+        },
+        set(target, prop, value) {
+          target[prop] = value;
+          self.setAttribute("data-" + camelToKebab(prop), String(value));
+          return true;
+        },
+      });
+    }
+    get className() { return Array.from(this.classList.set).join(" "); }
+    set className(value) {
+      this.classList = new ClassList();
+      String(value).split(/\s+/).filter(Boolean).forEach((name) => this.classList.add(name));
+    }
+    appendChild(node) {
+      if (!node) return node;
+      if (node.__isFragment) {
+        node.children.slice().forEach((fragmentChild) => this.appendChild(fragmentChild));
+        node.children = [];
+        return node;
+      }
+      node.parentNode = this;
+      this.children.push(node);
+      return node;
+    }
+    insertBefore(node, ref) {
+      node.parentNode = this;
+      const index = this.children.indexOf(ref);
+      if (index === -1) this.children.push(node);
+      else this.children.splice(index, 0, node);
+      return node;
+    }
+    removeChild(node) {
+      const index = this.children.indexOf(node);
+      if (index !== -1) { this.children.splice(index, 1); node.parentNode = null; }
+      return node;
+    }
+    contains(node) {
+      let current = node;
+      while (current) {
+        if (current === this) return true;
+        current = current.parentNode;
+      }
+      return false;
+    }
+    matches(selector) {
+      return parseSelector(selector).some((tokens) => matchesTokens(this, tokens));
+    }
+    closest(selector) {
+      let node = this;
+      while (node) {
+        if (node.matches(selector)) return node;
+        node = node.parentNode;
+      }
+      return null;
+    }
+    querySelectorAll(selector) {
+      const found = [];
+      (function walk(node) {
+        node.children.forEach(function (child) {
+          if (child.matches(selector)) found.push(child);
+          walk(child);
+        });
+      })(this);
+      return found;
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+    }
+    setAttribute(name, value) { this.attrs[name] = String(value); }
+    removeAttribute(name) { delete this.attrs[name]; }
+    addEventListener(type, handler) {
+      (this._listeners[type] = this._listeners[type] || []).push(handler);
+    }
+    removeEventListener(type, handler) {
+      const list = this._listeners[type] || [];
+      const index = list.indexOf(handler);
+      if (index !== -1) list.splice(index, 1);
+    }
+    focus() { activeNode = this; }
+    getClientRects() { return [{ width: 320, height: 240 }]; }
+  }
+
+  class FakeDocument {
+    constructor(nodes) {
+      this.documentElement = nodes.documentElement;
+      this.body = nodes.body;
+    }
+    addEventListener(type, handler) {
+      (docListeners[type] = docListeners[type] || []).push(handler);
+    }
+    removeEventListener(type, handler) {
+      const list = docListeners[type] || [];
+      const index = list.indexOf(handler);
+      if (index !== -1) list.splice(index, 1);
+    }
+    createElement(tag) { return new FakeNode(tag); }
+    createTextNode(text) {
+      const node = new FakeNode("#text");
+      node.textContent = String(text);
+      return node;
+    }
+    createDocumentFragment() {
+      const fragment = new FakeNode("#document-fragment");
+      fragment.__isFragment = true;
+      return fragment;
+    }
+    get activeElement() { return activeNode; }
+    querySelectorAll(selector) {
+      const found = [];
+      (function walk(node) {
+        if (node.matches(selector)) found.push(node);
+        node.children.forEach(function (child) { walk(child); });
+      })(this.documentElement);
+      return found;
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  }
+
+  const envL = (function () {
+    const pultRoot = new FakeNode("div");
+    pultRoot.setAttribute("id", "pult-root");
+
+    const topbar = new FakeNode("header");
+    topbar.setAttribute("id", "pult-topbar");
+    pultRoot.appendChild(topbar);
+
+    const sidebar = new FakeNode("aside");
+    sidebar.setAttribute("id", "pult-sidebar");
+    pultRoot.appendChild(sidebar);
+
+    // Категории библиотеки: «Все станции / Избранные / Недавние».
+    const tree = new FakeNode("nav");
+    tree.setAttribute("class", "pult-tree");
+    sidebar.appendChild(tree);
+    const categoryButtons = {};
+    ["all", "favorites", "recent"].forEach(function (kind) {
+      const button = new FakeNode("button");
+      button.setAttribute("type", "button");
+      button.setAttribute("class", "pult-tree__item");
+      button.setAttribute("data-pult-category", kind);
+      tree.appendChild(button);
+      categoryButtons[kind] = button;
+    });
+
+    // Группы и ссылки панелей (data-pult-open), как в index.html.
+    const groups = new FakeNode("div");
+    groups.setAttribute("id", "pult-groups");
+    sidebar.appendChild(groups);
+    ["stats", "settings", "equalizer", "recordings"].forEach(function (kind) {
+      const button = new FakeNode("button");
+      button.setAttribute("type", "button");
+      button.setAttribute("class", "pult-tree__item");
+      button.setAttribute("data-pult-open", kind);
+      sidebar.appendChild(button);
+    });
+
+    const main = new FakeNode("main");
+    main.setAttribute("id", "pult-main");
+    pultRoot.appendChild(main);
+    const head = new FakeNode("div");
+    head.setAttribute("id", "pult-main-head");
+    main.appendChild(head);
+    const heading = new FakeNode("h2");
+    heading.setAttribute("id", "pult-heading");
+    head.appendChild(heading);
+    const headingMeta = new FakeNode("p");
+    headingMeta.setAttribute("id", "pult-heading-meta");
+    head.appendChild(headingMeta);
+    const search = new FakeNode("input");
+    search.setAttribute("id", "pult-search");
+    head.appendChild(search);
+    const tablewrap = new FakeNode("div");
+    tablewrap.setAttribute("id", "pult-tablewrap");
+    main.appendChild(tablewrap);
+
+    const player = new FakeNode("footer");
+    player.setAttribute("id", "pult-player");
+    pultRoot.appendChild(player);
+    const status = new FakeNode("footer");
+    status.setAttribute("id", "pult-status");
+    pultRoot.appendChild(status);
+
+    const body = new FakeNode("body");
+    body.appendChild(pultRoot);
+    const documentElement = new FakeNode("html");
+    documentElement.appendChild(body);
+    activeNode = null;
+    const doc = new FakeDocument({ documentElement: documentElement, body: body });
+
+    return {
+      doc: doc,
+      root: pultRoot,
+      sidebar: sidebar,
+      groups: groups,
+      main: main,
+      allButton: categoryButtons.all,
+      favoritesButton: categoryButtons.favorites,
+      statsButton: sidebar.querySelector('[data-pult-open="stats"]'),
+      settingsButton: sidebar.querySelector('[data-pult-open="settings"]'),
+    };
+  })();
+
+  function fire(node, type, extra) {
+    const event = Object.assign(
+      { type: type, target: node, key: "", shiftKey: false, defaultPrevented: false },
+      extra || {}
+    );
+    event.preventDefault = function () { event.defaultPrevented = true; };
+    let current = node;
+    while (current) {
+      (current._listeners[type] || []).slice().forEach(function (handler) { handler(event); });
+      current = current.parentNode;
+    }
+    return event;
+  }
+
+  let tabsUI = null;
+  function bootTabsUI() {
+    if (tabsUI) return tabsUI;
+    global.document = envL.doc;
+    global.Node = FakeNode;
+    // Реальная библиотека + свежий контроллер: refreshActive в library.js
+    // и openPanel/closePanel в index.js работают на одном ctx, как в app.
+    // Бут один (как в приложении): повторные экземпляры контроллера дали
+    // бы второй живой клик-обработчик библиотеки со устаревшим state.
+    delete require.cache[require.resolve(path.join(root, "js/ui/pult/library.js"))];
+    delete require.cache[require.resolve(path.join(root, "js/ui/pult/index.js"))];
+    require(path.join(root, "js/ui/pult/library.js"));
+    require(path.join(root, "js/ui/pult/index.js"));
+    MR.pultUI.dispose();
+    MR.pultUI.init();
+    tabsUI = MR.pultUI;
+    return tabsUI;
+  }
+
+  test("№19 поведение: при открытой панели активна только кнопка панели", () => {
+    const pultUI = bootTabsUI();
+    pultUI.selectCategory("all");
+
+    // До открытия: активна категория, кнопки панелей — нет.
+    assert.strictEqual(envL.allButton.classList.contains("is-active"), true,
+      "категория «Все станции» должна быть подсвечена до открытия слоя");
+    assert.strictEqual(envL.allButton.getAttribute("aria-current"), "page");
+    assert.strictEqual(envL.statsButton.classList.contains("is-active"), false);
+
+    pultUI.openPanel({ id: "stats", title: "Статистика", mount: function () {} });
+
+    // Открытый слой: активна ТОЛЬКО кнопка панели — категория погашена.
+    assert.strictEqual(pultUI.isPanelOpen("stats"), true, "слой статистики не открыт");
+    assert.strictEqual(envL.statsButton.classList.contains("is-active"), true,
+      "кнопка «Статистика» не подсвечена");
+    assert.strictEqual(envL.statsButton.getAttribute("aria-current"), "page");
+    assert.strictEqual(envL.allButton.classList.contains("is-active"), false,
+      "прежняя категория осталась активной вместе с кнопкой панели (№19)");
+    assert.strictEqual(envL.allButton.getAttribute("aria-current"), null,
+      "aria-current не снят с категории при открытом слое");
+    assert.strictEqual(store.state.filters.favoritesOnly, false,
+      "фильтры не должны меняться при открытии слоя");
+
+    // Повторный рендер библиотеки (событие стора при открытом слое) не
+    // возвращает подсветку категории — render() знает о слое.
+    MR.pult.library.render();
+    assert.strictEqual(envL.allButton.classList.contains("is-active"), false,
+      "render() вернул подсветку категории при открытом слое");
+
+    // Закрытие слоя: категория снова активна, кнопка панели снята.
+    pultUI.closePanel();
+    assert.strictEqual(envL.statsButton.classList.contains("is-active"), false,
+      "подсветка кнопки панели не снята при закрытии");
+    assert.strictEqual(envL.allButton.classList.contains("is-active"), true,
+      "категория не вернулась после закрытия слоя (№19)");
+    assert.strictEqual(envL.allButton.getAttribute("aria-current"), "page");
+  });
+
+  test("№19 поведение: выбранная группа гаснет при открытом слое и возвращается", () => {
+    const pultUI = bootTabsUI();
+    pultUI.selectCategory("all");
+
+    const created = store.addGroup({ name: "№19-группа", stationIds: [] });
+    assert.ok(created.ok, "группа не создана");
+
+    // Клик по строке группы (живой слушатель library.js) выбирает категорию.
+    const firstRow = envL.groups.querySelector('[data-pult-group="' + created.group.id + '"]');
+    assert.ok(firstRow, "строка группы не построена");
+    fire(firstRow, "click");
+    assert.strictEqual(store.state.filters.groupId, created.group.id,
+      "категория группы не выбрана кликом");
+
+    // Список пересобран рендером — берём свежую строку группы.
+    const groupMain = envL.groups.querySelector('[data-pult-group="' + created.group.id + '"]');
+    const groupRow = groupMain.parentNode;
+    assert.strictEqual(groupRow.classList.contains("is-active"), true,
+      "строка выбранной группы не подсвечена");
+    assert.strictEqual(groupMain.getAttribute("aria-current"), "page");
+    assert.strictEqual(envL.allButton.classList.contains("is-active"), false,
+      "категория «Все станции» должна быть снята при выбранной группе");
+
+    // Контентный слой гасит выбранную группу...
+    pultUI.openPanel({ id: "settings", title: "Настройки", mount: function () {} });
+    assert.strictEqual(envL.settingsButton.classList.contains("is-active"), true,
+      "кнопка «Настройки» не подсвечена при открытом слое");
+    assert.strictEqual(groupRow.classList.contains("is-active"), false,
+      "строка группы осталась активной при открытом слое (№19)");
+    assert.strictEqual(groupMain.getAttribute("aria-current"), null,
+      "aria-current не снят со строки группы");
+
+    // ...и возвращает её при закрытии.
+    pultUI.closePanel();
+    assert.strictEqual(groupRow.classList.contains("is-active"), true,
+      "строка группы не вернулась после закрытия слоя (№19)");
+    assert.strictEqual(groupMain.getAttribute("aria-current"), "page");
+    assert.strictEqual(envL.settingsButton.classList.contains("is-active"), false);
+  });
+
+  // Возврат окружения: библиотека снова заглушка (как до №19-блока),
+  // документ/Node — прежние (их ждут B02/B04/№1).
+  MR.pult.library = savedLibrary;
+  global.document = savedDocument;
+  global.Node = savedNode;
+}(test, MR, store, assert, path, root, global, require));
+
+/* --------------------------------------------------------------------------
    5.5. B02: поведенческий тест редактора группы (FakeNode)
    -------------------------------------------------------------------------- */
 
@@ -2587,6 +3013,20 @@ test("B04 статика: библиотека подсвечивает акти
   // Подсветка снимается при закрытии слоя (до сброса id).
   assert.ok(/closePanelLayer[\s\S]{0,300}updateOpenPanelHighlight\(false\)/.test(pultIndexJs),
     "закрытие слоя не снимает подсветку");
+  // №19: одна активная вкладка — при открытом слое категория/группа
+  // библиотеки гаснет, при закрытии возвращается.
+  assert.ok(pultIndexJs.includes("function refreshLibraryTabs"),
+    "контроллер не синхронизирует подсветку категории со слоем (№19)");
+  assert.ok(/updateOpenPanelHighlight\(true\);[\s\S]{0,200}refreshLibraryTabs\(\)/.test(pultIndexJs),
+    "открытие слоя не гасит категорию библиотеки (№19)");
+  assert.ok(/layerState\.id = null;[\s\S]{0,400}refreshLibraryTabs\(\)/.test(pultIndexJs),
+    "закрытие слоя не возвращает подсветку категории (№19)");
+  assert.ok(libraryJs.includes("function refreshActive"),
+    "библиотека не умеет точечно гасить подсветку категории (№19)");
+  assert.ok(libraryJs.includes("contentLayerOpen"),
+    "render библиотеки не учитывает открытый контентный слой (№19)");
+  assert.ok(libraryJs.includes("MR.pultUI.isPanelOpen"),
+    "библиотека не спрашивает слой у контроллера (№19)");
 });
 
 test("B04 статика: isOverlayOpen учитывает слой с настройками, CSS — слой", () => {

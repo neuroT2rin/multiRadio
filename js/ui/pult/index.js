@@ -11,6 +11,9 @@
  * панели (MR.pultUI.openPanel/closePanel/isPanelOpen) и публичный API.
  * B04: настройки «Пульта» открываются этим же слоем (id "settings"),
  * а открытая панель подсвечивает кнопку data-pult-open в библиотеке.
+ * №19: при открытом слое активна только кнопка панели — подсветка
+ * категории/группы библиотеки гаснет (refreshLibraryTabs) и возвращается
+ * при закрытии.
  */
 (function (global) {
   "use strict";
@@ -525,6 +528,11 @@
     // (data-pult-open с тем же id) — как выделенная категория.
     updateOpenPanelHighlight(true);
 
+    // №19: при открытом контентном слое активна ТОЛЬКО кнопка панели —
+    // подсветка категории/группы библиотеки гаснет (визуально,
+    // состояние фильтров в localState не меняется).
+    refreshLibraryTabs();
+
     if (!layerState.mountCalled && typeof spec.mount === "function") {
       layerState.mountCalled = true;
       spec.mount(nodes.body, nodes.actions);
@@ -556,6 +564,19 @@
     );
   }
 
+  /**
+   * №19: одна активная вкладка библиотеки. Контентный слой подсвечивает
+   * свою кнопку (updateOpenPanelHighlight), а категория и выбранная
+   * группа на время гаснут; при закрытии слоя подсветка возвращается.
+   * Обновление точечное (refreshActive в library.js): список групп не
+   * пересобирается, фокус в библиотеке не теряется.
+   */
+  function refreshLibraryTabs() {
+    if (Pult.library && typeof Pult.library.refreshActive === "function") {
+      Pult.library.refreshActive();
+    }
+  }
+
   function closePanelLayer(restoreFocus) {
     if (!layerState.id) return;
     const nodes = layerState.nodes;
@@ -575,6 +596,9 @@
       if (nodes.body) nodes.body.textContent = "";
       if (nodes.actions) nodes.actions.textContent = "";
     }
+
+    // №19: слой закрыт — категория/группа библиотеки снова активны.
+    refreshLibraryTabs();
 
     if (typeof spec.onClose === "function") spec.onClose();
 
