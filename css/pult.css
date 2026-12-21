@@ -1135,6 +1135,86 @@ html[data-layout="console"] .bg-visualizer {
   max-height: none;
 }
 
+/* №3: «Источники и сеть» (#info-card) в слое «Пульта» — стиль «Пульта»,
+   без оформления «Карточек». #info-card — общий узел: в «Карточках» он
+   остаётся .card в сайдбаре со старым стилем (радиус 24px, полупрозрачная
+   панель, кромка/блик/тень/blur), поэтому карточные скругления, фон, рамку,
+   тень и blur панелей снимаем ТОЛЬКО под селектором слоя «Пульта», а текст
+   и внутренние элементы перекрашиваем в токены «Пульта» (--pult-*).
+   !important — из-за .pult-embedded-panel и html[data-panels] .card. */
+html[data-layout="console"] .pult-layer__body #info-card {
+  color: var(--pult-text);
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  text-shadow: none;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Неоновая линия .card::before в «Пульте» не нужна: кромку держит слой. */
+html[data-layout="console"] .pult-layer__body #info-card::before {
+  content: none;
+}
+
+/* Сетка характеристик: линия и углы — как у слоёв «Пульта» (2px вместо
+   карточных 12px и var(--border)). */
+html[data-layout="console"] .pult-layer__body #info-card .info-grid {
+  border-color: var(--pult-line);
+  border-radius: 2px;
+}
+
+html[data-layout="console"] .pult-layer__body #info-card .info-row {
+  border-bottom-color: var(--pult-line-soft);
+}
+
+html[data-layout="console"] .pult-layer__body #info-card .info-row dt {
+  color: var(--pult-text-dim);
+}
+
+/* Источники станции: текущий/лучший — акцент «Пульта» (не карточные
+   var(--accent)/var(--accent-softer)), строки — цвета «Пульта». */
+html[data-layout="console"] .pult-layer__body #info-card .info-source {
+  border-radius: 2px;
+}
+
+html[data-layout="console"] .pult-layer__body #info-card .info-source.is-current {
+  background: var(--pult-accent-soft);
+  border-left-color: var(--pult-accent);
+}
+
+html[data-layout="console"] .pult-layer__body #info-card .info-source__bitrate {
+  color: var(--pult-text-muted);
+}
+
+html[data-layout="console"] .pult-layer__body #info-card .info-source.is-best .info-source__bitrate {
+  color: var(--pult-accent);
+}
+
+html[data-layout="console"] .pult-layer__body #info-card .info-source__url {
+  color: var(--pult-text-dim);
+}
+
+html[data-layout="console"] .pult-layer__body #info-card .info-sources__title {
+  color: var(--pult-text-dim);
+}
+
+/* Метка источника («лучший»/«выше лимита»): карточная пилюля 999px —
+   плоский бейдж «Пульта». */
+html[data-layout="console"] .pult-layer__body #info-card .info-source__mark {
+  color: var(--pult-text-muted);
+  background: var(--pult-hover);
+  border-color: var(--pult-line);
+  border-radius: 2px;
+}
+
+html[data-layout="console"] .pult-layer__body #info-card .info-source.is-over-limit .info-source__bitrate,
+html[data-layout="console"] .pult-layer__body #info-card .info-source.is-over-limit .info-source__mark {
+  color: var(--pult-warning);
+  border-color: var(--pult-line);
+}
+
 /* --------------------------------------------------------------------------
    Нижний плеер
    -------------------------------------------------------------------------- */
