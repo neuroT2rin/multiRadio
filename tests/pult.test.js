@@ -851,6 +851,16 @@ test("B02: список всех станций, клик по строке = ч
   assert.ok(groupEditJs.includes("closest(\"button, a, input, select, textarea\")"),
     "клики по кнопкам строки должны пропускаться");
   assert.ok(!/playStation/.test(groupEditJs), "клик по строке не должен запускать станцию");
+  // №21: элементы строки, запускающие звук, отключены в режиме редактора.
+  assert.ok(!groupEditJs.includes("playPauseButton"),
+    "в редакторе группы не должно быть play-индикатора таблицы (клик = запуск)");
+  assert.ok(!/ondblclick|dblclick/.test(groupEditJs),
+    "двойной клик по строке не должен запускать станцию");
+  assert.ok(!groupEditJs.includes("MR.audio"),
+    "редактор группы не должен обращаться к плееру напрямую");
+  // Чек-бокс — первый столбец слева (порядок аргументов dom.el: td с чек-боксом первый).
+  assert.ok(/dom\.el\("tr"[\s\S]{0,400}dom\.el\("td",\s*\{\s*class:\s*"pult-td pult-group-edit__cell pult-col--check"\s*\},\s*check\)/.test(groupEditJs),
+    "чек-бокс должен идти первым столбцом строки");
   // Звёзды и меню строки — как в таблице.
   assert.ok(groupEditJs.includes("data-pult-favorite"));
   assert.ok(groupEditJs.includes("data-pult-row-menu"));
@@ -2792,6 +2802,99 @@ test("B05 очистка: сервис статистики остановлен
     assert.strictEqual(checkC.checked, false);
 
     groupEdit.close();
+  });
+
+  test("№21: клик по строке в редакторе группы не запускает прослушивание", () => {
+    store.resetAll();
+    const stationA = store.state.stations[0];
+    const stationC = store.state.stations[2];
+    const created = store.addGroup({ name: "№21-группа", stationIds: [stationA.id] });
+    assert.ok(created.ok);
+
+    // Стаб аудио: редактор группы не должен трогать плеер вообще.
+    const audioCalls = [];
+    const savedAudio = MR.audio;
+    MR.audio = {
+      playStation: function (id) { audioCalls.push({ fn: "playStation", id: id }); },
+      toggle: function () { audioCalls.push({ fn: "toggle" }); },
+    };
+
+    const env = buildContext();
+    // Контроллер таблицы в тесте не подменяем: действия редактора свои, но
+    // для честности перехватываем и playStation контекста.
+    const savedPlay = env.actions.playStation;
+    env.actions.playStation = function (id) { audioCalls.push({ fn: "ctx.playStation", id: id }); };
+
+    try {
+      groupEdit.init(env.ctx);
+      const built = groupEdit.buildDom(created.group.id, {});
+      assert.ok(built && built.root, "buildDom не вернул root");
+
+      const rowC = built.root.querySelector('[data-station-id="' + stationC.id + '"]');
+      assert.ok(rowC, "нет строки третьей станции");
+      const checkC = built.root.querySelector('[data-pult-ge-check="' + stationC.id + '"]');
+      assert.ok(checkC, "нет чек-бокса третьей станции");
+      assert.strictEqual(checkC.checked, false, "чек-бокс должен быть снят");
+
+      // Чек-бокс — первый столбец слева: первая ячейка строки содержит его.
+      const firstCell = rowC.children[0];
+      assert.ok(firstCell, "нет первой ячейки строки");
+      assert.strictEqual(
+        firstCell.querySelector('[data-pult-ge-check="' + stationC.id + '"]') === checkC, true,
+        "чек-бокс не в первом столбце строки"
+      );
+
+      // В строках редактора нет play-индикатора таблицы (клик по нему в
+      // таблице запускает станцию): .pult-row__state не должно быть.
+      assert.strictEqual(
+        built.root.querySelectorAll("[data-pult-ge-check]").length,
+        store.state.stations.length,
+        "не у всех станций есть чек-бокс"
+      );
+      rowC.children.forEach(function (cell) {
+        const stateIcons = cell.querySelectorAll("[data-pult-icon]");
+        stateIcons.forEach(function (icon) {
+          const name = icon.getAttribute("data-pult-icon");
+          assert.ok(name !== "radio" && name !== "wave",
+            "в строке редактора группы не должно быть play-индикатора «" + name + "»");
+        });
+      });
+
+      // Клик по строке — toggle чек-бокса.
+      fire(rowC, "click");
+      assert.strictEqual(checkC.checked, true, "клик по строке должен включить чек-бокс");
+      assert.strictEqual(rowC.getAttribute("aria-checked"), "true");
+
+      // И НЕ вызывать playStation/toggle.
+      assert.strictEqual(audioCalls.length, 0,
+        "клик по строке в редакторе группы не должен запускать звук: " + JSON.stringify(audioCalls));
+
+      // Enter/Space с клавиатуры — тоже только чек-бокс.
+      fire(rowC, "keydown", { key: "Enter" });
+      assert.strictEqual(checkC.checked, false, "Enter должен снять чек-бокс");
+      fire(rowC, "keydown", { key: " " });
+      assert.strictEqual(checkC.checked, true, "Space должен включить чек-бокс");
+      assert.strictEqual(audioCalls.length, 0,
+        "клавиатура в редакторе группы не должна запускать звук: " + JSON.stringify(audioCalls));
+
+      // Клик по самому чек-боксу — без звука: обработчик списка его
+      // пропускает (input), а сам чек-бокс в реальном браузере переключается
+      // нативно — эмулируем это и событие change.
+      fire(checkC, "click");
+      assert.strictEqual(audioCalls.length, 0,
+        "клик по чек-боксу не должен запускать звук: " + JSON.stringify(audioCalls));
+      checkC.checked = !checkC.checked; // нативный toggle браузера
+      fire(checkC, "change");
+      assert.strictEqual(rowC.getAttribute("aria-checked"), String(checkC.checked),
+        "событие change должно синхронизировать состояние строки");
+      assert.strictEqual(audioCalls.length, 0,
+        "change чек-бокса не должен запускать звук: " + JSON.stringify(audioCalls));
+
+      groupEdit.close();
+    } finally {
+      env.actions.playStation = savedPlay;
+      MR.audio = savedAudio;
+    }
   });
 
   test("B02: «Сохранить» вызывает store.updateGroup с выбранными id", () => {
