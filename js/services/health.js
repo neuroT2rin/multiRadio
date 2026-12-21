@@ -26,10 +26,14 @@
  *     сразу (noteStationVisible), без ожидания интервалов.
  *  4. Один планировщик: таймеров на строку нет, фоновая проба URL — одна
  *     за раз (config.health.backgroundConcurrency) с паузой между стартами
- *     (config.health.backgroundPauseMs). Первичные и повторные задачи
- *     чередуются, совпадающие и звучащий URL не дублируются, перед стартом
- *     сверяется актуальность очереди. Статусы пишутся пакетно (прогон
- *     завершается одним setHealthBatch; точечные setHealth — по ходу).
+ *     (config.health.backgroundPauseMs). Справедливость №9: первичные
+ *     задачи имеют строгий приоритет, повторные — гарантированную долю
+ *     (одна повторная на config.health.recheckFairShare первичных,
+ *     по умолчанию 1:4): поток повторов не перебивает первичную проверку
+ *     хвоста списка, а сами повторы не голодают. Совпадающие и звучащий
+ *     URL не дублируются, перед стартом сверяется актуальность очереди.
+ *     Статусы пишутся пакетно (прогон завершается одним setHealthBatch;
+ *     точечные setHealth — по ходу).
  *  5. В производительном режиме или при выключенной автопроверке планировщик
  *     снят: таймеры очищены, новые фоновые пробы не стартуют. При скрытой
  *     вкладке, офлайне, подключении/буферизации эфира новые фоновые запросы
@@ -87,8 +91,17 @@
   let autocheckTimer = null;
   /** Интервал текущего autocheckTimer (мс) — для пересоздания при смене. */
   let autocheckTimerMs = 0;
-  /** Чередование первичных и повторных задач. */
-  let preferPrimary = true;
+  /**
+   * №9 (справедливость): сколько первичных проб обслужено подряд без
+   * единой повторной. Пока обе очереди непусты, первичные задачи имеют
+   * строгий приоритет, но не более (recheckFairShare − 1) подряд —
+   * каждая recheckFairShare-я задача отдаётся повторной, чтобы те
+   * не голодали, а первичная проверка хвоста списка доходит до конца.
+   */
+  let runsSinceRecheck = 0;
+  /** Счётчики обслуженных задач планировщика (№9: статистика и тесты). */
+  let servedPrimary = 0;
+  let servedRecheck = 0;
   /** url -> Set<stationId>: первичные задачи (станции без отметки). */
   const primaryUrls = new Map();
   /** url -> Set<stationId>: повторные задачи (видимые строки с истёкшим сроком). */
@@ -118,6 +131,16 @@
 
   function backgroundConcurrency() {
     return healthConfig().backgroundConcurrency || 1;
+  }
+
+  /**
+   * №9: гарантированная доля повторных задач — одна повторная на N
+   * первичных, пока есть спрос в обеих очередях. Внутренняя политика
+   * планировщика (config.health.recheckFairShare), не настройка UI.
+   */
+  function recheckFairShare() {
+    const value = Number(healthConfig().recheckFairShare);
+    return Number.isFinite(value) && value >= 1 ? Math.floor(value) : 4;
   }
 
   /** B22: текущая степень периодической проверки из стора. */
@@ -299,11 +322,23 @@
     return true;
   }
 
+  /**
+   * №9 (справедливость): строгий приоритет первичных задач с гарантированной
+   * долей повторных. Пока есть спрос в обеих очередях, повторная задача
+   * обслуживается не реже каждой recheckFairShare-й: первичные проверки
+   * не перебиваются потоком повторов (хвост списка доходит до проверки),
+   * а повторные сами не голодают. Очередь без спроса не влияет на выбор.
+   */
   function pickNextUrl() {
-    const first = preferPrimary ? primaryUrls : recheckUrls;
-    const second = preferPrimary ? recheckUrls : primaryUrls;
-    if (first.size > 0) return first.keys().next().value;
-    if (second.size > 0) return second.keys().next().value;
+    const hasPrimary = primaryUrls.size > 0;
+    const hasRecheck = recheckUrls.size > 0;
+    if (hasPrimary && hasRecheck) {
+      const share = recheckFairShare();
+      const target = runsSinceRecheck >= share - 1 ? recheckUrls : primaryUrls;
+      return target.keys().next().value;
+    }
+    if (hasPrimary) return primaryUrls.keys().next().value;
+    if (hasRecheck) return recheckUrls.keys().next().value;
     return null;
   }
 
@@ -421,7 +456,7 @@
       const url = pickNextUrl();
       if (!url) {
         if (recheckTimer) clearRecheckTimer();
-        preferPrimary = true;
+        runsSinceRecheck = 0; // обе очереди пусты — эпоха начинается заново
         notifyDrainIfEmpty();
         return;
       }
@@ -452,7 +487,13 @@
         }
       }
 
-      preferPrimary = !preferPrimary; // чередуем первичные и повторные
+      if (primary) {
+        runsSinceRecheck += 1; // №9: первичная обслужена — растим «дефицит»
+        servedPrimary += 1;
+      } else {
+        runsSinceRecheck = 0;  // №9: повторная обслужена — доля погашена
+        servedRecheck += 1;
+      }
       removeFromQueue(url);
       inFlight.set(url, { gen: runGeneration, manual: false });
       startProbeAsync(url, Array.from(who), runGeneration);
@@ -861,6 +902,10 @@
       timers: (probeTimer ? 1 : 0) + (recheckTimer ? 1 : 0) + (autocheckTimer ? 1 : 0),
       autocheckMode: autocheckMode(),
       autocheckTimerMs: autocheckTimer ? autocheckTimerMs : 0,
+      /* №9: справедливость — счётчики обслуженных задач планировщика. */
+      sinceRecheck: runsSinceRecheck,
+      servedPrimary: servedPrimary,
+      servedRecheck: servedRecheck,
     };
   }
 
@@ -1466,6 +1511,9 @@
     schedulerOn = false;
     paused = false;
     pauseReason = "";
+    runsSinceRecheck = 0;
+    servedPrimary = 0;
+    servedRecheck = 0;
     clearProbeTimer();
     clearRecheckTimer();
     clearAutocheckTimer();

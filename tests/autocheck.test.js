@@ -885,6 +885,88 @@ test("H1: смена панели (observable очищен) — ни одной 
   assert.strictEqual(probed.length, 0, "новый срок не истёк");
 });
 
+/* ------------------------------------------------------------------------
+   №9: справедливость планировщика — много станций + малый период повтора
+   ------------------------------------------------------------------------ */
+
+/** Минимальный период периодической проверки (сек): тик каждые 25×400 мс. */
+function fireAutocheckTick() {
+  // Управляемые часы autocheck.test.js не крутят setInterval сами —
+  // дёргаем захваченный интервальный таймер B22 вручную, как браузер.
+  fakeTimers.intervals.filter((t) => !t.cleared).forEach((t) => t.fn());
+}
+
+test("№9: 200 станций, малый период повтора — хвост списка доходит до первичной проверки", async () => {
+  resetEnvironment();
+  seedMany(MR.config.limits.stations - 8, "fair");
+  // «Абсолютная» степень с минимальным периодом (10 с): каждые 25 тиков все
+  // свободные URL попадают в повторную очередь — худший случай №9, когда
+  // повторы массово конкурируют с первичной проверкой.
+  store.setAutocheckMode("all");
+  store.setAutocheckIntervalSec(10);
+  bootHealth();
+
+  const total = store.state.stations.length;
+  assert.strictEqual(total, MR.config.limits.stations, "200 станций в коллекции");
+  const tail = store.state.stations.slice(Math.floor(total / 2)).map((s) => s.id);
+
+  let ticks = 0;
+  let allChecked = false;
+  while (ticks < 350 && !allChecked) {
+    await tick(400);
+    ticks += 1;
+    if (ticks % 25 === 0) fireAutocheckTick(); // 10 с виртуальных — период
+    allChecked = tail.every((id) => store.state.health[id]);
+  }
+
+  assert.ok(allChecked,
+    "все станции второй половины списка прошли первичную проверку за " + ticks +
+    " тиков (лимит 350): повторы не перебивают первичную очередь");
+  assert.strictEqual(health.schedulerStats().primary, 0,
+    "первичная очередь обслужена до конца");
+
+  // Повторные задачи тоже обслуживались — доля не нулевая.
+  const stats = health.schedulerStats();
+  assert.ok(stats.servedPrimary > 0, "первичные задачи обслуживались (" + stats.servedPrimary + ")");
+  assert.ok(stats.servedRecheck > 0, "повторные задачи обслуживались (" + stats.servedRecheck + ")");
+  assert.ok(stats.servedPrimary >= stats.servedRecheck * 3,
+    "первичные пробы доминируют над повторными (" + stats.servedPrimary +
+    " против " + stats.servedRecheck + ")");
+});
+
+test("№9: повторные задачи не голодают при строгом приоритете первичных", async () => {
+  resetEnvironment();
+  seedMany(60, "share");
+  store.setAutocheckMode("all");
+  store.setAutocheckIntervalSec(10);
+  bootHealth();
+
+  // Ждём первичную проверку всех станций (68 станций, ~77 URL).
+  let ticks = 0;
+  let allChecked = false;
+  while (ticks < 400 && !allChecked) {
+    await tick(400);
+    ticks += 1;
+    if (ticks % 25 === 0) fireAutocheckTick();
+    allChecked = store.state.stations.every((s) => store.state.health[s.id]);
+  }
+  assert.ok(allChecked, "первичная проверка завершена за " + ticks + " тиков");
+
+  const before = health.schedulerStats().servedRecheck;
+  // Продолжаем тикать: период подкладывает повторные задачи, и они
+  // продолжают обслуживаться, несмотря на приоритет первичных.
+  for (let i = 0; i < 80; i += 1) {
+    await tick(400);
+    if (i % 25 === 24) fireAutocheckTick();
+  }
+
+  const stats = health.schedulerStats();
+  assert.ok(stats.servedRecheck > before,
+    "повторные пробы продолжаются после первичной проверки (" +
+    before + " → " + stats.servedRecheck + "): доля не голодает");
+  assert.strictEqual(stats.primary, 0, "первичная очередь пуста");
+});
+
 /* --- Запуск --- */
 (async function runAll() {
   for (const item of tests) {
