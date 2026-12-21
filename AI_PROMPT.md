@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.8.7** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.9.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 > **Схема версионирования (обязательна для каждого коммита):**
@@ -996,7 +996,8 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           pult-player, pult-station, pult-meta, pult-track, pult-play,
           pult-play-icon, pult-record, pult-wave, pult-mute, pult-volume,
           pult-volume-value, pult-status, pult-net, pult-net-dot,
-          pult-playback-status, pult-bitrate, pult-count, pult-sleep, pult-rec,
+          pult-playback-status, pult-bitrate, pult-count, pult-check,
+          pult-check-text, pult-sleep, pult-rec,
           pult-info, pult-clock, pult-menu, pult-theme,
           pult-settings-modal, pult-settings-tabs, pult-settings-content,
           pult-settings-extra, pult-panel-modal, pult-panel-body,
@@ -1065,11 +1066,14 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
   поверхность `color-mix(--pult-accent 22%, --pult-bg)`, без свечения,
   элементы плеера перекрашены под акцентный фон (трек/волна/ползунок —
   `--pult-accent-ink`, play — «чернильная» кнопка на акцентном фоне).
-- `#pult-status` — сеть, статус плеера, битрейт, число станций, таймер сна
-  (`#pult-sleep`, «Сон MM:SS»/«Затухание…», обновляется сразу по событию
-  стора `ui` из `sleep-timer.js`, не только своим секундным интервалом),
-  REC, источники (`#pult-info` → контентный слой «Источники и сеть» B03,
-  узел `#info-card` из разметки «Карточек» переносится в слой) и часы.
+- `#pult-status` — сеть, статус плеера, битрейт, число станций, индикатор
+  проверки станций (`#pult-check` + `#pult-check-text`, №1: пульсирующая
+  точка и «Проверка X/Y»/«Проверено N станций» вместо fixed-полосы),
+  таймер сна (`#pult-sleep`, «Сон MM:SS»/«Затухание…», обновляется сразу
+  по событию стора `ui` из `sleep-timer.js`, не только своим секундным
+  интервалом), REC, источники (`#pult-info` → контентный слой
+  «Источники и сеть» B03, узел `#info-card` из разметки «Карточек»
+  переносится в слой) и часы.
 - `#pult-panel-layer` (B03) — контентный слой, который JS создаёт в
   `#pult-main` по запросу `MR.pultUI.openPanel({id, title, subtitle, mount,
   onClose, closable})`. Открывшись, он скрывает шапку/таблицу/пустое
@@ -1616,11 +1620,19 @@ VPN точно определить нельзя — не обещать это�
 `position: fixed` внизу экрана (B1): появление не сдвигает интерфейс, при
 прокрутке всегда видна, `pointer-events: none` (клики проходят к подвалу),
 `z-index` выше контента и ниже модалок; элемент живёт в конце `body`
-(не в шапке), роль `status` + `aria-live="polite"`. В «Пультах» та же полоса
-поднята над плеером, растянута на всю ширину и перекрашена в плоский акцент
-(`--pult-accent`, без градиента и свечения); её `bottom` учитывает высоту плеера
-и строки состояния (разные на ≤900/≤600 px), `z-index` ниже оверлея библиотеки,
-чтобы не перекрывать её на телефоне.
+(не в шапке), роль `status` + `aria-live="polite"`. **В «Пульте» полоса
+не показывается (№1):** `renderProgress` гейтит активное представление
+(`MR.pultUI.isActive()`) — полоса принудительно скрывается, `is-checking`
+снимается; событие `ui` (смена `layout` посреди прогона) обрабатывается
+сразу. Вместо полосы в строке состояния `#pult-status` живёт компактный
+индикатор `#pult-check` (js/ui/pult/player.js::renderCheck, подписка на
+`health:progress`): пульсирующая точка + «Проверка X/Y» (по станциям),
+после финиша — итог «Проверено N станций» с зелёной точкой (2 с, затем
+скрытие; поздние `render()` итог не воскрешают — `checkFinishShown`);
+`dispose()` снимает подписку. CSS-полоса в `console` дополнительно
+закрыта `html[data-layout="console"] .health-progress { display:none
+!important }` (css/pult.css). В «Карточках» полоса работает как раньше
+(B1-контракт tests/ui-fixes.test.js).
 
 ### 10.1 Производительный режим (`ui.perfMode`)
 
@@ -1641,7 +1653,9 @@ VPN точно определить нельзя — не обещать это�
    время, при выходе продолжает отсчёт с текущего момента, а не догоняет
    простой).
 6. **Список станций** — `getVisibleStations()` оставляет только избранное
-   (счётчик показывает «N из M»), поиск, группы, чипы и сайдбар скрыты,
+   (счётчик показывает «N из M»), поиск, группы, чипы и сайдбар скрыты
+   (в тулбаре скрыты `#filter-working`, `#filter-recent`,
+   `#filter-recent-clear`, `#group-filter-chip` — css/performance.css, №31),
    вкладки «Эквалайзер»/«Записи» недоступны (`views.js` пропускает скрытые).
    Полоса вкладок скрыта целиком (в ней остались бы два дубля — «Все станции»
    и «Избранные»), вместо неё виден заголовок `.perf-favorites-label`
@@ -1672,7 +1686,7 @@ VPN точно определить нельзя — не обещать это�
 | Задача | Читать | Править | Проверка |
 |---|---|---|---|
 | Меню, пункты, mobile drawer | `ui/nav.js`, `index.html` (header), `css/layout.css` | те же | клик/клавиатура, mobile resize |
-| «Пульт» — отдельное представление (U3) | `ui/pult/*`, `css/pult.css`, `index.html` (`#pult-root`, `#info-card`), `state.js` (`ui.layout`, `ui.pult`, `setLayout`, `setPultPrefs`), `ui/command-palette.js` (SVG-иконки), `ui/views.js`/`ui/settings.js` (маршрутизация `view:*`/`settings:*`), `ui/shortcuts.js` (`/`), `visualizer/index.js` (гейт + `drawWave`), `main.js` | те же | `tests/pult.test.js` (38: U3 + меню строки + B03-слои); browser-smoke `pultDefault`/`pultLayout`/`pultSort`/`pultSearch`/`pultFavorite`/`pultRowMenu`/`pultRowEdit`/`pultPanelToggle`/`pultSettings`/`pultPanels`/`pultBackground`/`pultBackgroundRestored`/`pultSearchFocus`/`pultPalette`/`pultPaletteEqualizer`/`pultPaletteSettings`/`pultBack`/`pultAudio`/`pultMobile`/`pultZoom`; обе темы, 390/720/1440, смена на ходу без обрыва звука, reload |
+| «Пульт» — отдельное представление (U3) | `ui/pult/*`, `css/pult.css`, `index.html` (`#pult-root`, `#info-card`), `state.js` (`ui.layout`, `ui.pult`, `setLayout`, `setPultPrefs`), `ui/command-palette.js` (SVG-иконки), `ui/views.js`/`ui/settings.js` (маршрутизация `view:*`/`settings:*`), `ui/shortcuts.js` (`/`), `visualizer/index.js` (гейт + `drawWave`), `main.js` | те же | `tests/pult.test.js` (75: U3 + меню строки + B03-слои + №1 индикатор проверки); browser-smoke `pultDefault`/`pultLayout`/`pultSort`/`pultSearch`/`pultFavorite`/`pultRowMenu`/`pultRowEdit`/`pultPanelToggle`/`pultSettings`/`pultPanels`/`pultBackground`/`pultBackgroundRestored`/`pultSearchFocus`/`pultPalette`/`pultPaletteEqualizer`/`pultPaletteSettings`/`pultBack`/`pultAudio`/`pultMobile`/`pultZoom`; обе темы, 390/720/1440, смена на ходу без обрыва звука, reload |
 | Панельные слои «Пульта» (B03) | `ui/pult/index.js` (`openPanelLayerApi`/`closePanelApi`/`isPanelOpenApi`, `openInfoLayer`), `css/pult.css` (`.pult-panel-layer`, `.pult-main--layered`, `.pult-layer__*`, `html[data-layout="console"] .toast-region` с `--pult-player-offset`), `ui/pult/icons.js` (`arrowLeft`), `index.html` (`#info-card`) | те же | `tests/pult.test.js` (секция 8): API-контракт, CSS-контракт, поведение open/close/reuse на FakeNode-DOM, `#pult-info` → слой; вручную — Esc/«Назад» закрывают, плеер кликабелен при открытом слое, тосты не наезжают на плеер/статус, `.health-progress` не перекрывается |
 | Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, `Ctrl/⌘+K`, поля ввода/модалки, `Esc`, цифры 1–9 |
 | Командная палитра | `ui/command-palette.js`, `ui/shortcuts.js`, `index.html` (`#modal-palette`, меню «Данные»), `css/palette.css` | те же + `main.js`, `ui/modal.js` | `tests/palette.test.js`, `tests/hotkeys-palette.test.js`, `tests/palette-smoke.js` (`ok: true`), `tests/shortcuts.test.js`, `Ctrl/⌘+K`, фильтр, стрелки/Enter/Esc, клик, perfMode, 390/1440 |
@@ -1706,7 +1720,7 @@ VPN точно определить нельзя — не обещать это�
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `player.css` | старт/стоп, файл, CORS-режим |
 | Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap` — AudioWorklet с fallback, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `player.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`), worklet-захват PCM и fallback (`tests/t3-worklet.test.js`) |
 | Режимы визуализации потока (мини) | `visualizer/mini.js`, `config/app.js`, `state.js` (`miniMode`), `index.html` (меню «Вид») | те же | переключение, отрисовка в каждом режиме, reload |
-| Прогресс/статусы проверки | `ui/header.js`, `services/health.js`, `health:progress` | `header.js`, `layout.css` | ручная проверка, полоса; `tests/ui-fixes.test.js` (B1) |
+| Прогресс/статусы проверки | `ui/header.js`, `services/health.js`, `health:progress`, `ui/pult/player.js` (`renderCheck`, №1), `css/pult.css` (`.pult-status__check*`) | `header.js`, `layout.css`, `ui/pult/player.js`, `css/pult.css` | ручная проверка, полоса; `tests/ui-fixes.test.js` (B1); `tests/pult.test.js` (№1: гейт полосы в «Пульте» + индикатор FakeNode-DOM) |
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
 | Медиа-клавиши и метаданные ОС | `services/media-session.js`, `main.js`, `index.html` (порядок script) | те же | `tests/media-session.test.js`, кнопки play/pause/next/prev, `navigator.mediaSession.metadata` |
 | Текущий трек «в эфире» (F1) | `services/now-playing.js`, `ui/player.js` (`#station-track`), `services/media-session.js`, `main.js`, `index.html` (script + строка трека), `css/player.css` (`.station-track`) | те же | `tests/now-playing.test.js`, `tests/media-session.test.js`: смена станции сбрасывает, поздний ответ игнорируется, отмотка не обновляет, пауза останавливает опрос, dispose чистит таймеры; вручную — SomaFM-станция играет, трек появляется, при отмотке исчезает |
@@ -2411,7 +2425,7 @@ node tests/health-queue.test.js # 11 passed — H1: планировщик (од
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 8 passed
-node tests/pult.test.js         # 38 passed — U3: ui.layout/ui.pult (default/serialize/
+node tests/pult.test.js         # 75 passed — U3: ui.layout/ui.pult (default/serialize/
                                   #   hydrate/setLayout/setPultPrefs), старые снимки → console,
                                   #   контракт разметки/команд/CSS «Пульта», маршрутизация
                                   #   палитры/разделов/настроек/поиска, модули-связки;

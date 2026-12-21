@@ -581,7 +581,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v3.8.7</span>
+        <span id="footer-version" class="footer-version">v3.9.0</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -947,7 +947,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-            <div><dt>Версия</dt><dd id="settings-version">3.8.7</dd></div>
+            <div><dt>Версия</dt><dd id="settings-version">3.9.0</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -1453,6 +1453,10 @@
       <span class="pult-status__item pult-status__item--playback" id="pult-playback-status">Готов к запуску</span>
       <span class="pult-status__item pult-status__item--bitrate" id="pult-bitrate">Битрейт: —</span>
       <span class="pult-status__item pult-status__item--count" id="pult-count">0 станций</span>
+      <span class="pult-status__item pult-status__check" id="pult-check" data-state="idle" hidden>
+        <span class="pult-status__check-dot" aria-hidden="true"></span>
+        <span id="pult-check-text"></span>
+      </span>
       <span class="pult-status__spacer"></span>
       <span class="pult-status__item pult-status__sleep" id="pult-sleep" hidden></span>
       <span class="pult-status__item pult-status__rec" id="pult-rec" hidden><span class="pult-status__dot pult-status__dot--danger"></span>REC</span>

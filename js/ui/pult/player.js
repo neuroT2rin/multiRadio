@@ -61,6 +61,8 @@
   let resizeObserver = null;
   let resizeHandler = null;
   let lastAnalysis = null;
+  let checkHideTimer = null;
+  let checkOff = null;
 
   // Canvas полосы потока.
   let canvas = null;
@@ -238,6 +240,86 @@
     els.sleep.hidden = false;
   }
 
+  /* ------------------------------------------------------------------------ */
+  /* Индикатор проверки станций (№1): компактная строка в #pult-status.       */
+  /* Fixed-полоса в «Пульте» больше не показывается (ui/header.js её гейтит), */
+  /* прогресс живёт здесь: точка-спиннер + «Проверка X/Y» по health:progress, */
+  /* после финиша — итог пару секунд, затем скрытие.                          */
+  /* ------------------------------------------------------------------------ */
+
+  let checkFinishShown = null;
+
+  function clearCheckHideTimer() {
+    if (checkHideTimer !== null) {
+      global.clearTimeout(checkHideTimer);
+      checkHideTimer = null;
+    }
+  }
+
+  function hideCheck() {
+    if (!els || !els.check) return;
+    clearCheckHideTimer();
+    els.check.hidden = true;
+    els.check.classList.remove("is-done");
+    els.check.dataset.state = "idle";
+    checkFinishShown = null;
+  }
+
+  function renderCheck(progress) {
+    if (!els || !els.check || !els.checkText) return;
+    // Событие может прийти без payload — читаем стор (контракт §5.4).
+    const data = progress || ctx.store.state.healthProgress || {};
+
+    if (data.running) {
+      clearCheckHideTimer();
+      checkFinishShown = null;
+      els.check.hidden = false;
+      els.check.classList.remove("is-done");
+      els.check.dataset.state = "running";
+      const stationsDone = data.stationsDone || 0;
+      const stationsTotal = data.stationsTotal || 0;
+      els.checkText.textContent = "Проверка " + stationsDone + "/" + stationsTotal;
+      els.check.title = "Идёт проверка станций: " + stationsDone + " из " + stationsTotal;
+      return;
+    }
+
+    // Не было прогона — индикатор скрыт.
+    if (!data.finishedAt) {
+      hideCheck();
+      els.checkText.textContent = "";
+      els.check.title = "";
+      return;
+    }
+
+    // Финиш: показываем итог и через пару секунд скрываем. Поздние render()
+    // (playback/network/…) этот итог не воскрешают: момент уже показан
+    // (checkFinishShown) или пропущен (индикатор скрыт).
+    if (els.check.hidden || checkFinishShown === data.finishedAt) return;
+    checkFinishShown = data.finishedAt;
+
+    els.check.hidden = false;
+    els.check.classList.add("is-done");
+    els.check.dataset.state = "done";
+    const total = data.stationsTotal || 0;
+    const stationsWord = ctx.utils.pluralRu(total, "station");
+    els.checkText.textContent = "Проверено " + total + " " + stationsWord;
+    const summary = typeof ctx.store.getHealthSummary === "function"
+      ? ctx.store.getHealthSummary()
+      : null;
+    const online = summary ? summary.online : 0;
+    els.check.title = "Проверено " + total + " " + stationsWord + " · " + online + " онлайн";
+
+    clearCheckHideTimer();
+    checkHideTimer = global.setTimeout(function () {
+      checkHideTimer = null;
+      if (ctx && ctx.store.state.healthProgress.running) return;
+      if (!els || !els.check) return;
+      els.check.hidden = true;
+      els.check.classList.remove("is-done");
+      els.check.dataset.state = "idle";
+    }, 2000);
+  }
+
   function render() {
     if (!ctx || !els) return;
     renderNowPlaying();
@@ -248,6 +330,7 @@
     renderStatus();
     renderClock();
     renderSleep();
+    renderCheck();
     syncWaveMode();
     refreshWaveColors();
   }
@@ -1151,7 +1234,14 @@
       clock: dom.$("#pult-clock", ctx.root),
       sleep: dom.$("#pult-sleep", ctx.root),
       info: dom.$("#pult-info", ctx.root),
+      check: dom.$("#pult-check", ctx.root),
+      checkText: dom.$("#pult-check-text", ctx.root),
     };
+
+    // №1: прогресс проверки станций — компактный индикатор строки состояния.
+    if (ctx.store && typeof ctx.store.on === "function") {
+      checkOff = ctx.store.on("health:progress", renderCheck);
+    }
 
     canvas = dom.$("#pult-wave", ctx.root);
     if (canvas && canvas.getContext) c2d = canvas.getContext("2d");
@@ -1185,6 +1275,13 @@
 
   function dispose() {
     stop();
+    // №1: снимаем подписку на health:progress и прячем индикатор.
+    clearCheckHideTimer();
+    if (typeof checkOff === "function") {
+      checkOff();
+      checkOff = null;
+    }
+    hideCheck();
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;

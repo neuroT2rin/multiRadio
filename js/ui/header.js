@@ -30,6 +30,16 @@
   let hideTimer = null;
 
   /**
+   * №1: в компоновке «Пульт» fixed-полоса проверки не показывается —
+   * вместо неё индикатор в строке состояния #pult-status
+   * (js/ui/pult/player.js, renderCheck). Проверяем активное представление
+   * так же, как visualizer/index.js: через MR.pultUI.isActive().
+   */
+  function isPultLayout() {
+    return Boolean(MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive());
+  }
+
+  /**
    * B4: версия приложения в подвале (#footer-version). Достаточно один раз
    * при загрузке — версия в рамках сессии не меняется.
    */
@@ -97,6 +107,21 @@
     // emitAll() приходит без payload — берём текущий прогресс из стора.
     progress = progress || store.state.healthProgress;
 
+    // №1: «Пульт» показывает собственный индикатор в #pult-status
+    // (js/ui/pult/player.js). Полоса здесь не активируется: гоним её в
+    // закрытое состояние и уходим — классы/timer не трогаем, чтобы возврат
+    // в «Карточки» восстановил полосу по следующему событию health:progress.
+    if (isPultLayout()) {
+      if (hideTimer) {
+        clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+      container.classList.remove("is-active");
+      container.hidden = true;
+      setBodyChecking(false);
+      return;
+    }
+
     const total = progress.total || 0;
     const done = utils.clamp(progress.done || 0, 0, total || 0);
     const percent = total > 0 ? Math.round((done / total) * 100) : 0;
@@ -155,6 +180,11 @@
     store.on("playback", renderPlayback);
     store.on("stations", function () { updateTitle(store.state.playback); });
     store.on("health:progress", renderProgress);
+    // №1: компоновка может смениться посреди прогона — полоса обязана
+    // уйти (или вернуться) сразу, не дожидаясь следующего шага проверки.
+    store.on("ui", function () {
+      if (store.state.healthProgress.running) renderProgress(store.state.healthProgress);
+    });
 
     renderNetwork(store.state.network);
     renderPlayback(store.state.playback);

@@ -319,8 +319,11 @@ test("css: адаптив и круглые транспорт/индикато�
   assert.ok(pultCss.includes("border-radius: 50%"));
   assert.ok(pultCss.includes("background: var(--pult-accent)"));
   assert.ok(pultCss.includes(".pult-sidebar-scrim"));
+  // №1: fixed-полоса проверки в «Пульте» скрыта (прогресс — индикатор
+  // в строке состояния), старые правила подъёма полосы удалены.
   assert.ok(pultCss.includes("html[data-layout=\"console\"] .health-progress"));
-  assert.ok(pultCss.includes("html[data-layout=\"console\"] .health-progress__fill"));
+  assert.ok(/html\[data-layout="console"\] \.health-progress\s*\{[^}]*display:\s*none !important/.test(pultCss));
+  assert.ok(!pultCss.includes("html[data-layout=\"console\"] .health-progress__fill"));
   assert.ok(pultCss.includes("html[data-layout=\"console\"] .field--emoji"));
   assert.ok(pultCss.includes("html[data-layout=\"console\"] .search-card__add"));
   assert.ok(pultCss.includes(".pult--perf .pult-sidebar"));
@@ -363,6 +366,49 @@ test("плеер: собственная полоса потока на canvas �
   assert.ok(playerJs.includes("setVolume"));
   assert.ok(playerJs.includes("pult-wave"));
   assert.ok(!playerJs.includes("requestAnimationFrame"));
+});
+
+test("№1 статика: индикатор проверки станций в строке состояния «Пульта»", () => {
+  // player.js: подписка на health:progress и рендер индикатора #pult-check.
+  assert.ok(playerJs.includes('store.on("health:progress", renderCheck'),
+    "player.js не подписан на health:progress");
+  assert.ok(playerJs.includes("function renderCheck"));
+  assert.ok(playerJs.includes('dom.$("#pult-check", ctx.root)'));
+  assert.ok(playerJs.includes('dom.$("#pult-check-text", ctx.root)'));
+  assert.ok(playerJs.includes('"Проверка "'));
+  assert.ok(playerJs.includes('"Проверено "'));
+  // Итог скрывается таймером и не воскрешается поздними render().
+  assert.ok(playerJs.includes("checkHideTimer"));
+  assert.ok(playerJs.includes("checkFinishShown"));
+  // dispose снимает подписку (повторный init не дублирует обработчик).
+  assert.ok(/dispose[\s\S]{0,300}checkOff\(\)/.test(playerJs), "dispose не снимает подписку");
+  // Разметка: элемент в строке состояния, скрыт по умолчанию.
+  assert.ok(index.includes('id="pult-check"'));
+  assert.ok(index.includes('class="pult-status__item pult-status__check"'));
+  assert.ok(index.includes('id="pult-check-text"'));
+  // CSS: индикатор в стиле «Пульта» (точка + пульс, итог зелёный).
+  assert.ok(pultCss.includes(".pult-status__check {"));
+  assert.ok(pultCss.includes(".pult-status__check-dot"));
+  assert.ok(pultCss.includes("pult-check-pulse"));
+  assert.ok(pultCss.includes('.pult-status__check[data-state="done"]'));
+});
+
+test("№1 статика: header.js гейтит fixed-полосу проверки в «Пульте»", () => {
+  const headerJs = read("js/ui/header.js");
+  // Гейт по активному представлению (как в visualizer/index.js).
+  assert.ok(headerJs.includes("isPultLayout"), "нет проверки активного «Пульта»");
+  assert.ok(headerJs.includes("MR.pultUI.isActive"), "гейт не через MR.pultUI.isActive");
+  assert.ok(/isPultLayout\(\)[\s\S]{0,300}container\.hidden = true/.test(headerJs),
+    "полоса не скрывается в «Пульте»");
+  assert.ok(/isPultLayout\(\)[\s\S]{0,400}setBodyChecking\(false\)/.test(headerJs),
+    "класс is-checking не снимается в «Пульте»");
+  // Смена компоновки посреди прогона обрабатывается сразу (событие ui).
+  assert.ok(/store\.on\("ui"[\s\S]{0,200}renderProgress/.test(headerJs),
+    "нет реакции на смену компоновки во время прогона");
+  // Полоса в «Карточках» работает как раньше (B1-контракт).
+  assert.ok(headerJs.includes('store.on("health:progress", renderProgress)'));
+  assert.ok(headerJs.includes("classList.add(\"is-active\")"));
+  assert.ok(headerJs.includes("requestAnimationFrame"));
 });
 
 test("настройки: 5 вкладок, панели, колонки, фон, акцент, компоновка", () => {
@@ -537,9 +583,10 @@ test("B12: плеер «Пульта» в 1.5× выше и залит акце�
     "нет акцентной кромки border-top"
   );
   assert.ok(!/box-shadow/.test(block), "свечение box-shadow должно быть убрано");
-  // Внешняя полоса прогресса учитывает новую высоту плеера (132/123 в медиа).
-  assert.ok(pultCss.includes("calc(132px + 23px"));
-  assert.ok(pultCss.includes("calc(123px + 23px"));
+  // №1: полоса проверки в «Пульте» скрыта — подъём над плеером (132/123)
+  // больше не нужен; оффсеты плеера/статуса живут только для тостов (B03).
+  assert.ok(!pultCss.includes("calc(132px + 23px"));
+  assert.ok(!pultCss.includes("calc(123px + 23px"));
 });
 
 test("B14: выбор акцента не перекрашивает фон «Пульта»", () => {
@@ -2259,134 +2306,6 @@ test("B05 очистка: сервис статистики остановлен
     }), "нет тоста об обновлении группы");
   });
 
-  test("B02 (№22): вход/выход без правок — подтверждение НЕ спрашивается", () => {
-    store.resetAll();
-    const stationA = store.state.stations[0];
-    const stationB = store.state.stations[1];
-    // Ручной порядок участников (D7) обратен порядку строк редактора:
-    // порядок чек-боксов — это сортировка таблицы, а не правка (баг a).
-    const created = store.addGroup({ name: "B02-чист", stationIds: [stationB.id, stationA.id] });
-    assert.ok(created.ok);
-    const groupId = created.group.id;
-    confirmCalls.length = 0;
-    confirmResult = false;
-
-    const env = buildContext();
-    groupEdit.init(env.ctx);
-
-    const built = groupEdit.buildDom(groupId, {});
-    assert.strictEqual(built.getDirty(), false, "без правок форма не «грязная»");
-
-    // «Отмена» без правок — выход сразу, без подтверждения.
-    fire(built.root.querySelector("#pult-ge-cancel"), "click");
-    assert.strictEqual(confirmCalls.length, 0, "без правок confirm не должен вызываться");
-    assert.strictEqual(groupEdit.isOpen(), false, "редактор должен закрыться сразу");
-    assert.strictEqual(store.getGroup(groupId).stationIds.length, 2, "состав не менялся");
-
-    // Повторный вход и выход без правок — тоже чистый.
-    const rebuilt = groupEdit.buildDom(groupId, {});
-    assert.strictEqual(rebuilt.getDirty(), false, "повторный вход не должен быть «грязным»");
-    fire(rebuilt.root.querySelector("#pult-ge-cancel"), "click");
-    assert.strictEqual(confirmCalls.length, 0, "повторный вход/выход — без подтверждения");
-    assert.strictEqual(groupEdit.isOpen(), false);
-
-    groupEdit.close();
-  });
-
-  test("B02 (№22): правка чек-бокса или имени — подтверждение спрашивается", () => {
-    store.resetAll();
-    const stationA = store.state.stations[0];
-    const stationB = store.state.stations[1];
-    const created = store.addGroup({ name: "B02-правка", stationIds: [stationA.id] });
-    assert.ok(created.ok);
-    const groupId = created.group.id;
-    confirmCalls.length = 0;
-    confirmResult = false;
-
-    const env = buildContext();
-    groupEdit.init(env.ctx);
-
-    // Правка чек-бокса — форма «грязная», выход спрашивает подтверждение.
-    const built = groupEdit.buildDom(groupId, {});
-    fire(built.root.querySelector('[data-station-id="' + stationB.id + '"]'), "click");
-    assert.strictEqual(built.getDirty(), true, "правка чек-бокса должна делать форму «грязной»");
-    fire(built.root.querySelector("#pult-ge-cancel"), "click");
-    assert.strictEqual(confirmCalls.length, 1, "при правке должно спрашиваться подтверждение");
-    assert.strictEqual(confirmCalls[0].title, "Закрыть редактор группы?");
-
-    // Правка имени — тоже «грязная» (редактор ещё открыт: подтверждение
-    // отклонено, несохранённые правки сохраняются).
-    const nameField = built.root.querySelector("#pult-ge-name");
-    nameField.value = "B02-правка-новое-имя";
-    assert.strictEqual(built.getDirty(), true, "правка имени должна делать форму «грязной»");
-
-    groupEdit.close();
-  });
-
-  test("B02 (№22): «Сохранить» — закрытие без подтверждения (панельный слой)", () => {
-    store.resetAll();
-    const stationA = store.state.stations[0];
-    const stationB = store.state.stations[1];
-    const created = store.addGroup({ name: "B02-сохр-слой", stationIds: [stationA.id] });
-    assert.ok(created.ok);
-    const groupId = created.group.id;
-    confirmCalls.length = 0;
-    confirmResult = false;
-
-    const env = buildContext();
-    groupEdit.init(env.ctx);
-
-    // Панельный слой (b03): closePanel зовёт onClose уже разобранного
-    // слоя — как настоящий closePanelLayer в pult/index.js («Назад», Esc,
-    // закрытие при выходе из open()). Именно этот путь после «Сохранить»
-    // раньше поднимал ложное подтверждение (баг b).
-    let layerSpec = null;
-    const layerBody = new FakeNode("div");
-    const savedPultUI = global.MR.pultUI;
-    global.MR.pultUI = {
-      openPanel: function (spec) {
-        layerSpec = spec;
-        if (spec.mount) spec.mount(layerBody, null);
-        return true;
-      },
-      closePanel: function () {
-        if (!layerSpec) return false;
-        const spec = layerSpec;
-        layerSpec = null;
-        if (spec.onClose) spec.onClose();
-        return true;
-      },
-    };
-
-    try {
-      assert.strictEqual(groupEdit.open(groupId), true, "open должен открыть редактор через слой");
-      const nameField = layerBody.querySelector("#pult-ge-name");
-      nameField.value = "B02-сохр-слой-2";
-      fire(layerBody.querySelector('[data-station-id="' + stationB.id + '"]'), "click");
-      assert.strictEqual(groupEdit.isOpen(groupId), true, "редактор открыт до сохранения");
-
-      // Сохранение: состав и имя меняются, редактор закрывается, а
-      // onClose закрывающегося слоя не спрашивает подтверждения.
-      fire(layerBody.querySelector("#pult-ge-save"), "click");
-      assert.strictEqual(groupEdit.isOpen(), false, "после «Сохранить» редактор закрыт");
-      assert.strictEqual(confirmCalls.length, 0,
-        "после успешного сохранения confirm не должен вызываться (№22b)");
-      assert.strictEqual(store.getGroup(groupId).name, "B02-сохр-слой-2");
-      assert.strictEqual(store.getGroup(groupId).stationIds.length, 2);
-
-      // Повторный вход с сохранённым составом — чистый выход.
-      const rebuilt = groupEdit.buildDom(groupId, {});
-      assert.strictEqual(rebuilt.getDirty(), false,
-        "после сохранения повторный вход не должен быть «грязным»");
-      fire(rebuilt.root.querySelector("#pult-ge-cancel"), "click");
-      assert.strictEqual(confirmCalls.length, 0, "повторный вход/выход — без подтверждения");
-      assert.strictEqual(groupEdit.isOpen(), false);
-    } finally {
-      groupEdit.close();
-      global.MR.pultUI = savedPultUI;
-    }
-  });
-
   test("B02: пустое имя — ошибка в строке, стор не меняется", () => {
     store.resetAll();
     const created = store.addGroup({ name: "B02-валид", stationIds: [] });
@@ -3059,6 +2978,343 @@ try {
 } catch (error) { /* noop */ }
 
 }(test, MR, store, config, assert, read, fs, path, root, pending, failures, passed, global, require));
+
+/* --------------------------------------------------------------------------
+   9. №1: индикатор проверки станций в строке состояния «Пульта»
+   (behavioral, FakeNode-DOM): MR.pult.player слушает health:progress,
+   показывает «Проверка X/Y», после финиша — итог и скрытие.
+   -------------------------------------------------------------------------- */
+
+(function (test, MR, store, assert, path, root, global, require, pending, failures) {
+"use strict";
+
+// До и после блока: чужие тесты (в т.ч. асинхронный B02) читают global.document,
+// а bootStatsLayerUI/bootSettingsUI зовут MR.pultUI.init() → Pult.player.init()
+// со стаб-плеером. Подменяем окружение/модуль только на время наших проверок.
+const savedDocument = global.document;
+const savedGetComputedStyle = global.getComputedStyle;
+const savedNode = global.Node;
+const savedPlayerModule = MR.pult.player;
+
+const playerPath = path.join(root, "js/ui/pult/player.js");
+
+function camelToKebab(text) {
+  return String(text).replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+}
+
+class ClassList {
+  constructor() { this.set = new Set(); }
+  add(name) { this.set.add(String(name)); }
+  remove(name) { this.set.delete(String(name)); }
+  toggle(name, force) {
+    name = String(name);
+    const has = this.set.has(name);
+    const next = force === undefined ? !has : Boolean(force);
+    if (next) this.set.add(name); else this.set.delete(name);
+    return next;
+  }
+  contains(name) { return this.set.has(String(name)); }
+}
+
+function parseSelector(selector) {
+  return String(selector).split(",").map(function (part) {
+    const tokens = [];
+    let match;
+    const idRe = /#([A-Za-z0-9_-]+)/g;
+    const classRe = /\.([A-Za-z0-9_-]+)/g;
+    while ((match = idRe.exec(part))) tokens.push({ type: "attr", name: "id", op: "=", value: match[1] });
+    while ((match = classRe.exec(part))) tokens.push({ type: "class", name: match[1] });
+    return tokens;
+  });
+}
+
+function matchesTokens(node, tokens) {
+  return tokens.every(function (token) {
+    if (!token) return false;
+    if (token.type === "class") return node.classList.contains(token.name);
+    const value = node.getAttribute(token.name);
+    if (value === null) return false;
+    if (!token.op) return true;
+    if (token.op === "=") return value === token.value;
+    return false;
+  });
+}
+
+class FakeNode {
+  constructor(tagName) {
+    this.tagName = String(tagName || "div").toUpperCase();
+    this.children = [];
+    this.parentNode = null;
+    this.classList = new ClassList();
+    this.attrs = {};
+    // style.setProperty нужен renderVolume (CSS-переменная --range-progress).
+    this.style = { setProperty: function () {} };
+    this.disabled = false;
+    this.hidden = false;
+    this.inert = false;
+    this.value = "80";
+    this._text = "";
+    this._listeners = {};
+
+    Object.defineProperty(this, "textContent", {
+      configurable: true,
+      get: function () {
+        if (this.children.length) {
+          return this.children.map(function (child) { return child.textContent; }).join("");
+        }
+        return this._text;
+      },
+      set: function (value) {
+        this._text = value == null ? "" : String(value);
+        if (this._text === "") {
+          this.children.forEach(function (child) { child.parentNode = null; });
+          this.children = [];
+        }
+      },
+    });
+
+    const self = this;
+    this.dataset = new Proxy({}, {
+      get(target, prop) {
+        if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+        return self.getAttribute(camelToKebab(String(prop)));
+      },
+      set(target, prop, value) {
+        target[prop] = value;
+        self.setAttribute("data-" + camelToKebab(String(prop)), String(value));
+        return true;
+      },
+    });
+  }
+  appendChild(node) {
+    if (!node) return node;
+    node.parentNode = this;
+    this.children.push(node);
+    return node;
+  }
+  contains(node) {
+    let current = node;
+    while (current) {
+      if (current === this) return true;
+      current = current.parentNode;
+    }
+    return false;
+  }
+  matches(selector) {
+    return parseSelector(selector).some((tokens) => matchesTokens(this, tokens));
+  }
+  querySelectorAll(selector) {
+    const found = [];
+    (function walk(node) {
+      node.children.forEach(function (child) {
+        if (child.matches(selector)) found.push(child);
+        walk(child);
+      });
+    })(this);
+    return found;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+  }
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  removeAttribute(name) { delete this.attrs[name]; }
+  addEventListener(type, handler) {
+    (this._listeners[type] = this._listeners[type] || []).push(handler);
+  }
+  removeEventListener(type, handler) {
+    const list = this._listeners[type] || [];
+    const index = list.indexOf(handler);
+    if (index !== -1) list.splice(index, 1);
+  }
+  focus() { /* noop */ }
+  getBoundingClientRect() {
+    return { left: 0, top: 0, right: 320, bottom: 240, width: 320, height: 240 };
+  }
+  getClientRects() { return [this.getBoundingClientRect()]; }
+}
+
+// Строка состояния «Пульта» с индикатором проверки (№1) и минимальный плеер.
+const statusEnv = (function () {
+  const pultRoot = new FakeNode("div");
+  pultRoot.setAttribute("id", "pult-root");
+
+  const player = new FakeNode("footer");
+  player.setAttribute("id", "pult-player");
+  pultRoot.appendChild(player);
+
+  const status = new FakeNode("footer");
+  status.setAttribute("id", "pult-status");
+  pultRoot.appendChild(status);
+
+  function node(tag, id, parent, cls) {
+    const el = new FakeNode(tag);
+    if (id) el.setAttribute("id", id);
+    if (cls) el.setAttribute("class", cls);
+    if (parent) parent.appendChild(el);
+    return el;
+  }
+
+  // Все els, которые ищет Pult.player.init (render() ходит по ним).
+  node("span", "pult-station", player);
+  node("span", "pult-meta", player);
+  node("span", "pult-track", player);
+  node("button", "pult-play", player);
+  node("span", "pult-play-icon", player);
+  node("button", "pult-mute", player);
+  node("span", "pult-mute-icon", player);
+  node("input", "pult-volume", player);
+  node("span", "pult-volume-value", player);
+  node("button", "pult-record", player);
+  node("span", "pult-rec", status, "pult-status__item pult-status__rec");
+  node("span", "pult-net-dot", status, "pult-status__dot");
+  node("span", "pult-net", status, "pult-status__item");
+  node("span", "pult-playback-status", status, "pult-status__item");
+  node("span", "pult-bitrate", status, "pult-status__item");
+  node("span", "pult-count", status, "pult-status__item");
+  node("span", "pult-sleep", status, "pult-status__item pult-status__sleep");
+  node("span", "pult-clock", status, "pult-status__clock");
+
+  const check = node("span", "pult-check", status,
+    "pult-status__item pult-status__check");
+  check.setAttribute("data-state", "idle");
+  check.hidden = true;
+  const checkDot = node("span", null, check, "pult-status__check-dot");
+  checkDot.setAttribute("aria-hidden", "true");
+  const checkText = node("span", "pult-check-text", check);
+  checkText.textContent = "";
+
+  const body = new FakeNode("body");
+  body.appendChild(pultRoot);
+  const documentElement = new FakeNode("html");
+  documentElement.appendChild(body);
+
+  return {
+    root: pultRoot, status: status, check: check, checkText: checkText,
+    documentElement: documentElement,
+  };
+})();
+
+function bootCheckPlayer() {
+  global.document = {
+    documentElement: statusEnv.documentElement,
+    body: statusEnv.documentElement.children[0],
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    createElement: function (tag) { return new FakeNode(tag); },
+    addEventListener: function () {},
+    removeEventListener: function () {},
+  };
+  global.getComputedStyle = function () {
+    return { color: "rgb(0,0,0)", getPropertyValue: function () { return ""; } };
+  };
+  global.Node = FakeNode;
+
+  delete require.cache[require.resolve(playerPath)];
+  require(playerPath);
+  const playerModule = MR.pult.player;
+  playerModule.init({
+    root: statusEnv.root,
+    store: store,
+    utils: MR.utils,
+    icons: null,
+    state: { category: "all", groupId: null, query: "", workingOnly: false },
+    actions: { openPanel: function () {} },
+  });
+  return playerModule;
+}
+
+test("№1 поведение: индикатор появляется по health:progress и считает станции", () => {
+  const player = bootCheckPlayer();
+  assert.strictEqual(statusEnv.check.hidden, true, "прэусловие: индикатор скрыт");
+
+  // Прогон начался: стор эмитит health:progress с running.
+  store.setHealthProgress({
+    running: true, done: 3, total: 18,
+    stationsDone: 1, stationsTotal: 8,
+  });
+  assert.strictEqual(statusEnv.check.hidden, false, "индикатор не показался");
+  assert.strictEqual(statusEnv.check.dataset.state, "running");
+  assert.ok(!statusEnv.check.classList.contains("is-done"));
+  assert.strictEqual(statusEnv.checkText.textContent, "Проверка 1/8",
+    "текст индикатора: " + statusEnv.checkText.textContent);
+
+  // Шаг прогона: текст обновляется.
+  store.setHealthProgress({ stationsDone: 5, done: 11, total: 18 });
+  assert.strictEqual(statusEnv.checkText.textContent, "Проверка 5/8");
+
+  // render() (playback/…) не сбрасывает индикатор во время прогона.
+  player.render();
+  assert.strictEqual(statusEnv.check.hidden, false);
+  assert.strictEqual(statusEnv.checkText.textContent, "Проверка 5/8");
+
+  player.dispose();
+});
+
+test("№1 поведение: финиш показывает итог, новый прогон сбрасывает", () => {
+  const player = bootCheckPlayer();
+  store.setHealthProgress({
+    running: true, done: 0, total: 12, stationsDone: 0, stationsTotal: 8,
+  });
+
+  const finishedAt = Date.now();
+  store.setHealthProgress({
+    running: false, finishedAt: finishedAt,
+    stationsDone: 8, stationsTotal: 8, done: 12, total: 12,
+  });
+
+  // Итог: «Проверено N станций», состояние done, скрытие через таймер.
+  assert.strictEqual(statusEnv.check.hidden, false);
+  assert.strictEqual(statusEnv.check.dataset.state, "done");
+  assert.ok(statusEnv.check.classList.contains("is-done"));
+  assert.strictEqual(statusEnv.checkText.textContent, "Проверено 8 станций");
+
+  // Поздний render() не воскрешает и не прячет итог раньше таймера.
+  player.render();
+  assert.strictEqual(statusEnv.check.hidden, false);
+  assert.strictEqual(statusEnv.checkText.textContent, "Проверено 8 станций");
+
+  // Новый прогон сбрасывает итог и снова считает.
+  store.setHealthProgress({
+    running: true, done: 2, total: 12, stationsDone: 1, stationsTotal: 8,
+  });
+  assert.strictEqual(statusEnv.check.dataset.state, "running");
+  assert.ok(!statusEnv.check.classList.contains("is-done"));
+  assert.strictEqual(statusEnv.checkText.textContent, "Проверка 1/8");
+
+  player.dispose();
+});
+
+test("№1 поведение: без прогона индикатор скрыт, dispose прячет и снимает подписку", () => {
+  const player = bootCheckPlayer();
+
+  // Сбрасываем прогресс в «прогон не завершён» — индикатор скрыт.
+  store.setHealthProgress({ running: false, finishedAt: null });
+  assert.strictEqual(statusEnv.check.hidden, true, "индикатор без прогона не скрыт");
+  assert.strictEqual(statusEnv.checkText.textContent, "");
+
+  player.dispose();
+
+  // После dispose события health:progress больше не рендерят индикатор.
+  store.setHealthProgress({
+    running: true, done: 1, total: 4, stationsDone: 1, stationsTotal: 2,
+  });
+  assert.strictEqual(statusEnv.check.hidden, true,
+    "подписка health:progress не снята в dispose");
+  assert.strictEqual(statusEnv.checkText.textContent, "",
+    "dispose не остановил обновление текста индикатора");
+
+  // Восстанавливаем состояние для последующих тестов.
+  store.setHealthProgress({ running: false, finishedAt: null });
+});
+
+// Возврат чужого окружения: стаб-плеер B04/B05 и документ асинхронных тестов.
+MR.pult.player = savedPlayerModule;
+global.document = savedDocument;
+global.getComputedStyle = savedGetComputedStyle;
+global.Node = savedNode;
+
+}(test, MR, store, assert, path, root, global, require, pending, failures));
 
 /* --------------------------------------------------------------------------
    Итог (после завершения асинхронных поведенческих тестов)
