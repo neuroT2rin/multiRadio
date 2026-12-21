@@ -2259,6 +2259,134 @@ test("B05 очистка: сервис статистики остановлен
     }), "нет тоста об обновлении группы");
   });
 
+  test("B02 (№22): вход/выход без правок — подтверждение НЕ спрашивается", () => {
+    store.resetAll();
+    const stationA = store.state.stations[0];
+    const stationB = store.state.stations[1];
+    // Ручной порядок участников (D7) обратен порядку строк редактора:
+    // порядок чек-боксов — это сортировка таблицы, а не правка (баг a).
+    const created = store.addGroup({ name: "B02-чист", stationIds: [stationB.id, stationA.id] });
+    assert.ok(created.ok);
+    const groupId = created.group.id;
+    confirmCalls.length = 0;
+    confirmResult = false;
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+
+    const built = groupEdit.buildDom(groupId, {});
+    assert.strictEqual(built.getDirty(), false, "без правок форма не «грязная»");
+
+    // «Отмена» без правок — выход сразу, без подтверждения.
+    fire(built.root.querySelector("#pult-ge-cancel"), "click");
+    assert.strictEqual(confirmCalls.length, 0, "без правок confirm не должен вызываться");
+    assert.strictEqual(groupEdit.isOpen(), false, "редактор должен закрыться сразу");
+    assert.strictEqual(store.getGroup(groupId).stationIds.length, 2, "состав не менялся");
+
+    // Повторный вход и выход без правок — тоже чистый.
+    const rebuilt = groupEdit.buildDom(groupId, {});
+    assert.strictEqual(rebuilt.getDirty(), false, "повторный вход не должен быть «грязным»");
+    fire(rebuilt.root.querySelector("#pult-ge-cancel"), "click");
+    assert.strictEqual(confirmCalls.length, 0, "повторный вход/выход — без подтверждения");
+    assert.strictEqual(groupEdit.isOpen(), false);
+
+    groupEdit.close();
+  });
+
+  test("B02 (№22): правка чек-бокса или имени — подтверждение спрашивается", () => {
+    store.resetAll();
+    const stationA = store.state.stations[0];
+    const stationB = store.state.stations[1];
+    const created = store.addGroup({ name: "B02-правка", stationIds: [stationA.id] });
+    assert.ok(created.ok);
+    const groupId = created.group.id;
+    confirmCalls.length = 0;
+    confirmResult = false;
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+
+    // Правка чек-бокса — форма «грязная», выход спрашивает подтверждение.
+    const built = groupEdit.buildDom(groupId, {});
+    fire(built.root.querySelector('[data-station-id="' + stationB.id + '"]'), "click");
+    assert.strictEqual(built.getDirty(), true, "правка чек-бокса должна делать форму «грязной»");
+    fire(built.root.querySelector("#pult-ge-cancel"), "click");
+    assert.strictEqual(confirmCalls.length, 1, "при правке должно спрашиваться подтверждение");
+    assert.strictEqual(confirmCalls[0].title, "Закрыть редактор группы?");
+
+    // Правка имени — тоже «грязная» (редактор ещё открыт: подтверждение
+    // отклонено, несохранённые правки сохраняются).
+    const nameField = built.root.querySelector("#pult-ge-name");
+    nameField.value = "B02-правка-новое-имя";
+    assert.strictEqual(built.getDirty(), true, "правка имени должна делать форму «грязной»");
+
+    groupEdit.close();
+  });
+
+  test("B02 (№22): «Сохранить» — закрытие без подтверждения (панельный слой)", () => {
+    store.resetAll();
+    const stationA = store.state.stations[0];
+    const stationB = store.state.stations[1];
+    const created = store.addGroup({ name: "B02-сохр-слой", stationIds: [stationA.id] });
+    assert.ok(created.ok);
+    const groupId = created.group.id;
+    confirmCalls.length = 0;
+    confirmResult = false;
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+
+    // Панельный слой (b03): closePanel зовёт onClose уже разобранного
+    // слоя — как настоящий closePanelLayer в pult/index.js («Назад», Esc,
+    // закрытие при выходе из open()). Именно этот путь после «Сохранить»
+    // раньше поднимал ложное подтверждение (баг b).
+    let layerSpec = null;
+    const layerBody = new FakeNode("div");
+    const savedPultUI = global.MR.pultUI;
+    global.MR.pultUI = {
+      openPanel: function (spec) {
+        layerSpec = spec;
+        if (spec.mount) spec.mount(layerBody, null);
+        return true;
+      },
+      closePanel: function () {
+        if (!layerSpec) return false;
+        const spec = layerSpec;
+        layerSpec = null;
+        if (spec.onClose) spec.onClose();
+        return true;
+      },
+    };
+
+    try {
+      assert.strictEqual(groupEdit.open(groupId), true, "open должен открыть редактор через слой");
+      const nameField = layerBody.querySelector("#pult-ge-name");
+      nameField.value = "B02-сохр-слой-2";
+      fire(layerBody.querySelector('[data-station-id="' + stationB.id + '"]'), "click");
+      assert.strictEqual(groupEdit.isOpen(groupId), true, "редактор открыт до сохранения");
+
+      // Сохранение: состав и имя меняются, редактор закрывается, а
+      // onClose закрывающегося слоя не спрашивает подтверждения.
+      fire(layerBody.querySelector("#pult-ge-save"), "click");
+      assert.strictEqual(groupEdit.isOpen(), false, "после «Сохранить» редактор закрыт");
+      assert.strictEqual(confirmCalls.length, 0,
+        "после успешного сохранения confirm не должен вызываться (№22b)");
+      assert.strictEqual(store.getGroup(groupId).name, "B02-сохр-слой-2");
+      assert.strictEqual(store.getGroup(groupId).stationIds.length, 2);
+
+      // Повторный вход с сохранённым составом — чистый выход.
+      const rebuilt = groupEdit.buildDom(groupId, {});
+      assert.strictEqual(rebuilt.getDirty(), false,
+        "после сохранения повторный вход не должен быть «грязным»");
+      fire(rebuilt.root.querySelector("#pult-ge-cancel"), "click");
+      assert.strictEqual(confirmCalls.length, 0, "повторный вход/выход — без подтверждения");
+      assert.strictEqual(groupEdit.isOpen(), false);
+    } finally {
+      groupEdit.close();
+      global.MR.pultUI = savedPultUI;
+    }
+  });
+
   test("B02: пустое имя — ошибка в строке, стор не меняется", () => {
     store.resetAll();
     const created = store.addGroup({ name: "B02-валид", stationIds: [] });

@@ -18,6 +18,16 @@
  *
  * Сохранение состава — store.updateGroup(id, { name, stationIds }) полным
  * списком выбранных id: ручной порядок участников сохраняет стор (§13, D7).
+ *
+ * «Грязность» (№22): сравниваются имя (с обрезкой пробелов, как чистит
+ * стор) и состав как МНОЖЕСТВО — порядок строк в редакторе это общая
+ * сортировка таблицы (ui.pult.sort), а не правка. Точка отсчёта
+ * фиксируется при открытии, следует за стором, пока редактор совпадает с
+ * ним (внешние правки состава не делают форму «грязной»), и сбрасывается
+ * успешным «Сохранить»; закрытие хоста (слой/модалка) гасит состояние до
+ * вызова onClose — без правок и после сохранения подтверждение выхода
+ * не спрашивается.
+ *
  * DOM строится только через dom.el/textContent — разметка со строками
  * пользователя не собирается конкатенацией HTML.
  */
@@ -66,14 +76,32 @@
     return { name: nameField ? String(nameField.value || "") : "", stationIds: stationIds };
   }
 
-  function sameBaseline(input) {
-    if (!baseline) return true;
-    if (String(baseline.name || "") !== String(input.name || "")) return false;
-    if (baseline.stationIds.length !== input.stationIds.length) return false;
-    for (let i = 0; i < baseline.stationIds.length; i += 1) {
-      if (baseline.stationIds[i] !== input.stationIds[i]) return false;
+  /** Имя группы без лишних пробелов — так его хранит стор (cleanText). */
+  function trimName(value) {
+    return String(value || "").trim();
+  }
+
+  /**
+   * Состав отличается от снимка? Сравнение как МНОЖЕСТВО (№22): порядок
+   * чек-боксов — это сортировка таблицы, а не правка; updateGroup хранит
+   * ручной порядок участников (D7) и дописывает новых в конец.
+   */
+  function sameIdSet(a, b) {
+    if (a === b) return true;
+    if (!Array.isArray(a) || !Array.isArray(b)) return false;
+    if (a.length !== b.length) return false;
+    const seen = new Set(a);
+    if (seen.size !== a.length) return false; // дубликат = уже не множество
+    for (let i = 0; i < b.length; i += 1) {
+      if (!seen.has(b[i])) return false;
     }
     return true;
+  }
+
+  function sameBaseline(input) {
+    if (!baseline) return true;
+    if (trimName(baseline.name) !== trimName(input.name)) return false;
+    return sameIdSet(baseline.stationIds, input.stationIds);
   }
 
   function isDirty() {
@@ -81,6 +109,7 @@
     return !sameBaseline(collectInput());
   }
 
+  /** Снимок «сохранённого» состояния группы для сравнения при выходе. */
   function baselineFor(group) {
     return {
       name: group ? group.name : "",
@@ -409,6 +438,9 @@
 
     const group = result.group;
     const wasEditing = Boolean(editingGroupId);
+    // Сохранение применено: сбрасываем «грязность» ДО закрытия, чтобы
+    // подтверждение выхода после «Сохранить» не спрашивалось (№22).
+    baseline = baselineFor(group);
     close();
     MR.toast.success(
       wasEditing
@@ -522,9 +554,12 @@
         return;
       }
       if (!isDirty()) {
-        // Состав меняли не здесь (например, «Переместить в группу»):
-        // перечитываем чек-боксы из стора.
+        // Состав меняли не здесь (например, «Переместить в группу» из
+        // меню строки): перечитываем чек-боксы из стора и принимаем его
+        // состояние за новую точку отсчёта — внешние правки не делают
+        // форму «грязной» (№22).
         buildTable();
+        baseline = baselineFor(group);
       }
       buildHeader();
       updateFooterMeta();
@@ -538,6 +573,14 @@
           input.checked = current.stationIds.indexOf(input.getAttribute("data-pult-ge-check")) !== -1;
           syncRowState(input);
         });
+        // Удалённая извне станция исчезает и из группы в сторе — точка
+        // отсчёта не должна её помнить, иначе выход спросит подтверждение
+        // без реальных правок (№22).
+        if (baseline) {
+          baseline.stationIds = baseline.stationIds.filter(function (sid) {
+            return ctx.store.findStation(sid);
+          });
+        }
         updateFooterMeta();
       }));
     });
@@ -750,6 +793,14 @@
     offs.forEach(function (off) { if (typeof off === "function") off(); });
     offs = [];
 
+    // Гасим состояние ДО закрытия хоста: панельный слой/модалка зовут
+    // onClose → requestClose, и уже закрытый редактор не должен ни о чём
+    // спрашивать (№22). Это же делает повторный вход/выход чистым.
+    root = null;
+    panelMode = false;
+    editingGroupId = null;
+    baseline = null;
+
     if (keydownHandler && typeof document.removeEventListener === "function") {
       document.removeEventListener("keydown", keydownHandler);
       keydownHandler = null;
@@ -764,7 +815,6 @@
       }
     } else if (container) {
       const modal = dom.$("#pult-panel-modal", ctx.root);
-      root = null; // до закрытия модалки, чтобы её onClose не зациклился
       if (container.parentNode) container.parentNode.removeChild(container);
       if (hostState && hostState.parent) {
         if (hostState.next && hostState.next.parentNode === hostState.parent) {
@@ -781,17 +831,10 @@
       }
       hostState = null;
       container = null;
-      panelMode = false;
-      editingGroupId = null;
-      baseline = null;
       notifyClosed();
       return;
     }
 
-    root = null;
-    panelMode = false;
-    editingGroupId = null;
-    baseline = null;
     notifyClosed();
   }
 
