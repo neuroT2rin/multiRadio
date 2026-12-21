@@ -143,64 +143,6 @@
   let dragRenderPending = false;
 
   /* ------------------------------------------------------------------------
-     №15: стабилизация вертикали при перерисовке от ввода в поиск
-     ------------------------------------------------------------------------ */
-
-  /**
-   * Снимок вертикальной геометрии панели до перерисовки: позиция тулбара с
-   * полем поиска относительно окна. Список станций перестраивается целиком
-   * (высота панели меняется от 0 до max-height), и без компенсации браузер
-   * пересчитывает прокрутку — панель «прыгает» вверх при находках и вниз
-   * при пустой выдаче. Восстанавливаем не scrollY, а именно положение
-   * тулбара на экране: под контентом меняется всё, а печатает пользователь
-   * в поле, которое видно сейчас.
-   */
-  let searchLayoutAnchor = null;
-
-  /** Верх панели (тулбар с поиском) относительно окна; null — DOM не готов. */
-  function toolbarViewportTop() {
-    if (!searchInput || !searchInput.getBoundingClientRect) return null;
-    const box = searchInput.getBoundingClientRect();
-    if (!box) return null;
-    return box.top;
-  }
-
-  /**
-   * Запоминает опорную геометрию перед перерисовкой, которую вызвал ввод
-   * в поле поиска. Вызывается до того, как store.setFilters publishes
-   * событие «filters» и списки перестроятся.
-   */
-  function captureSearchAnchor() {
-    searchLayoutAnchor = {
-      top: toolbarViewportTop(),
-      scrollY: global.scrollY || 0,
-    };
-  }
-
-  /**
-   * Возвращает панель на снятую высоту после перерисовки: DOM уже перестроен,
-   * первый getBoundingClientRect пересчитает layout (вместе с clamp и
-   * scroll-anchoring браузера) — если тулбар с поиском уехал, корректируем
-   * прокрутку на разницу до отрисовки кадра.
-   */
-  function restoreSearchAnchor() {
-    if (!searchLayoutAnchor) return;
-    const snapshot = searchLayoutAnchor;
-    searchLayoutAnchor = null;
-    if (typeof snapshot.top !== "number") return;
-    const top = toolbarViewportTop();
-    if (typeof top !== "number") return;
-    const delta = top - snapshot.top;
-    if (!delta || Math.abs(delta) < 1) return;
-    // Панель уехала вниз на delta — прокручиваем окно на столько же,
-    // чтобы тулбар с полем поиска вернулся на прежнее место экрана.
-    const target = (global.scrollY || 0) + delta;
-    if (typeof global.scrollTo === "function") {
-      global.scrollTo(global.scrollX || 0, Math.max(0, target));
-    }
-  }
-
-  /* ------------------------------------------------------------------------
      Сохранение фокуса при перерисовке списка (T1)
      ------------------------------------------------------------------------ */
 
@@ -607,11 +549,6 @@
     }
 
     applyViewMode();
-
-    // №15: DOM списка уже перестроен (layout пересчитается синхронно при
-    // первом getBoundingClientRect) — если тулбар с поиском уехал, окно
-    // возвращается на снятую до перерисовки высоту, до отрисовки кадра.
-    restoreSearchAnchor();
   }
 
   /**
@@ -898,18 +835,10 @@
 
     if (searchInput) {
       const applySearch = utils.debounce(function (value) {
-        // №15: ввод в поиск сейчас перестроит список и может сменить высоту
-        // панели — запоминаем положение тулбара до перерисовки.
-        captureSearchAnchor();
         store.setFilters({ query: value });
       }, 150);
       searchInput.addEventListener("input", function (event) {
         applySearch(event.target.value);
-      });
-      // Крестик очистки поиска в поле (search): тот же якорь, что и при вводе.
-      searchInput.addEventListener("search", function () {
-        captureSearchAnchor();
-        store.setFilters({ query: searchInput.value });
       });
     }
 

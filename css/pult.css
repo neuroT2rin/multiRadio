@@ -3420,13 +3420,17 @@ html[data-layout="console"] .pult-layer__body .pult-search-panel .modal__body {
   overflow: visible;
 }
 
+/* №15: базовая панель модалки держит постоянную высоту (height: 48vh),
+   во встроенном слое «Пульта» прокрутку держит тело слоя — сбрасываем
+   и height, и max-height, чтобы результаты заполняли слой целиком. */
 html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results {
+  height: auto;
   max-height: none;
   padding-right: 0;
   overflow: visible;
 }
 
-/* №24: эргономика фильтров на всю ширину слоя — все четыре поля (запрос,
+* №24: эргономика фильтров на всю ширину слоя — все четыре поля (запрос,
    страна, жанр, язык) встают в один ряд, запрос вдвое шире селектов, а не
    сжимаются в колонку; узкие экраны складываются media-блоками ниже. */
 html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters {
@@ -3443,6 +3447,13 @@ html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters
    используется плотнее. */
 html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results--grid {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+
+/* №15: заглушка пустого состояния в слое «Пульта» тоже без фиксированной
+   высоты модалки — сжимается по контенту. */
+.pult-layer__body .pult-search-panel .search-empty,
+.pult-layer__body .pult-search-panel #search-empty {
+  height: auto;
+  justify-content: flex-start;
 }
 
 /* Тумблер вида и тулбар поиска — в тонкую строку «Пульта». */

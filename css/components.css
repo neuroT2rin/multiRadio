@@ -2178,9 +2178,24 @@ body.modal-open {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 48vh;
+  /* №15: постоянная высота области результатов — модалка поиска
+     центрируется во вьюпорте (place-items: center), и если высота панели
+     зависит от выдачи, поле #search-query прыгает: пусто — панель
+     маленькая, найдено — во весь max-height. Фиксируем высоту области. */
+  height: 48vh;
   padding-right: 2px;
   overflow-y: auto;
+}
+
+/* №15: пустая выдача — заглушка той же высоты, что область результатов;
+     пустой список при этом сворачивается, высота панели не меняется. */
+#search-results:empty {
+  display: none;
+}
+
+#search-empty {
+  justify-content: center;
+  height: 48vh;
 }
 
 .search-results--grid {
