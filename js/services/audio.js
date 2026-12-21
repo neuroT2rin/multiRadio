@@ -179,6 +179,13 @@
   let fadeFactor = 1;
   let syncingCompat = false;
   let noticeShown = false;
+  /**
+   * Станция, при запуске которой compat включился автоматически (CORS-фолбэк
+   * в tryNext). Пока играющая станция совпадает с ней, предлагать включить
+   * поддержку эквалайзера нечестно: поток уже показал, что без CORS-заголовков
+   * через Web Audio не звучит (№18). Сбрасывается при выходе из compat.
+   */
+  let autoCompatStationId = null;
   /** Слышимый источник вместо эфира: превью поиска («preview») или запись архива («recording»). */
   let audibleOwner = null;
 
@@ -1197,6 +1204,9 @@
     // отсутствие CORS. Пробуем тот же поток в режиме совместимости.
     if (!compat && !graphFailed) {
       const wasPlaying = intendedPlaying;
+      // №18:_compat включён автоматически для ЭТОЙ станции (CORS-фолбэк) —
+      // предлагать для неё «включить поддержку EQ» нечестно.
+      autoCompatStationId = station.id;
       applyCompatMode(true, { restart: false });
       store.emit("notice", {
         level: "warning",
@@ -1388,6 +1398,9 @@
     if (!enabled) {
       graphFailed = false;
       noticeShown = false;
+      // №18: пользователь вышел из compat — для новой станции предложение
+      // «включить поддержку EQ» снова честное, прежний авто-фолбэк не помеха.
+      autoCompatStationId = null;
     }
 
     syncingCompat = true;
@@ -1673,6 +1686,14 @@
     random: random,
     get isCompat() { return compat; },
     get isGraphReady() { return graphReady; },
+    /** №18: граф упал аварийно (Web Audio недоступен/отказ) — предложение EQ нечестно. */
+    get isGraphFailed() { return graphFailed; },
+    /**
+     * №18: станция, чей запуск сам переключил плеер в compat (CORS-фолбэк).
+     * null — compat не включался автоматически (или уже сброшен вручную).
+     * Для такой станции «включить поддержку EQ» не предложит B21-тост №18.
+     */
+    get autoCompatStationId() { return autoCompatStationId; },
     fadeOut: fadeOut,
     cancelFade: cancelFade,
     get isFading() { return Boolean(fadeTimer); },

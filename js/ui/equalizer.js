@@ -28,6 +28,14 @@
   let preampValue = null;
   /** Кнопки сброса режима совместимости: шапка EQ и действия модалки «Пульта». */
   let compatResetButtons = [];
+  /**
+   * №18: станция, для которой уже показан тост о доступном эквалайзере
+   * (compat включён, но не авто-CORS-фолбэком для этой станции). Повторные
+   * события playing (буферизация → снова playing) не должны спамить тостом.
+   */
+  let eqOfferStationId = null;
+  /** №18: подписка на событие playback (снимается в dispose). */
+  let playbackOff = null;
 
   function appendPresetButton(key, label, custom) {
     const button = dom.el("button", {
@@ -168,6 +176,68 @@
     if (store.setEqPreamp(0) === 0) {
       MR.toast.info("Предусиление сброшено в 0 дБ.", { timeout: 2000 });
     }
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* №18: тост о доступном эквалайзере в режиме совместимости.               */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Можно ли для играющей станции предложить включить поддержку Web Audio:
+   * compat-режим включён, станция играет, но сама его не вызвала (её запуск
+   * не падал по CORS — иначе предложение нечестно), граф ещё не собран и
+   * не отказал навсегда. В производительном режиме EQ скрыт — не предлагаем.
+   */
+  function eqOfferEligible(playback) {
+    if (!playback || playback.status !== "playing" || !playback.stationId) return false;
+    if (store.state.ui.perfMode) return false;
+    if (!store.state.ui.compatMode) return false;
+
+    const audio = MR.audio;
+    if (!audio) return false;
+    if (!audio.isCompat) return false;
+    if (audio.isGraphReady) return false;
+    if (audio.isGraphFailed) return false;
+    if (audio.autoCompatStationId === playback.stationId) return false;
+    return true;
+  }
+
+  /**
+   * Событие playback: станция зазвучала в compat-режиме — предлагаем
+   * включить поддержку эквалайзера. Один тост на станцию (eqOfferStationId):
+   * транзиентные buffering → playing не спамят, новая станция получает свой
+   * тост. Смена станции/сброс compat сбрасывают флаг.
+   */
+  function onPlaybackForEqOffer(payload) {
+    const playback = payload || store.state.playback;
+    if (playback.status !== "playing" || !playback.stationId) return;
+    if (eqOfferStationId === playback.stationId) return;
+    if (!eqOfferEligible(playback)) return;
+
+    eqOfferStationId = playback.stationId;
+    MR.toast.info("Для этой станции доступен эквалайзер", {
+      timeout: 9000,
+      action: {
+        label: "Включить поддержку",
+        onClick: enableEqSupport,
+      },
+    });
+  }
+
+  /**
+   * Действие «Включить поддержку» из тоста №18: тот же путь, что команда
+   * `eq:compat-reset` (B21) — гейт compatMode и store.setCompatMode(false).
+   * audio.js по событию ui пересобирает граф и перезапускает играющую
+   * станцию тем же источником (applyCompatMode(false, {restart: true})),
+   * поэтому звук не обрывается «в никуда», а на миг переподключается —
+   * иначе граф Web Audio для элемента собрать нельзя.
+   */
+  function enableEqSupport() {
+    if (!store.state.ui.compatMode) return;
+    store.setCompatMode(false);
+    MR.toast.info(
+      "Совместимый режим выключен — Web Audio собирается заново, звук на миг переподключится."
+    );
   }
 
   function updatePreamp() {
@@ -337,12 +407,28 @@
 
     store.on("eq", update);
     store.on("ui", update);
+    // №18: станция зазвучала в compat-режиме — предлагаем включить EQ.
+    playbackOff = store.on("playback", onPlaybackForEqOffer);
 
     build();
   }
 
+  /**
+   * №18: снимает подписку на playback. Основной жизненный цикл eqUI живёт
+   * до выгрузки страницы (main.js подписки eq/ui не снимает), но тесты и
+   * повторный init не должны плодить слушателей.
+   */
+  function dispose() {
+    if (typeof playbackOff === "function") {
+      playbackOff();
+      playbackOff = null;
+    }
+    eqOfferStationId = null;
+  }
+
   MR.eqUI = {
     init: init,
+    dispose: dispose,
     tick: tick,
     update: update,
   };
