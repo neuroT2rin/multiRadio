@@ -779,8 +779,13 @@
     while (node.firstChild) node.removeChild(node.firstChild);
   }
 
+  /**
+   * №14 (F13): локальная сверка имён — через общий нормализатор поиска
+   * (нижний регистр, ё→е), как во всех локальных матчерах коллекции.
+   * Серверные запросы каталогов не меняются.
+   */
   function normalizeStationName(name) {
-    return String(name || "").trim().toLowerCase();
+    return utils.normalizeSearchText(name).trim();
   }
 
   /**

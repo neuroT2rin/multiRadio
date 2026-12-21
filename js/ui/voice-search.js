@@ -13,6 +13,7 @@
   const MR = (global.MR = global.MR || {});
   const dom = MR.dom;
   const store = MR.store;
+  const utils = MR.utils;
 
   /** Смысловые группы: ключи в запросе → слова в жанрах станций. */
   const GENRE_HINTS = [
@@ -77,10 +78,14 @@
   const SpeechRecognitionClass = global.SpeechRecognition || global.webkitSpeechRecognition;
   const supported = Boolean(SpeechRecognitionClass);
 
+  /**
+   * №14 (F13): нормализация через общий utils.normalizeSearchText —
+   * нижний регистр и ё→е, как во всех локальных поисках по коллекции.
+   * Дальше своя очистка (только буквы/цифры) для сопоставления с речью.
+   */
   function normalize(text) {
-    return String(text || "")
-      .toLowerCase()
-      .replace(/[^a-zа-яё0-9\s]/gi, " ")
+    return utils.normalizeSearchText(text)
+      .replace(/[^a-zа-я0-9\s]/gi, " ") // ё уже сведён к е нормализатором
       .replace(/\s+/g, " ")
       .trim();
   }

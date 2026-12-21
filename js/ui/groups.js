@@ -398,8 +398,12 @@
       }
     }
 
+    // №14 (F13): поиск групп живёт по общим правилам поиска по коллекции —
+    // utils.matchSearchQuery с нормализацией ё→е и разбором запроса на
+    // слова. Нестрогий матчинг сохранён: каждое слово ищется вхождением
+    // (подстрока в середине названия находит группу, как раньше).
     const groups = query
-      ? all.filter(function (group) { return group.name.toLowerCase().indexOf(query) !== -1; })
+      ? all.filter(function (group) { return utils.matchSearchQuery([group.name], query); })
       : all;
 
     // T1: запоминаем фокус до перестройки DOM, чтобы вернуть его после —
@@ -531,7 +535,9 @@
 
     if (searchInput) {
       const applyQuery = utils.debounce(function (value) {
-        query = String(value || "").trim().toLowerCase();
+        // №14 (F13): исходный текст запроса храним как есть — нормализация
+        // ё→е и разбор на слова делает общий матчер utils.matchSearchQuery.
+        query = String(value || "").trim();
         render();
       }, 120);
       searchInput.addEventListener("input", function (event) {
