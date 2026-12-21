@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.11.2** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.12.0** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 > **Схема версионирования (обязательна для каждого коммита):**
@@ -390,6 +390,11 @@ Web Audio API, Canvas 2D, localStorage. Никаких npm-пакетов, фр�
 
 ```
 index.html
+favicon.svg  — иконка вкладок браузера (SVG, палитра «Пульта»: тёмная плитка
+               #0e1013, тёплый акцент #d2a05e, приёмник с динамиком и дугами
+               волны; подключается в <head> как <link rel="icon"
+               type="image/svg+xml" href="favicon.svg">; тест
+               tests/favicon.test.js)
 css/  base.css · layout.css · components.css · palette.css · player.css
       visualizer.css · wallpaper.css · panels.css · nav-view.css · repair.css
       reorder.css · pult.css · performance.css
@@ -422,6 +427,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         focus-preserve.test.js · ui-fixes.test.js · timemachine-clip.test.js
         · ui-drawer-timer-align.test.js · search-utils.test.js
         canvas-quality.test.js · perf-drag.test.js · pip.test.js · pult.test.js
+        favicon.test.js
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
@@ -2374,6 +2380,9 @@ VPN точно определить нельзя — не обещать это�
   `js/config/backgrounds.js` (`MR.backgroundPresets`), свои — в
   `state.backgrounds`; в `localStorage` попадают только ссылки и палитра.
   Не добавляй картинки в проект и не кешируй их в IndexedDB.
+  Единственное исключение — `favicon.svg` (№11): маленькая иконка-файл
+  вкладки браузера в корне, ресурс приложения, а не фон; правило фонов
+  не нарушает, не удаляй её и не заводи других файлов-картинок.
 - **Превью Wikimedia бывают только стандартных ширин** — 500/960/1280/1920/3840
   (`js/config/backgrounds.js` собирает адреса из пути к файлу). Запросы
   640/1024/2048/2560/2880 отдают HTTP 400 — не подставляй их «для точности».
@@ -2564,6 +2573,10 @@ node tests/ui-fixes.test.js             # 12 passed — B1–B3 (CSS-контр�
                                         #   разметка вне шапки с role=status), стабильная ячейка счётчика
                                         #   станций (min-width/высота/выравнивание), фон активной кнопки
                                         #   периода статистики (accent + accent-ink, hover)
+node tests/favicon.test.js              # 8 passed — №11: иконка вкладок: <link rel="icon"
+                                        #   type="image/svg+xml" href="favicon.svg"> в <head>,
+                                        #   относительный путь (file:// и сервер), файл валиден,
+                                        #   палитра «Пульта», единственный файл-изображение в корне
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**
