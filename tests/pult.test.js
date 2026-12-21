@@ -558,6 +558,155 @@ test("B14: выбор акцента не перекрашивает фон «П
   assert.ok(bgAssignments.length === 2, "ожидаются ровно 2 определения --pult-bg (dark/light), найдено " + bgAssignments.length);
 });
 
+/* ---------- Восстановлено по аудиту интеграции ---------- */
+
+test("setPultPrefs({waveMode}): валидация, persist и сброс мусора", () => {
+  // Валидный режим применяется и сохраняется в снимок и на диск.
+  let events = 0;
+  const off = store.on("ui", () => { events += 1; });
+
+  const applied = store.setPultPrefs({ waveMode: "ribbon" });
+  assert.strictEqual(applied.waveMode, "ribbon");
+  assert.strictEqual(store.state.ui.pult.waveMode, "ribbon");
+  assert.strictEqual(events, 1);
+
+  const snapshot = store.serialize();
+  assert.strictEqual(snapshot.ui.pult.waveMode, "ribbon");
+
+  store.saveNow();
+  const saved = JSON.parse(global.localStorage.getItem(config.storageKey));
+  assert.strictEqual(saved.ui.pult.waveMode, "ribbon");
+
+  // Невалидное значение откатывается к дефолту "wave" (нормализация)
+  // и эмитит событие, потому что меняет текущее значение "ribbon".
+  const invalid = store.setPultPrefs({ waveMode: "bars" });
+  assert.strictEqual(invalid.waveMode, "wave");
+  assert.strictEqual(store.state.ui.pult.waveMode, "wave");
+  assert.strictEqual(events, 2);
+
+  // Мусорный тип не ломает загрузку; повторное применение того же
+  // значения "wave" — no-op без события и записи.
+  const junk = store.setPultPrefs({ waveMode: null });
+  assert.strictEqual(junk.waveMode, "wave");
+  assert.strictEqual(store.state.ui.pult.waveMode, "wave");
+  assert.strictEqual(events, 2);
+
+  off();
+  store.setPultPrefs({ waveMode: "sparkle" });
+  assert.strictEqual(store.state.ui.pult.waveMode, "sparkle");
+  store.setPultPrefs({ waveMode: "wave" });
+  assert.strictEqual(store.state.ui.pult.waveMode, "wave");
+});
+
+test("B13: плеер рисует полосу потока в трёх режимах (wave/ribbon/sparkle)", () => {
+  // Три базовые ветки рисования в drawWave — switch по ui.pult.waveMode.
+  assert.ok(playerJs.includes('waveMode === "ribbon"'), "нет ветки ribbon");
+  assert.ok(playerJs.includes('waveMode === "sparkle"'), "нет ветки sparkle");
+  assert.ok(playerJs.includes("drawWaveMode"), "нет ветки wave");
+  assert.ok(playerJs.includes("drawRibbonMode"), "нет отрисовки лент");
+  assert.ok(playerJs.includes("drawSparkleMode"), "нет отрисовки искр");
+  // Математика — адаптация mini.js: опорные точки, ATTACK/RELEASE, Catmull-Rom.
+  assert.ok(playerJs.includes("WAVE_POINTS"));
+  assert.ok(playerJs.includes("WAVE_ATTACK"));
+  assert.ok(playerJs.includes("WAVE_RELEASE"));
+  assert.ok(playerJs.includes("appendSmooth"));
+  assert.ok(playerJs.includes("sampleSpectrum"));
+  assert.ok(playerJs.includes("blendLevels"));
+  // Свечение — акцентным цветом через lighter/globalAlpha, без цветных градиентов.
+  assert.ok(playerJs.includes('globalCompositeOperation = "lighter"'));
+  assert.ok(playerJs.includes("globalAlpha"));
+  // Кеш градиента «искр» по квантованным уровням (sparkFloorCache-паттерн).
+  assert.ok(playerJs.includes("sparkFloorCache"));
+  assert.ok(playerJs.includes("SPARK_FLOOR_STEPS"));
+  // Смена режима сбрасывает буферы; режим читается из ui.pult.waveMode.
+  assert.ok(playerJs.includes("resetWaveState"));
+  assert.ok(playerJs.includes("syncWaveMode"));
+  assert.ok(playerJs.includes("ui.pult.waveMode"));
+  // Бюджет кадра: никаких аллокаций буферов внутри drawWave.
+  assert.ok(!/function drawWave\([\s\S]*?new Float32Array/.test(playerJs), "аллокация в drawWave");
+  assert.ok(!/function drawWave\([\s\S]*?createLinearGradient/.test(playerJs), "градиент в drawWave");
+});
+
+test("B13+: полоса потока «Пульта» поддерживает все девять режимов", () => {
+  // Шесть «больших» визуализаций адаптированы под горизонтальную полосу.
+  ["spectrum", "aurora", "orbit", "tunnel", "spiral", "voice"].forEach(function (mode) {
+    assert.ok(playerJs.includes('waveMode === "' + mode + '"'),
+      "нет ветки " + mode + " в drawWave");
+    assert.ok(playerJs.includes("draw" + mode.charAt(0).toUpperCase() + mode.slice(1) + "Mode"),
+      "нет отрисовщика " + mode);
+  });
+  // config.pult.waveModes знает все девять режимов.
+  assert.deepStrictEqual(config.pult.waveModes, [
+    "wave", "ribbon", "sparkle", "spectrum", "aurora", "orbit", "tunnel", "spiral", "voice",
+  ]);
+  // store применяет и сохраняет каждый из новых режимов.
+  ["spectrum", "aurora", "orbit", "tunnel", "spiral", "voice"].forEach(function (mode) {
+    store.setPultPrefs({ waveMode: mode });
+    assert.strictEqual(store.state.ui.pult.waveMode, mode, "не применился " + mode);
+  });
+  const snapshot = store.serialize();
+  assert.strictEqual(snapshot.ui.pult.waveMode, "voice");
+  store.setPultPrefs({ waveMode: "wave" });
+  // Буферы новых режимов живут в resetWaveState (сброс при смене/resize).
+  assert.ok(playerJs.includes("spectrumBarLevels"));
+  assert.ok(playerJs.includes("orbitSats"));
+  assert.ok(playerJs.includes("tunnelCamera"));
+  assert.ok(playerJs.includes("spiralSpin"));
+  assert.ok(playerJs.includes("voiceBands"));
+});
+
+test("B13+: общие настройки знают мини-визуализацию потока (ui.miniMode)", () => {
+  // В разметке общих настроек появился селектор «Визуализация потока».
+  assert.ok(index.includes('id="setting-mini-mode"'), "нет #setting-mini-mode в index.html");
+  [
+    'option value="wave"',
+    'option value="ribbon"',
+    'option value="sparkle"',
+  ].forEach(function (needle) {
+    assert.ok(index.includes(needle), "нет варианта " + needle);
+  });
+  // Модуль настроек синхронизирует и применяет ui.miniMode.
+  const settingsJs = read("js/ui/settings.js");
+  assert.ok(settingsJs.includes("setting-mini-mode"));
+  assert.ok(settingsJs.includes("setMiniMode"));
+  assert.ok(settingsJs.includes("miniMode"));
+  // Селектор настраивает именно мини-визуализатор «Карточек», не волну «Пульта».
+  assert.ok(!settingsJs.includes("setPultPrefs"));
+});
+
+test("B13: настройки «Пульта» — сегмент «Полоса потока» с режимами", () => {
+  // Сегментированный контрол во вкладке «Панели»: Волна/Ленты/Искры + 6 новых.
+  assert.ok(settingsJs.includes("WAVE_MODE_LABELS"), "нет карты подписей режимов");
+  ["Волна", "Ленты", "Искры", "Спектр", "Сияние", "Орбита", "Туннель", "Спираль", "Голос"]
+    .forEach(function (label) {
+      assert.ok(settingsJs.includes(label), "нет подписи режима " + label);
+    });
+  assert.ok(settingsJs.includes("Полоса потока"));
+  // Сегмент строится из config.pult.waveModes — все режимы из конфига.
+  assert.ok(settingsJs.includes("config.pult.waveModes"), "сегмент не из конфига");
+  assert.ok(settingsJs.includes("waveModeSpec"), "нет списка вариантов сегмента");
+  // Persist через setPultPrefs({waveMode}) — независимая от ui.miniMode настройка.
+  assert.ok(settingsJs.includes("setPultPrefs({ waveMode:"));
+  assert.ok(!settingsJs.includes("setMiniMode"), "не общий miniMode");
+  // Сегмент синхронизируется в sync() по ui.pult.waveMode.
+  assert.ok(/controls\.waveMode[\s\S]*?ui\.pult\.waveMode/.test(settingsJs));
+});
+
+test("таблица: автопроверка видимых строк — IntersectionObserver и health (Баг 16)", () => {
+  // Статический контракт: тот же паттерн, что в ui/stations.js.
+  assert.ok(tableJs.includes("IntersectionObserver"), "есть IntersectionObserver");
+  assert.ok(tableJs.includes("noteStationVisible"), "сообщает noteStationVisible");
+  assert.ok(tableJs.includes("noteStationHidden"), "сообщает noteStationHidden");
+  assert.ok(tableJs.includes("setObservableStations"), "сообщает setObservableStations");
+  assert.ok(tableJs.includes("pult-tablewrap"), "root — скролл-контейнер #pult-tablewrap");
+  assert.ok(tableJs.includes("observer.disconnect"), "disconnect устаревших наблюдений");
+  assert.ok(tableJs.includes("dispose"), "есть dispose для полного disconnect");
+  assert.ok(tableJs.includes("requestAnimationFrame"), "коалесинг событий через rAF");
+
+  // dispose подключён к контроллеру представления.
+  assert.ok(pultIndexJs.includes("Pult.table.dispose"), "pult/index.js освобождает таблицу");
+});
+
 /* --------------------------------------------------------------------------
    4.6. Редактирование группы в основной панели (B02)
    -------------------------------------------------------------------------- */

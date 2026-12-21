@@ -7,6 +7,13 @@
  * работоспособности запускается только для видимых карточек (IntersectionObserver);
  * кнопка «↻ Проверить видимые» перепроверяет их вручную с refresh: true —
  * мимо кеша проб в MR.radioSearch (в производительном режиме скрыта).
+ *
+ * B10: в «Пульте» поиск открывается контентным слоем основной панели
+ * (MR.pultUI.openPanel, id "search") — физический перенос .modal__panel
+ * в .pult-layer__body по образцу openInfoLayer (#info-card); плеер и строка
+ * состояния остаются доступными. В «Карточках» и при недоступном слое —
+ * модалка #modal-search, как раньше. Закрытие изнутри (кнопка «✕»/Esc от
+ * модалки) и закрытие слоя завершаются одним cleanupSearch().
  */
 (function (global) {
   "use strict";
@@ -23,6 +30,7 @@
 
   let modal = null;
   let modalBody = null;
+  let modalPanel = null;
   let queryInput = null;
   let countrySelect = null;
   let genreInput = null;
@@ -41,6 +49,15 @@
   let addMenuPanel = null;
   let menuContext = null;
   const documentOffs = [];
+
+  /* ------------------------------------------------------------------------
+     B10: режим панельного слоя «Пульта». true — поиск открыт слоем
+     MR.pultUI.openPanel (id "search") в #pult-main; false — модалкой.
+     ------------------------------------------------------------------------ */
+
+  let panelMode = false;
+  /** Позиция .modal__panel в модалке до переноса в слой. */
+  let panelHome = null;
 
   const state = {
     open: false,
@@ -561,11 +578,24 @@
   }
 
   /**
+   * Поиск открыт и виден: модалкой (режим «Карточек») или контентным
+   * слоем «Пульта» (B10). Заменяет прямую проверку MR.modal.isOpen.
+   */
+  function isSearchVisible() {
+    if (!modal || !state.open) return false;
+    if (panelMode) {
+      return Boolean(MR.pultUI && typeof MR.pultUI.isPanelOpen === "function" &&
+        MR.pultUI.isPanelOpen("search"));
+    }
+    return !MR.modal || Boolean(MR.modal.isOpen(modal));
+  }
+
+  /**
    * Ручная перепроверка всех видимых карточек: как авто-проба видимых, но
    * всегда с refresh: true — мимо кеша проб в MR.radioSearch.
    */
   function runRecheck() {
-    if (!state.open || !modal || MR.modal && !MR.modal.isOpen(modal)) return;
+    if (!state.open || !isSearchVisible()) return;
     if (!MR.radioSearch || typeof MR.radioSearch.probeStation !== "function") return;
 
     // Единый гейт с авто-пробами и предпрослушиванием: в производительном
@@ -682,6 +712,20 @@
     });
   }
 
+  /**
+   * Корень прокрутки для наблюдения видимых карточек: в модалке это
+   * .modal__body, в слое «Пульта» прокрутку держит .pult-layer__body
+   * (B10) — панель поиска целиком не скроллится.
+   */
+  function scrollRoot() {
+    if (panelMode && modalPanel && typeof modalPanel.closest === "function") {
+      const layer = modalPanel.closest(".pult-panel-layer");
+      const body = layer ? layer.querySelector(".pult-layer__body") : null;
+      if (body) return body;
+    }
+    return modalBody;
+  }
+
   function observeCards() {
     if (state.observer) {
       state.observer.disconnect();
@@ -708,7 +752,7 @@
         maybeProbe(item.record, key);
       });
     }, {
-      root: modalBody,
+      root: scrollRoot(),
       rootMargin: "120px",
     });
 
@@ -758,7 +802,9 @@
   function ensureGroupMenu() {
     if (addMenu && addMenu.isConnected) return addMenu;
 
-    addMenuPanel = modal.querySelector(".modal__panel") || modal;
+    // B10: в режиме слоя меню позиционируется внутри перенесённой панели.
+    addMenuPanel = (panelMode ? modalPanel : null) ||
+      (modal && modal.querySelector(".modal__panel")) || modal;
     addMenu = dom.el("div", {
       class: "search-add-menu",
       role: "menu",
@@ -1189,6 +1235,81 @@
     state.cardNodes.clear();
   }
 
+  /**
+   * B10: поиск открыт контентным слоем «Пульта»? Доступность самого слоя
+   * (контроллер представления жив и активен) проверяет вызывающий код.
+   */
+  function pultLayerAvailable() {
+    return Boolean(MR.pultUI &&
+      typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive() &&
+      typeof MR.pultUI.openPanel === "function" &&
+      typeof MR.pultUI.isPanelOpen === "function" &&
+      modalPanel);
+  }
+
+  /**
+   * B10: контентный слой основной панели «Пульта». Физический перенос
+   * .modal__panel модалки поиска в .pult-layer__body (паттерн openInfoLayer
+   * из pult/index.js: снимок позиции, класс встраивания, возврат при
+   * закрытии). Модалка #modal-search остаётся скрытой у себя в DOM — поиск
+   * «живёт» в слое, плеер и строка состояния остаются кликабельными.
+   */
+  function openPanelLayer() {
+    panelMode = true;
+
+    const opened = MR.pultUI.openPanel({
+      id: "search",
+      title: "Поиск станций",
+      subtitle: "Каталоги интернет-радио",
+      mount: function (body) {
+        panelHome = {
+          parent: modalPanel.parentNode,
+          next: modalPanel.nextSibling,
+          hidden: modal.hidden,
+        };
+        modalPanel.classList.add("pult-embedded-panel");
+        modalPanel.classList.add("pult-search-panel");
+        if (body) body.appendChild(modalPanel);
+      },
+      onClose: function () {
+        returnPanelHome();
+        panelMode = false;
+        cleanupSearch();
+      },
+    });
+
+    if (!opened) {
+      panelMode = false;
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * B10: возврат .modal__panel на прежнее место в модалке (вызывается при
+   * закрытии слоя — как onClose, так и снятие слоя контроллером).
+   */
+  function returnPanelHome() {
+    if (addMenu && addMenu.parentNode) addMenu.parentNode.removeChild(addMenu);
+    addMenuPanel = null;
+
+    if (!panelHome || !modalPanel) return;
+    const home = panelHome;
+    panelHome = null;
+
+    if (modalPanel.parentNode) modalPanel.parentNode.removeChild(modalPanel);
+    if (home.parent) {
+      if (home.next && home.next.parentNode === home.parent) {
+        home.parent.insertBefore(modalPanel, home.next);
+      } else {
+        home.parent.appendChild(modalPanel);
+      }
+    }
+    modal.hidden = home.hidden;
+    modalPanel.classList.remove("pult-embedded-panel");
+    modalPanel.classList.remove("pult-search-panel");
+  }
+
   function openPanel() {
     if (!modal) return;
 
@@ -1200,21 +1321,53 @@
       return;
     }
 
+    // B10: «Пульт» — контентный слой; «Карточки» и недоступный слой — модалка.
+    if (pultLayerAvailable()) {
+      if (panelMode || MR.pultUI.isPanelOpen("search")) {
+        if (queryInput) queryInput.focus();
+        return;
+      }
+      state.open = true;
+      populateSelects();
+      if (openPanelLayer()) runSearch();
+      else openModal();
+      return;
+    }
+
+    openModal();
+  }
+
+  function openModal() {
     if (MR.modal.isOpen(modal)) {
       if (queryInput) queryInput.focus();
       return;
     }
 
+    panelMode = false;
     state.open = true;
     populateSelects();
     MR.modal.open(modal, {
       initialFocus: queryInput || undefined,
-      onClose: cleanupSearch,
+      onClose: function () {
+        panelMode = false;
+        cleanupSearch();
+      },
     });
     runSearch();
   }
 
+  /**
+   * Закрытие изнутри: кнопка «✕»/Esc в модалке или прямой вызов API.
+   * B10: в «Пульте» закрывает СЛОЙ (модуль продолжает «думать», что
+   * закрывает модалку, — cleanup выполнит onClose слоя).
+   */
   function closePanel() {
+    if (panelMode) {
+      if (MR.pultUI && typeof MR.pultUI.closePanel === "function") {
+        MR.pultUI.closePanel();
+      }
+      return;
+    }
     if (modal) MR.modal.close(modal);
   }
 
@@ -1236,6 +1389,7 @@
     if (!modal) return;
 
     modalBody = modal.querySelector(".modal__body");
+    modalPanel = modal.querySelector(".modal__panel") || modal;
     queryInput = dom.$("#search-query", modal);
     countrySelect = dom.$("#search-country", modal);
     genreInput = dom.$("#search-genre", modal);
@@ -1252,6 +1406,21 @@
     populateSelects();
 
     MR.commands.register("search:open", openPanel);
+
+    // B10: в слое «Пульта» кнопка «✕» панели не всплывает до #modal-search,
+    // поэтому закрываем слой сами (в модалке её закрывает modal.js).
+    if (modalPanel) {
+      modalPanel.addEventListener("click", function (event) {
+        if (!panelMode) return;
+        const trigger = event.target && event.target.closest
+          ? event.target.closest("[data-close-modal]")
+          : null;
+        if (trigger && modalPanel.contains(trigger)) {
+          event.stopPropagation();
+          closePanel();
+        }
+      });
+    }
 
     if (queryInput) queryInput.addEventListener("input", debouncedSearch);
     if (genreInput) genreInput.addEventListener("input", debouncedSearch);
@@ -1289,12 +1458,20 @@
     documentOffs.push(dom.on(document, "keydown", onDocumentKeydown, true));
     documentOffs.push(dom.on(document, "click", onDocumentClick));
     documentOffs.push(dom.on(global, "resize", onViewportChange));
-    if (modalBody) documentOffs.push(dom.on(modalBody, "scroll", onPanelScroll, true));
+    // B10: capture на документе ловит прокрутку и модального .modal__body,
+    // и .pult-layer__body слоя «Пульта» (scroll не всплывает).
+    documentOffs.push(dom.on(document, "scroll", onPanelScroll, true));
 
     offStations = store.on("stations", syncAddedStates);
   }
 
   function dispose() {
+    // B10: слой мог быть открыт — возвращаем панель на место.
+    if (panelMode && MR.pultUI && typeof MR.pultUI.closePanel === "function") {
+      try { MR.pultUI.closePanel(); } catch (error) { /* слой уже снят */ }
+    }
+    panelMode = false;
+    returnPanelHome();
     cleanupSearch();
     if (offStations) offStations();
     offStations = null;
@@ -1315,6 +1492,8 @@
     dispose: dispose,
     open: openPanel,
     close: closePanel,
-    get isOpen() { return Boolean(modal && MR.modal.isOpen(modal)); },
+    get isOpen() { return isSearchVisible(); },
+    // B10: true — поиск открыт контентным слоем «Пульта», а не модалкой.
+    get isPanelMode() { return Boolean(panelMode); },
   };
 })(window);

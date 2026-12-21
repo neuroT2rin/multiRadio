@@ -2042,8 +2042,12 @@ html[data-layout="console"] .toast-region {
   border-radius: 50%;
 }
 
+/* Свотч «Из фона» (auto): показывает ПАЛИТРУ ОБОЕВ (--wallpaper-accent из
+   ui/wallpaper.js), а не текущий выбранный акцент — выбор другого акцента
+   не перекрашивает эту кнопку (B14). Без обоев переменная не задана —
+   свотч остаётся нейтрально-серым (токен линий). */
 .pult-accent[data-accent="auto"] .pult-accent__swatch {
-  color: var(--pult-accent);
+  background: var(--wallpaper-accent, var(--pult-line));
 }
 
 .pult-accent[data-accent="warm"] .pult-accent__swatch {
@@ -2578,6 +2582,8 @@ html[data-layout="console"] .health-progress__label {
   .pult-group-edit__actions { flex: 1 1 100%;
     justify-content: flex-end; }
   .pult-group-edit__actions .pult-btn { flex: 1 1 auto; }
+  /* «Удалить группу» — в отдельный ряд (B02). */
+  .pult-btn--danger { order: 3; }
 }
 
 /* --------------------------------------------------------------------------
@@ -2975,4 +2981,56 @@ html[data-layout="console"] .health-progress__label {
     animation: none;
     transition: none;
   }
+}
+
+/* B10: поиск станций по каталогам в контентном слое. Панель .modal__panel
+   переносится из модалки: снимаем модальную геометрию (ширина/высота/тень/
+   рамку/анимацию), заголовок дублирует шапку слоя — прячем; прокрутку
+   результатов держит .pult-layer__body, а не собственный max-height
+   .search-results. Меню групп остаётся absolute относительно панели. */
+.pult-layer__body .pult-search-panel {
+  width: 100%;
+  max-height: none;
+  padding: 0 !important;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  animation: none;
+}
+
+.pult-layer__body .pult-search-panel .modal__header {
+  display: none;
+}
+
+.pult-layer__body .pult-search-panel .modal__body {
+  max-height: none;
+  padding: 12px 14px 14px;
+  overflow: visible;
+}
+
+.pult-layer__body .pult-search-panel .search-results {
+  max-height: none;
+  padding-right: 0;
+  overflow: visible;
+}
+
+/* Тумблер вида и тулбар поиска — в тонкую строку «Пульта». */
+.pult-layer__body .pult-search-panel .search-toolbar {
+  margin: 10px 0 8px;
+}
+
+/* Карточки и меню групп под нейтральные поверхности «Пульта» (обе темы). */
+.pult-layer__body .pult-search-panel .search-card {
+  background: var(--pult-hover);
+  border-color: var(--pult-line);
+}
+
+.pult-layer__body .pult-search-panel .search-card:hover {
+  background: var(--pult-active);
+  border-color: var(--pult-line);
+}
+
+.pult-layer__body .pult-search-panel .search-add-menu {
+  background: var(--pult-popover);
+  border-color: var(--pult-line);
 }
