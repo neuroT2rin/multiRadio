@@ -112,6 +112,12 @@
   const observable = new Map();
   /** stationId -> true: строки, заявленные видимыми без наблюдателя (fallback). */
   const registeredFallback = new Set();
+  /**
+   * Владелец набора видимых строк: "cards" | "console" | null. Пока владелец
+   * назначен, записи другого представления игнорируются — скрытая панель не
+   * может перезаписать набор строк видимой.
+   */
+  let observableOwner = null;
   /** stationId -> срок повторной проверки (мс, абсолютные). */
   const recheckDue = new Map();
   /** Ожидающие завершения очереди фоновые прогоны. */
@@ -813,8 +819,32 @@
     syncRecheckTimer();
   }
 
-  /** ui/stations.js сообщает актуальный набор строк активной панели. */
-  function setObservableStations(mapOrNull) {
+  /**
+   * Назначает владельца набора видимых строк (адаптер представления при
+   * активации). Смена владельца сбрасывает прежний набор и fallback-регистрации;
+   * сроки повторной проверки (recheckDue) живут отдельно и снимаются по
+   * невидимости в onRecheckDue.
+   */
+  function setObservableOwner(ownerId) {
+    const next = ownerId == null ? null : String(ownerId);
+    if (next === observableOwner) return;
+    observable.clear();
+    registeredFallback.clear();
+    observableOwner = next;
+  }
+
+  /** Владелец набора видимых строк или null, если он ещё не назначен. */
+  function getObservableOwner() {
+    return observableOwner;
+  }
+
+  /**
+   * Представление сообщает актуальный набор своих строк. Запись принимается,
+   * только если ownerId не передан (совместимость со старыми вызовами) или
+   * совпадает с назначенным владельцем. Возвращает true, если набор применён.
+   */
+  function setObservableStations(mapOrNull, ownerId) {
+    if (ownerId != null && ownerId !== observableOwner) return false;
     observable.clear();
     registeredFallback.clear();
     if (mapOrNull) {
@@ -822,6 +852,7 @@
         observable.set(stationId, { el: meta && meta.el ? meta.el : null, visible: false });
       });
     }
+    return true;
   }
 
   /** Нет наблюдателя (fallback): все зарегистрированные строки считаются на экране. */
@@ -1555,6 +1586,8 @@
     get isRunning() { return running; },
 
     /* Планировщик H1: набор видимых строк сообщает ui/stations.js. */
+    setObservableOwner: setObservableOwner,
+    getObservableOwner: getObservableOwner,
     setObservableStations: setObservableStations,
     noteStationVisible: noteStationVisible,
     noteStationHidden: noteStationHidden,

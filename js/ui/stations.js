@@ -616,6 +616,9 @@
   /** Сообщает планировщику health актуальный набор строк активной панели. */
   function syncObservableStations() {
     if (!MR.health || !MR.health.setObservableStations) return;
+    // «Карточки» скрыты, пока активен «Пульт»: набором строк владеет он.
+    // Арбитраж health всё равно отклонит запись, но лишнюю работу не делаем.
+    if (store.state.ui.layout === "console") return;
     const map = new Map();
     [list, favoritesList].forEach(function (container) {
       if (!container) return;
@@ -624,7 +627,7 @@
         if (stationId) map.set(stationId, { el: row });
       });
     });
-    MR.health.setObservableStations(map);
+    MR.health.setObservableStations(map, "cards");
   }
 
   function observeRows() {
@@ -632,7 +635,9 @@
     if (!observer) {
       // Без IntersectionObserver вторая очередь просто не наполняется:
       // первичная проверка всех станций работает как раньше.
-      if (MR.health && MR.health.setObservableStations) MR.health.setObservableStations(null);
+      if (MR.health && MR.health.setObservableStations) {
+        MR.health.setObservableStations(null, "cards");
+      }
       return;
     }
 
@@ -652,7 +657,9 @@
     }
     rowVisibility = null;
     rowFlushQueued = false;
-    if (MR.health && MR.health.setObservableStations) MR.health.setObservableStations(null);
+    if (MR.health && MR.health.setObservableStations) {
+      MR.health.setObservableStations(null, "cards");
+    }
   }
 
   function scheduleRender() {

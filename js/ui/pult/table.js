@@ -458,7 +458,7 @@
         if (stationId) map.set(stationId, { el: row });
       });
     }
-    MR.health.setObservableStations(map);
+    MR.health.setObservableStations(map, "console");
   }
 
   function observeRows() {
@@ -466,7 +466,9 @@
     if (!observer) {
       // Без IntersectionObserver вторая очередь просто не наполняется:
       // первичная проверка всех станций работает как раньше.
-      if (MR.health && MR.health.setObservableStations) MR.health.setObservableStations(null);
+      if (MR.health && MR.health.setObservableStations) {
+        MR.health.setObservableStations(null, "console");
+      }
       return;
     }
 
@@ -486,7 +488,9 @@
     }
     rowVisibility = null;
     rowFlushQueued = false;
-    if (MR.health && MR.health.setObservableStations) MR.health.setObservableStations(null);
+    if (MR.health && MR.health.setObservableStations) {
+      MR.health.setObservableStations(null, "console");
+    }
   }
 
   function onHeaderClick(event) {
