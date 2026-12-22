@@ -70,7 +70,10 @@
   let controls = null;
   let backgroundSection = null;
   let backgroundSlot = null;
-  let backgroundHome = null;
+  // T10: переносом владеет MR.domHost; локально — только подсказка раздела
+  // (её текст меняется на время показа внутри «Пульта»).
+  let backgroundHint = null;
+  let backgroundHintText = "";
 
   /** Контент настроек: единый узел, переносимый в слой или модалку (B04). */
   let contentRoot = null;
@@ -302,40 +305,31 @@
 
   function mountBackground() {
     if (!backgroundSection || !backgroundSlot) return;
-    if (backgroundSection.parentNode === backgroundSlot) return;
+    if (!MR.domHost) return;
+    if (MR.domHost.isMounted("bg-section")) return;
 
-    if (!backgroundHome) {
-      const hint = backgroundSection.querySelector(".settings-section__hint");
-      backgroundHome = {
-        parent: backgroundSection.parentNode,
-        next: backgroundSection.nextSibling,
-        hint: hint,
-        hintText: hint ? hint.textContent : "",
-      };
+    if (!backgroundHint) {
+      backgroundHint = backgroundSection.querySelector(".settings-section__hint");
+      backgroundHintText = backgroundHint ? backgroundHint.textContent : "";
     }
 
-    backgroundSection.classList.add("pult-background");
-    backgroundSlot.appendChild(backgroundSection);
-    if (backgroundHome.hint) backgroundHome.hint.textContent = BACKGROUND_HINT;
+    MR.domHost.mount({
+      id: "bg-section",
+      nodeOrFactory: backgroundSection,
+      host: backgroundSlot,
+      className: "pult-background",
+    });
+    if (backgroundHint) backgroundHint.textContent = BACKGROUND_HINT;
   }
 
   function releaseBackground() {
-    if (!backgroundHome || !backgroundSection) return;
+    if (!backgroundSection || !MR.domHost) return;
+    if (!MR.domHost.isMounted("bg-section")) return;
 
-    const home = backgroundHome;
-    backgroundHome = null;
-
-    if (backgroundSection.parentNode === backgroundSlot) {
-      if (home.parent) {
-        if (home.next && home.next.parentNode === home.parent) {
-          home.parent.insertBefore(backgroundSection, home.next);
-        } else {
-          home.parent.appendChild(backgroundSection);
-        }
-      }
-    }
-    backgroundSection.classList.remove("pult-background");
-    if (home.hint) home.hint.textContent = home.hintText;
+    MR.domHost.unmount("bg-section");
+    if (backgroundHint) backgroundHint.textContent = backgroundHintText;
+    backgroundHint = null;
+    backgroundHintText = "";
   }
 
   function bindTabsKeyboard(tabsHost) {
@@ -451,7 +445,7 @@
     // Фон переносится, пока вкладка активна (контент смонтирован в слой
     // или модалку), и возвращается при уходе с неё.
     if (activeTab === "background") mountBackground();
-    else if (backgroundHome) releaseBackground();
+    else if (MR.domHost && MR.domHost.isMounted("bg-section")) releaseBackground();
   }
 
   function sync() {

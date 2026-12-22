@@ -450,6 +450,38 @@ test("14. после unmount в childNodes не остаётся коммент�
 });
 
 /* -------------------------------------------------------------------------- */
+/* 15. Класс панели «Пульта»                                                  */
+/* -------------------------------------------------------------------------- */
+
+test("15. mount/unmount с className pult-embedded-panel", function () {
+  const app = setup();
+  const host = app.domHost;
+
+  assert.strictEqual(app.panel.getAttribute("class"), "card", "преусловие: класс .card");
+
+  const handle = host.mount({
+    id: "panel-equalizer",
+    nodeOrFactory: app.panel,
+    host: app.host,
+    className: "pult-embedded-panel",
+  });
+  assert.ok(handle, "mount вернул null");
+  assert.strictEqual(app.panel.parentNode, app.host, "узел не перенесён");
+  assert.strictEqual(app.panel.classList.contains("pult-embedded-panel"), true,
+    "класс pult-embedded-panel не добавлен");
+  assert.strictEqual(app.panel.classList.contains("card"), true,
+    "существующий класс .card потерян при добавлении");
+
+  assert.strictEqual(handle.restore(), true);
+  assert.strictEqual(app.panel.parentNode, app.board, "узел не вернулся на место");
+  assert.strictEqual(app.panel.getAttribute("class"), "card",
+    "class не восстановлен в исходное значение");
+  assert.strictEqual(app.panel.classList.contains("pult-embedded-panel"), false,
+    "pult-embedded-panel остался после unmount");
+  assert.deepStrictEqual(childLabels(app.board), ["before", "panel", "after"]);
+});
+
+/* -------------------------------------------------------------------------- */
 
 out("\nИтог: " + passed + "/" + (passed + failures.length) + " проверок ok.");
 if (failures.length) {

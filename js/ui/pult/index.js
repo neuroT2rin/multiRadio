@@ -53,7 +53,8 @@
   let offs = [];
   let sidebarOpen = false;
   let backgroundInert = false;
-  let panelState = null;
+  // T10: перенос общей панели ведёт MR.domHost, здесь — только handle слота.
+  let panelHandle = null;
   let panelModal = null;
   let documentKeydownHandler = null;
   let resizeHandler = null;
@@ -320,7 +321,7 @@
 
   /**
    * «Источники и сеть»: контентный слой #pult-panel-layer с физическим
-   * переносом #info-card (паттерн mountBackground/releaseBackground).
+   * переносом #info-card через MR.domHost (T10).
    * Плеер и строка состояния остаются доступными — это не модалка (B03).
    */
   function openInfoLayer() {
@@ -335,35 +336,22 @@
       return;
     }
 
-    let home = null;
+    if (!MR.domHost) return;
 
     openPanelLayerApi({
       id: "info",
       title: "Источники и сеть",
       subtitle: "Как приложение выбрало текущий поток",
       mount: function (body) {
-        home = {
-          parent: source.parentNode,
-          next: source.nextSibling,
-          hidden: source.hidden,
-        };
-        source.hidden = false;
-        source.classList.add("pult-embedded-panel");
-        body.appendChild(source);
+        MR.domHost.mount({
+          id: "info",
+          nodeOrFactory: source,
+          host: body,
+          className: "pult-embedded-panel",
+        });
       },
       onClose: function () {
-        if (!home) return;
-        if (source.parentNode) source.parentNode.removeChild(source);
-        if (home.parent) {
-          if (home.next && home.next.parentNode === home.parent) {
-            home.parent.insertBefore(source, home.next);
-          } else {
-            home.parent.appendChild(source);
-          }
-        }
-        source.hidden = home.hidden;
-        source.classList.remove("pult-embedded-panel");
-        home = null;
+        MR.domHost.unmount("info");
       },
     });
   }
@@ -373,7 +361,7 @@
     const source = spec ? dom.$(spec.node) : null;
     if (!spec || !source || !panelModal) return;
 
-    if (panelState) {
+    if (panelHandle) {
       // Уже открыта другая общая панель — вернём её на место.
       if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "switch-panel" });
       else restorePanel();
@@ -390,17 +378,14 @@
     if (subtitle) subtitle.textContent = spec.subtitle;
     if (actions) actions.hidden = kind !== "equalizer";
 
-    panelState = {
-      node: source,
-      parent: source.parentNode,
-      next: source.nextSibling,
-      hidden: source.hidden,
-      kind: kind,
-    };
-
-    source.hidden = false;
-    source.classList.add("pult-embedded-panel");
-    body.appendChild(source);
+    if (!MR.domHost) return;
+    panelHandle = MR.domHost.mount({
+      id: "panel-" + kind,
+      nodeOrFactory: source,
+      host: body,
+      className: "pult-embedded-panel",
+    });
+    if (!panelHandle) return;
 
     // №12: панель «Записи» открывается в «Пульте» без события view — список
     // перечитываем при открытии, иначе карточки устаревают, пока панель была
@@ -416,24 +401,12 @@
   }
 
   function restorePanel() {
-    if (!panelState) return;
-    const state = panelState;
-    panelState = null;
+    const handle = panelHandle;
+    if (!handle) return;
+    panelHandle = null;
 
     const body = dom.$("#pult-panel-body", root);
-    const source = state.node;
-    if (source.parentNode) source.parentNode.removeChild(source);
-
-    if (state.parent) {
-      if (state.next && state.next.parentNode === state.parent) {
-        state.parent.insertBefore(source, state.next);
-      } else {
-        state.parent.appendChild(source);
-      }
-    }
-
-    source.hidden = state.hidden;
-    source.classList.remove("pult-embedded-panel");
+    MR.domHost.unmount(handle.id);
     if (body) body.textContent = "";
     const actions = dom.$("#pult-panel-actions", root);
     if (actions) actions.hidden = true;
@@ -1202,6 +1175,9 @@
     if (layerState.id) closePanelLayer(false);
     closeSidebar(false);
     closePultModals();
+    // T10: страховка — ни одна перенесённая панель не должна пережить
+    // деактивацию представления.
+    if (MR.domHost) MR.domHost.returnAll();
     setBackgroundInert(false);
 
     // T04: сохраняем точку «Пульта» (менеджер layouts делает это сам шагом 3
@@ -1465,6 +1441,8 @@
     if (layerState.id) closePanelLayer(false);
     closeSidebar(false);
     closePultModals();
+    // T10: dispose возвращает все узлы, даже если слой закрывался не штатно.
+    if (MR.domHost) MR.domHost.returnAll();
     setBackgroundInert(false);
     tableRenderPending = false;
     healthRenderQueued = false;

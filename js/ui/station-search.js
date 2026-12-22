@@ -56,8 +56,6 @@
      ------------------------------------------------------------------------ */
 
   let panelMode = false;
-  /** Позиция .modal__panel в модалке до переноса в слой. */
-  let panelHome = null;
 
   const state = {
     open: false,
@@ -1267,17 +1265,19 @@
       title: "Поиск станций",
       subtitle: "Каталоги интернет-радио",
       mount: function (body) {
-        panelHome = {
-          parent: modalPanel.parentNode,
-          next: modalPanel.nextSibling,
-          hidden: modal.hidden,
-        };
-        modalPanel.classList.add("pult-embedded-panel");
+        if (!MR.domHost || !body) return;
+        MR.domHost.mount({
+          id: "search",
+          nodeOrFactory: modalPanel,
+          host: body,
+          className: "pult-embedded-panel",
+        });
+        // Класс панели поиска — поверх переноса; domHost восстановит
+        // class целиком при unmount.
         modalPanel.classList.add("pult-search-panel");
-        if (body) body.appendChild(modalPanel);
       },
       onClose: function () {
-        returnPanelHome();
+        returnPanelToModal();
         panelMode = false;
         cleanupSearch();
       },
@@ -1294,25 +1294,12 @@
    * B10: возврат .modal__panel на прежнее место в модалке (вызывается при
    * закрытии слоя — как onClose, так и снятие слоя контроллером).
    */
-  function returnPanelHome() {
+  function returnPanelToModal() {
     if (addMenu && addMenu.parentNode) addMenu.parentNode.removeChild(addMenu);
     addMenuPanel = null;
 
-    if (!panelHome || !modalPanel) return;
-    const home = panelHome;
-    panelHome = null;
-
-    if (modalPanel.parentNode) modalPanel.parentNode.removeChild(modalPanel);
-    if (home.parent) {
-      if (home.next && home.next.parentNode === home.parent) {
-        home.parent.insertBefore(modalPanel, home.next);
-      } else {
-        home.parent.appendChild(modalPanel);
-      }
-    }
-    modal.hidden = home.hidden;
-    modalPanel.classList.remove("pult-embedded-panel");
-    modalPanel.classList.remove("pult-search-panel");
+    if (!modalPanel || !MR.domHost) return;
+    if (MR.domHost.isMounted("search")) MR.domHost.unmount("search");
   }
 
   function openPanel() {
@@ -1476,7 +1463,7 @@
       try { MR.pultUI.closePanel(); } catch (error) { /* слой уже снят */ }
     }
     panelMode = false;
-    returnPanelHome();
+    returnPanelToModal();
     cleanupSearch();
     if (offStations) offStations();
     offStations = null;
