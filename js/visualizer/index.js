@@ -57,9 +57,33 @@
     setMiniHint(MINI_HINTS.idle);
   }
 
-  /** «Пульт» (U3): отдельное представление со своей полосой потока. */
-  function isPultActive() {
-    return Boolean(MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive());
+  /**
+   * T13: возможности интерфейса — только через реестр представлений.
+   * На первом кадре MR.layouts может ещё не быть (порядок init) — тогда
+   * helpers возвращают null и цикл работает по прежней ветке «Карточек».
+   */
+  function capabilities() {
+    const layouts = MR.layouts;
+    if (!layouts || typeof layouts.capabilities !== "function") return null;
+    return layouts.capabilities();
+  }
+
+  /** «Пульт» (U3): полоса потока вместо фоновой визуализации и мини-спектра. */
+  function streamWaveEnabled() {
+    const caps = capabilities();
+    return Boolean(caps && caps.streamWave && !caps.backgroundVisualizer);
+  }
+
+  /** Полноэкранная визуализация доступна? Без layouts — прежнее поведение. */
+  function fullscreenVisualizerAllowed() {
+    const caps = capabilities();
+    return !caps || caps.fullscreenVisualizer !== false;
+  }
+
+  function drawStreamWave(analysis) {
+    const layouts = MR.layouts;
+    if (!layouts || typeof layouts.route !== "function") return false;
+    return Boolean(layouts.route("drawStream", analysis));
   }
 
   function startLoop() {
@@ -92,13 +116,13 @@
 
     rafId = requestAnimationFrame(frame);
 
-    const pultActive = isPultActive();
+    const streamWave = streamWaveEnabled();
 
     // «Уменьшение движения» включили на лету: один статичный кадр и стоп.
     if (reducedMotion) {
       stopLoop();
-      if (pultActive && MR.pultUI && typeof MR.pultUI.drawWave === "function") {
-        MR.pultUI.drawWave(null);
+      if (streamWave) {
+        drawStreamWave(null);
       } else {
         if (showBackground()) MR.bg.draw(null, 0, ts);
         MR.mini.drawIdle();
@@ -113,12 +137,12 @@
     const playing = Boolean(store.state.playback.isPlaying);
     const background = showBackground();
     // Эквалайзер виден только на своей вкладке — данные анализатора нужны только там.
-    const eqVisible = !pultActive && store.state.view === "equalizer" && !vizMode;
+    const eqVisible = !streamWave && store.state.view === "equalizer" && !vizMode;
 
     // Пауза, фон выключен, эквалайзер не показан, «Пульт» выключен: читать
     // спектр незачем. Оставляем только редкое обновление подсказки, чтобы
     // не жечь CPU впустую.
-    if (!playing && !background && !eqVisible && !pultActive) {
+    if (!playing && !background && !eqVisible && !streamWave) {
       if (miniNeedsIdle) {
         MR.mini.drawIdle();
         miniNeedsIdle = false;
@@ -132,15 +156,13 @@
 
     const analysis = MR.analyser.read(ts);
 
-    if (pultActive) {
+    if (streamWave) {
       // В «Пультах» старые мини-визуализатор и фон не рисуются: полоса
       // потока теперь часть нижней панели плеера. В паузе обновляем её
       // реже, чтобы не тратить кадры впустую.
-      if (MR.pultUI && typeof MR.pultUI.drawWave === "function") {
-        if (playing || ts - lastPultDrawAt > 250) {
-          MR.pultUI.drawWave(analysis);
-          lastPultDrawAt = ts;
-        }
+      if (playing || ts - lastPultDrawAt > 250) {
+        drawStreamWave(analysis);
+        lastPultDrawAt = ts;
       }
       return;
     }
@@ -172,7 +194,7 @@
   }
 
   function showBackground() {
-    return !perfMode && (bgEnabled || vizMode) && !isPultActive();
+    return !perfMode && (bgEnabled || vizMode) && !streamWaveEnabled();
   }
 
   function applyUi() {
@@ -195,8 +217,8 @@
     if (reducedMotion) {
       // При включённом «уменьшении движения» рисуем один статичный кадр.
       stopLoop();
-      if (isPultActive() && MR.pultUI && typeof MR.pultUI.drawWave === "function") {
-        MR.pultUI.drawWave(null);
+      if (streamWaveEnabled()) {
+        drawStreamWave(null);
       } else {
         if (showBackground()) MR.bg.draw(null, 0, 4000);
         MR.mini.drawIdle();
@@ -225,7 +247,7 @@
       return;
     }
 
-    if (willEnable && isPultActive()) {
+    if (willEnable && !fullscreenVisualizerAllowed()) {
       store.emit("notice", {
         level: "info",
         message: "В «Пультах» остаётся только полоса потока в плеере.",
@@ -275,9 +297,8 @@
 
   function isOverlayOpen() {
     if (MR.modal && MR.modal.hasOpen) return true;
-    if (MR.pultUI && typeof MR.pultUI.isOverlayOpen === "function" && MR.pultUI.isOverlayOpen()) {
-      return true;
-    }
+    if (MR.layouts && typeof MR.layouts.route === "function" &&
+        MR.layouts.route("isOverlayOpen")) return true;
     const header = dom.$("#app-header");
     return Boolean(
       (header && header.classList.contains("is-nav-open")) ||

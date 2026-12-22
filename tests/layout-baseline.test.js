@@ -576,8 +576,8 @@ test("9f. capabilities() активного адаптера и route()", functi
   assert.strictEqual(cardsCaps.backgroundVisualizer, true, "cards: backgroundVisualizer не true");
   assert.strictEqual(cardsCaps.settingsSurface, "cards", "cards: settingsSurface не cards");
   assert.strictEqual(cardsCaps.iconSet, "emoji", "cards: iconSet не emoji");
-  assert.strictEqual(layouts.route("openView", "favorites"), false,
-    "cards: route(openView) должен вернуть false без метода");
+  assert.strictEqual(layouts.route("openView", "favorites"), true,
+    "cards: route(openView) должен обработать раздел");
 
   app.MR.store.setLayout("console");
   assert.strictEqual(layouts.route("openView", "favorites"), true, "console: route(openView) не выполнен");

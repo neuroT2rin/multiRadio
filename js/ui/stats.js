@@ -24,13 +24,16 @@
   let genresList = null;
   let emptyLabel = null;
 
-  /** Контентная панель «Пульта» доступна? */
+  /**
+   * Контентная панель «Пульта» доступна? T13: только capability panelHost
+   * плюс живой активный адаптер, умеющий openPanel.
+   */
   function pultPanelApi() {
-    if (MR.pultUI && typeof MR.pultUI.isActive === "function" &&
-        MR.pultUI.isActive() && typeof MR.pultUI.openPanel === "function") {
-      return MR.pultUI;
-    }
-    return null;
+    const layouts = MR.layouts;
+    if (!layouts || typeof layouts.capabilities !== "function" ||
+        !layouts.capabilities().panelHost || typeof layouts.active !== "function") return null;
+    const adapter = layouts.active();
+    return adapter && typeof adapter.openPanel === "function" ? adapter : null;
   }
 
   function formatMinutes(seconds) {
@@ -752,10 +755,8 @@
 
   /** «Пульт» активен (контентный слой статистики открыт)? */
   function isPultStatsLayer() {
-    return !!(MR.pultUI && typeof MR.pultUI.isActive === "function" &&
-      MR.pultUI.isActive() &&
-      typeof MR.pultUI.isPanelOpen === "function" &&
-      MR.pultUI.isPanelOpen("stats"));
+    return Boolean(MR.layouts && typeof MR.layouts.route === "function" &&
+      MR.layouts.route("isPanelOpen", "stats"));
   }
 
   /**
@@ -798,8 +799,8 @@
     if (!heatWrap) return;
     // Панель видима, если открыта модалка (Карточки) или контентный слой
     // статистики в «Пульте» (B05); иначе тяжёлую работу пропускаем.
-    const pultLayerOpen = MR.pultUI && typeof MR.pultUI.isPanelOpen === "function" &&
-      MR.pultUI.isPanelOpen("stats");
+    const pultLayerOpen = Boolean(MR.layouts && typeof MR.layouts.route === "function" &&
+      MR.layouts.route("isPanelOpen", "stats"));
     const modalOpen = MR.modal && typeof MR.modal.isOpen === "function" &&
       MR.modal.isOpen("#modal-stats");
     if (!force && !modalOpen && !pultLayerOpen) return;

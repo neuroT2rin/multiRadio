@@ -136,6 +136,72 @@
     setModulesActive(false);
   }
 
+  /* ------------------------------------------------------------------------ */
+  /* T13: маршрутизация команд. «Карточки» обслуживают их сами — реестр      */
+  /* вызывает только активный адаптер, fallback остаётся для ранней загрузки. */
+  /* ------------------------------------------------------------------------ */
+
+  function openView(view) {
+    if (!store || typeof store.setView !== "function" || !view) return false;
+    const views = MR.config && Array.isArray(MR.config.views) ? MR.config.views : null;
+    if (views && views.indexOf(view) === -1) return false;
+    store.setView(view);
+    return true;
+  }
+
+  /**
+   * «Карточки» открывают прежнее окно настроек. Отдельная legacy-команда
+   * остаётся точкой входа для расширенных настроек и не зацикливается на
+   * settings:open (он маршрутизируется только в активный адаптер).
+   */
+  function openSettings() {
+    if (!MR.commands || typeof MR.commands.run !== "function") return false;
+    const result = MR.commands.run("settings:open-legacy");
+    return result !== false;
+  }
+
+  function focusSearch() {
+    if (!store || !store.state || !store.state.ui) return false;
+    const nav = typeof store.getNav === "function" ? store.getNav() : null;
+    if (nav && (nav.scope === "equalizer" || nav.scope === "recordings")) {
+      store.setNav({ scope: "all", groupId: null });
+      store.setView("stations");
+    } else if (store.state.view !== "stations") {
+      store.setView("stations");
+    }
+
+    const focus = function () {
+      const dom = MR.dom;
+      const input = dom && dom.$("#stations-search");
+      if (!input || typeof input.focus !== "function") return;
+      input.focus();
+      if (typeof input.select === "function") input.select();
+    };
+    if (typeof global.requestAnimationFrame === "function") {
+      global.requestAnimationFrame(focus);
+    } else {
+      focus();
+    }
+    return true;
+  }
+
+  function isOverlayOpen() {
+    return Boolean(MR.modal && MR.modal.hasOpen);
+  }
+
+  /** В «Карточках» полосы потока «Пульта» нет. */
+  function drawStream() {
+    return false;
+  }
+
+  function openPanel() {
+    return false;
+  }
+
+  function closePanel() {
+    return false;
+  }
+
   MR.layouts.register({
     id: ID,
     label: "Карточки",
@@ -144,5 +210,12 @@
     activate: activate,
     deactivate: deactivate,
     setActive: setModulesActive,
+    openView: openView,
+    openSettings: openSettings,
+    focusSearch: focusSearch,
+    isOverlayOpen: isOverlayOpen,
+    drawStream: drawStream,
+    openPanel: openPanel,
+    closePanel: closePanel,
   });
 })(window);

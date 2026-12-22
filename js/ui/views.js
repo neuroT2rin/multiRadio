@@ -57,13 +57,12 @@
   /**
    * В «Пультах» разделы — это категории библиотеки и собственные панели.
    * Общая шина команд должна вести туда, а не переключать скрытые вкладки.
+   * T13: названия представлений общему модулю неизвестны — маршрут отдаёт
+   * активный адаптер, fallback ниже остаётся для «Карточек» и ранней загрузки.
    */
   function openView(view) {
-    if (MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive() &&
-        typeof MR.pultUI.openView === "function") {
-      return MR.pultUI.openView(view);
-    }
-    return false;
+    return Boolean(MR.layouts && typeof MR.layouts.route === "function" &&
+      MR.layouts.route("openView", view));
   }
 
   function init() {
