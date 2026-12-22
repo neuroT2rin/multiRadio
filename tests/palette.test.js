@@ -8,6 +8,7 @@
 "use strict";
 
 const path = require("path");
+const fs = require("fs");
 const assert = require("assert");
 
 /* --- Минимальное окружение браузера --- */
@@ -212,6 +213,25 @@ console.log("\nCommand palette");
 test("init регистрирует команду ui:command-palette", () => {
   assert.strictEqual(typeof handlers["ui:command-palette"], "function");
   assert.strictEqual(MR.commands.has("ui:command-palette"), true);
+});
+
+test("B01: пункт меню «Данные → Командная палитра» — иконка ⌘ без «(Ё)»", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const match = html.match(
+    /<button[^>]*data-command="ui:command-palette"[^>]*>([\s\S]*?)<\/button>/
+  );
+  assert.ok(match, "пункт меню с data-command=\"ui:command-palette\" найден");
+
+  const markup = match[0];
+  assert.ok(markup.includes('type="button"'), "кнопка остаётся type=\"button\"");
+  assert.ok(
+    markup.includes('<span class="nav-item__ico" aria-hidden="true">⌘</span>'),
+    "иконка — символ ⌘ (U+2318) с aria-hidden"
+  );
+  assert.ok(/\u2318<\/span>\s*Командная палитра\s*<\/button>/.test(markup),
+    "подпись — «Командная палитра» без суффикса «(Ё)»");
+  assert.ok(!markup.includes("(Ё)"), "старого суффикса «(Ё)» нет");
+  assert.ok(!markup.includes(">`</span>"), "бэктик больше не используется как иконка");
 });
 
 test("buildItems: команды и все станции из стора", () => {

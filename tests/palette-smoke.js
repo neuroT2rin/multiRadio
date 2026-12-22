@@ -195,8 +195,18 @@ async function main() {
   const menu = await evaluate(`(() => {
     const item = document.querySelector('[data-command="ui:command-palette"]');
     if (!item) return { exists: false, open: false };
+    const icon = item.querySelector(".nav-item__ico");
+    const clone = item.cloneNode(true);
+    const cloneIcon = clone.querySelector(".nav-item__ico");
+    if (cloneIcon) cloneIcon.remove();
     item.click();
-    return { exists: true, open: MR.modal.isOpen("#modal-palette") };
+    return {
+      exists: true,
+      open: MR.modal.isOpen("#modal-palette"),
+      label: clone.textContent.trim(),
+      icon: icon ? icon.textContent : "",
+      iconHidden: icon ? icon.getAttribute("aria-hidden") : null,
+    };
   })()`);
   await sleep(200);
   results.menu = Object.assign({}, menu, {
@@ -325,6 +335,9 @@ async function main() {
     results.executed.view === "equalizer" &&
     results.menu.exists === true &&
     results.menu.open === true &&
+    results.menu.label === "Командная палитра" &&
+    results.menu.icon === "⌘" &&
+    results.menu.iconHidden === "true" &&
     results.menu.openAfterFrame === true &&
     results.closedByEsc === true &&
     results.typingIgnored.open === false &&
