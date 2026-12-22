@@ -18,8 +18,11 @@
   };
 
   let timer = null;
-  let offUi = null;
   let sourcesBox = null;
+  /* T12: подписки, таймер и признак активности. */
+  let offs = [];
+  let active = true;
+  let disposed = false;
 
   function renderNetwork() {
     const network = store.state.network;
@@ -269,31 +272,67 @@
       MR.health.run({ manual: true });
     });
 
-    store.on("network", renderNetwork);
-    store.on("playback", renderPlayback);
-    store.on("stations", renderPlayback);
-    store.on("ui", function () {
-      renderPlayback();
-      renderBusy();
-    });
-    store.on("health", function () {
-      renderHealth();
-      renderSources();
-    });
-    store.on("health:progress", function () {
-      renderHealth();
-      renderBusy();
-    });
+    subscribeStore();
 
     renderAll();
 
     // Обновляем «5 мин назад», пока вкладка открыта; в минималистичном
     // режиме панель скрыта — таймер останавливаем.
     syncTimer();
-    offUi = store.on("ui", syncTimer);
+  }
+
+  function subscribeStore() {
+    if (offs.length) return;
+    offs.push(store.on("network", renderNetwork));
+    offs.push(store.on("playback", renderPlayback));
+    offs.push(store.on("stations", renderPlayback));
+    offs.push(store.on("ui", function () {
+      renderPlayback();
+      renderBusy();
+      syncTimer();
+    }));
+    offs.push(store.on("health", function () {
+      renderHealth();
+      renderSources();
+    }));
+    offs.push(store.on("health:progress", function () {
+      renderHealth();
+      renderBusy();
+    }));
+  }
+
+  function unsubscribeStore() {
+    offs.forEach(function (off) {
+      if (typeof off === "function") off();
+    });
+    offs = [];
+  }
+
+  /**
+   * T12: false — снять подписки и остановить 60-секундный таймер;
+   * true — вернуть подписки, отрисовать один раз и перезапустить таймер.
+   */
+  function setActive(next) {
+    const value = Boolean(next);
+    if (disposed || value === active) return;
+    active = value;
+    if (!value) {
+      unsubscribeStore();
+      if (timer) clearInterval(timer);
+      timer = null;
+      return;
+    }
+    subscribeStore();
+    renderAll();
+    syncTimer();
   }
 
   function syncTimer() {
+    if (!active) {
+      if (timer) clearInterval(timer);
+      timer = null;
+      return;
+    }
     const perf = Boolean(store.state.ui && store.state.ui.perfMode);
     if (perf) {
       if (timer) clearInterval(timer);
@@ -307,10 +346,8 @@
   }
 
   function dispose() {
-    if (offUi) {
-      offUi();
-      offUi = null;
-    }
+    disposed = true;
+    unsubscribeStore();
     if (timer) clearInterval(timer);
     timer = null;
   }
@@ -319,5 +356,6 @@
     init: init,
     render: renderAll,
     dispose: dispose,
+    setActive: setActive,
   };
 })(window);

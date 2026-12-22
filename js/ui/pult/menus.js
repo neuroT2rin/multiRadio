@@ -23,12 +23,27 @@
     rowStationId: "",
   };
   let listeners = [];
+  /* T12: меню живут только в активном «Пульте»; deactivate снимает
+     document/window-слушатели, activate возвращает их при открытии меню. */
+  let active = true;
 
   function closeListeners() {
     listeners.forEach(function (off) {
       if (typeof off === "function") off();
     });
     listeners = [];
+  }
+
+  /**
+   * T12: false — закрыть меню и снять глобальные слушатели; true — снова
+   * разрешить открытие (слушатели вешаются при открытии, как и раньше).
+   * Идемпотентно.
+   */
+  function setActive(next) {
+    const value = Boolean(next);
+    if (value === active) return;
+    active = value;
+    if (!value) closeAll({ restoreFocus: false, internal: true });
   }
 
   function addListener(target, type, handler, options) {
@@ -506,6 +521,7 @@
   }
 
   function openTop(name, anchor) {
+    if (!active) return;
     if (state.type === "top" && state.name === name && state.anchor === anchor) {
       closeAll({ restoreFocus: false });
       return;
@@ -524,6 +540,7 @@
   }
 
   function openRow(anchor, stationId) {
+    if (!active) return;
     if (state.type === "row" && state.rowStationId === stationId && state.anchor === anchor) {
       closeAll({ restoreFocus: false });
       return;
@@ -633,6 +650,7 @@
 
   Pult.menus = {
     init: init,
+    setActive: setActive,
     openTop: openTop,
     openRow: openRow,
     openMobile: function (anchor) { openTop("mobile", anchor); },
@@ -643,4 +661,12 @@
     isOpen: isOpen,
     isRowOpen: isRowOpen,
   };
+
+  // T12: «Пульт» активируется/деактивируется адаптером console.js, правки
+  // которого вне этой задачи. Поэтому меню сами следят за MR.layouts.
+  if (MR.layouts && typeof MR.layouts.onChange === "function") {
+    MR.layouts.onChange(function (activeId) {
+      setActive(activeId === "console");
+    });
+  }
 })(window);

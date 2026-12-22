@@ -33,6 +33,9 @@
   let wheelLastStepAt = 0;
   let wheelHintTimer = 0;
   let trackLine = null;
+  /* T12: подписки карточки плеера, снимаемые при заморозке. */
+  let offs = [];
+  let active = true;
 
   function bitrateText(station) {
     if (!station) return "— kbps";
@@ -335,20 +338,52 @@
       MR.audio.toggle();
     });
 
-    store.on("playback", function () {
-      renderStation();
-      renderControls();
-    });
-    store.on("stations", function () {
-      renderStation();
-      renderControls();
-    });
-    store.on("favorites", renderFavorite);
-    store.on("playback", renderFavorite);
-    store.on("volume", renderVolume);
-    store.on("ui", renderCompatHint);
-    if (MR.nowPlaying) store.on("nowplaying", renderTrack);
+    subscribeStore();
 
+    renderStation();
+    renderControls();
+    renderVolume();
+    renderCompatHint();
+    renderTrack();
+  }
+
+  function subscribeStore() {
+    if (offs.length) return;
+    offs.push(store.on("playback", function () {
+      renderStation();
+      renderControls();
+    }));
+    offs.push(store.on("stations", function () {
+      renderStation();
+      renderControls();
+    }));
+    offs.push(store.on("favorites", renderFavorite));
+    offs.push(store.on("playback", renderFavorite));
+    offs.push(store.on("volume", renderVolume));
+    offs.push(store.on("ui", renderCompatHint));
+    if (MR.nowPlaying) offs.push(store.on("nowplaying", renderTrack));
+  }
+
+  function unsubscribeStore() {
+    offs.forEach(function (off) {
+      if (typeof off === "function") off();
+    });
+    offs = [];
+  }
+
+  /**
+   * T12: false — снять подписки скрытой карточки; true — вернуть и один раз
+   * отрисовать. Глобальная клавиша Space остаётся: она общая для компоновок.
+   */
+  function setActive(next) {
+    const value = Boolean(next);
+    if (value === active) return;
+    active = value;
+    if (!value) {
+      unsubscribeStore();
+      return;
+    }
+    subscribeStore();
     renderStation();
     renderControls();
     renderVolume();
@@ -358,6 +393,7 @@
 
   MR.playerUI = {
     init: init,
+    setActive: setActive,
     render: function () {
       renderStation();
       renderControls();
