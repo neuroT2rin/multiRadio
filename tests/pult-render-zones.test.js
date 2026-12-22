@@ -60,6 +60,8 @@ const MODULES = [
   "js/ui/pult/settings.js",
   "js/ui/pult/menus.js",
   "js/ui/pult/group-edit.js",
+  "js/ui/pult/panels.js",
+  "js/ui/pult/sidebar.js",
   "js/ui/pult/index.js",
 ];
 

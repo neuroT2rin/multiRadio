@@ -28,8 +28,8 @@
 
   /** Открытый контентный слой «Пульта» гасит подсветку категории/группы. */
   function contentLayerOpen() {
-    if (MR.pultUI && typeof MR.pultUI.isPanelOpen === "function") {
-      try { return MR.pultUI.isPanelOpen(); } catch (error) { return false; }
+    if (Pult.panels && typeof Pult.panels.isOpen === "function") {
+      try { return Pult.panels.isOpen(); } catch (error) { return false; }
     }
     return false;
   }

@@ -98,6 +98,16 @@ const store = MR.store;
 const config = MR.config;
 store.init();
 
+/** T11: контроллер «Пульта» теперь требует Pult.panels/Pult.sidebar — грузим
+ *  их свежими вместе с ним, как <script> index.html перед pult/index.js. */
+function loadPultController() {
+  ["panels.js", "sidebar.js", "index.js"].forEach(function (name) {
+    const file = path.join(root, "js/ui/pult", name);
+    delete require.cache[require.resolve(file)];
+    require(file);
+  });
+}
+
 /* --------------------------------------------------------------------------
    1. Store
    -------------------------------------------------------------------------- */
@@ -230,6 +240,8 @@ test("index: console.css перед performance.css и отдельные скр
     "js/ui/pult/player.js",
     "js/ui/pult/settings.js",
     "js/ui/pult/menus.js",
+    "js/ui/pult/panels.js",
+    "js/ui/pult/sidebar.js",
     "js/ui/pult/index.js",
   ].forEach((file) => assert.ok(index.includes(file), "не подключён " + file));
 });
@@ -340,6 +352,8 @@ const playerJs = read("js/ui/pult/player.js");
 const settingsJs = read("js/ui/pult/settings.js");
 const menusJs = read("js/ui/pult/menus.js");
 const pultIndexJs = read("js/ui/pult/index.js");
+const pultPanelsJs = read("js/ui/pult/panels.js");
+const pultSidebarJs = read("js/ui/pult/sidebar.js");
 const iconsJs = read("js/ui/pult/icons.js");
 const libraryJs = read("js/ui/pult/library.js");
 const groupEditJs = read("js/ui/pult/group-edit.js");
@@ -465,6 +479,11 @@ test("контроллер: активность, связка фильтров,
   ].forEach(function (needle) {
     if (needle === "body.console-lib-open") {
       assert.ok(!pultIndexJs.includes(needle), "старый drawer-класс не должен остаться");
+      return;
+    }
+    // T11: сайдбар вынесен в Pult.sidebar — его токены проверяем там же.
+    if (["pult--sidebar-open", "setBackgroundInert", "pult-sidebar-scrim"].indexOf(needle) !== -1) {
+      assert.ok(pultSidebarJs.includes(needle), "controller: нет " + needle);
       return;
     }
     assert.ok(pultIndexJs.includes(needle), "controller: нет " + needle);
@@ -1754,7 +1773,7 @@ const envB = (function () {
   return { doc: doc, root: root, menu: menu, body: doc.body };
 })();
 
-require(path.join(root, "js/ui/pult/index.js"));
+loadPultController();
 global.document = envB.doc;
 
 test("T6: рендер таблицы при открытом меню строки отложен", () => {
@@ -1794,23 +1813,28 @@ test("T6: рендер таблицы при открытом меню стро�
 
 test("B03 api: MR.pultUI.openPanel/closePanel/isPanelOpen объявлены в контроллере", () => {
   [
-    "openPanel: openPanelLayerApi",
-    "closePanel: closePanelApi",
-    "isPanelOpen: isPanelOpenApi",
+    "openPanel: Pult.panels.open",
+    "closePanel: Pult.panels.close",
+    "isPanelOpen: Pult.panels.isOpen",
+    "openInfoLayer",
+  ].forEach(function (needle) {
+    assert.ok(pultIndexJs.includes(needle), "api: нет " + needle);
+  });
+  // T11: реализация слоя перенесена в Pult.panels (js/ui/pult/panels.js).
+  [
     "function openPanelLayerApi",
     "function closePanelApi",
     "function isPanelOpenApi",
     "pult-panel-layer",
     "pult-main--layered",
     "pult-layer__back",
-    "openInfoLayer",
   ].forEach(function (needle) {
-    assert.ok(pultIndexJs.includes(needle), "api: нет " + needle);
+    assert.ok(pultPanelsJs.includes(needle), "panels: нет " + needle);
   });
   // Слой закрывается при переходе в категорию/группу и в perfMode.
-  assert.ok(pultIndexJs.includes("if (layerState.id) closePanelLayer(false)"));
+  assert.ok(pultIndexJs.includes("if (Pult.panels.isOpen()) Pult.panels.close(false)"));
   // Esc закрывает слой раньше сайдбара/меню.
-  assert.ok(/Escape[\s\S]{0,120}layerState\.id[\s\S]{0,80}closePanelLayer\(true\)/.test(pultIndexJs));
+  assert.ok(/Escape[\s\S]{0,120}Pult\.panels\.isOpen\(\)[\s\S]{0,80}Pult\.panels\.close\(true\)/.test(pultIndexJs));
   // Иконка «Назад».
   assert.ok(iconsJs.includes("arrowLeft"));
   // №4: в шапке контентного слоя нет крестика — «Назад» и Esc закрывают;
@@ -1931,8 +1955,7 @@ function bootLayerUI() {
   global.document = envC.doc;
   // Контроллер захватывает MR.store при загрузке: перезагружаем модуль
   // при живом реальном сторе (layout уже console от T6).
-  delete require.cache[require.resolve(path.join(root, "js/ui/pult/index.js"))];
-  require(path.join(root, "js/ui/pult/index.js"));
+  loadPultController();
   MR.pultUI.dispose();
   MR.pultUI.init();
   return MR.pultUI;
@@ -2150,11 +2173,11 @@ test("B05 контракт: stats.js открывает слой статист�
   assert.ok(statsJs.includes('MR.modal.open("#modal-stats")'), "фолбэк-модалка потеряна");
   // Гейт тепловой карты учитывает открытый слой (не только модалку).
   assert.ok(statsJs.includes('MR.pultUI.isPanelOpen'), "renderHeatmap не знает о слое");
-  // Подсветка активной вкладки библиотеки: универсальный механизм в контроллере
-  // (в финальной версии B04 — updateOpenPanelHighlight).
-  assert.ok(pultIndexJs.includes("function updateOpenPanelHighlight"), "нет подсветки data-pult-open");
-  assert.ok(pultIndexJs.includes('[data-pult-open]'), "подсветка не ищет кнопки библиотеки");
-  assert.ok(/updateOpenPanelHighlight\((?:true|false)\)/.test(pultIndexJs), "слой не обновляет подсветку");
+  // Подсветка активной вкладки библиотеки: универсальный механизм в Pult.panels
+  // (T11: updateOpenPanelHighlight перенесён из контроллера в panels.js).
+  assert.ok(pultPanelsJs.includes("function updateOpenPanelHighlight"), "нет подсветки data-pult-open");
+  assert.ok(pultPanelsJs.includes('[data-pult-open]'), "подсветка не ищет кнопки библиотеки");
+  assert.ok(/updateOpenPanelHighlight\((?:true|false)\)/.test(pultPanelsJs), "слой не обновляет подсветку");
   // Кнопка статистики в библиотеке ведёт в слой (id совпадает со значением
   // data-pult-open — универсальный механизм B05).
   assert.ok(index.includes('data-pult-open="stats"'), "в библиотеке нет кнопки stats");
@@ -2304,9 +2327,8 @@ function bootStatsLayerUI() {
   }
 
   // Перезагружаем контроллер «Пульта» на новом env, затем ui/stats.js.
-  delete require.cache[require.resolve(path.join(root, "js/ui/pult/index.js"))];
   delete require.cache[require.resolve(path.join(root, "js/ui/stats.js"))];
-  require(path.join(root, "js/ui/pult/index.js"));
+  loadPultController();
   require(path.join(root, "js/ui/stats.js"));
   MR.pultUI.dispose();
   MR.pultUI.init();
@@ -2886,9 +2908,8 @@ test("T10: dispose возвращает все узлы, перенесённы�
     // Бут один (как в приложении): повторные экземпляры контроллера дали
     // бы второй живой клик-обработчик библиотеки со устаревшим state.
     delete require.cache[require.resolve(path.join(root, "js/ui/pult/library.js"))];
-    delete require.cache[require.resolve(path.join(root, "js/ui/pult/index.js"))];
     require(path.join(root, "js/ui/pult/library.js"));
-    require(path.join(root, "js/ui/pult/index.js"));
+    loadPultController();
     MR.pultUI.dispose();
     MR.pultUI.init();
     tabsUI = MR.pultUI;
@@ -3641,9 +3662,8 @@ test("T10: dispose возвращает все узлы, перенесённы�
 
     const savedGroupEdit = MR.pult.groupEdit;
     delete require.cache[require.resolve(path.join(root, "js/ui/pult/group-edit.js"))];
-    delete require.cache[require.resolve(path.join(root, "js/ui/pult/index.js"))];
     require(path.join(root, "js/ui/pult/group-edit.js"));
-    require(path.join(root, "js/ui/pult/index.js"));
+    loadPultController();
     const isolatedGroupEdit = MR.pult.groupEdit;
     const pultUI = MR.pultUI;
 
@@ -3765,7 +3785,7 @@ test("B04 статика: openSettings открывает слой через op
   // Контроллер: настройки идут в контентный слой с id "settings".
   assert.ok(/function openSettings[\s\S]{0,400}openSettingsLayer\(tab\)/.test(pultIndexJs),
     "openSettings не пытается открыть слой");
-  assert.ok(/function openSettingsLayer[\s\S]{0,600}openPanelLayerApi\(\{[\s\S]{0,120}id: "settings"/.test(pultIndexJs),
+  assert.ok(/function openSettingsLayer[\s\S]{0,600}Pult\.panels\.open\(\{[\s\S]{0,120}id: "settings"/.test(pultIndexJs),
     "слой настроек не регистрируется с id \"settings\"");
   assert.ok(pultIndexJs.includes('title: "Настройки пульта"'),
     "нет заголовка слоя «Настройки пульта»");
@@ -3810,39 +3830,39 @@ test("B04 статика: settings.js строит вкладки/контент
 });
 
 test("B04 статика: библиотека подсвечивает активную вкладку при открытом слое", () => {
-  // Универсальный механизм подсветки — контракт B04/B05 (updateOpenPanelHighlight).
-  assert.ok(pultIndexJs.includes("function updateOpenPanelHighlight"),
+  // Универсальный механизм подсветки — контракт B04/B05 (T11: panels.js).
+  assert.ok(pultPanelsJs.includes("function updateOpenPanelHighlight"),
     "слой не управляет подсветкой data-pult-open кнопки");
-  assert.ok(pultIndexJs.includes('sidebar.querySelectorAll("[data-pult-open]")'),
+  assert.ok(pultPanelsJs.includes('sidebar.querySelectorAll("[data-pult-open]")'),
     "подсветка ищет кнопки data-pult-open в #pult-sidebar");
-  assert.ok(/classList\.toggle\("is-active"/.test(pultIndexJs),
+  assert.ok(/classList\.toggle\("is-active"/.test(pultPanelsJs),
     "подсветка не ставит .is-active");
-  assert.ok(/aria-current/.test(pultIndexJs), "подсветка не ставит aria-current");
+  assert.ok(/aria-current/.test(pultPanelsJs), "подсветка не ставит aria-current");
   // Кнопка настроек в библиотеке (разметка).
   assert.ok(index.includes('data-pult-open="settings"'));
   assert.ok(pultCss.includes(".pult-tree__item.is-active"));
   // Подсветка снимается при закрытии слоя (до сброса id).
-  assert.ok(/closePanelLayer[\s\S]{0,300}updateOpenPanelHighlight\(false\)/.test(pultIndexJs),
+  assert.ok(/closePanelLayer[\s\S]{0,300}updateOpenPanelHighlight\(false\)/.test(pultPanelsJs),
     "закрытие слоя не снимает подсветку");
   // №19: одна активная вкладка — при открытом слое категория/группа
   // библиотеки гаснет, при закрытии возвращается.
-  assert.ok(pultIndexJs.includes("function refreshLibraryTabs"),
+  assert.ok(pultPanelsJs.includes("function refreshLibraryTabs"),
     "контроллер не синхронизирует подсветку категории со слоем (№19)");
-  assert.ok(/updateOpenPanelHighlight\(true\);[\s\S]{0,200}refreshLibraryTabs\(\)/.test(pultIndexJs),
+  assert.ok(/updateOpenPanelHighlight\(true\);[\s\S]{0,200}refreshLibraryTabs\(\)/.test(pultPanelsJs),
     "открытие слоя не гасит категорию библиотеки (№19)");
-  assert.ok(/layerState\.id = null;[\s\S]{0,400}refreshLibraryTabs\(\)/.test(pultIndexJs),
+  assert.ok(/layerState\.id = null;[\s\S]{0,400}refreshLibraryTabs\(\)/.test(pultPanelsJs),
     "закрытие слоя не возвращает подсветку категории (№19)");
   assert.ok(libraryJs.includes("function refreshActive"),
     "библиотека не умеет точечно гасить подсветку категории (№19)");
   assert.ok(libraryJs.includes("contentLayerOpen"),
     "render библиотеки не учитывает открытый контентный слой (№19)");
-  assert.ok(libraryJs.includes("MR.pultUI.isPanelOpen"),
-    "библиотека не спрашивает слой у контроллера (№19)");
+  assert.ok(libraryJs.includes("Pult.panels.isOpen"),
+    "библиотека не спрашивает слой у Pult.panels (№19)");
 });
 
 test("B04 статика: isOverlayOpen учитывает слой с настройками, CSS — слой", () => {
-  // isOverlayOpen уже учитывает layerState.id (B03) — настройки в слое тоже.
-  assert.ok(/isOverlayOpen[\s\S]{0,160}layerState\.id/.test(pultIndexJs),
+  // isOverlayOpen учитывает Pult.panels.isOpen() (T11) — слой настроек тоже.
+  assert.ok(/isOverlayOpen[\s\S]{0,200}Pult\.panels\.isOpen\(\)/.test(pultIndexJs),
     "isOverlayOpen не учитывает панельный слой");
   // Слой настроек: контент .pult-settings в .pult-layer__body без max-height.
   assert.ok(pultCss.includes(".pult-layer__body .pult-settings"));
@@ -4172,9 +4192,8 @@ function bootSettingsUI() {
   global.document = envS.doc;
   global.Node = envS.FakeNode;
   delete require.cache[require.resolve(path.join(root, "js/ui/pult/settings.js"))];
-  delete require.cache[require.resolve(path.join(root, "js/ui/pult/index.js"))];
   require(path.join(root, "js/ui/pult/settings.js"));
-  require(path.join(root, "js/ui/pult/index.js"));
+  loadPultController();
   MR.pultUI.dispose();
   MR.pultUI.init();
   return MR.pultUI;
