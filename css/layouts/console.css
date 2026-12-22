@@ -2062,15 +2062,6 @@ html[data-layout="console"] .settings-row:hover {
    перекрашиваются: их цвета в components.css идут через --text/--text-dim,
    которые на корне «Пульта» уже равны --pult-text/--pult-text-dim. */
 
-/* В «Пультах» из старой модалки настроек не имеют смысла эти строки. */
-html[data-layout="console"] .settings-row[for="setting-bg"],
-html[data-layout="console"] .settings-row[for="setting-mode"],
-html[data-layout="console"] .settings-row[for="setting-panel-opacity"] {
-  /* TODO(T14): заменить на класс ui-hidden-row (JS проставит на строки
-     настроек, недоступные в «Пульте»); пока временная зацепка по id поля. */
-  display: none;
-}
-
 /* Кнопка действия в тосте — плоская, как и остальные углы «Пульта».
    Не токен: --radius-pill в консоли остаётся 999px (он же задаёт форму
    скроллбара и бейджей вне модалок), а тост живёт вне .modal. */

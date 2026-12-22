@@ -55,7 +55,55 @@
   function deactivate() {
     const pult = MR.pult;
     if (!pult || typeof pult.deactivate !== "function") return;
+    if (!closeGroupEditorForLayout()) return false;
     pult.deactivate();
+  }
+
+  /**
+   * T14: открытый редактор группы закрывается только через подтверждение.
+   * requestClose() асинхронный (MR.modal.confirm), а контракт deactivate
+   * синхронный: пока решения нет, переключение отменяется (false). После
+   * согласия пользователя переключение повторяется тем же store.setLayout().
+   * undefined/true — закрывать редактор не нужно, можно продолжать.
+   */
+  let pendingGroupClose = false;
+
+  function closeGroupEditorForLayout() {
+    const pult = MR.pult;
+    const editor = pult && pult.groupEdit;
+    if (!editor || typeof editor.isOpen !== "function" || !editor.isOpen()) return true;
+    if (typeof editor.requestClose !== "function") return true;
+    if (pendingGroupClose) return false;
+
+    const store = MR.store;
+    const target = store && store.state && store.state.ui ? store.state.ui.layout : null;
+    let result;
+    try {
+      result = editor.requestClose("layout");
+    } catch (error) {
+      console.error("[MultiRadio] layouts: groupEdit.requestClose:", error);
+      return true;
+    }
+    if (result === false) return false;
+    if (result && typeof result.then === "function") {
+      pendingGroupClose = true;
+      result.then(function (closed) {
+        pendingGroupClose = false;
+        if (!closed || !target) return;
+        const current = store && store.state && store.state.ui ? store.state.ui.layout : null;
+        if (current === target) return;
+        // Пока шёл диалог, пользователь мог уйти в другую компоновку —
+        // не повторяем переключение вслепую.
+        if (MR.layouts && typeof MR.layouts.activeId === "function" &&
+            MR.layouts.activeId() !== "console") return;
+        store.setLayout(target);
+      }, function (error) {
+        pendingGroupClose = false;
+        console.error("[MultiRadio] layouts: groupEdit.requestClose:", error);
+      });
+      return false;
+    }
+    return true;
   }
 
   function openView(view) {

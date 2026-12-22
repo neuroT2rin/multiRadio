@@ -230,12 +230,49 @@
   }
 
   /**
-   * Откат §8.11: activate() бросил — вернуть прежний адаптер, прежний
-   * ui.layout (без нового события для вызывающего кода) и сообщить тостом.
+   * Вернуть фокус на контрол, с которого началось переключение. Не трогаем
+   * фокус, пока открыт диалог подтверждения (иначе отнимем его у модалки).
+   */
+  function restoreFocus(node) {
+    if (!node || typeof node.focus !== "function") return;
+    if (MR.modal && MR.modal.hasOpen) return;
+    const doc = global.document;
+    const root = doc && doc.documentElement;
+    if (root && typeof root.contains === "function" && !root.contains(node)) return;
+    try {
+      node.focus({ preventScroll: true });
+    } catch (error) {
+      try { node.focus(); } catch (ignore) { /* фокус не критичен */ }
+    }
+  }
+
+  /**
+   * Откат §8.11: activate() бросил — деактивировать несостоявшийся адаптер
+   * (в try/catch), вернуть прежний ui.layout без события (silent), снова
+   * активировать прежнее представление, вернуть владельца/атрибут и
+   * сообщить тостом.
    */
   function rollback(previous, failedId, error) {
+    const failed = adapters.get(failedId) || currentAdapter;
+    if (failed && typeof failed.deactivate === "function") {
+      try {
+        failed.deactivate();
+      } catch (deactivateError) {
+        console.error("[MultiRadio] layouts: deactivate «" + failedId + "» при откате:", deactivateError);
+      }
+    }
+
     currentId = previous.id;
     currentAdapter = previous.adapter;
+
+    if (previous.id && store && typeof store.setLayout === "function") {
+      try {
+        // silent: не эмитим «ui» — иначе повторный apply и рекурсия.
+        store.setLayout(previous.id, { silent: true });
+      } catch (rollbackError) {
+        console.error("[MultiRadio] layouts: откат ui.layout:", rollbackError);
+      }
+    }
 
     // Владелец набора строк возвращается до activate(): адаптер при отрисовке
     // сразу пишет свой набор, и запись должна быть принята (T05, §12.4).
@@ -249,19 +286,9 @@
       }
     }
 
-    if (previous.id && store && typeof store.setLayout === "function") {
-      try {
-        // setLayout сам эмитит «ui»; повторный apply выйдет на шаге 2,
-        // потому что currentId уже равен previous.id.
-        store.setLayout(previous.id);
-      } catch (rollbackError) {
-        console.error("[MultiRadio] layouts: откат ui.layout:", rollbackError);
-      }
-    }
-
     writeLayoutAttr(previous.id);
     if (MR.toast && typeof MR.toast.error === "function") {
-      MR.toast.error("Не удалось переключить представление.");
+      MR.toast.error("Не удалось открыть представление. Осталось прежнее.");
     }
     console.error("[MultiRadio] layouts: activate «" + failedId + "»:", error);
     notify();
@@ -273,6 +300,9 @@
     if (!nextId || nextId === currentId) return;
 
     const previous = { id: currentId, adapter: currentAdapter };
+    const focusBefore = global.document && global.document.activeElement
+      ? global.document.activeElement
+      : null;
 
     // Шаг 3: сохранить навигацию уходящего представления (T04, guard).
     saveNav(currentId);
@@ -280,7 +310,23 @@
     // Шаг 4: деактивировать прежнее; его ошибка не блокирует переключение.
     if (currentAdapter) {
       try {
-        currentAdapter.deactivate();
+        const result = currentAdapter.deactivate();
+        // T14: адаптер может отменить переключение (false), например если
+        // пользователь не разрешил закрыть редактор группы. Прежний адаптер
+        // остаётся активным, ui.layout возвращается без события (silent).
+        if (result === false) {
+          if (previous.id && store && typeof store.setLayout === "function") {
+            try {
+              store.setLayout(previous.id, { silent: true });
+            } catch (restoreError) {
+              console.error("[MultiRadio] layouts: отмена переключения:", restoreError);
+            }
+          }
+          setObservableOwner(previous.id);
+          writeLayoutAttr(previous.id);
+          restoreFocus(focusBefore);
+          return;
+        }
       } catch (error) {
         console.error("[MultiRadio] layouts: deactivate «" + currentId + "»:", error);
       }
