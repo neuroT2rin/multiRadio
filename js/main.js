@@ -224,6 +224,11 @@
     // «Пульт» (U3) инициализируется до visualizer, чтобы цикл кадров сразу
     // знал о его активной полосе потока и не рисовал фоновую визуализацию.
     if (MR.pultUI && typeof MR.pultUI.init === "function") MR.pultUI.init();
+    // T03: реестр представлений — между «Пультом» и визуализатором. Порядок
+    // обязателен: layouts.init() активирует представление, которому нужны
+    // инициализированные подсистемы «Пульта» (библиотека, таблица, плеер),
+    // а visualizer ещё не должен рисовать фоновую визуализацию.
+    if (MR.layouts && typeof MR.layouts.init === "function") MR.layouts.init();
     MR.visualizer.init();
     MR.performance.init();
     MR.pip.init();

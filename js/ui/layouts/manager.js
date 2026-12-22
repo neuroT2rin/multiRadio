@@ -1,0 +1,373 @@
+/**
+ * ui/layouts/manager.js — реестр представлений интерфейса (T03).
+ *
+ * Единственный владелец переключения компоновок: хранит адаптеры, сверяет
+ * `store.state.ui.layout` с активным, вызывает `deactivate()`/`activate()`
+ * и пишет `data-layout` на <html> (шаг 7 §11.2 — других писателей нет).
+ * Сам реестр ничего не рендерит и новых событий стора не вводит: он слушает
+ * существующее `ui`, как раньше делал pult/index.js.
+ *
+ * Адаптер — объект §11.2:
+ *   { id, label, capabilities, init(ctx), activate(), deactivate(),
+ *     [dispose], [openView], [openSettings], [focusSearch], [isOverlayOpen] }
+ * Адаптеры регистрируются при загрузке (manager.js грузится первым) и
+ * получают `init(ctx)` ровно один раз при `MR.layouts.init()`.
+ */
+(function (global) {
+  "use strict";
+
+  const MR = (global.MR = global.MR || {});
+  const store = MR.store;
+
+  /* Базовые возможности: всё выключено, поверх — поля активного адаптера. */
+  const EMPTY_CAPS = Object.freeze({
+    backgroundVisualizer: false,
+    fullscreenVisualizer: false,
+    streamWave: false,
+    rowReorder: false,
+    timeMachine: false,
+    voiceSearch: false,
+    panelHost: false,
+    inlineHealthProgress: false,
+    settingsSurface: "console",
+    iconSet: "svg",
+  });
+
+  const adapters = new Map();
+  const initializedAdapters = new Set();
+  const changeHandlers = new Set();
+  let currentId = null;
+  let currentAdapter = null;
+  let offUi = null;
+  let initialized = false;
+  let ctx = null;
+
+  /* ------------------------------------------------------------------------ */
+  /* Служебное                                                                  */
+  /* ------------------------------------------------------------------------ */
+
+  function htmlElement() {
+    const doc = global.document;
+    return doc ? doc.documentElement : null;
+  }
+
+  /** Записать data-layout — единственное место записи атрибута (§11.2 шаг 7). */
+  function writeLayoutAttr(id) {
+    const html = htmlElement();
+    if (!html || !html.dataset) return;
+    if (id) html.dataset.layout = String(id);
+  }
+
+  /**
+   * Наблюдаемые строки для планировщика health (T05).
+   * API ещё не влит — вызов только через guard, без прямой зависимости.
+   */
+  function setObservableOwner(id) {
+    const health = MR.health;
+    if (!health || typeof health.setObservableOwner !== "function") return;
+    try {
+      health.setObservableOwner(id || null);
+    } catch (error) {
+      console.error("[MultiRadio] layouts: health.setObservableOwner:", error);
+    }
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Навигация (T04): вызовы только через guard                                  */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * T04 (store.getNav/setNav/getNavMemory/setNavMemory) ещё не влит. Пока его
+   * нет, шаги 3 и 5 §11.2 пропускаются: проекцию категории «Пульта» в
+   * «Карточки» и обратно выполняет console.deactivate() через существующие
+   * setView/setFilters — поведение прежнее. Реестр не мутирует state.ui сам:
+   * память навигации — только через API стора (§11.4).
+   */
+  function navSupported() {
+    return Boolean(store &&
+      typeof store.getNav === "function" &&
+      typeof store.setNav === "function" &&
+      typeof store.getNavMemory === "function" &&
+      typeof store.setNavMemory === "function");
+  }
+
+  function saveNav(id) {
+    if (!id || !navSupported() || typeof store.setNavMemory !== "function") return;
+    try {
+      // §11.2 шаг 3 через API T04 (§11.4): точка навигации уходящего вида.
+      store.setNavMemory(id, store.getNav());
+    } catch (error) {
+      console.warn("[MultiRadio] layouts: не удалось сохранить навигацию «" + id + "»:", error);
+    }
+  }
+
+  function restoreNav(id) {
+    if (!id || !navSupported()) return;
+    let nav = null;
+    try {
+      nav = typeof store.getNavMemory === "function" ? store.getNavMemory(id) : null;
+    } catch (error) {
+      console.warn("[MultiRadio] layouts: не удалось прочитать навигацию «" + id + "»:", error);
+      return;
+    }
+    if (!nav) return;
+    try {
+      store.setNav(nav);
+    } catch (error) {
+      console.warn("[MultiRadio] layouts: не удалось восстановить навигацию «" + id + "»:", error);
+    }
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Реестр                                                                     */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * @param {object} adapter
+   * @returns {boolean} false при дубле или невалидном адаптере.
+   */
+  function register(adapter) {
+    if (!adapter || typeof adapter !== "object") return false;
+    const id = typeof adapter.id === "string" ? adapter.id.trim() : "";
+    if (!id) return false;
+    if (typeof adapter.init !== "function" ||
+        typeof adapter.activate !== "function" ||
+        typeof adapter.deactivate !== "function") return false;
+    if (adapters.has(id)) return false;
+
+    adapters.set(id, adapter);
+    // Поздняя регистрация (после init) не должна оставлять адаптер без ctx.
+    if (initialized && ctx && !initializedAdapters.has(id)) {
+      initializedAdapters.add(id);
+      try {
+        adapter.init(ctx);
+      } catch (error) {
+        console.error("[MultiRadio] layouts: init «" + id + "»:", error);
+      }
+    }
+    return true;
+  }
+
+  function get(id) {
+    return adapters.get(String(id)) || null;
+  }
+
+  /** Порядок — как в config.layouts (DoD: ["console", "cards"]), чужие id в конце. */
+  function list() {
+    const order = MR.config && Array.isArray(MR.config.layouts) ? MR.config.layouts : [];
+    return Array.from(adapters.keys()).sort(function (a, b) {
+      const ai = order.indexOf(a);
+      const bi = order.indexOf(b);
+      const av = ai === -1 ? order.length : ai;
+      const bv = bi === -1 ? order.length : bi;
+      return av - bv;
+    });
+  }
+
+  function active() {
+    return currentAdapter;
+  }
+
+  function activeId() {
+    return currentId;
+  }
+
+  function isActive(id) {
+    return Boolean(currentId) && currentId === String(id);
+  }
+
+  function capabilities() {
+    if (!currentAdapter) return EMPTY_CAPS;
+    return Object.freeze(Object.assign({}, EMPTY_CAPS, currentAdapter.capabilities || {}));
+  }
+
+  /**
+   * Маршрутизация команды активному адаптеру. false — метода нет, активного
+   * нет или метод бросил: вызывающий код идёт веткой «Карточек».
+   */
+  function route(method) {
+    if (!currentAdapter || typeof currentAdapter[method] !== "function") return false;
+    const args = Array.prototype.slice.call(arguments, 1);
+    try {
+      return Boolean(currentAdapter[method].apply(currentAdapter, args));
+    } catch (error) {
+      console.error("[MultiRadio] layouts: route «" + method + "»:", error);
+      return false;
+    }
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Подписки для тестов (локальные, не store)                                  */
+  /* ------------------------------------------------------------------------ */
+
+  function onChange(handler) {
+    if (typeof handler !== "function") return function () {};
+    changeHandlers.add(handler);
+    return function off() { changeHandlers.delete(handler); };
+  }
+
+  function notify() {
+    changeHandlers.forEach(function (handler) {
+      try {
+        handler(currentId);
+      } catch (error) {
+        console.error("[MultiRadio] layouts: обработчик onChange:", error);
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Переключение (§11.2 порядок 1–7, откат по §8.11)                           */
+  /* ------------------------------------------------------------------------ */
+
+  /** Шаг 1: допустимое значение ui.layout; неизвестное — config.layouts[0]. */
+  function resolveNext() {
+    const order = MR.config && Array.isArray(MR.config.layouts) ? MR.config.layouts : [];
+    const wanted = store && store.state && store.state.ui ? store.state.ui.layout : null;
+    if (order.indexOf(wanted) !== -1 && adapters.has(wanted)) return wanted;
+    const index = order.findIndex(function (id) { return adapters.has(id); });
+    return index === -1 ? null : order[index];
+  }
+
+  /**
+   * Откат §8.11: activate() бросил — вернуть прежний адаптер, прежний
+   * ui.layout (без нового события для вызывающего кода) и сообщить тостом.
+   */
+  function rollback(previous, failedId, error) {
+    currentId = previous.id;
+    currentAdapter = previous.adapter;
+
+    if (previous.adapter) {
+      try {
+        previous.adapter.activate();
+      } catch (restoreError) {
+        console.error("[MultiRadio] layouts: восстановление «" + previous.id + "»:", restoreError);
+      }
+    }
+
+    if (previous.id && store && typeof store.setLayout === "function") {
+      try {
+        // setLayout сам эмитит «ui»; повторный apply выйдет на шаге 2,
+        // потому что currentId уже равен previous.id.
+        store.setLayout(previous.id);
+      } catch (rollbackError) {
+        console.error("[MultiRadio] layouts: откат ui.layout:", rollbackError);
+      }
+    }
+
+    writeLayoutAttr(previous.id);
+    setObservableOwner(previous.id);
+    if (MR.toast && typeof MR.toast.error === "function") {
+      MR.toast.error("Не удалось переключить представление.");
+    }
+    console.error("[MultiRadio] layouts: activate «" + failedId + "»:", error);
+    notify();
+  }
+
+  function apply() {
+    const nextId = resolveNext();
+    // Шаг 2: адаптер уже активен — он сам слушает свои изменения.
+    if (!nextId || nextId === currentId) return;
+
+    const previous = { id: currentId, adapter: currentAdapter };
+
+    // Шаг 3: сохранить навигацию уходящего представления (T04, guard).
+    saveNav(currentId);
+
+    // Шаг 4: деактивировать прежнее; его ошибка не блокирует переключение.
+    if (currentAdapter) {
+      try {
+        currentAdapter.deactivate();
+      } catch (error) {
+        console.error("[MultiRadio] layouts: deactivate «" + currentId + "»:", error);
+      }
+    }
+
+    currentId = nextId;
+    currentAdapter = adapters.get(nextId) || null;
+
+    // Шаг 5: восстановить навигацию целевого представления (T04, guard).
+    restoreNav(nextId);
+
+    // Шаг 6: активировать; ошибка — откат по §8.11.
+    if (currentAdapter) {
+      try {
+        currentAdapter.activate();
+      } catch (error) {
+        rollback(previous, nextId, error);
+        return;
+      }
+    }
+
+    // Шаг 7: атрибут компоновки ставит только реестр.
+    writeLayoutAttr(nextId);
+    setObservableOwner(nextId);
+    notify();
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Инициализация                                                              */
+  /* ------------------------------------------------------------------------ */
+
+  function buildContext() {
+    return {
+      store: store,
+      config: MR.config,
+      layouts: MR.layouts,
+    };
+  }
+
+  function init() {
+    if (!initialized) {
+      initialized = true;
+      ctx = buildContext();
+      adapters.forEach(function (adapter, id) {
+        if (initializedAdapters.has(id)) return;
+        initializedAdapters.add(id);
+        try {
+          adapter.init(ctx);
+        } catch (error) {
+          console.error("[MultiRadio] layouts: init «" + id + "»:", error);
+        }
+      });
+      if (store && typeof store.on === "function") offUi = store.on("ui", apply);
+    }
+    apply();
+  }
+
+  /** Только для тестов: снять подписку, сбросить активный и адаптеры. */
+  function _reset() {
+    if (typeof offUi === "function") offUi();
+    offUi = null;
+    if (currentAdapter) {
+      try {
+        currentAdapter.deactivate();
+      } catch (error) {
+        console.error("[MultiRadio] layouts: _reset deactivate:", error);
+      }
+    }
+    adapters.clear();
+    initializedAdapters.clear();
+    currentId = null;
+    currentAdapter = null;
+    initialized = false;
+    ctx = null;
+    setObservableOwner(null);
+    notify();
+  }
+
+  MR.layouts = {
+    register: register,
+    get: get,
+    list: list,
+    active: active,
+    activeId: activeId,
+    isActive: isActive,
+    capabilities: capabilities,
+    route: route,
+    init: init,
+    apply: apply,
+    onChange: onChange,
+    _reset: _reset,
+  };
+})(window);
