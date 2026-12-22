@@ -23,6 +23,13 @@
  *     Без аргумента — только то, что уже наступило; с числом — дополнительно
  *     прокручивает время вперёд на `ms` и выполняет всё по пути (debounce
  *     store.save() = 300 мс, rAF = 16 мс). Возвращает число срабатываний.
+ *   spy(obj, method) — обёртка метода счётчиком вызовов (calls/count/restore).
+ *   countListeners(store, events) — счётчик живых подписок стора по событиям
+ *     (обёртка store.on/off; снимается до init, если нужен полный baseline).
+ *   fakeTimers() — фасад управляемых таймеров текущего окружения.
+ *   mountRealPult(options?) — настоящее приложение по разметке index.html:
+ *     модули в порядке <script> (кроме main.js), store.init(), тосты/модалки/
+ *     команды/виды и MR.pultUI.init(); MR.layouts.init() вызывает тест.
  *
  * Контракт: harness НЕ вызывает MR.*.init() и не знает о приложении —
  * это делает тест. FakeNode/FakeDocument намеренно минимальны: достаточно
@@ -1157,12 +1164,253 @@ function flushTimers(ms) {
   return current.timers.flush(ms);
 }
 
+/* --------------------------------------------------------------------------
+   Шпионы и счётчики подписок (T15)
+   -------------------------------------------------------------------------- */
+
+/**
+ * Оборачивает метод объекта счётчиком вызовов. Возвращает обёртку:
+ *   spy.calls   — массив аргументов каждого вызова;
+ *   spy.count() — число вызовов;
+ *   spy.errors  — исключения, брошенные оригиналом;
+ *   spy.restore() — вернуть оригинальный метод (идемпотентно).
+ * Метод вызывается с тем же this и возвращает исходный результат.
+ */
+function spy(object, method) {
+  if (!object || typeof object[method] !== "function") {
+    throw new TypeError("spy: у объекта нет метода «" + method + "»");
+  }
+  const original = object[method];
+  const calls = [];
+  const errors = [];
+
+  function wrapper() {
+    const args = Array.prototype.slice.call(arguments);
+    calls.push(args);
+    try {
+      return original.apply(this, args);
+    } catch (error) {
+      errors.push(error);
+      throw error;
+    }
+  }
+
+  wrapper.original = original;
+  wrapper.calls = calls;
+  wrapper.errors = errors;
+  wrapper.count = function () { return calls.length; };
+  wrapper.restore = function () {
+    if (object[method] === wrapper) object[method] = original;
+  };
+
+  object[method] = wrapper;
+  return wrapper;
+}
+
+/**
+ * Счётчик живых подписок стора по событиям. Стор закрывает `listeners`,
+ * поэтому `store.on` (и `store.off`, если он есть) оборачивается в тесте:
+ * каждая подписка учитывается до вызова возвращённой функции отписки.
+ *
+ * @param {object} store
+ * @param {string|string[]} events
+ * @returns {{count: (event: string) => number, snapshot: () => object,
+ *            restore: () => void, tracked: Set<Function>}}
+ */
+function countListeners(store, events) {
+  if (!store || typeof store.on !== "function") {
+    throw new TypeError("countListeners: у стора нет on()");
+  }
+  const wanted = (Array.isArray(events) ? events : [events]).map(String);
+  const counts = new Map();
+  wanted.forEach(function (event) { counts.set(event, 0); });
+
+  const originalOn = store.on;
+  const originalOff = typeof store.off === "function" ? store.off : null;
+  const records = [];
+  const tracked = new Set();
+  let restored = false;
+
+  function trackedOn(event, handler) {
+    const off = originalOn.call(this, event, handler);
+    if (!counts.has(event)) return off;
+
+    counts.set(event, counts.get(event) + 1);
+    const record = { event: event, handler: handler, active: true, record: null };
+    let active = true;
+
+    function wrappedOff() {
+      if (!active) return undefined;
+      active = false;
+      record.active = false;
+      tracked.delete(wrappedOff);
+      counts.set(event, Math.max(0, counts.get(event) - 1));
+      return off();
+    }
+
+    record.wrapped = wrappedOff;
+    tracked.add(wrappedOff);
+    records.push(record);
+    return wrappedOff;
+  }
+
+  function trackedOff(event, handler) {
+    const record = records.find(function (entry) {
+      return entry.active && entry.event === event && entry.handler === handler;
+    });
+    if (record) {
+      record.active = false;
+      tracked.delete(record.wrapped);
+      counts.set(event, Math.max(0, counts.get(event) - 1));
+    }
+    return originalOff ? originalOff.call(this, event, handler) : undefined;
+  }
+
+  store.on = trackedOn;
+  if (originalOff) store.off = trackedOff;
+
+  return {
+    count: function (event) { return counts.get(String(event)) || 0; },
+    snapshot: function () {
+      const result = {};
+      counts.forEach(function (value, key) { result[key] = value; });
+      return result;
+    },
+    restore: function () {
+      if (restored) return;
+      restored = true;
+      if (store.on === trackedOn) store.on = originalOn;
+      if (originalOff && store.off === trackedOff) store.off = originalOff;
+    },
+    tracked: tracked,
+  };
+}
+
+/**
+ * Управляемые таймеры текущего окружения (installGlobals уже ставит фейковые
+ * setTimeout/setInterval/rAF). Возвращает фасад: now(), flush(ms), tick(ms),
+ * pending(), peek(id).
+ */
+function fakeTimers() {
+  if (!current) throw new Error("fakeTimers: сначала вызовите installGlobals()");
+  const timers = current.timers;
+  return {
+    now: function () { return timers.now(); },
+    flush: function (ms) { return timers.flush(ms); },
+    tick: function (ms) { return timers.flush(ms === undefined ? 0 : ms); },
+    pending: function () { return timers.pending(); },
+    peek: function (id) { return timers.peek(id); },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   Реальный «Пульт» (T15): index.html + модули в порядке <script>
+   -------------------------------------------------------------------------- */
+
+/**
+ * Модули приложения в порядке index.html, кроме main.js: ядро, тосты/модалки/
+ * команды/виды, domHost, реестр layouts, адаптеры и «Пульт». Набор проверен
+ * tests/layout-baseline.test.js на настоящей разметке index.html.
+ */
+const REAL_APP_MODULES = [
+  "js/core/utils.js",
+  "js/config/app.js",
+  "js/config/stations.js",
+  "js/config/equalizer.js",
+  "js/config/search-providers.js",
+  "js/config/backgrounds.js",
+  "js/core/storage.js",
+  "js/core/state.js",
+  "js/core/dom.js",
+  "js/services/health.js",
+  "js/ui/toast.js",
+  "js/ui/modal.js",
+  "js/ui/commands.js",
+  "js/ui/shared/dom-host.js",
+  "js/ui/views.js",
+  "js/ui/station-form.js",
+  "js/ui/layouts/manager.js",
+  "js/ui/layouts/cards.js",
+  "js/ui/layouts/console.js",
+  "js/ui/pult/icons.js",
+  "js/ui/pult/library.js",
+  "js/ui/pult/table.js",
+  "js/ui/pult/player.js",
+  "js/ui/pult/settings.js",
+  "js/ui/pult/menus.js",
+  "js/ui/pult/group-edit.js",
+  "js/ui/pult/panels.js",
+  "js/ui/pult/sidebar.js",
+  "js/ui/pult/index.js",
+];
+
+let cachedIndexMarkup = null;
+
+/** Разметка <body> настоящего index.html (без тегов <body>). */
+function indexBodyMarkup() {
+  if (cachedIndexMarkup === null) {
+    const source = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+    const start = source.indexOf("<body");
+    const end = source.lastIndexOf("</body>");
+    if (start === -1 || end === -1) throw new Error("mountRealPult: в index.html нет <body>");
+    const inner = source.indexOf(">", start) + 1;
+    cachedIndexMarkup = source.slice(inner, end);
+  }
+  return cachedIndexMarkup;
+}
+
+/**
+ * Поднимает настоящее приложение без main.js: окружение по разметке index.html,
+ * модули в порядке <script>, store.init(), тосты/модалки/команды/виды и
+ * MR.pultUI.init(). Реестр MR.layouts НЕ инициализируется — это делает тест
+ * (чтобы снять baseline подписок до первого apply).
+ *
+ * @param {{html?: string, localStorage?: object, modules?: string[],
+ *          initStore?: boolean, initPult?: boolean, initSurfaces?: boolean}} [options]
+ */
+function mountRealPult(options) {
+  const opts = options || {};
+  const html = opts.html === undefined ? indexBodyMarkup() : opts.html;
+  const env = installGlobals({ html: html, localStorage: opts.localStorage });
+  delete global.MR;
+
+  const modules = Array.isArray(opts.modules) ? opts.modules : REAL_APP_MODULES;
+  loadModules(modules, { fresh: true });
+
+  const MR = global.MR;
+  if (opts.initStore !== false && MR.store && typeof MR.store.init === "function") {
+    MR.store.init();
+  }
+  if (opts.initSurfaces !== false) {
+    ["toast", "modal", "commands", "views"].forEach(function (name) {
+      const module = MR[name];
+      if (module && typeof module.init === "function") module.init();
+    });
+  }
+  if (opts.initPult !== false && MR.pultUI && typeof MR.pultUI.init === "function") {
+    MR.pultUI.init();
+  }
+
+  return {
+    MR: MR,
+    env: env,
+    document: env.document,
+    root: env.document.querySelector("#pult-root"),
+    storage: env.storage,
+    modules: modules.slice(),
+  };
+}
+
 module.exports = {
   installGlobals,
   createNode,
   createStorage,
   loadModules,
   flushTimers,
+  spy,
+  countListeners,
+  fakeTimers,
+  mountRealPult,
   FakeNode,
   FakeDocument,
   ClassList,
