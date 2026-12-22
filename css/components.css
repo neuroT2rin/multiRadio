@@ -2830,4 +2830,16 @@ html[data-theme="light"] .share-preview__image {
   .shortcuts-group:last-child {
     grid-column: auto;
   }
+
+  /* Источники станции: на узком экране URL занимает отдельную строку во всю
+     ширину, а битрейт/«Проверить»/«✕» переносятся под него тремя колонками.
+     Иначе колонка URL сжимается до ~67px и адрес потока не читается. */
+  .source-row {
+    grid-template-columns: minmax(0, 1fr) auto 34px;
+    row-gap: 8px;
+  }
+
+  .source-row__url {
+    grid-column: 1 / -1;
+  }
 }
