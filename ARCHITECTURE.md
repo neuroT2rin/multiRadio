@@ -62,7 +62,7 @@ visualizer → wallpaper → panels → nav-view → repair → reorder → layo
 перед `performance.css`.
 
 `main.js` инициализирует сервисы и UI в порядке зависимостей: `media-session`
-после `audio`, `MR.pultUI.init()` до визуализатора (инициализация модулей
+после `audio`, `MR.pult.init()` до визуализатора (инициализация модулей
 «Пульта» без активации), затем `MR.layouts.init()` — первичная активация
 представления по `ui.layout` (цикл визуализатора сразу знает об активной
 полосе «Пульта»), `MR.pip.init()` после `performance` и до
@@ -84,8 +84,8 @@ visualizer → wallpaper → panels → nav-view → repair → reorder → layo
 
 Основная панель `#pult-main` может показывать контентный слой
 `#pult-panel-layer` вместо таблицы (`MR.layouts.route("openPanel", {id, title,
-subtitle, mount, onClose, closable})`; фасад `MR.pultUI.openPanel` — та же
-точка входа): шапка/таблица скрываются классом
+subtitle, mount, onClose, closable})`; `Pult.panels.open` — та же
+точка входа для кода «Пульта»): шапка/таблица скрываются классом
 `.pult-main--layered`, плеер и строка состояния остаются видимыми и
 кликабельными. Слой используют: «Источники и сеть» (перенос `#info-card`),
 настройки «Пульта» (`pult/settings.js` строит контент через
@@ -133,7 +133,7 @@ canvas — ResizeObserver переезжает вместе с контейне�
 | `js/ui/views.js` | Вкладки «Станции / Избранные / Эквалайзер / Записи», `aria-selected`, клавиши ←/→; в минималистичном режиме пропускает скрытые; T13: `view:*` идут через `MR.layouts.route("openView", view)` — активный адаптер решает, вести в категории библиотеки и панели «Пульта» или в вкладки «Карточек»; fallback `store.setView`. |
 | `js/ui/layouts/manager.js` | `MR.layouts` (T03/T14): реестр адаптеров, `apply()` по `ui.layout` (сохранить навигацию → `deactivate` → владелец health → восстановить навигацию → `activate` → `data-layout`), откат при ошибке активации, отмена переключения через `deactivate() === false`, `capabilities()`, `route()`, `onChange()`, `_reset()`. |
 | `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): `init` не поднимает подсистему (её инициализирует `main.js`), `setActive` замораживает/размораживает модули, навигация `cards` в `ui.nav`, `openView`/`openSettings`/`focusSearch`/`isOverlayOpen`/`drawStream`. |
-| `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы, маршруты в панели/слой/настройки, `drawStream`; `init` пуст — модули «Пульта» поднимает `MR.pultUI.init()`. |
+| `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы, маршруты в панели/слой/настройки, `drawStream`; `init` пуст — модули «Пульта» поднимает `MR.pult.init()`. |
 | `js/ui/nav.js` | Выпадающие меню, клавиатура, мобильный drawer (inert/focus-trap контента при открытом drawer), компактное меню «Вид», синхронизация галочек/`aria-checked`. |
 | `js/ui/header.js` | Бейджи сети/плеера, fixed-полоса прогресса проверки внизу экрана (B1), класс `body.is-checking` (отступ футера под полосу) и версия в `#footer-version` (B4), `document.title`. |
 | `js/ui/player.js` | Карточка «сейчас играет», управление (включая случайную станцию), громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции, `Space`. |
@@ -172,8 +172,8 @@ canvas — ResizeObserver переезжает вместе с контейне�
 | `js/ui/pult/menus.js` | Верхние меню «Пульт / Вид / Плеер / Библиотека / Справка / mobile» и меню строки с подменю «Переместить в группу»; фокус, стрелки, Esc, клик-вне, `aria-checked`; DOM через `dom.el`/`textContent`. |
 | `js/ui/pult/panels.js` | Контентный слой `#pult-panel-layer` (T11): создаёт `#pult-layer-title/subtitle/body/actions` в `#pult-main`, `.pult-main--layered`, «Назад» без крестика (№4), подсветка `[data-pult-open]`, возврат фокуса, `MR.domHost.returnAll()` при закрытии. |
 | `js/ui/pult/sidebar.js` | Мобильная библиотека «Пульта» (T11): оверлей на ≤900 px, scrim, `inert`/focus trap, Esc и выбор закрывают, фокус возвращается на `#pult-sidebar-toggle`. |
-| `js/ui/pult/index.js` | Контроллер «Пульта»: `Pult.init/activate/deactivate/dispose`, навигация через `store.getNav`/`setNav` (категории ↔ `scope`/`groupId`/`query`), память `ui.nav.console`, мобильная библиотека (`inert`/focus trap), маршрутизация `view:*`, перенос общих панелей/модалок, команды `pult:show-all`/`pult:clear-search`, публичный `MR.pultUI` (до T17: `apply` → `MR.layouts.apply()`, `isActive` → `MR.layouts.isActive("console")`; `openView`/`openSettings`/`focusSearch` — прямые, их зовёт адаптер `console`). |
-| `js/main.js` | Инициализация в правильном порядке (включая `mediaSession.init()`, `MR.pultUI.init()` → `MR.layouts.init()` → визуализатор, `MR.pip.init()` — после performance, до command-palette — и `shortcuts.init()`), uptime, один `boot()` без повторов, восстановление после bfcache (`pageshow.persisted` — T6), предупреждение `beforeunload` при незавершённой записи (D10), очистка при фактическом `pagehide` (включая `MR.pultUI.dispose()` и `MR.pip.dispose()`). |
+| `js/ui/pult/index.js` | Контроллер «Пульта»: `Pult.init/activate/deactivate/dispose`, навигация через `store.getNav`/`setNav` (категории ↔ `scope`/`groupId`/`query`), память `ui.nav.console`, мобильная библиотека (`inert`/focus trap), маршрутизация `view:*`, перенос общих панелей/модалок, команды `pult:show-all`/`pult:clear-search`. T17: переходный фасад `MR.pultUI` удалён; прямые точки входа — `MR.pult.openView`/`openSettings`/`focusSearch`/`isOverlayOpen` (их зовёт адаптер `console`), панели — `MR.pult.panels`, мобильная библиотека — `MR.pult.sidebar`, волна — `MR.pult.player.drawWave`; активность — `MR.layouts.isActive("console")`. |
+| `js/main.js` | Инициализация в правильном порядке (включая `mediaSession.init()`, `MR.pult.init()` → `MR.layouts.init()` → визуализатор, `MR.pip.init()` — после performance, до command-palette — и `shortcuts.init()`), uptime, один `boot()` без повторов, восстановление после bfcache (`pageshow.persisted` — T6), предупреждение `beforeunload` при незавершённой записи (D10), очистка при фактическом `pagehide` (включая `MR.pult.dispose()` и `MR.pip.dispose()`). |
 
 ## Модель состояния
 
@@ -1176,10 +1176,11 @@ ui.layout ──> MR.layouts.apply()
   прежнее окно; `settings:open-legacy` всегда открывает старое), `/` →
   `route("focusSearch")`; палитра выбирает иконки по
   `capabilities().iconSet`. `pult:show-all`/`pult:clear-search` обслуживают
-  пустые состояния. До T17 фасад `MR.pultUI` сохранён: `apply` делегирует
-  `MR.layouts.apply()`, `isActive` — `MR.layouts.isActive("console")`, а
-  `openView`/`openSettings`/`focusSearch` остаются прямыми (их вызывает
-  адаптер `console`; делегирование в `route` дало бы рекурсию).
+  пустые состояния. T17: фасад `MR.pultUI` удалён. Внешние модули идут через
+  `MR.layouts.route(...)`; адаптер `console` зовёт прямые `MR.pult.openView`/
+  `openSettings`/`focusSearch`/`isOverlayOpen` (делегирование в `route` дало бы
+  рекурсию), а панели/сайдбар/волну — через `MR.pult.panels`, `MR.pult.sidebar`
+  и `MR.pult.player.drawWave`. Активность «Пульта» — `MR.layouts.isActive("console")`.
 - Мобильная библиотека на ≤900 px — оверлей: `.pult--sidebar-open`, scrim,
   `inert` на `#pult-topbar`/`#pult-main`/`#pult-player`/`#pult-status`, focus
   trap, Esc/выбор закрывают и возвращают фокус. Полоса проверки станций

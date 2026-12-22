@@ -295,7 +295,7 @@ test("12. route() отсутствующего метода и route() до init
     "route() до init() должен быть false");
   app.MR.layouts.init();
   assert.strictEqual(app.MR.layouts.route("openView", "stations"), false,
-    "console.openView без MR.pultUI должен вернуть false");
+    "console.openView без MR.pult должен вернуть false");
   assert.strictEqual(app.MR.layouts.route("methodThatDoesNotExist"), false,
     "route() отсутствующего метода должен быть false");
 });

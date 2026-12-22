@@ -11,13 +11,13 @@
  *  4. css/layouts/console.css: показ/скрытие представлений, токены, панели, адаптив,
  *     акцент «Из фона»;
  *  5. модули js/ui/pult/*: таблица с сортировкой (без перетаскивания),
- *     собственные меню и настройки, общие данные через MR.pultUI;
+ *     собственные меню и настройки, общие данные через MR.pult;
  *  6. связки visualizer/shortcuts/main/visualizer и удаление прежней
  *     Pult-надстройки из «Карточек»;
  *  7. поведение меню строки (баг 1): прокрутка внутри подменю не закрывает,
  *     клик/Esc вне закрывают, выбор группы перемещает станцию, а рендер
  *     таблицы при открытом меню отложен до его закрытия;
- *  8. панельные слои (B03): API MR.pultUI.openPanel/closePanel/isPanelOpen,
+ *  8. панельные слои (B03): API Pult.panels.open/close/isOpen,
  *     CSS-контракт #pult-panel-layer/.pult-main--layered/.pult-layer__*,
  *     тосты над плеером, #pult-info → слой с #info-card (FakeNode-DOM).
  */
@@ -456,10 +456,10 @@ test("меню: свои верхние меню, панели и меню ст�
 
 test("контроллер: активность, связка фильтров, inert/focus trap, общие панели", () => {
   [
-    "MR.pultUI =",
+    "Pult.openView =",
     "isActive",
     "isOverlayOpen",
-    "drawWave",
+    "Pult.render =",
     "syncFilters",
     "body.console-lib-open",
     "pult--sidebar-open",
@@ -488,6 +488,9 @@ test("контроллер: активность, связка фильтров,
     }
     assert.ok(pultIndexJs.includes(needle), "controller: нет " + needle);
   });
+  // T17: полоса потока — Pult.player.drawWave, а не метод фасада.
+  assert.ok(playerJs.includes("Pult.player") && playerJs.includes("drawWave"),
+    "player: нет Pult.player.drawWave");
   assert.ok(iconsJs.includes("MR.pultIcons"));
   assert.ok(iconsJs.includes("createElementNS"));
   assert.ok(iconsJs.includes("forCommand"));
@@ -1179,7 +1182,7 @@ test("B02: контракт модуля MR.pult.groupEdit (IIFE, open/close/isO
     assert.ok(groupEditJs.includes(needle), "group-edit.js: нет " + needle);
   });
   // Панельный слой (b03) — контракт сборки контента без обращения к его API.
-  assert.ok(groupEditJs.includes("MR.pultUI.openPanel"));
+  assert.ok(groupEditJs.includes("Pult.panels.open"));
   assert.ok(/function buildDom\([\s\S]*?return \{[\s\S]*?root: node/.test(groupEditJs),
     "buildDom не возвращает { root }");
   assert.ok(groupEditJs.includes('id: "group-edit"'), "нет id панели group-edit");
@@ -1315,8 +1318,8 @@ test("visualizer и shortcuts: учитывают «Пульт»", () => {
 
 test("main: инициализация/освобождение «Пульта»", () => {
   const main = read("js/main.js");
-  assert.ok(main.includes("MR.pultUI.init()"));
-  assert.ok(main.includes("MR.pultUI.dispose()"));
+  assert.ok(main.includes("MR.pult.init()"));
+  assert.ok(main.includes("MR.pult.dispose()"));
 });
 
 test("старая Pult-надстройка убрана из «Карточек» и их модулей", () => {
@@ -1788,7 +1791,7 @@ test("T6: рендер таблицы при открытом меню стро�
   assert.ok(added.ok, "станция для теста B не добавлена");
   const stationB = added.station;
 
-  MR.pultUI.init();
+  MR.pult.init();
   assert.strictEqual(pultRenderCount, 1, "init → renderAll → один рендер таблицы");
 
   const anchorB = new FakeNode("button");
@@ -1812,15 +1815,19 @@ test("T6: рендер таблицы при открытом меню стро�
    8. Панельные слои (B03): контракт API, CSS и поведение
    -------------------------------------------------------------------------- */
 
-test("B03 api: MR.pultUI.openPanel/closePanel/isPanelOpen объявлены в контроллере", () => {
+test("B03 api: Pult.panels.open/close/isOpen — единственная точка входа слоя", () => {
   [
-    "openPanel: Pult.panels.open",
-    "closePanel: Pult.panels.close",
-    "isPanelOpen: Pult.panels.isOpen",
-    "openInfoLayer",
+    "open: openPanelLayerApi",
+    "close: closePanelApi",
+    "isOpen: isPanelOpenApi",
   ].forEach(function (needle) {
-    assert.ok(pultIndexJs.includes(needle), "api: нет " + needle);
+    assert.ok(pultPanelsJs.includes(needle), "panels api: нет " + needle);
   });
+  assert.ok(pultIndexJs.includes("openInfoLayer"), "api: нет openInfoLayer");
+  // Контроллер и адаптер «Пульта» ходят в слой только через Pult.panels.
+  assert.ok(pultIndexJs.includes("Pult.panels.open("), "контроллер не открывает слой через Pult.panels");
+  assert.ok(read("js/ui/layouts/console.js").includes("pult.panels.open("),
+    "адаптер console не открывает слой через Pult.panels");
   // T11: реализация слоя перенесена в Pult.panels (js/ui/pult/panels.js).
   [
     "function openPanelLayerApi",
@@ -1957,22 +1964,22 @@ function bootLayerUI() {
   // Контроллер захватывает MR.store при загрузке: перезагружаем модуль
   // при живом реальном сторе (layout уже console от T6).
   loadPultController();
-  MR.pultUI.dispose();
-  MR.pultUI.init();
-  return MR.pultUI;
+  MR.pult.dispose();
+  MR.pult.init();
+  return MR.pult;
 }
 
 test("B03 поведение: openPanel строит слой, mount получает body/actions, closePanel зовёт onClose", () => {
-  const pultUI = bootLayerUI();
+  const pult = bootLayerUI();
   assert.strictEqual(store.state.ui.layout, "console", "«Пульт» должен быть активен");
-  assert.strictEqual(pultUI.isPanelOpen("x"), false);
+  assert.strictEqual(pult.panels.isOpen("x"), false);
 
   let mountBody = null;
   let mountActions = null;
   let mountCalls = 0;
   let closeCalls = 0;
 
-  const opened = pultUI.openPanel({
+  const opened = pult.panels.open({
     id: "x",
     title: "Тест",
     subtitle: "подзаголовок",
@@ -1989,9 +1996,9 @@ test("B03 поведение: openPanel строит слой, mount получ�
   assert.strictEqual(mountCalls, 1);
   assert.ok(mountBody, "mount не получил body");
   assert.ok(mountActions, "mount не получил actions");
-  assert.strictEqual(pultUI.isPanelOpen("x"), true);
-  assert.strictEqual(pultUI.isPanelOpen(), true);
-  assert.strictEqual(pultUI.isPanelOpen("y"), false);
+  assert.strictEqual(pult.panels.isOpen("x"), true);
+  assert.strictEqual(pult.panels.isOpen(), true);
+  assert.strictEqual(pult.panels.isOpen("y"), false);
 
   const layer = envC.main.querySelector("#pult-panel-layer");
   assert.ok(layer, "слой #pult-panel-layer не создан");
@@ -1999,30 +2006,30 @@ test("B03 поведение: openPanel строит слой, mount получ�
   assert.strictEqual(envC.main.classList.contains("pult-main--layered"), true);
 
   // Повторное открытие с тем же id — переиспользование, без mount.
-  pultUI.openPanel({ id: "x", title: "Тест", mount: function () { mountCalls += 1; } });
+  pult.panels.open({ id: "x", title: "Тест", mount: function () { mountCalls += 1; } });
   assert.strictEqual(mountCalls, 1, "повторный openPanel не должен звать mount");
 
   // Закрытие: onClose вызван, слой скрыт, класс снят, фокус вернулся.
-  assert.strictEqual(pultUI.closePanel(), true);
+  assert.strictEqual(pult.panels.close(), true);
   assert.strictEqual(closeCalls, 1);
   assert.strictEqual(layer.hidden, true);
   assert.strictEqual(envC.main.classList.contains("pult-main--layered"), false);
-  assert.strictEqual(pultUI.isPanelOpen("x"), false);
-  assert.strictEqual(pultUI.closePanel(), false, "повторное закрытие — false");
+  assert.strictEqual(pult.panels.isOpen("x"), false);
+  assert.strictEqual(pult.panels.close(), false, "повторное закрытие — false");
 
   // Тело слоя очищено, чтобы следующий mount начинал с пустого body.
   assert.strictEqual(mountBody.children.length, 0);
 });
 
 test("B03 поведение: #pult-info открывает слой, #info-card переносится и возвращается", () => {
-  const pultUI = bootLayerUI();
+  const pult = bootLayerUI();
 
   // Клик по #pult-info идёт через ctx.actions.openPanel("info") →
-  // openInfoLayer(): тот же контракт, что и прямой pultUI.openPanel.
+  // openInfoLayer(): тот же контракт, что и прямой Pult.panels.open.
   assert.strictEqual(envC.infoCard.parentNode, envC.cardsHome);
-  assert.strictEqual(pultUI.isPanelOpen("info"), false);
+  assert.strictEqual(pult.panels.isOpen("info"), false);
 
-  pultUI.openPanel({
+  pult.panels.open({
     id: "info",
     title: "Источники и сеть",
     subtitle: "Как приложение выбрало текущий поток",
@@ -2039,13 +2046,13 @@ test("B03 поведение: #pult-info открывает слой, #info-card
   assert.ok(layers.length > 0, "слой не создан");
   const layer = layers[layers.length - 1];
   assert.strictEqual(layer.hidden, false);
-  assert.strictEqual(pultUI.isPanelOpen("info"), true);
+  assert.strictEqual(pult.panels.isOpen("info"), true);
   const layerBody = layer.querySelector("#pult-layer-body");
   assert.strictEqual(envC.infoCard.parentNode, layerBody);
 
   // Повторный openPanel с тем же id — слой уже открыт, mount не вызывается.
   let secondMount = 0;
-  pultUI.openPanel({
+  pult.panels.open({
     id: "info",
     title: "Источники и сеть",
     mount: function () { secondMount += 1; },
@@ -2053,13 +2060,13 @@ test("B03 поведение: #pult-info открывает слой, #info-card
   assert.strictEqual(secondMount, 0, "повторное открытие не должно звать mount");
   assert.strictEqual(envC.infoCard.parentNode, layerBody, "#info-card не дублируется");
 
-  pultUI.closePanel();
+  pult.panels.close();
   assert.strictEqual(envC.infoCard.parentNode, envC.cardsHome, "#info-card не вернулся на место");
-  assert.strictEqual(pultUI.isPanelOpen("info"), false);
+  assert.strictEqual(pult.panels.isOpen("info"), false);
 });
 
 test("T10: после закрытия слоя #info-card возвращается к тому же nextSibling", () => {
-  const pultUI = bootLayerUI();
+  const pult = bootLayerUI();
 
   // Сосед после карточки: возврат должен попасть ИМЕННО перед ним.
   const marker = new FakeNode("p");
@@ -2077,7 +2084,7 @@ test("T10: после закрытия слоя #info-card возвращает�
   envC.root.appendChild(trigger);
   fire(trigger, "click", makeEvent("click", trigger));
 
-  assert.strictEqual(pultUI.isPanelOpen("info"), true, "слой info не открыт");
+  assert.strictEqual(pult.panels.isOpen("info"), true, "слой info не открыт");
   const layers = envC.main.querySelectorAll("#pult-panel-layer");
   const layer = layers[layers.length - 1];
   const layerBody = layer.querySelector("#pult-layer-body");
@@ -2085,7 +2092,7 @@ test("T10: после закрытия слоя #info-card возвращает�
   assert.strictEqual(envC.doc.querySelectorAll("#info-card").length, 1,
     "перенос продублировал #info-card");
 
-  pultUI.closePanel();
+  pult.panels.close();
   assert.strictEqual(envC.infoCard.parentNode, envC.cardsHome, "#info-card не вернулся домой");
   assert.strictEqual(envC.infoCard.nextSibling, marker,
     "#info-card вернулся не на исходную позицию (nextSibling изменился)");
@@ -2097,16 +2104,16 @@ test("T10: после закрытия слоя #info-card возвращает�
 });
 
 test("№4 поведение: слой без кнопки-крестика, «Назад» и Esc закрывают", () => {
-  const pultUI = bootLayerUI();
+  const pult = bootLayerUI();
 
   let closeCalls = 0;
-  pultUI.openPanel({
+  pult.panels.open({
     id: "x",
     title: "Тест",
     mount: function () {},
     onClose: function () { closeCalls += 1; },
   });
-  assert.strictEqual(pultUI.isPanelOpen("x"), true);
+  assert.strictEqual(pult.panels.isOpen("x"), true);
 
   const layers = envC.main.querySelectorAll("#pult-panel-layer");
   assert.ok(layers.length > 0, "слой не создан");
@@ -2124,29 +2131,29 @@ test("№4 поведение: слой без кнопки-крестика, «
   assert.ok(back, "нет кнопки «Назад» в шапке слоя");
   fire(back, "click", makeEvent("click", back));
   assert.strictEqual(closeCalls, 1, "клик «Назад» не вызвал onClose");
-  assert.strictEqual(pultUI.isPanelOpen("x"), false, "«Назад» не закрыл слой");
+  assert.strictEqual(pult.panels.isOpen("x"), false, "«Назад» не закрыл слой");
   assert.strictEqual(layer.hidden, true, "слой должен быть скрыт после «Назад»");
 
   // Esc по-прежнему закрывает открытый слой (документ-обработчик).
-  pultUI.openPanel({
+  pult.panels.open({
     id: "y",
     title: "Тест 2",
     mount: function () {},
     onClose: function () { closeCalls += 1; },
   });
-  assert.strictEqual(pultUI.isPanelOpen("y"), true);
+  assert.strictEqual(pult.panels.isOpen("y"), true);
   const doc = envC.doc;
   fireDoc(doc, "keydown", { key: "Escape", preventDefault() {} });
-  assert.strictEqual(pultUI.isPanelOpen("y"), false, "Esc не закрыл слой");
+  assert.strictEqual(pult.panels.isOpen("y"), false, "Esc не закрыл слой");
   assert.strictEqual(closeCalls, 2, "Esc не вызвал onClose");
 
   // Повторное открытие строит слой без крестика снова.
-  pultUI.openPanel({ id: "z", title: "Тест 3", mount: function () {} });
+  pult.panels.open({ id: "z", title: "Тест 3", mount: function () {} });
   const layer2 = envC.main.querySelectorAll("#pult-panel-layer");
   const last2 = layer2[layer2.length - 1];
   assert.strictEqual(last2.querySelectorAll(".pult-layer__close").length, 0,
     "повторное открытие: крестик вернулся");
-  pultUI.closePanel();
+  pult.panels.close();
 });
 
 /* --------------------------------------------------------------------------
@@ -2155,7 +2162,7 @@ test("№4 поведение: слой без кнопки-крестика, «
 
 const statsJs = read("js/ui/stats.js");
 
-test("B05 контракт: stats.js открывает слой статистики через MR.pultUI.openPanel", () => {
+test("B05 контракт: stats.js открывает слой статистики через openPanel адаптера", () => {
   [
     "function openStatsPanel",
     'id: "stats"',
@@ -2340,8 +2347,8 @@ function bootStatsLayerUI() {
   delete require.cache[require.resolve(path.join(root, "js/ui/stats.js"))];
   loadPultController();
   require(path.join(root, "js/ui/stats.js"));
-  MR.pultUI.dispose();
-  MR.pultUI.init();
+  MR.pult.dispose();
+  MR.pult.init();
   MR.layouts.init();
   MR.statsUI.init();
   // T13-шов теста: последующие boot'ы перезагружают pult/index.js, и реестр
@@ -2359,20 +2366,20 @@ function bootStatsLayerUI() {
     }
   };
   // Последующие boot'ы (№19/№20/B04) не знают о реестре и зовут только
-  // MR.pultUI.init(): без init() он снова идёт прежней веткой applyLayout(),
+  // MR.pult.init(): без init() он снова идёт прежней веткой applyLayout(),
   // которая через apply() выше активирует контроллер.
   layouts.init = null;
-  return { pultUI: MR.pultUI, statsUI: MR.statsUI, modalState: statsModalState };
+  return { pult: MR.pult, statsUI: MR.statsUI, modalState: statsModalState };
 }
 
 test("B05 поведение: stats:open открывает слой, статистика живёт в основной панели", () => {
   const boot = bootStatsLayerUI();
-  const pultUI = boot.pultUI;
+  const pult = boot.pult;
   const statsUI = boot.statsUI;
 
   assert.strictEqual(store.state.ui.layout, "console", "«Пульт» должен быть активен");
   assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats, "прэусловие: тело в модалке");
-  assert.strictEqual(pultUI.isPanelOpen("stats"), false);
+  assert.strictEqual(pult.panels.isOpen("stats"), false);
   assert.strictEqual(boot.modalState.open, false, "модалка статистики не должна открыться");
 
   // Копим 30 секунд прослушивания до открытия: render при открытии слоя
@@ -2391,7 +2398,7 @@ test("B05 поведение: stats:open открывает слой, стати
   statsUI.open();
 
   // Контентная панель поверх #pult-main: слой открыт, модалка — нет.
-  assert.strictEqual(pultUI.isPanelOpen("stats"), true, "слой статистики не открыт");
+  assert.strictEqual(pult.panels.isOpen("stats"), true, "слой статистики не открыт");
   assert.strictEqual(boot.modalState.open, false, "модалка #modal-stats не должна открываться в «Пульте»");
   const layers = envD.main.querySelectorAll("#pult-panel-layer");
   assert.ok(layers.length > 0, "слой не создан в #pult-main");
@@ -2414,16 +2421,16 @@ test("B05 поведение: stats:open открывает слой, стати
     "render не показал накопленное время: " + envD.statsTotal.textContent);
 
   // Закрытие: узел возвращается в модалку, слой скрыт.
-  pultUI.closePanel();
+  pult.panels.close();
   assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats, ".stats-panel не вернулся в #modal-stats");
   assert.strictEqual(envD.statsPanel.classList.contains("pult-embedded-panel"), false);
-  assert.strictEqual(pultUI.isPanelOpen("stats"), false);
+  assert.strictEqual(pult.panels.isOpen("stats"), false);
   assert.strictEqual(envD.main.classList.contains("pult-main--layered"), false);
 });
 
 test("B05 поведение: активная вкладка библиотеки data-pult-open=\"stats\" подсвечивается", () => {
   const boot = bootStatsLayerUI();
-  const pultUI = boot.pultUI;
+  const pult = boot.pult;
   const statsUI = boot.statsUI;
   const statsButton = envD.statsButton;
   const settingsButton = envD.settingsButton;
@@ -2435,7 +2442,7 @@ test("B05 поведение: активная вкладка библиотек
   statsUI.open();
 
   // Открытый слой подсвечивает свою вкладку (как категории библиотеки).
-  assert.strictEqual(pultUI.isPanelOpen("stats"), true);
+  assert.strictEqual(pult.panels.isOpen("stats"), true);
   assert.strictEqual(statsButton.classList.contains("is-active"), true,
     "кнопка «Статистика» не подсвечена");
   assert.strictEqual(statsButton.getAttribute("aria-current"), "page");
@@ -2443,7 +2450,7 @@ test("B05 поведение: активная вкладка библиотек
   assert.strictEqual(settingsButton.classList.contains("is-active"), false);
 
   // Закрытие слоя снимает подсветку.
-  pultUI.closePanel();
+  pult.panels.close();
   assert.strictEqual(statsButton.classList.contains("is-active"), false,
     "подсветка не снята при закрытии");
   assert.strictEqual(statsButton.getAttribute("aria-current"), null);
@@ -2451,12 +2458,12 @@ test("B05 поведение: активная вкладка библиотек
 
 test("B05 поведение: обновление данных при открытом слое (подписки days/stations)", () => {
   const boot = bootStatsLayerUI();
-  const pultUI = boot.pultUI;
+  const pult = boot.pult;
   const statsUI = boot.statsUI;
 
   MR.stats.reset();
   statsUI.open();
-  assert.ok(pultUI.isPanelOpen("stats"), "слой должен быть открыт");
+  assert.ok(pult.panels.isOpen("stats"), "слой должен быть открыт");
 
   const before = envD.statsTotal.textContent;
   // Копим 10 секунд прослушивания — сервис эмитит "stats", подписка
@@ -2479,7 +2486,7 @@ test("B05 поведение: обновление данных при откр�
     envD.statsTotal.textContent !== before,
     "итоговое время не отразилось");
 
-  pultUI.closePanel();
+  pult.panels.close();
 });
 
 test("B05 поведение: fallback — без MR.layouts статистика в модалке", () => {
@@ -2519,10 +2526,10 @@ test("T10: stats-panel.hidden восстанавливается после за
   envD.statsPanel.hidden = true;
   boot.statsUI.open();
 
-  assert.strictEqual(boot.pultUI.isPanelOpen("stats"), true, "слой статистики не открыт");
+  assert.strictEqual(boot.pult.panels.isOpen("stats"), true, "слой статистики не открыт");
   assert.strictEqual(envD.statsPanel.hidden, false, "hidden не снят при переносе в слой");
 
-  boot.pultUI.closePanel();
+  boot.pult.panels.close();
   assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats,
     ".stats-panel не вернулся в #modal-stats");
   assert.strictEqual(envD.statsPanel.hidden, true,
@@ -2538,7 +2545,7 @@ test("T10: повторное открытие слоя не дублирует 
   boot.statsUI.open();
   boot.statsUI.open();
 
-  assert.strictEqual(boot.pultUI.isPanelOpen("stats"), true, "слой не открыт");
+  assert.strictEqual(boot.pult.panels.isOpen("stats"), true, "слой не открыт");
   assert.strictEqual(envD.doc.querySelectorAll(".stats-panel").length, 1,
     "повторное открытие продублировало .stats-panel");
   const layers = envD.main.querySelectorAll("#pult-panel-layer");
@@ -2547,7 +2554,7 @@ test("T10: повторное открытие слоя не дублирует 
   assert.strictEqual(envD.statsPanel.parentNode, layerBody,
     ".stats-panel не в теле слоя после повторного открытия");
 
-  boot.pultUI.closePanel();
+  boot.pult.panels.close();
   assert.strictEqual(envD.doc.querySelectorAll(".stats-panel").length, 1,
     "после закрытия .stats-panel продублирован");
   assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats);
@@ -2556,7 +2563,7 @@ test("T10: повторное открытие слоя не дублирует 
 test("T10: dispose возвращает все узлы, перенесённые domHost", () => {
   const boot = bootStatsLayerUI();
   boot.statsUI.open();
-  assert.strictEqual(boot.pultUI.isPanelOpen("stats"), true, "слой статистики не открыт");
+  assert.strictEqual(boot.pult.panels.isOpen("stats"), true, "слой статистики не открыт");
 
   // Второй независимый слот: проверяет именно returnAll в dispose,
   // а не штатное закрытие слоя через onClose.
@@ -2569,7 +2576,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
   assert.strictEqual(extra.parentNode, extraHost, "второй узел не перенесён");
   assert.strictEqual(MR.domHost.isMounted("dispose-extra"), true);
 
-  boot.pultUI.dispose();
+  boot.pult.dispose();
 
   assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats,
     "dispose не вернул .stats-panel в модалку");
@@ -2939,15 +2946,15 @@ test("T10: dispose возвращает все узлы, перенесённы�
     delete require.cache[require.resolve(path.join(root, "js/ui/pult/library.js"))];
     require(path.join(root, "js/ui/pult/library.js"));
     loadPultController();
-    MR.pultUI.dispose();
-    MR.pultUI.init();
-    tabsUI = MR.pultUI;
+    MR.pult.dispose();
+    MR.pult.init();
+    tabsUI = MR.pult;
     return tabsUI;
   }
 
   test("№19 поведение: при открытой панели активна только кнопка панели", () => {
-    const pultUI = bootTabsUI();
-    pultUI.selectCategory("all");
+    const pult = bootTabsUI();
+    pult.selectCategory("all");
 
     // До открытия: активна категория, кнопки панелей — нет.
     assert.strictEqual(envL.allButton.classList.contains("is-active"), true,
@@ -2955,10 +2962,10 @@ test("T10: dispose возвращает все узлы, перенесённы�
     assert.strictEqual(envL.allButton.getAttribute("aria-current"), "page");
     assert.strictEqual(envL.statsButton.classList.contains("is-active"), false);
 
-    pultUI.openPanel({ id: "stats", title: "Статистика", mount: function () {} });
+    pult.panels.open({ id: "stats", title: "Статистика", mount: function () {} });
 
     // Открытый слой: активна ТОЛЬКО кнопка панели — категория погашена.
-    assert.strictEqual(pultUI.isPanelOpen("stats"), true, "слой статистики не открыт");
+    assert.strictEqual(pult.panels.isOpen("stats"), true, "слой статистики не открыт");
     assert.strictEqual(envL.statsButton.classList.contains("is-active"), true,
       "кнопка «Статистика» не подсвечена");
     assert.strictEqual(envL.statsButton.getAttribute("aria-current"), "page");
@@ -2976,7 +2983,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
       "render() вернул подсветку категории при открытом слое");
 
     // Закрытие слоя: категория снова активна, кнопка панели снята.
-    pultUI.closePanel();
+    pult.panels.close();
     assert.strictEqual(envL.statsButton.classList.contains("is-active"), false,
       "подсветка кнопки панели не снята при закрытии");
     assert.strictEqual(envL.allButton.classList.contains("is-active"), true,
@@ -2985,8 +2992,8 @@ test("T10: dispose возвращает все узлы, перенесённы�
   });
 
   test("№19 поведение: выбранная группа гаснет при открытом слое и возвращается", () => {
-    const pultUI = bootTabsUI();
-    pultUI.selectCategory("all");
+    const pult = bootTabsUI();
+    pult.selectCategory("all");
 
     const created = store.addGroup({ name: "№19-группа", stationIds: [] });
     assert.ok(created.ok, "группа не создана");
@@ -3008,7 +3015,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
       "категория «Все станции» должна быть снята при выбранной группе");
 
     // Контентный слой гасит выбранную группу...
-    pultUI.openPanel({ id: "settings", title: "Настройки", mount: function () {} });
+    pult.panels.open({ id: "settings", title: "Настройки", mount: function () {} });
     assert.strictEqual(envL.settingsButton.classList.contains("is-active"), true,
       "кнопка «Настройки» не подсвечена при открытом слое");
     assert.strictEqual(groupRow.classList.contains("is-active"), false,
@@ -3017,7 +3024,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
       "aria-current не снят со строки группы");
 
     // ...и возвращает её при закрытии.
-    pultUI.closePanel();
+    pult.panels.close();
     assert.strictEqual(groupRow.classList.contains("is-active"), true,
       "строка группы не вернулась после закрытия слоя (№19)");
     assert.strictEqual(groupMain.getAttribute("aria-current"), "page");
@@ -3252,7 +3259,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
   };
   MR.commands = { run: () => true, register: () => {}, registerMany: () => {}, has: () => true };
 
-  // Контентные скрипты «Пульта»: только group-edit (без pultUI — фолбэк-путь
+  // Контентные скрипты «Пульта»: только group-edit (без панельного слоя — фолбэк-путь
   // не задействуем, тестируем контракт buildDom, как это сделает b03).
   require(path.join(root, "js/core/dom.js"));
   require(path.join(root, "js/ui/pult/group-edit.js"));
@@ -3628,7 +3635,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
   /* ------------------------------------------------------------------------
      №20: создание группы открывается тем же контентным слоем, что
      редактирование — плавающей панелью с шириной летающих панелей (№13).
-     Проверяем реальный маршрут: open(null) → MR.pultUI.openPanel
+     Проверяем реальный маршрут: open(null) → Pult.panels.open
      (id "group-edit") на контроллере с FakeNode-DOM: слой построен,
      таблица скрыта (.pult-main--layered), после «Отмена» слой закрыт.
      Изолированный модуль (delete require.cache) не трогает синглтон B02:
@@ -3694,13 +3701,13 @@ test("T10: dispose возвращает все узлы, перенесённы�
     require(path.join(root, "js/ui/pult/group-edit.js"));
     loadPultController();
     const isolatedGroupEdit = MR.pult.groupEdit;
-    const pultUI = MR.pultUI;
+    const pult = MR.pult;
 
     try {
-      pultUI.init();
+      pult.init();
       // Контроллер сам инициализирует groupEdit (init(ctx)) и активирует
       // представление — как в приложении.
-      assert.strictEqual(pultUI.isActive(), true, "«Пульт» должен быть активен");
+      assert.strictEqual(MR.layouts.isActive("console"), true, "«Пульт» должен быть активен");
       // Без store.resetAll(): у общего стора могут быть подписки B02-теста
       // (его async-продолжение после await читает свои группы), сброс
       // закрыл бы его редактор через событие «группа удалена».
@@ -3710,7 +3717,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
 
       // Создание (groupId = null) — тот же слой "group-edit", что у правки.
       assert.strictEqual(isolatedGroupEdit.open(null), true, "open(null) должен открываться");
-      assert.strictEqual(pultUI.isPanelOpen("group-edit"), true,
+      assert.strictEqual(pult.panels.isOpen("group-edit"), true,
         "создание группы не открыло контентный слой group-edit");
 
       // Таблица скрыта, панель-слой построена и не спрятана.
@@ -3750,7 +3757,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
       // «Отмена» (без правок): подтверждение не спрашивается, close()
       // синхронен — слой закрыт, состояние чистое.
       fire(layerBody.querySelector("#pult-ge-cancel"), "click");
-      assert.strictEqual(pultUI.isPanelOpen("group-edit"), false,
+      assert.strictEqual(pult.panels.isOpen("group-edit"), false,
         "слой group-edit не закрыт после «Отмена»");
       assert.strictEqual(main.classList.contains("pult-main--layered"), false,
         "класс .pult-main--layered не снят после «Отмена»");
@@ -3765,13 +3772,13 @@ test("T10: dispose возвращает все узлы, перенесённы�
 
       // Пустое имя — валидация стора, слой остаётся открытым (№22/№20).
       assert.strictEqual(isolatedGroupEdit.open(null), true, "повторное открытие для валидации");
-      assert.strictEqual(pultUI.isPanelOpen("group-edit"), true, "слой не переоткрылся");
+      assert.strictEqual(pult.panels.isOpen("group-edit"), true, "слой не переоткрылся");
       fire(layerBody.querySelector("#pult-ge-save"), "click");
       const errorBox = layerBody.querySelector("#pult-ge-error");
       assert.strictEqual(errorBox.hidden, false, "пустое имя не показало ошибку");
       assert.strictEqual(store.state.groups.length, ownGroupsBefore,
         "«Сохранить» с пустым именем не должен создавать группу");
-      assert.strictEqual(pultUI.isPanelOpen("group-edit"), true,
+      assert.strictEqual(pult.panels.isOpen("group-edit"), true,
         "слой не должен закрываться при ошибке валидации");
 
       // Успешное создание из слоя: группа в сторе, слой закрыт.
@@ -3782,7 +3789,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
         "группа не создана из слоя");
       const created20 = store.state.groups[store.state.groups.length - 1];
       assert.strictEqual(created20.name, "№20-группа");
-      assert.strictEqual(pultUI.isPanelOpen("group-edit"), false,
+      assert.strictEqual(pult.panels.isOpen("group-edit"), false,
         "слой не закрыт после успешного создания");
       assert.strictEqual(isolatedGroupEdit.isOpen(), false, "редактор не закрылся после создания");
 
@@ -3796,7 +3803,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
       // Изолированный модуль и контроллер освобождаются полностью: синглтон
       // B02 (savedGroupEdit) не пострадал — его async-тест продолжается.
       if (typeof isolatedGroupEdit.dispose === "function") isolatedGroupEdit.dispose();
-      if (typeof pultUI.dispose === "function") pultUI.dispose();
+      if (typeof pult.dispose === "function") pult.dispose();
       MR.pult.groupEdit = savedGroupEdit;
       global.document = savedDocument;
     }
@@ -4223,9 +4230,9 @@ function bootSettingsUI() {
   delete require.cache[require.resolve(path.join(root, "js/ui/pult/settings.js"))];
   require(path.join(root, "js/ui/pult/settings.js"));
   loadPultController();
-  MR.pultUI.dispose();
-  MR.pultUI.init();
-  return MR.pultUI;
+  MR.pult.dispose();
+  MR.pult.init();
+  return MR.pult;
 }
 
 
@@ -4240,9 +4247,9 @@ test("B04 поведение: вкладка «Фон» переносит се�
   bgHome.appendChild(bgSection);
   envS.doc.body.appendChild(bgHome);
 
-  const pultUI = bootSettingsUI();
-  pultUI.openSettings("background");
-  assert.strictEqual(pultUI.isPanelOpen("settings"), true);
+  const pult = bootSettingsUI();
+  pult.openSettings("background");
+  assert.strictEqual(pult.panels.isOpen("settings"), true);
 
   const layers = envS.main.querySelectorAll("#pult-panel-layer");
   const layer = layers[layers.length - 1];
@@ -4260,17 +4267,17 @@ test("B04 поведение: вкладка «Фон» переносит се�
     ", mounted=" + (MR.domHost && MR.domHost.isMounted("bg-section")) + ")");
 
   // Закрытие слоя возвращает секцию на место.
-  pultUI.closePanel();
+  pult.panels.close();
   assert.strictEqual(bgSection.parentNode, bgHome, "секция фона не вернулась на место");
-  assert.strictEqual(pultUI.isPanelOpen("settings"), false);
+  assert.strictEqual(pult.panels.isOpen("settings"), false);
   assert.strictEqual(bgSection.classList.contains("pult-background"), false,
     "класс pult-background должен сниматься");
 });
 
 
 test("B04 поведение: повторное открытие и переключение вкладок в слое", () => {
-  const pultUI = bootSettingsUI();
-  pultUI.openSettings("accent");
+  const pult = bootSettingsUI();
+  pult.openSettings("accent");
 
   const layers = envS.main.querySelectorAll("#pult-panel-layer");
   const layer = layers[layers.length - 1];
@@ -4279,7 +4286,7 @@ test("B04 поведение: повторное открытие и перек�
   assert.strictEqual(accentTab.getAttribute("aria-selected"), "true", "вкладка не применена при открытии");
 
   // Повторное открытие с другой вкладкой — mount не зовётся, вкладка меняется.
-  pultUI.openSettings("table");
+  pult.openSettings("table");
   const tableTab = layerBody.querySelector('[data-pult-settings-tab="table"]');
   assert.strictEqual(tableTab.getAttribute("aria-selected"), "true",
     "повторное открытие не применяет вкладку");
@@ -4294,13 +4301,13 @@ test("B04 поведение: повторное открытие и перек�
   assert.strictEqual(panelsSection.hidden, false, "клик по вкладке не переключает секцию");
 
   // Слой не закрылся, подсветка жива.
-  assert.strictEqual(pultUI.isPanelOpen("settings"), true);
+  assert.strictEqual(pult.panels.isOpen("settings"), true);
 
-  pultUI.closePanel();
+  pult.panels.close();
 });
 
 test("B04 поведение: фолбэк в модалку при недоступном слое", () => {
-  const pultUI = bootSettingsUI();
+  const pult = bootSettingsUI();
   // Слой недоступен: удаляем #pult-main — ensureLayerNodes вернёт null.
   envS.root.removeChild(envS.main);
 
@@ -4324,9 +4331,9 @@ test("B04 поведение: фолбэк в модалку при недост
   MR.modal = modalStub;
 
   try {
-    pultUI.openSettings();
+    pult.openSettings();
     // Слой не открыт, модалка-фолбэк получила контент.
-    assert.strictEqual(pultUI.isPanelOpen("settings"), false,
+    assert.strictEqual(pult.panels.isOpen("settings"), false,
       "слой не должен открываться без #pult-main");
     assert.strictEqual(modalOpens, 1, "модалка-фолбэк не открылась");
     assert.strictEqual(envS.settingsModal.hidden, false);
@@ -4354,11 +4361,11 @@ test("B04 поведение: фолбэк в модалку при недост
   }
 
 test("B04 поведение: openSettings открывает слой настроек с вкладками", () => {
-  const pultUI = bootSettingsUI();
+  const pult = bootSettingsUI();
   assert.strictEqual(store.state.ui.layout, "console", "«Пульт» должен быть активен");
 
-  pultUI.openSettings();
-  assert.strictEqual(pultUI.isPanelOpen("settings"), true, "слой настроек не открыт");
+  pult.openSettings();
+  assert.strictEqual(pult.panels.isOpen("settings"), true, "слой настроек не открыт");
   const layers = envS.main.querySelectorAll("#pult-panel-layer");
   assert.ok(layers.length > 0, "слой #pult-panel-layer не создан");
   const layer = layers[layers.length - 1];
@@ -4378,23 +4385,23 @@ test("B04 поведение: openSettings открывает слой наст�
   assert.strictEqual(envS.settingsModal.hidden, true);
   assert.strictEqual(envS.settingsBody.children.length, 0, "модалка не должна получать контент");
 
-  pultUI.closePanel();
-  assert.strictEqual(pultUI.isPanelOpen("settings"), false, "слой не закрыт");
+  pult.panels.close();
+  assert.strictEqual(pult.panels.isOpen("settings"), false, "слой не закрыт");
 });
 
 test("B04 поведение: подсветка data-pult-open при открытом слое и снятие", () => {
-  const pultUI = bootSettingsUI();
+  const pult = bootSettingsUI();
   // Восстанавливаем #pult-main (фолбэк-тест удалял его из root).
   if (!envS.main.parentNode) envS.root.appendChild(envS.main);
-  pultUI.openSettings();
-  assert.strictEqual(pultUI.isPanelOpen("settings"), true, "слой не открыт");
+  pult.openSettings();
+  assert.strictEqual(pult.panels.isOpen("settings"), true, "слой не открыт");
 
   assert.ok(envS.settingsButton.classList.contains("is-active"),
     "кнопка data-pult-open=\"settings\" не подсвечена .is-active");
   assert.strictEqual(envS.settingsButton.getAttribute("aria-current"), "page");
 
-  pultUI.closePanel();
-  assert.strictEqual(pultUI.isPanelOpen("settings"), false, "слой не закрыт");
+  pult.panels.close();
+  assert.strictEqual(pult.panels.isOpen("settings"), false, "слой не закрыт");
   assert.ok(!envS.settingsButton.classList.contains("is-active"),
     "подсветка не снята при закрытии");
 });
@@ -4402,12 +4409,12 @@ test("B04 поведение: подсветка data-pult-open при откр�
 });
 
 /* --- Прибрание после поведенческих тестов B04: контент настроек снимается,
-       сервис статистики останавливается. MR.pultUI.dispose() здесь НЕ вызываем:
+       сервис статистики останавливается. MR.pult.dispose() здесь НЕ вызываем:
        он закрыл бы открытый редактор группы B02-теста (dispose зовёт
        Pult.groupEdit.dispose) — достаточно снять контент и остановить stats. --- */
 try {
-  if (MR.pultUI && typeof MR.pultUI.closePanel === "function" && MR.pultUI.isPanelOpen()) {
-    MR.pultUI.closePanel();
+  if (MR.pult.panels && typeof MR.pult.panels.close === "function" && MR.pult.panels.isOpen()) {
+    MR.pult.panels.close();
   }
   if (MR.pult.settings && typeof MR.pult.settings.close === "function") {
     MR.pult.settings.close();
@@ -4429,7 +4436,7 @@ try {
 "use strict";
 
 // До и после блока: чужие тесты (в т.ч. асинхронный B02) читают global.document,
-// а bootStatsLayerUI/bootSettingsUI зовут MR.pultUI.init() → Pult.player.init()
+// а bootStatsLayerUI/bootSettingsUI зовут MR.pult.init() → Pult.player.init()
 // со стаб-плеером. Подменяем окружение/модуль только на время наших проверок.
 const savedDocument = global.document;
 const savedGetComputedStyle = global.getComputedStyle;

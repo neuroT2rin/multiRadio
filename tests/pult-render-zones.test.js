@@ -11,8 +11,8 @@
  *   г) смена сортировки пересобирает thead/tbody;
  *   д) ввод в поиск дебаунсится: один setNav на серию, очистка — сразу;
  *   е) 20 событий health в кадре → ровно один updateRowStates();
- *   ж) renderAll() эквивалентен render(полный набор зон), render() без
- *      аргументов — тоже полный набор; точечная зона не задевает другие.
+ *   ж) render() без аргументов эквивалентен render(полный набор зон);
+ *      точечная зона не задевает другие.
  */
 "use strict";
 
@@ -78,7 +78,7 @@ function boot() {
   MR.modal.init();
   MR.commands.init();
   MR.views.init();
-  MR.pultUI.init();
+  MR.pult.init();
   MR.layouts.init();
   MR.stationForm.init();
   return { env: env, MR: MR, doc: env.document };
@@ -334,7 +334,7 @@ test("е) 20 событий health — ровно один updateRowStates в к
 });
 
 /* --------------------------------------------------------------------------
-   ж) renderAll() ≡ render(полный набор зон); render() без аргументов
+   ж) render() без аргументов ≡ render(полный набор зон)
    -------------------------------------------------------------------------- */
 
 function spyZone(app, counters) {
@@ -363,7 +363,7 @@ function spyZone(app, counters) {
   };
 }
 
-test("ж) renderAll() эквивалентен render(полный набор зон)", function () {
+test("ж) render() без аргументов эквивалентен render(полный набор зон)", function () {
   const app = boot();
   const doc = app.doc;
   const MR = app.MR;
@@ -400,31 +400,24 @@ test("ж) renderAll() эквивалентен render(полный набор з
   harness.flushTimers(5);
 
   reset();
-  const explicitZones = MR.pultUI.render(ALL_ZONES.slice());
+  const explicitZones = MR.pult.render(ALL_ZONES.slice());
   const explicit = probe();
 
   reset();
-  const aliasZones = MR.pultUI.renderAll();
-  const alias = probe();
-
-  reset();
-  const implicitZones = MR.pultUI.render();
+  const implicitZones = MR.pult.render();
   const implicit = probe();
 
   assert.deepStrictEqual(explicitZones, ALL_ZONES, "render(zones) вернул не тот набор зон");
-  assert.deepStrictEqual(aliasZones, ALL_ZONES, "renderAll() — не полный набор зон");
   assert.deepStrictEqual(implicitZones, ALL_ZONES, "render() без аргументов — не полный набор");
   assert.deepStrictEqual(explicit.counters,
     { library: 1, table: 1, player: 1, settings: 1 },
     "полный набор зон должен один раз тронуть каждую подсистему");
-  assert.deepStrictEqual(alias, explicit,
-    "renderAll() не эквивалентен render(полный набор зон)");
   assert.deepStrictEqual(implicit, explicit,
     "render() без аргументов не эквивалентен render(полный набор зон)");
 
   // Точечная зона не задевает остальные подсистемы.
   reset();
-  const headingZones = MR.pultUI.render(["heading"]);
+  const headingZones = MR.pult.render(["heading"]);
   assert.deepStrictEqual(headingZones, ["heading"], "запрошена только зона heading");
   assert.deepStrictEqual(counters, { library: 0, table: 0, player: 0, settings: 0 },
     "зона heading задела другие подсистемы");
@@ -435,7 +428,7 @@ test("ж) renderAll() эквивалентен render(полный набор з
   const originalWarn = console.warn;
   console.warn = function (message) { warnings.push(String(message)); };
   try {
-    const mixed = MR.pultUI.render(["heading", "no-such-zone"]);
+    const mixed = MR.pult.render(["heading", "no-such-zone"]);
     assert.deepStrictEqual(mixed, ["heading"], "неизвестная зона должна игнорироваться");
   } finally {
     console.warn = originalWarn;

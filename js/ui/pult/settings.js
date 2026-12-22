@@ -7,7 +7,7 @@
  *
  * Контент — единый DOM-узел (.pult-settings), который строится buildDom()
  * и переносится либо в контентный слой основной панели (B04: mountInto
- * вызывается pult/index.js через MR.pultUI.openPanel, id "settings"), либо
+ * вызывается pult/index.js через Pult.panels.open, id "settings"), либо
  * в модалку #pult-settings-modal (фолбэк при недоступном слое — паттерн
  * group-edit.js). Вкладка «Фон» временно переносит #bg-gallery
  * (mountBackground/releaseBackground); «Дополнительные настройки…»

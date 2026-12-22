@@ -1,7 +1,8 @@
 /**
  * ui/pult/index.js — контроллер «Пульта» (T11): только координация.
  * Слой и мобильная библиотека вынесены в Pult.panels/Pult.sidebar;
- * здесь — активация, навигация, зоны рендера, подписки и MR.pultUI.
+ * здесь — активация, навигация, зоны рендера, подписки и публичные точки
+ * входа Pult.* (T17: без переходного фасада).
  */
 (function (global) {
   "use strict";
@@ -417,27 +418,15 @@
     searchSeq += 1;
     uiSnapshot = null;
     active = false; }
-  function isActive() { if (MR.layouts && typeof MR.layouts.isActive === "function") return MR.layouts.isActive("console"); return Boolean(active && store.state.ui.layout === "console"); }
-  MR.pultUI = {
-    init: function () { return Pult.init(); },
-    dispose: function () { return Pult.dispose(); },
-    apply: applyLayout,
-    render: renderZones,
-    renderAll: renderAll,
-    isActive: isActive,
-    isOverlayOpen: function () { return Boolean(Pult.panels.isOpen() || Pult.sidebar.isOpen() || (Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen())); },
-    openView: openView,
-    openSettings: openSettings,
-    selectCategory: selectCategory,
-    focusSearch: focusSearch,
-    openPanel: Pult.panels.open,
-    closePanel: Pult.panels.close,
-    isPanelOpen: Pult.panels.isOpen,
-    drawWave: function (analysis) { if (active && Pult.player) Pult.player.drawWave(analysis); }, };
+  function isOverlayOpen() { return Boolean(Pult.panels.isOpen() || Pult.sidebar.isOpen() || (Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen())); }
   Pult.init = init;
   Pult.dispose = dispose;
   Pult.activate = activate;
   Pult.deactivate = deactivate;
   Pult.render = renderZones;
-  Pult.renderAll = renderAll;
+  Pult.openView = openView;
+  Pult.openSettings = openSettings;
+  Pult.selectCategory = selectCategory;
+  Pult.focusSearch = focusSearch;
+  Pult.isOverlayOpen = isOverlayOpen;
   })(window);

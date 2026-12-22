@@ -156,7 +156,7 @@ async function main() {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
     return {
       layout: MR.store.state.ui.layout,
-      active: Boolean(MR.pultUI && MR.pultUI.isActive()),
+      active: Boolean(MR.layouts.isActive("console")),
       pultDisplay: style("#pult-root").display,
       oldHeader: style("#app-header").display,
       oldMain: style(".app-container").display,
@@ -844,7 +844,7 @@ async function main() {
     return {
       root: document.documentElement.dataset.layout,
       state: MR.store.state.ui.layout,
-      active: MR.pultUI && MR.pultUI.isActive(),
+      active: MR.layouts.isActive("console"),
       pultDisplay: style("#pult-root").display,
       oldHeader: style("#app-header").display,
       oldMain: style(".app-container").display,
@@ -1016,7 +1016,7 @@ async function main() {
   await sleep(220);
   results.pultSettings = await evaluate(`(() => ({
     layerOpen: !document.querySelector("#pult-panel-layer").hidden,
-    panelOpen: MR.pultUI.isPanelOpen("settings"),
+    panelOpen: MR.pult.panels.isOpen("settings"),
     modalHidden: document.querySelector("#pult-settings-modal").hidden,
     title: document.querySelector("#pult-layer-title").textContent,
     sidebarActive: document.querySelector('[data-pult-open="settings"]').classList.contains("is-active"),
@@ -1079,12 +1079,12 @@ async function main() {
     };
   })()`);
 
-  await evaluate(`MR.pultUI.closePanel()`);
+  await evaluate(`MR.pult.panels.close()`);
   await sleep(160);
   results.pultBackgroundRestored = await evaluate(`(() => ({
     inLegacy: Boolean(document.querySelector("#modal-settings #bg-gallery")),
     inPult: Boolean(document.querySelector("#pult-panel-layer #bg-gallery")),
-    layerClosed: !MR.pultUI.isPanelOpen(),
+    layerClosed: !MR.pult.panels.isOpen(),
     sidebarActiveOff: !document.querySelector('[data-pult-open="settings"]').classList.contains("is-active"),
   }))()`);
 
@@ -1138,17 +1138,17 @@ async function main() {
   await evaluate(`MR.commands.run("settings:open")`);
   await sleep(180);
   results.pultPaletteSettings = await evaluate(`(() => ({
-    pultOpen: MR.pultUI.isPanelOpen("settings"),
+    pultOpen: MR.pult.panels.isOpen("settings"),
     layerVisible: !document.querySelector("#pult-panel-layer").hidden,
     legacyOpen: !document.querySelector("#modal-settings").hidden,
     fallbackModalHidden: document.querySelector("#pult-settings-modal").hidden,
   }))()`);
-  await evaluate(`MR.pultUI.closePanel()`);
+  await evaluate(`MR.pult.panels.close()`);
   await sleep(140);
 
   // Возврат в «Карточки» из настроек «Пульта» (B04: слой в основной панели).
   await evaluate(`(() => {
-    if (MR.pultUI.isPanelOpen()) MR.pultUI.closePanel();
+    if (MR.pult.panels.isOpen()) MR.pult.panels.close();
     document.querySelector('[data-pult-open="settings"]').click();
   })()`);
   await sleep(200);
@@ -1271,7 +1271,7 @@ async function main() {
     }
     const during = {
       layout: document.documentElement.dataset.layout,
-      active: MR.pultUI && MR.pultUI.isActive(),
+      active: MR.layouts.isActive("console"),
       status: MR.store.state.playback.status,
       isPlaying: Boolean(MR.store.state.playback.isPlaying),
       level: Number(MR.analyser.read(performance.now()).level.toFixed(3)),
@@ -2904,7 +2904,7 @@ async function main() {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
     return {
       viewport: window.innerWidth,
-      active: MR.pultUI && MR.pultUI.isActive(),
+      active: MR.layouts.isActive("console"),
       noOverflow: document.documentElement.scrollWidth <= window.innerWidth,
       sidebarHidden: style("#pult-sidebar").visibility === "hidden",
       libraryToggleVisible: style("#pult-sidebar-toggle").display !== "none",

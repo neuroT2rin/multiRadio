@@ -150,7 +150,7 @@
     if (MR.themeUI) MR.themeUI.dispose();
     if (MR.pip) MR.pip.dispose();
     if (MR.vizFocus) MR.vizFocus.dispose();
-    if (MR.pultUI && typeof MR.pultUI.dispose === "function") MR.pultUI.dispose();
+    if (MR.pult && typeof MR.pult.dispose === "function") MR.pult.dispose();
     MR.visualizer.dispose();
     MR.infoUI.dispose();
   }
@@ -223,7 +223,7 @@
     if (MR.vizFocus) MR.vizFocus.init();
     // «Пульт» (U3) инициализируется до visualizer, чтобы цикл кадров сразу
     // знал о его активной полосе потока и не рисовал фоновую визуализацию.
-    if (MR.pultUI && typeof MR.pultUI.init === "function") MR.pultUI.init();
+    if (MR.pult && typeof MR.pult.init === "function") MR.pult.init();
     // T03: реестр представлений — между «Пультом» и визуализатором. Порядок
     // обязателен: layouts.init() активирует представление, которому нужны
     // инициализированные подсистемы «Пульта» (библиотека, таблица, плеер),

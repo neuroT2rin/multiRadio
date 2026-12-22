@@ -67,7 +67,7 @@ function boot() {
   MR.modal.init();
   MR.commands.init();
   MR.views.init();
-  MR.pultUI.init();
+  MR.pult.init();
   MR.layouts.init();
   MR.stationForm.init();
   return { env: env, MR: MR, doc: env.document, root: env.document.querySelector("#pult-root") };
@@ -278,7 +278,7 @@ test("T11 panels: highlight(active) подсвечивает кнопку data-p
   panels.close();
 });
 
-test("T11 dispose: MR.pultUI.dispose очищает слой, сайдбар, inert и DOM слоя", function () {
+test("T11 dispose: MR.pult.dispose очищает слой, сайдбар, inert и DOM слоя", function () {
   const app = boot();
   const doc = app.doc;
   const root = app.root;
@@ -291,7 +291,7 @@ test("T11 dispose: MR.pultUI.dispose очищает слой, сайдбар, in
   assert.strictEqual(sidebar.isOpen(), true, "предусловие: сайдбар открыт");
   assert.strictEqual(panels.isOpen(), true, "предусловие: слой открыт");
 
-  app.MR.pultUI.dispose();
+  app.MR.pult.dispose();
 
   assert.strictEqual(panels.isOpen(), false, "dispose не закрыл слой");
   assert.strictEqual(sidebar.isOpen(), false, "dispose не закрыл сайдбар");
@@ -308,15 +308,15 @@ test("T11 panels: openPanelModal при живом слое закрывает �
   const doc = app.doc;
   const MR = app.MR;
 
-  assert.strictEqual(MR.pultUI.openPanel({ id: "t11-live", title: "Живой", mount: function () {} }), true);
-  assert.strictEqual(MR.pultUI.isPanelOpen("t11-live"), true, "предусловие: слой открыт");
+  assert.strictEqual(MR.pult.panels.open({ id: "t11-live", title: "Живой", mount: function () {} }), true);
+  assert.strictEqual(MR.pult.panels.isOpen("t11-live"), true, "предусловие: слой открыт");
 
   const equalizer = doc.querySelector('#pult-sidebar [data-pult-open="equalizer"]');
   assert.ok(equalizer, "нет кнопки панели equalizer");
   equalizer.dispatchEvent({ type: "click" });
 
-  assert.strictEqual(MR.pultUI.isPanelOpen(), false, "openPanelModal не закрыл живой слой");
-  assert.strictEqual(MR.pultUI.isPanelOpen("t11-live"), false);
+  assert.strictEqual(MR.pult.panels.isOpen(), false, "openPanelModal не закрыл живой слой");
+  assert.strictEqual(MR.pult.panels.isOpen("t11-live"), false);
   const modal = doc.querySelector("#pult-panel-modal");
   assert.strictEqual(modal.hidden, false, "модалка панели equalizer не открылась");
 });
@@ -401,7 +401,7 @@ test("T11 Esc-приоритет: сначала закрывается слой
   global.innerWidth = 390;
   MR.pult.sidebar.open();
   harness.flushTimers();
-  MR.pultUI.openPanel({ id: "t11-esc", title: "Esc", mount: function () {} });
+  MR.pult.panels.open({ id: "t11-esc", title: "Esc", mount: function () {} });
 
   assert.strictEqual(MR.pult.sidebar.isOpen(), true, "предусловие: сайдбар открыт");
   assert.strictEqual(MR.pult.panels.isOpen(), true, "предусловие: слой открыт");

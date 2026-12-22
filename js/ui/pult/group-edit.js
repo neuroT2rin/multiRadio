@@ -12,7 +12,7 @@
  * Контракт интеграции с панельным слоем (b03): модуль НЕ завязан на его API.
  * Панельный слой вызывает buildDom(groupId, { onDone }) и вставляет root
  * в свой контейнер; open() — и с groupId, и с null (№20) — использует слой
- * (MR.pultUI.openPanel, id "group-edit"): тот же «Назад», та же ширина
+ * (Pult.panels.open, id "group-edit"): тот же «Назад», та же ширина
  * летающих панелей (.pult-layer__body → var(--pult-layer-width), №13).
  * Слой недоступен — модалка #pult-panel-modal (перенос контейнера), чтобы
  * фича работала и без контроллера представления.
@@ -811,8 +811,8 @@
 
     if (wasPanelMode) {
       // Панельный слой (b03) закрывает свою панель сам.
-      if (MR.pultUI && typeof MR.pultUI.closePanel === "function") {
-        try { MR.pultUI.closePanel(); } catch (error) { /* noop */ }
+      if (Pult.panels && typeof Pult.panels.close === "function") {
+        try { Pult.panels.close(); } catch (error) { /* noop */ }
       }
     } else if (container) {
       const modal = dom.$("#pult-panel-modal", ctx.root);
@@ -857,7 +857,7 @@
 
   /**
    * Открывает редактор группы: null — СОЗДАНИЕ (№20), как и редактирование —
-   * контентным слоем «Пульта» (b03, MR.pultUI.openPanel, id "group-edit"),
+   * контентным слоем «Пульта» (b03, Pult.panels.open, id "group-edit"),
    * тем же кодом и с той же шапкой «Назад»: ширина контента общая у
    * летающих панелей (.pult-layer__body → var(--pult-layer-width), №13).
    * Слой недоступен (контроллер не активен/не инициализирован) — модалка
@@ -876,10 +876,10 @@
 
     // Панельный слой (b03/№20): контентный слой поверх #pult-main —
     // один и тот же путь для редактирования и создания.
-    if (MR.pultUI && typeof MR.pultUI.openPanel === "function") {
+    if (Pult.panels && typeof Pult.panels.open === "function") {
       const built = buildDom(groupId, {});
       if (!built) return false;
-      const opened = MR.pultUI.openPanel({
+      const opened = Pult.panels.open({
         id: "group-edit",
         title: group ? "Редактирование группы" : "Новая группа",
         subtitle: group ? "Состав и имя группы" : "Назовите группу и выберите станции",

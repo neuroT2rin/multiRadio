@@ -200,11 +200,7 @@ MR.dom = Object.assign({}, MR.dom, {
   $: (selector) => domStubs[selector] || null,
 });
 
-// «Пульт» активен — как MR.pultUI.isActive() в браузере.
-MR.pultUI = {
-  isActive: () => true,
-  isOverlayOpen: () => false,
-};
+// T17: recorder/commands не зависят от фасада «Пульта» — заглушка не нужна.
 
 require(path.join(root, "js/ui/commands.js"));
 require(path.join(root, "js/ui/recorder.js"));

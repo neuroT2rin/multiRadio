@@ -53,20 +53,20 @@ function test(name, fn) {
    -------------------------------------------------------------------------- */
 
 function prepare() {
-  // initPult:false — чтобы счётчик подписок был снят до pultUI.init():
+  // initPult:false — чтобы счётчик подписок был снят до MR.pult.init():
   // тогда baseline включает и подписки «Пульта», и подписку менеджера.
   const app = harness.mountRealPult({ initPult: false });
   const MR = app.MR;
   const store = MR.store;
   const doc = app.document;
 
-  assert.ok(MR.pultUI && typeof MR.pultUI.init === "function", "MR.pultUI не загружен");
+  assert.ok(MR.pult && typeof MR.pult.init === "function", "MR.pult не загружен");
   assert.ok(MR.layouts && typeof MR.layouts.init === "function", "MR.layouts не загружен");
   assert.ok(MR.domHost && typeof MR.domHost.mount === "function", "MR.domHost не загружен");
 
   const counters = harness.countListeners(store, ["ui", "stations", "filters", "playback"]);
 
-  MR.pultUI.init();
+  MR.pult.init();
   MR.layouts.init();
 
   const baseline = counters.snapshot();
@@ -86,7 +86,7 @@ function prepare() {
   // перенесённый через MR.domHost (его обязано вернуть onClose/deactivate).
   const infoCard = doc.querySelector("#info-card");
   assert.ok(infoCard, "в разметке index.html нет #info-card");
-  const opened = MR.pultUI.openPanel({
+  const opened = MR.pult.panels.open({
     id: "t15-layer",
     title: "T15",
     subtitle: "проверка слоя",

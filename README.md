@@ -384,6 +384,16 @@ multifunctional-radio/
 
 Подробная карта модулей — в [ARCHITECTURE.md](ARCHITECTURE.md).
 
+**Точки входа представлений.** Действия, зависящие от активной компоновки,
+вызываются через `MR.layouts.route("openView" | "openSettings" | "focusSearch" |
+"isOverlayOpen" | "openPanel" | "closePanel" | "openGroupEditor" |
+"drawStream", ...)`, а возможности спрашиваются у
+`MR.layouts.capabilities()`. Внутри «Пульта» панельный слой открывают
+`MR.pult.panels.open/close/isOpen`, мобильную библиотеку —
+`MR.pult.sidebar`, полосу потока — `MR.pult.player.drawWave`. Переходный
+фасад `MR.pultUI` удалён (T17); активность «Пульта» проверяется через
+`MR.layouts.isActive("console")`.
+
 ## Горячие клавиши
 
 | Клавиша | Действие |
