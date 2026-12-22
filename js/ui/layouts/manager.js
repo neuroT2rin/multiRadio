@@ -237,6 +237,10 @@
     currentId = previous.id;
     currentAdapter = previous.adapter;
 
+    // Владелец набора строк возвращается до activate(): адаптер при отрисовке
+    // сразу пишет свой набор, и запись должна быть принята (T05, §12.4).
+    setObservableOwner(previous.id);
+
     if (previous.adapter) {
       try {
         previous.adapter.activate();
@@ -256,7 +260,6 @@
     }
 
     writeLayoutAttr(previous.id);
-    setObservableOwner(previous.id);
     if (MR.toast && typeof MR.toast.error === "function") {
       MR.toast.error("Не удалось переключить представление.");
     }
@@ -286,6 +289,10 @@
     currentId = nextId;
     currentAdapter = adapters.get(nextId) || null;
 
+    // Владелец набора видимых строк — до activate(): адаптер при отрисовке
+    // сразу пишет набор, и запись должна быть принята (T05, §12.4).
+    setObservableOwner(currentAdapter ? nextId : null);
+
     // Шаг 5: восстановить навигацию целевого представления (T04, guard).
     restoreNav(nextId);
 
@@ -301,7 +308,6 @@
 
     // Шаг 7: атрибут компоновки ставит только реестр.
     writeLayoutAttr(nextId);
-    setObservableOwner(nextId);
     notify();
   }
 
