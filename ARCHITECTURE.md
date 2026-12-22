@@ -5,7 +5,7 @@
 > глубокое описание потоков данных и инвариантов; к нему обращаются при
 > изменении архитектуры.
 >
-> Версия: **3.14.3** · обновлено: 2026-12-20.
+> Версия: **3.14.3** · обновлено: 2026-12-22.
 
 Документ для людей и нейросетей: где что лежит, кто за что отвечает,
 как модули общаются и куда добавлять новое.
@@ -39,27 +39,33 @@
 
 ```text
 utils → config/app → config/stations → config/equalizer → config/search-providers
-→ config/backgrounds → storage → state → dom → analyser → audio → media-session
+→ config/backgrounds → storage → state → dom → lifecycle → analyser → audio → media-session
 → network → health → radio-search → playlist → stats → recordings → recorder
 → now-playing → timemachine → share → qr
-→ toast → modal → commands → views → nav → header → player → stations → groups
+→ toast → modal → commands → shared/dom-host → views → nav → header → player → stations → groups
 → reorder → equalizer → station-form → station-search → station-repair → settings
 → info → stats-heatmap → stats → sleep-timer → voice-search → recorder → recordings → timemachine
 → theme → panels → wallpaper → performance → pip → command-palette → shortcuts
 → visualizer/mini → visualizer/background → visualizer/index
-→ pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus → pult/group-edit → pult/index
+→ layouts/manager → layouts/cards → layouts/console
+→ pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus
+→ pult/group-edit → pult/panels → pult/sidebar → pult/index
 → main
 ```
 
 CSS подключается в порядке `base → layout → components → palette → player →
-visualizer → wallpaper → panels → nav-view → repair → reorder → pult → performance`.
+visualizer → wallpaper → panels → nav-view → repair → reorder → layouts/console → performance`.
 Порядок важен для перекрытия: `palette.css` после `components.css` (модалка
 палитры), `panels.css` перекрывает `.card` из `components.css`,
 `wallpaper.css` идёт после `visualizer.css`, `performance.css` — последним.
+`css/layouts/console.css` — переименованный `pult.css` (T08), подключается
+перед `performance.css`.
 
 `main.js` инициализирует сервисы и UI в порядке зависимостей: `media-session`
-после `audio`, `MR.pultUI.init()` до визуализатора (его цикл сразу знает об
-активной полосе «Пульта»), `MR.pip.init()` после `performance` и до
+после `audio`, `MR.pultUI.init()` до визуализатора (инициализация модулей
+«Пульта» без активации), затем `MR.layouts.init()` — первичная активация
+представления по `ui.layout` (цикл визуализатора сразу знает об активной
+полосе «Пульта»), `MR.pip.init()` после `performance` и до
 `command-palette` (палитра при построении пунктов читает `MR.pip.supported`),
 `shortcuts` после `performance` и всех профильных UI-модулей; при выгрузке
 страницы `mediaSession.dispose()` и `shortcuts.dispose()` вызываются
@@ -77,8 +83,9 @@ visualizer → wallpaper → panels → nav-view → repair → reorder → pult
 ## Панельные слои «Пульта» (B03/B04/B05/B10)
 
 Основная панель `#pult-main` может показывать контентный слой
-`#pult-panel-layer` вместо таблицы (`MR.pultUI.openPanel({id, title,
-subtitle, mount, onClose, closable})`): шапка/таблица скрываются классом
+`#pult-panel-layer` вместо таблицы (`MR.layouts.route("openPanel", {id, title,
+subtitle, mount, onClose, closable})`; фасад `MR.pultUI.openPanel` — та же
+точка входа): шапка/таблица скрываются классом
 `.pult-main--layered`, плеер и строка состояния остаются видимыми и
 кликабельными. Слой используют: «Источники и сеть» (перенос `#info-card`),
 настройки «Пульта» (`pult/settings.js` строит контент через
@@ -86,7 +93,10 @@ subtitle, mount, onClose, closable})`): шапка/таблица скрываю
 canvas — ResizeObserver переезжает вместе с контейнером) и поиск по
 каталогам (перенос `.modal__panel`). Ссылка библиотеки
 `[data-pult-open]` с тем же id подсвечивается как активная вкладка
-(`setOpenSourceActive`). Fallback при недоступном слое — прежние модалки.
+(`Pult.panels.highlight`). За перенос отвечает `MR.domHost` (T07), за сам
+слой — `js/ui/pult/panels.js` (T11); fallback при недоступном слое — прежние
+модалки. `#pult-panel-layer` и `#pult-layer-title/subtitle/body/actions`
+создаются JS, в `index.html` их нет.
 
 ## Карта модулей
 
@@ -94,8 +104,9 @@ canvas — ResizeObserver переезжает вместе с контейне�
 |---|---|
 | `js/core/utils.js` | Чистые функции: `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, форматирование, `debounce`, `prefersReducedMotion`, `uid`, поиск с ё→е: `normalizeSearchText`/`parseSearchQuery`/`matchSearchQuery` (F13). |
 | `js/core/storage.js` | Безопасная обёртка `localStorage` с fallback в память (чтение сначала из памяти — при переполнении квоты новое значение сразу видно); `peek` читает без удаления битой записи (сверка ревизий вкладок, T2). |
-| `js/core/state.js` | Стор: состояние, селекторы, действия, события, нормализация, persist, импорт/экспорт (замена и слияние, единая `validateSnapshot` — D1), миграция v1; история «Недавних», свои пресеты EQ (с `preamp`), предусиление `setEqPreamp` (P0), ревизии снимка `rev` и защита двух вкладок (T2): `checkForeignWrite` перед debounce-записью, тихий merge настроек, выбор пользователя при конфликте данных (`resolveTabConflictChoice`); `updateGroup` сохраняет ручной порядок (D7), `uniqueId` укорачивает базу под лимит 48 с переносом связей при `hydrate` (D11), радиокнопки станций `setStationHotkey` (F15), выбор качества `setQuality` (F2), компоновки `setLayout` и настройки «Пульта» `setPultPrefs` (`ui.layout`, `ui.pult`; по умолчанию `console`, старые снимки без поля получают основную компоновку). |
+| `js/core/state.js` | Стор: состояние, селекторы, действия, события, нормализация, persist, импорт/экспорт (замена и слияние, единая `validateSnapshot` — D1), миграция v1; история «Недавних», свои пресеты EQ (с `preamp`), предусиление `setEqPreamp` (P0), ревизии снимка `rev` и защита двух вкладок (T2): `checkForeignWrite` перед debounce-записью, тихий merge настроек, выбор пользователя при конфликте данных (`resolveTabConflictChoice`); `updateGroup` сохраняет ручной порядок (D7), `uniqueId` укорачивает базу под лимит 48 с переносом связей при `hydrate` (D11), радиокнопки станций `setStationHotkey` (F15), выбор качества `setQuality` (F2), компоновки `setLayout(value, {silent})` и настройки «Пульта» `setPultPrefs` (`ui.layout`, `ui.pult`; по умолчанию `console`, старые снимки без поля получают основную компоновку); T04: единая навигация `state.nav` (`scope`, `groupId`, `query`, `workingOnly`) — `getNav`/`setNav`/`getNavMemory`/`setNavMemory`, проекции `deriveFilters`/`deriveView`; `filters` — производное, `setFilters` — алиас `setNav`. |
 | `js/core/dom.js` | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready`. |
+| `js/core/lifecycle.js` | `MR.lifecycle.createScope(name)` (T01): `on`/`store`/`add`/`timeout`/`interval`/`raf`, идемпотентный `dispose()`, `size`/`disposed`. `on` после `dispose` — no-op; ошибки освобождения не прерывают остальные. |
 | `js/config/app.js` | Версия, ключи хранилища (состояние, автопроверка, статистика), интервалы, лимиты (источники/битрейт, станции/группы/фоны, недавние, свои пресеты EQ), 4 раздела, 6 фоновых режимов, 3 мини-режима, 3 уровня прозрачности, окно тайм-машины, подписи статусов, две компоновки (`console` — «Пульт» основная и по умолчанию, `cards` — «Карточки») и схема настроек `pult` (панели/колонки/сортировки/акценты). |
 | `js/config/stations.js` | 8 стартовых станций с проверенными потоками и резервами. |
 | `js/config/equalizer.js` | 10 полос, 7 встроенных пресетов, пределы предусиления `eqPreamp` (−12…0 дБ, шаг 0.5, `normalizeEqPreamp`), поиск пресета по усилениям; свои пресеты — в `state.eqCustomPresets`. |
@@ -105,7 +116,7 @@ canvas — ResizeObserver переезжает вместе с контейне�
 | `js/services/audio.js` | `<audio>` + цепочка Web Audio `source → gain → preamp → EQ×10 → analyser → destination` (P0: `preampNode` — отдельный GainNode перед полосами, −12…0 дБ, не пересекается с громкостью/затуханием), перебор источников по убыванию битрейта (с учётом лимита/ручного выбора качества — F2), таймаут 12 с, сторож зависания 15 с с гейтом живости (B6: `gateLiveness` — спуриозные `waiting`/`stalled`/`error` при движущемся `currentTime` подавляются, окно 3 с), автоповтор по `online`, режим совместимости, громкость, EQ, захват потока для записи, PCM-ответвление (T3: AudioWorklet `mr-pcm-tap` через Blob-URL с fallback на `ScriptProcessorNode`) и шина буфера, плавное затухание `fadeOut`/`cancelFade`, случайная станция `random`; арбитраж слышимых источников `beginAudibleSession`/`endAudibleSession` (A1). |
 | `js/services/media-session.js` | Опциональная интеграция Media Session API: метаданные станции или текущего трека (`MR.nowPlaying.get()` — F1: трек в `title`, исполнитель в `artist`; событие `nowplaying` обновляет метаданные), `playbackState`, обработчики play/pause/stop/prev/next, PNG-обложка из эмодзи; без API молча выключается. |
 | `js/services/network.js` | `online/offline`, `navigator.connection`, проверка контрольных хостов. |
-| `js/services/health.js` | Проверка каждого URL через `Audio(preload=metadata)`, пул 10, дедупликация, пропуск играющего адреса, прогресс, Probe по источникам; единый планировщик автопроверки (H1): первичная очередь всех непроверенных + повторная видимых строк по `recheckIntervalMs`, одна фоновая проба за раз, паузы hidden/офлайн/connecting; A5-сверка подписи перед записью результата; периодическая проверка со степенями (B22): интервал-таймер `ui.autocheckIntervalSec` (10–600 с) в режимах `visible`/`all`/`off` ставит задачи в повторную очередь, непроверенные видимые строки уходят в первичную сразу. |
+| `js/services/health.js` | Проверка каждого URL через `Audio(preload=metadata)`, пул 10, дедупликация, пропуск играющего адреса, прогресс, Probe по источникам; единый планировщик автопроверки (H1): первичная очередь всех непроверенных + повторная видимых строк по `recheckIntervalMs`, одна фоновая проба за раз, паузы hidden/офлайн/connecting; A5-сверка подписи перед записью результата; периодическая проверка со степенями (B22); T05: набор видимых строк принадлежит активной компоновке — `setObservableOwner(ownerId)`/`getObservableOwner()`, `setObservableStations(map, ownerId)` принимает запись только от текущего владельца. |
 | `js/services/radio-search.js` | Асинхронные адаптеры каталогов, нормализация, метаданные-дедупликация, пул проверки видимых результатов. |
 | `js/services/playlist.js` | Разбор M3U/M3U8/PLS/XSPF и экспорт M3U/XSPF: только `http(s)`, лимит станций и 2 МБ, дедупликация URL, уникальные имена, добавление через `store.addStation`; манифесты HLS распознаются по тегам `#EXT-X-…` и отклоняются (A6). |
 | `js/services/stats.js` | Статистика прослушивания: секунды по станциям и жанрам, дневные итоги `days`, сводка за период `getPeriodSummary`/`getPeriodStationRating` (S3), импорт/экспорт своей статистики (S4), срез счётчика удалённой станции для возврата (D8); отдельный ключ localStorage; в минималистичном режиме счётчики замораживаются и продолжаются после выхода с текущего момента. |
@@ -116,13 +127,17 @@ canvas — ResizeObserver переезжает вместе с контейне�
 | `js/services/share.js` | Кодирование/разбор ссылок `#share=` (base64url, лимит ~12k) и прямой `#bg=<url>`; приём и добавление станций, групп и фонов, копирование, merge-импорт источников дубликата. |
 | `js/services/qr.js` | Собственный QR Code Model 2 (byte mode, версии 1–40, уровень L, multi-block Рид–Соломон по GF(256), BCH-строки формата/версии) без зависимостей; до ~2953 байт. |
 | `js/ui/commands.js` | Шина `data-command` → обработчик; регистрация команд модулями. |
+| `js/ui/shared/dom-host.js` | `MR.domHost.mount/unmount/returnAll/isMounted/mountedId` (T07): перенос общего узла в чужой каркас через comment-якорь, один активный слот на хост, восстановление `hidden`/`className`/`aria-hidden` и фокуса, идемпотентность, `null` вместо исключения. |
 | `js/ui/toast.js` | Уведомления; подписан на `store.on('notice')`; `show(message, {action:{label,onClick}})` рисует кнопку действия (например, «Вернуть»). |
 | `js/ui/modal.js` | Открытие/закрытие, Escape, backdrop, focus trap, стек модалок (`z-index` по глубине), `confirm()` через Promise. |
-| `js/ui/views.js` | Вкладки «Станции / Избранные / Эквалайзер / Записи», `aria-selected`, клавиши ←/→; в минималистичном режиме пропускает скрытые; в «Пультах» команды `view:*` маршрутизирует через `MR.pultUI.openView` в категории библиотеки и собственные панели. |
+| `js/ui/views.js` | Вкладки «Станции / Избранные / Эквалайзер / Записи», `aria-selected`, клавиши ←/→; в минималистичном режиме пропускает скрытые; T13: `view:*` идут через `MR.layouts.route("openView", view)` — активный адаптер решает, вести в категории библиотеки и панели «Пульта» или в вкладки «Карточек»; fallback `store.setView`. |
+| `js/ui/layouts/manager.js` | `MR.layouts` (T03/T14): реестр адаптеров, `apply()` по `ui.layout` (сохранить навигацию → `deactivate` → владелец health → восстановить навигацию → `activate` → `data-layout`), откат при ошибке активации, отмена переключения через `deactivate() === false`, `capabilities()`, `route()`, `onChange()`, `_reset()`. |
+| `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): `init` не поднимает подсистему (её инициализирует `main.js`), `setActive` замораживает/размораживает модули, навигация `cards` в `ui.nav`, `openView`/`openSettings`/`focusSearch`/`isOverlayOpen`/`drawStream`. |
+| `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы, маршруты в панели/слой/настройки, `drawStream`; `init` пуст — модули «Пульта» поднимает `MR.pultUI.init()`. |
 | `js/ui/nav.js` | Выпадающие меню, клавиатура, мобильный drawer (inert/focus-trap контента при открытом drawer), компактное меню «Вид», синхронизация галочек/`aria-checked`. |
 | `js/ui/header.js` | Бейджи сети/плеера, fixed-полоса прогресса проверки внизу экрана (B1), класс `body.is-checking` (отступ футера под полосу) и версия в `#footer-version` (B4), `document.title`. |
 | `js/ui/player.js` | Карточка «сейчас играет», управление (включая случайную станцию), громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции, `Space`. |
-| `js/ui/stations.js` | Списки станций и избранного, поиск (общий разбор ё→е — F13), фильтры («Только рабочие», «Недавние», группа), очистка истории недавних, точки здоровья, вид «список/плитка», empty states, drag-перестановка (в «Недавних» отключена), drop станции на группу; радиокнопки 1–9: кнопка ⌗ и бейдж (F15); IntersectionObserver видимости строк для планировщика H1; сохранение фокуса при перерисовке (T1). |
+| `js/ui/stations.js` | Списки станций и избранного, поиск (общий разбор ё→е — F13), фильтры («Только рабочие», «Недавние», группа), очистка истории недавних, точки здоровья, вид «список/плитка», empty states, drag-перестановка (в «Недавних» отключена), drop станции на группу; радиокнопки 1–9: кнопка ⌗ и бейдж (F15); IntersectionObserver видимости строк для планировщика H1 и `setObservableStations(map, "cards")` — литерал «cards» закреплён контрактом T05 (исключение из статической A3-проверки T13); сохранение фокуса при перерисовке (T1). |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр, аккордеон (не более одной открытой), прокрутка после 5 групп, поиск после 10, кнопка «Ссылка», drag групп; отмена удаления через тост «Вернуть»; сохранение фокуса при перерисовке (T1). |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): привязка к точке захвата, компактные 3D-карточка/«папка», пружинный наклон, щель, автопрокрутка, клавиатура, drop станции на группу. |
 | `js/ui/equalizer.js` | Ползунки, предусиление (`#eq-preamp` — горизонтальная строка над полосами, «−3.0 дБ», двойной клик — сброс в 0 дБ), встроенные и свои пресеты (сохранение/обновление/удаление с `preamp`, восстановление предусиления, сбой имени в поле), индикаторы; `tick(analysis)` вызывает визуализатор. |
@@ -143,11 +158,11 @@ canvas — ResizeObserver переезжает вместе с контейне�
 | `js/ui/wallpaper.js` | Слой фонового изображения `#bg-wallpaper` и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas + CORS-fallback), светлый вариант, кеш палитр. |
 | `js/ui/performance.js` | Минималистичный режим: `body.is-perf-mode`, оркестрация сервисов и визуализатора, бейдж в шапке. |
 | `js/ui/pip.js` | Мини-плеер поверх других окон (Document Picture-in-Picture, U4): окно 320×160 с пультом того же `MR.audio` (▶/пауза, ⏭, громкость, mute — только публичные методы, второй поток не создаётся); двустороннее обновление по событиям стора; тема фиксируется при открытии, стили — инлайн-строкой в PiP-документе; закрытие чистит слушатели, повторное открытие пересоздаёт окно без дублей; без API пункт скрыт, `toggle()` — no-op с info-тостом. Грузится после `performance` и до `command-palette`. |
-| `js/ui/command-palette.js` | Командная палитра (хоткей `Ё`/`` ` `` — Backquote, №28): команды + станции стора, фильтрация общим разбором ё→е, пункты радиокнопок «N · Имя» (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд/станций рисуются SVG (`MR.pultIcons.forCommand`) вместо эмодзи. |
-| `js/ui/shortcuts.js` | Глобальные горячие клавиши по `event.code` и окно «Горячие клавиши»: `N/P/S/M/R/F`, громкость `=`/`−`, `/` — фокус в поиске (в «Пультах» — `#pult-search` через `MR.pultUI.focusSearch`), `?`/`F1` — справка, `Ё`/`` ` `` (Backquote, №28) — командная палитра, радиокнопки станций `Digit1..9` (F15); игнорирует поля ввода, модалки, меню строки и библиотеку «Пульта». |
+| `js/ui/command-palette.js` | Командная палитра (хоткей `Ё`/`` ` `` — Backquote, №28): команды + станции стора, фильтрация общим разбором ё→е, пункты радиокнопок «N · Имя» (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; T13: набор иконок — `MR.layouts.capabilities().iconSet` (`"svg"` → `MR.pultIcons.forCommand`, иначе эмодзи), подписка на `MR.layouts.onChange`. |
+| `js/ui/shortcuts.js` | Глобальные горячие клавиши по `event.code` и окно «Горячие клавиши»: `N/P/S/M/R/F`, громкость `=`/`−`, `/` — `MR.layouts.route("focusSearch")` (активный адаптер фокусирует `#pult-search`/`#stations-search`), `?`/`F1` — справка, `Ё`/`` ` `` (Backquote, №28) — командная палитра, радиокнопки станций `Digit1..9` (F15); `isOverlayOpen` — через `route("isOverlayOpen")`; игнорирует поля ввода, модалки, меню строки и библиотеку «Пульта». |
 | `js/visualizer/mini.js` | Визуализация потока в плеере: режимы `wave`, `ribbon`, `sparkle`, DPR, ResizeObserver; адаптивное качество `qualityProfile` — DPR-лимит (2/1.5/1.25) и масштаб искр. |
 | `js/visualizer/background.js` | Полноэкранный canvas: `spectrum`, `aurora`, `orbit`, `tunnel` (3D-туннель с bbox-culling и скоростью по BPM), `spiral` (кохлеарный спектр по 64 бинам), `voice` (форманты/осциллограмма речи); адаптивное качество `qualityProfile` — DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искр, кеш градиентов, кольцевой буфер следа орбит. |
-| `js/visualizer/index.js` | Единственный `requestAnimationFrame`, режим визуализации, остановка цикла в минималистичном режиме, раздача данных анализатора; в «Пультах» фон выключен, а анализ рисует `#pult-wave` через `MR.pultUI.drawWave`. |
+| `js/visualizer/index.js` | Единственный `requestAnimationFrame`, режим визуализации, остановка цикла в минималистичном режиме, раздача данных анализатора; T13: возможности — `MR.layouts.capabilities()` (`backgroundVisualizer`/`fullscreenVisualizer`/`streamWave`), кадр в активное представление — `MR.layouts.route("drawStream", analysis)` (в «Пультах» — `#pult-wave`). |
 | `js/ui/pult/icons.js` | SVG-иконки «Пульта» (`currentColor`, без эмодзи/внешних библиотек), карта значков команд палитры (`COMMAND_ICONS`, `forCommand`), заполнение `[data-pult-icon]`. |
 | `js/ui/pult/library.js` | Левая библиотека «Пульта»: категории «Все станции / Избранные / Недавние», счётчики, группы, активные состояния, заголовок и meta; клики по `data-pult-category`/`data-pult-group`. |
 | `js/ui/pult/table.js` | Таблица «Пульта»: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием, без drag/reorder; сохранение фокуса при перерисовке (`captureFocus`/`restoreFocus`). |
@@ -155,8 +170,10 @@ canvas — ResizeObserver переезжает вместе с контейне�
 | `js/ui/pult/settings.js` | Собственные настройки «Пульта»: вкладки «Интерфейс / Панели / Таблица / Фон / Акцент», тема, компоновка, панели/колонки/акцент; вкладка «Фон» временно переносит общую галерею и возвращает её при закрытии; «Дополнительные настройки» → `settings:open-legacy`. |
 | `js/ui/pult/group-edit.js` | Редактирование группы в основной панели «Пульта» (B02): все станции с чекбоксами, `store.updateGroup` полным списком |
 | `js/ui/pult/menus.js` | Верхние меню «Пульт / Вид / Плеер / Библиотека / Справка / mobile» и меню строки с подменю «Переместить в группу»; фокус, стрелки, Esc, клик-вне, `aria-checked`; DOM через `dom.el`/`textContent`. |
-| `js/ui/pult/index.js` | Контроллер «Пульта»: активация по `ui.layout`, `#pult-root`, категории ↔ фильтры, мобильная библиотека (`inert`/focus trap), маршрутизация `view:*`, перенос общих панелей/модалок, команды `pult:show-all`/`pult:clear-search`, публичный `MR.pultUI`. |
-| `js/main.js` | Инициализация в правильном порядке (включая `mediaSession.init()`, `MR.pultUI.init()` до визуализатора, `MR.pip.init()` — после performance, до command-palette — и `shortcuts.init()`), uptime, один `boot()` без повторов, восстановление после bfcache (`pageshow.persisted` — T6), предупреждение `beforeunload` при незавершённой записи (D10), очистка при фактическом `pagehide` (включая `MR.pultUI.dispose()` и `MR.pip.dispose()`). |
+| `js/ui/pult/panels.js` | Контентный слой `#pult-panel-layer` (T11): создаёт `#pult-layer-title/subtitle/body/actions` в `#pult-main`, `.pult-main--layered`, «Назад» без крестика (№4), подсветка `[data-pult-open]`, возврат фокуса, `MR.domHost.returnAll()` при закрытии. |
+| `js/ui/pult/sidebar.js` | Мобильная библиотека «Пульта» (T11): оверлей на ≤900 px, scrim, `inert`/focus trap, Esc и выбор закрывают, фокус возвращается на `#pult-sidebar-toggle`. |
+| `js/ui/pult/index.js` | Контроллер «Пульта»: `Pult.init/activate/deactivate/dispose`, навигация через `store.getNav`/`setNav` (категории ↔ `scope`/`groupId`/`query`), память `ui.nav.console`, мобильная библиотека (`inert`/focus trap), маршрутизация `view:*`, перенос общих панелей/модалок, команды `pult:show-all`/`pult:clear-search`, публичный `MR.pultUI` (до T17: `apply` → `MR.layouts.apply()`, `isActive` → `MR.layouts.isActive("console")`; `openView`/`openSettings`/`focusSearch` — прямые, их зовёт адаптер `console`). |
+| `js/main.js` | Инициализация в правильном порядке (включая `mediaSession.init()`, `MR.pultUI.init()` → `MR.layouts.init()` → визуализатор, `MR.pip.init()` — после performance, до command-palette — и `shortcuts.init()`), uptime, один `boot()` без повторов, восстановление после bfcache (`pageshow.persisted` — T6), предупреждение `beforeunload` при незавершённой записи (D10), очистка при фактическом `pagehide` (включая `MR.pultUI.dispose()` и `MR.pip.dispose()`). |
 
 ## Модель состояния
 
@@ -167,7 +184,13 @@ state = {
   groups: [{ id, name, stationIds: string[] }],    // станция максимум в одной группе
   backgrounds: [{ id, name, url, accent, accent2, accent3, ink }], // свои фоны; пресеты — в config
   recent: [{ id, at }],                            // недавние станции, новые первыми, максимум 20
-  filters: { favoritesOnly, workingOnly, recentOnly, groupId, query },
+  nav: {                                           // T04: единая навигация, источник истины
+    scope: 'all'|'favorites'|'recent'|'group'|'equalizer'|'recordings',
+    groupId: string|null,
+    query: string,                                 // ≤ 60 символов
+    workingOnly: bool,
+  },
+  filters: { favoritesOnly, workingOnly, recentOnly, groupId, query }, // проекция deriveFilters(nav)
   view: 'stations' | 'favorites' | 'equalizer' | 'recordings',
   playback: { status, stationId, urlIndex, url, bitrate, sourceLabel, isPlaying, error },
   volume: 0..1,
@@ -198,6 +221,7 @@ state = {
       sort: { key: 'name'|'genre'|'bitrate'|'favorite', dir: 'asc'|'desc' },
       accent: 'auto'|'warm'|'graphite'|'green',           // auto — «Из фона»
     },
+    nav: { console: NavState, cards: NavState }, // память навигации компоновок (T04)
     quality: { mode: 'auto'|'limit'|'manual', limitKbps, manualUrl },  // F2
   },
 }
@@ -222,6 +246,14 @@ state = {
 - Поиск по коллекции (`filters.query`) и командная палитра используют общий
   разбор ё→е (`utils.parseSearchQuery`/`matchSearchQuery` — F13); все слова
   запроса должны встретиться в названии/жанре; исходные названия не меняются.
+- `state.nav` — единственный источник навигации (T04): `filters` всегда
+  пересчитывается `deriveFilters(nav)`, `scope === "favorites"` даёт
+  `favoritesOnly`, `"recent"` — `recentOnly`, `"group"` — `groupId`;
+  `setNav` эмитит `filters` всегда, а `view` — только для `equalizer`/`recordings`
+  (вкладки «Карточек» проецируются на переходах представлений). `query` —
+  строка ≤ 60 символов, `groupId` — только существующая группа, иначе `null`.
+  `ui.nav.<layout>` хранит точку навигации каждого представления; менеджер
+  сохраняет её при уходе и восстанавливает при активации.
 - `ui.stationHotkeys` — ключи `"1"`–`"9"`, значения только id существующих
   станций, у станции максимум один номер; при `hydrate` мусор отбрасывается,
   удаление станции освобождает слот (F15).
@@ -374,8 +406,8 @@ state = {
 | `recent` | изменение истории «Недавних» (порядок/состав) | список станций, плеер (кнопка ★) |
 | `groups` | CRUD групп, membership | группы, станции, фильтр |
 | `backgrounds` | добавление/удаление своего фона | галерея в настройках |
-| `filters` | поиск/фильтры (включая «Только рабочие») | станции |
-| `view` | смена вкладки | views, nav |
+| `filters` | любая запись `setNav`/`setFilters` — проекция `nav` (поиск/фильтры, «Только рабочие») | станции, «Пульт» |
+| `view` | смена вкладки; `setNav` эмитит только для `scope` `equalizer`/`recordings` | views, nav |
 | `playback` | статус и источник | плеер, шапка, звук, статистика, тайм-машина, media-session, now-playing, «Недавние»/последняя станция |
 | `volume` | громкость/mute | звук, плеер, PiP |
 | `eq` | ползунки, пресет, свои пресеты EQ, предусиление | звук, EQ UI |
@@ -399,7 +431,7 @@ state = {
 
 | Команда | Действие |
 |---|---|
-| `view:stations/favorites/equalizer/recordings` | смена вкладки в «Карточках»; в «Пультах» через `MR.pultUI.openView` — категория библиотеки или собственная панель |
+| `view:stations/favorites/equalizer/recordings` | `ui/views.js` → `MR.layouts.route("openView", view)`: в «Карточках» — вкладка, в «Пультах» — категория библиотеки или собственная панель |
 | `station:add`, `station:edit`, `station:repair`, `station:share` | модалка станции, корректировка, ссылка |
 | `station:play`, `station:favorite`, `station:assign-hotkey` | воспроизведение, ★, назначение радиокнопки 1–9 (F15) |
 | `stations:view`, `filter:working`, `filter:recent`, `recent:clear` | список/плитка, «Только рабочие», «Недавние», очистка истории |
@@ -955,7 +987,7 @@ clipStart − clipEnd)` (параметры сервиса всегда счит
   (пауза, фон выключен, EQ не показан) кадр не читает анализатор.
 - В «Пультах» фоновая и полноэкранная визуализация отключены (`showBackground()`
   false, `V`/`ui:viz-mode` дают info-тост); полосу потока рисует тот же цикл
-  через `MR.pultUI.drawWave(analysis)` в `#pult-wave` (без отдельного rAF).
+  через `MR.layouts.route("drawStream", analysis)` в `#pult-wave` (без отдельного rAF).
   При активации «Пульта» включённый полноэкранный режим выключается без
   остановки звука.
 - `MR.mini` — три режима полосы: `wave` (плавная волна), `ribbon` (ленты),
@@ -1079,39 +1111,81 @@ warning-тост и состояние не ломается). Пульт — к
 `cards` («Карточки»). При первом запуске и в старых снимках без поля открывается
 «Пульт»; явно сохранённые «Карточки» остаются. Переключатель — `#setting-layout`
 в старых настройках и вкладка «Интерфейс» собственных настроек «Пульта»;
-`store.setLayout` валидирует значение по `config.layouts`, пишет снимок и не
-трогает звук.
+`store.setLayout(value, {silent})` валидирует значение по `config.layouts`,
+пишет снимок и не трогает звук; `silent` используется для тихого отката,
+чтобы не запускать повторный `apply`.
+
+Переключением владеет реестр `MR.layouts` (`js/ui/layouts/manager.js`), а не
+отдельный модуль представления:
+
+```text
+ui.layout ──> MR.layouts.apply()
+                   │
+          сохранить ui.nav[old]
+                   │
+        old.deactivate()  ──(false: отмена)──> вернуть ui.layout (silent)
+                   │
+     setObservableOwner(next)   ← ДО activate (T05)
+                   │
+        restoreNav(ui.nav[next])
+                   │
+             next.activate()
+                   │
+   documentElement.dataset.layout = next   ← пишет только менеджер
+```
+
+Адаптер (`ui/layouts/console.js`, `ui/layouts/cards.js`) объявляет `id`,
+`label`, `capabilities`, `init(ctx)`, `activate`, `deactivate` и опциональные
+маршруты (`openView`, `openSettings`, `focusSearch`, `isOverlayOpen`,
+`drawStream`, `openPanel`, `closePanel`). `init` не активирует представление;
+`activate`/`deactivate` идемпотентны. Общие модули не знают названий
+компоновок: возможности — `MR.layouts.capabilities()` (10 ключей, см.
+`AI_PROMPT.md` §13), действия — `MR.layouts.route(...)`, который видит только
+активный адаптер и возвращает `false`, если метода нет.
+
+Память навигации: при уходе менеджер кладёт `store.getNav()` в
+`ui.nav[oldId]`, при активации — восстанавливает `ui.nav[nextId]` через
+`store.setNav(...)`. Поэтому «Пульт» и «Карточки» помнят свои категории,
+группы и поиск независимо.
 
 - `#pult-root` — отдельный DOM: `#pult-topbar` (меню), `#pult-sidebar`
   (категории/группы/панели), `#pult-main` (поиск + таблица), `#pult-player`
   (canvas `#pult-wave`), `#pult-status`. Старые `.app-header`/`.app-container`/
   `.app-footer` скрыты CSS, но живут в DOM; общими остаются стор, аудио, команды,
   сервисы и модалки/панели.
-- `ui/pult/index.js` активирует представление по событию `ui`: выключает уже
-  включённый полноэкранный режим визуализации, переносит выбор из
-  `favoritesOnly`/`recentOnly`/`groupId` в категорию библиотеки, запускает плеер
-  и `renderAll()`. При выходе возвращает категорию в фильтры «Карточек»,
-  закрывает меню/модалки/мобильную библиотеку и снимает
-  `html[data-layout="console"]`.
+- `ui/pult/index.js` — контроллер представления: `Pult.activate()` запускает
+  плеер и рендер зон, выключает уже включённый полноэкранный режим
+  визуализации; `Pult.deactivate()` закрывает меню/модалки/мобильную
+  библиотеку. Категории читаются и пишутся через `store.getNav`/`setNav`,
+  `ui.nav.console` — их память. `html[data-layout]` ставит только менеджер.
 - `ui/pult/library.js` рисует категории/группы/счётчики; `table.js` — таблицу с
   сортировкой (`ui.pult.sort`), колонками (`ui.pult.columns`), health-точками,
   звёздами, строковым меню и пустыми состояниями; `player.js` — закреплённый
   плеер, статус, часы, сон, REC и canvas; `menus.js` — верхние меню и меню
   строки; `settings.js` — собственные настройки (5 вкладок).
+- `ui/pult/panels.js` (T11) владеет контентным слоем `#pult-panel-layer`, а
+  `ui/pult/sidebar.js` — мобильной библиотекой. Перенос общих узлов идёт
+  через `MR.domHost`, подписки/таймеры представления — через
+  `MR.lifecycle.createScope`.
 - Вкладка «Фон» не копирует галерею: при открытии раздел `#bg-gallery` и форма
   из старой модалки временно переносятся в слот, а при закрытии возвращаются в
   `#modal-settings`. Так же общие панели эквалайзера/записей/источников
   переносятся в `#pult-panel-modal` и возвращаются на место.
-- Команды и клавиши: `view:*` в «Пультах» идут через `MR.pultUI.openView`,
-  `settings:open` открывает собственные настройки (`settings:open-legacy` —
-  старое окно), `/` фокусирует `#pult-search`; палитра рисует SVG-иконки.
-  `pult:show-all`/`pult:clear-search` обслуживают пустые состояния.
+- Команды и клавиши: `view:*` → `route("openView")`, `settings:open` →
+  `route("openSettings")` (в «Пульте» — собственные настройки, в «Карточках» —
+  прежнее окно; `settings:open-legacy` всегда открывает старое), `/` →
+  `route("focusSearch")`; палитра выбирает иконки по
+  `capabilities().iconSet`. `pult:show-all`/`pult:clear-search` обслуживают
+  пустые состояния. До T17 фасад `MR.pultUI` сохранён: `apply` делегирует
+  `MR.layouts.apply()`, `isActive` — `MR.layouts.isActive("console")`, а
+  `openView`/`openSettings`/`focusSearch` остаются прямыми (их вызывает
+  адаптер `console`; делегирование в `route` дало бы рекурсию).
 - Мобильная библиотека на ≤900 px — оверлей: `.pult--sidebar-open`, scrim,
   `inert` на `#pult-topbar`/`#pult-main`/`#pult-player`/`#pult-status`, focus
   trap, Esc/выбор закрывают и возвращают фокус. Полоса проверки станций
   (`#health-progress`) в «Пультах» поднята над плеером и перекрашена в плоский
   акцент.
-- CSS — `css/pult.css` до `performance.css`; селекторы привязаны к
+- CSS — `css/layouts/console.css` до `performance.css`; селекторы привязаны к
   `html[data-layout="console"]`, в «Карточках» `#pult-root` скрыт.
 - UI «машины времени» (ползунок/фрагмент) и голосового поиска остаётся в
   старом плеере/шапке и доступен в «Карточках»; в «Пультах» его нет.
@@ -1146,6 +1220,23 @@ strict TypeError). Смена режима/интервала пересозда
 3. пункт меню `data-command="ui:mini-mode" data-mini-mode="..."`.
 **Новый раздел**: вкладка в HTML (`data-command="view:x"`, панель `panel-x`) →
 значение в `config.views` → обработчик в `views.js`.
+**Новое представление (компоновка)** — по §23 плана:
+1. `js/ui/layouts/<id>.js` — адаптер: `id`, `label`, все 10 ключей
+   `capabilities`, `init(ctx)` (не активирует), `activate`/`deactivate`,
+   `dispose`, при необходимости маршруты `openView`/`openSettings`/
+   `focusSearch`/`isOverlayOpen`/`drawStream`; подписки — через
+   `MR.lifecycle.createScope`, перенос узлов — только `MR.domHost`.
+2. статический каркас в `index.html` (`#<id>-root hidden`) и `<script>` после
+   `layouts/manager.js`.
+3. `config.layouts` + `config.layoutLabels`; CSS — `css/layouts/<id>.css`
+   после `console.css`, селекторы только `html[data-layout="<id>"]` и свои
+   классы.
+4. не менять `manager.js`, `state.js`, `main.js`; `dataset.layout` пишет
+   менеджер; никаких `if (layout === "<id>")` в общих модулях — только
+   `capabilities()`/`route()`.
+5. проверка: `tests/mock-layout.test.js`, затем `node tests/run-all.js
+   --no-browser`; в чек-листе §23 — отсутствие второго rAF и прямых
+   `appendChild` чужих узлов.
 **Новый сервис**: IIFE в `js/services/`, событие в стор для UI, `init()` в
 `main.js`, `dispose()` при выгрузке, строка в этом файле и в §3/§4
 `AI_PROMPT.md`. Если сервис работает в фоне — гейт `store.state.ui.perfMode`.
@@ -1165,8 +1256,8 @@ strict TypeError). Смена режима/интервала пересозда
 ## Тесты
 
 **Единый прогон:** `node tests/run-all.js` — `node --check` для
-всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 60 наборов,
-64 JS-файла) и затем браузерный smoke: скрипт сам находит Chrome
+всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 90 наборов,
+73 JS-файла) и затем браузерный smoke: скрипт сам находит Chrome
 (стандартные пути Windows, затем PATH), поднимает headless-экземпляр со
 свободным CDP-портом и запускает `tests/browser-smoke.js` (T4). Chrome не
 найден — блок пропускается с отчётом «chrome not found», прогон не падает;
@@ -1225,11 +1316,12 @@ strict TypeError). Смена режима/интервала пересозда
   пульт того же `MR.audio`, события стора, чистка слушателей (12).
 - `tests/pult.test.js` — «Пульт» (U3): `ui.layout`/`ui.pult`, дефолт `console`
   и старые снимки, `setPultPrefs`, контракт разметки/CSS, маршрутизация палитры,
-  разделов, настроек и поиска, интеграция с общими модулями (22).
+  разделов, настроек и поиска, слои B03, индикатор проверки №1, интеграция
+  с общими модулями (99).
 - `tests/ui-fixes.test.js` — UX-контракт B1–B5, B8: fixed-полоса прогресса,
   стабильный счётчик, фон активного периода, версия в подвале
   (`#footer-version`), отступ футера при `body.is-checking`, слот бейджа,
-  sticky-footer (29).
+  sticky-footer, CSS-метрика `console.css < 3500` строк (31).
 - `tests/now-playing.test.js` — «что сейчас в эфире» (F1): SomaFM-адаптер,
   сброс при смене станции, token против поздних ответов, отмотка (13).
 - `tests/media-session.test.js` — метаданные (включая трек F1), `playbackState`,
@@ -1272,6 +1364,30 @@ strict TypeError). Смена режима/интервала пересозда
 - `tests/station-form.test.js` — кнопка «Проверить», статус, отмена (6).
 - `tests/recordings-idb.test.js` — схема v2, миграция, квота (7).
 - `tests/probe.test.js` — перебор источников, изоляция отмены, dispose (11).
+- `tests/layouts.test.js` — контракт `MR.layouts`: реестр, `capabilities`
+  (10 ключей), `route`, порядок `deactivate → activate`, поздняя регистрация,
+  статическая проверка карты `AI_PROMPT.md` §3 (16).
+- `tests/layout-baseline.test.js` — поведенческая базовая линия: дефолт
+  `console`, сохранение `cards` после reload, `data-layout`, категории ↔
+  вкладки, владелец видимых строк (18).
+- `tests/layout-freeze.test.js` — замораживание модулей неактивной компоновки
+  (`setActive`), отсутствие лишних подписок (7).
+- `tests/layout-routing.test.js` — `route` видит только активный адаптер,
+  fallback на `false` (7); `layout-switch.test.js` — переключение и звук (6);
+  `layout-switch-safety.test.js` — откат/отмена при ошибке `activate` (6).
+- `tests/nav-model.test.js` — `state.nav`, проекции `deriveFilters`/`deriveView`,
+  приоритеты `setFilters`, память `ui.nav` (47).
+- `tests/lifecycle.test.js` — scope: `on`/`store`/таймеры/`raf`, идемпотентный
+  `dispose`, no-op после dispose (10).
+- `tests/panel-host.test.js` — `MR.domHost`: якорь, один слот, восстановление
+  атрибутов/фокуса, идемпотентность (15); `pult-panels.test.js` — контентный
+  слой «Пульта» (12); `pult-render-zones.test.js` — зоны рендера (7).
+- `tests/health-observability.test.js` — владелец видимых строк, приём
+  `setObservableStations(map, ownerId)` только от текущего владельца (8).
+- `tests/css-isolation.test.js` — изоляция CSS компоновок: селекторы
+  `html[data-layout]`, отсутствие утечек (8); `mock-layout.test.js` — контракт
+  нового адаптера на заглушке (6); `audio-continuity.test.js` — звук не
+  прерывается при переключении (5).
 
 Браузер (Chrome DevTools Protocol):
 
