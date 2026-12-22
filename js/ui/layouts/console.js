@@ -83,6 +83,53 @@
     return Boolean(api.isOverlayOpen());
   }
 
+  /**
+   * T13: полоса потока рисуется плеером «Пульта». Публичный drawWave сам
+   * проверяет активность, но реестр вызывает метод только у активного
+   * адаптера — двойная защита не нужна.
+   */
+  function drawStream(analysis) {
+    const api = pultUI();
+    if (api && typeof api.drawWave === "function") {
+      api.drawWave(analysis);
+      return true;
+    }
+    const player = MR.pult && MR.pult.player;
+    if (player && typeof player.drawWave === "function") {
+      player.drawWave(analysis);
+      return true;
+    }
+    return false;
+  }
+
+  /** T13: редактор группы в основной панели «Пульта» (Pult.groupEdit.open). */
+  function openGroupEditor(groupId) {
+    const pult = MR.pult;
+    if (!pult || !pult.groupEdit || typeof pult.groupEdit.open !== "function") return false;
+    pult.groupEdit.open(groupId);
+    return true;
+  }
+
+  /** T13: контентный слой основной панели (поиск каталогов, статистика). */
+  function openPanel(spec) {
+    const api = pultUI();
+    if (!api || typeof api.openPanel !== "function") return false;
+    return Boolean(api.openPanel(spec));
+  }
+
+  function closePanel() {
+    const api = pultUI();
+    if (!api || typeof api.closePanel !== "function") return false;
+    api.closePanel();
+    return true;
+  }
+
+  function isPanelOpen(id) {
+    const api = pultUI();
+    if (!api || typeof api.isPanelOpen !== "function") return false;
+    return Boolean(api.isPanelOpen(id));
+  }
+
   MR.layouts.register({
     id: "console",
     label: "Пульт",
@@ -94,5 +141,10 @@
     openSettings: openSettings,
     focusSearch: focusSearch,
     isOverlayOpen: isOverlayOpen,
+    drawStream: drawStream,
+    openGroupEditor: openGroupEditor,
+    openPanel: openPanel,
+    closePanel: closePanel,
+    isPanelOpen: isPanelOpen,
   });
 })(window);

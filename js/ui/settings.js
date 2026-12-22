@@ -1082,12 +1082,10 @@
     MR.commands.registerMany({
       // В «Пультах» общая команда открывает собственные настройки представления.
       // Старое окно «Карточек» остаётся доступно как расширенные настройки.
+      // T13: поверхность выбирает маршрут активного адаптера.
       "settings:open": function () {
-        if (MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive() &&
-            typeof MR.pultUI.openSettings === "function") {
-          MR.pultUI.openSettings();
-          return;
-        }
+        if (MR.layouts && typeof MR.layouts.route === "function" &&
+            MR.layouts.route("openSettings")) return;
         open();
       },
       "settings:open-legacy": open,
@@ -1132,10 +1130,8 @@
       });
       layoutSelect.addEventListener("change", function () {
         const applied = store.setLayout(layoutSelect.value);
-        if (applied === "console") {
-          MR.toast.info("Компоновка: «Пульт».");
-        } else if (applied === "cards") {
-          MR.toast.info("Компоновка: «Карточки».");
+        if (applied && config.layoutLabels[applied]) {
+          MR.toast.info("Компоновка: «" + config.layoutLabels[applied] + "».");
         }
       });
     }

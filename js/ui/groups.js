@@ -513,15 +513,12 @@
 
   /**
    * B02: в «Пульте» редактор группы открывается в основной панели
-   * (MR.pult.groupEdit), а не в модалке «Карточек». Проверка — через
-   * публичный активатор представления, не по полю состояния.
+   * (Pult.groupEdit), а не в модалке «Карточек». T13: выбор поверхности —
+   * через маршрут активного адаптера, без знания его названия.
    */
   function openGroupEditor(groupId) {
-    if (MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive() &&
-        MR.pult && MR.pult.groupEdit) {
-      MR.pult.groupEdit.open(groupId);
-      return;
-    }
+    if (MR.layouts && typeof MR.layouts.route === "function" &&
+        MR.layouts.route("openGroupEditor", groupId)) return;
     openEditor(groupId);
   }
 

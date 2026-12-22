@@ -411,12 +411,12 @@ test("№1 статика: индикатор проверки станций в
 
 test("№1 статика: header.js гейтит fixed-полосу проверки в «Пульте»", () => {
   const headerJs = read("js/ui/header.js");
-  // Гейт по активному представлению (как в visualizer/index.js).
-  assert.ok(headerJs.includes("isPultLayout"), "нет проверки активного «Пульта»");
-  assert.ok(headerJs.includes("MR.pultUI.isActive"), "гейт не через MR.pultUI.isActive");
-  assert.ok(/isPultLayout\(\)[\s\S]{0,300}container\.hidden = true/.test(headerJs),
+  // T13: гейт по возможности inlineHealthProgress активного адаптера.
+  assert.ok(headerJs.includes("inlineHealthProgress"), "нет проверки возможностей представления");
+  assert.ok(headerJs.includes("capabilities().inlineHealthProgress"), "гейт не через capabilities()");
+  assert.ok(/!inlineHealthProgress\(\)[\s\S]{0,300}container\.hidden = true/.test(headerJs),
     "полоса не скрывается в «Пульте»");
-  assert.ok(/isPultLayout\(\)[\s\S]{0,400}setBodyChecking\(false\)/.test(headerJs),
+  assert.ok(/!inlineHealthProgress\(\)[\s\S]{0,400}setBodyChecking\(false\)/.test(headerJs),
     "класс is-checking не снимается в «Пульте»");
   // Смена компоновки посреди прогона обрабатывается сразу (событие ui).
   assert.ok(/store\.on\("ui"[\s\S]{0,200}renderProgress/.test(headerJs),
@@ -497,19 +497,19 @@ test("контроллер: активность, связка фильтров,
 test("интеграция: палитра, разделы, поиск и настройки ведут в «Пульт»", () => {
   const palette = read("js/ui/command-palette.js");
   assert.ok(palette.includes("MR.pultIcons.forCommand"));
-  assert.ok(palette.includes("isPultActive"));
+  assert.ok(palette.includes('capabilities().iconSet === "svg"'), "иконки не по capabilities().iconSet");
   assert.ok(palette.includes("data-pult-icon"));
 
   const views = read("js/ui/views.js");
-  assert.ok(views.includes("MR.pultUI.openView"));
+  assert.ok(views.includes('route("openView", view)'));
   assert.ok(views.includes('openView("stations")'));
 
   const settings = read("js/ui/settings.js");
-  assert.ok(settings.includes("MR.pultUI.openSettings"));
+  assert.ok(settings.includes('route("openSettings")'));
   assert.ok(settings.includes("settings:open-legacy"));
 
   const shortcuts = read("js/ui/shortcuts.js");
-  assert.ok(shortcuts.includes("MR.pultUI.focusSearch"));
+  assert.ok(shortcuts.includes('route("focusSearch")'));
 
   assert.ok(index.includes('id="pult-empty-action"'));
   assert.ok(index.includes("shortcut-row--cards-only"));
@@ -1251,8 +1251,9 @@ test("B02: контроллер и библиотека связывают ре�
 
   // Групповые команды в «Пульте» ведут в основную панель, «Карточки» не сломаны.
   const groupsJs = read("js/ui/groups.js");
-  assert.ok(groupsJs.includes("MR.pult.groupEdit.open(groupId)"), "group:edit не маршрутизируется в «Пульт»");
-  assert.ok(groupsJs.includes("MR.pultUI.isActive()"), "маршрутизация не через активатор представления");
+  const layoutsConsoleJs = read("js/ui/layouts/console.js");
+  assert.ok(layoutsConsoleJs.includes("pult.groupEdit.open(groupId)"), "group:edit не маршрутизируется в «Пульт»");
+  assert.ok(groupsJs.includes('route("openGroupEditor", groupId)'), "маршрутизация не через MR.layouts.route");
   assert.ok(groupsJs.includes("openGroupEditor(null)"), "group:create не маршрутизируется");
   assert.ok(groupsJs.includes("function openEditor(groupId)"), "модалка «Карточек» должна остаться");
 
@@ -1302,14 +1303,14 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
 
 test("visualizer и shortcuts: учитывают «Пульт»", () => {
   const visualizer = read("js/visualizer/index.js");
-  assert.ok(visualizer.includes("MR.pultUI.isActive"));
-  assert.ok(visualizer.includes("MR.pultUI.drawWave"));
+  assert.ok(visualizer.includes("streamWaveEnabled"));
+  assert.ok(visualizer.includes('route("drawStream"'));
   assert.ok(visualizer.includes("isOverlayOpen"));
-  assert.ok(visualizer.includes("MR.pultUI.isOverlayOpen"));
+  assert.ok(visualizer.includes('route("isOverlayOpen"'));
   assert.ok(visualizer.includes("В «Пультах» остаётся только полоса потока в плеере."));
 
   const shortcuts = read("js/ui/shortcuts.js");
-  assert.ok(shortcuts.includes("MR.pultUI.isOverlayOpen"));
+  assert.ok(shortcuts.includes('route("isOverlayOpen"'));
 });
 
 test("main: инициализация/освобождение «Пульта»", () => {
@@ -2160,9 +2161,9 @@ test("B05 контракт: stats.js открывает слой статист�
     'id: "stats"',
     'title: "Статистика"',
     "pult-embedded-panel",
-    "MR.pultUI.isActive",
-    "MR.pultUI.openPanel",
-    'isPanelOpen("stats")',
+    "capabilities().panelHost",
+    "pult.openPanel(",
+    'route("isPanelOpen", "stats")',
     "renderHeatmap(true)",
   ].forEach(function (needle) {
     assert.ok(statsJs.includes(needle), "stats.js: нет " + needle);
@@ -2172,7 +2173,7 @@ test("B05 контракт: stats.js открывает слой статист�
     "open() не маршрутизирует в слой статистики");
   assert.ok(statsJs.includes('MR.modal.open("#modal-stats")'), "фолбэк-модалка потеряна");
   // Гейт тепловой карты учитывает открытый слой (не только модалку).
-  assert.ok(statsJs.includes('MR.pultUI.isPanelOpen'), "renderHeatmap не знает о слое");
+  assert.ok(statsJs.includes('route("isPanelOpen", "stats")'), "renderHeatmap не знает о слое");
   // Подсветка активной вкладки библиотеки: универсальный механизм в Pult.panels
   // (T11: updateOpenPanelHighlight перенесён из контроллера в panels.js).
   assert.ok(pultPanelsJs.includes("function updateOpenPanelHighlight"), "нет подсветки data-pult-open");
@@ -2326,13 +2327,41 @@ function bootStatsLayerUI() {
     MR.stats.__b05init = true;
   }
 
+  // T13: stats.js выбирает слой через активный адаптер MR.layouts.
+  // Сбрасываем прежний реестр (снимает подписку на store) и грузим заново.
+  if (MR.layouts && typeof MR.layouts._reset === "function") MR.layouts._reset();
+  ["js/ui/layouts/manager.js", "js/ui/layouts/cards.js", "js/ui/layouts/console.js"]
+    .forEach(function (file) {
+      delete require.cache[require.resolve(path.join(root, file))];
+      require(path.join(root, file));
+    });
+
   // Перезагружаем контроллер «Пульта» на новом env, затем ui/stats.js.
   delete require.cache[require.resolve(path.join(root, "js/ui/stats.js"))];
   loadPultController();
   require(path.join(root, "js/ui/stats.js"));
   MR.pultUI.dispose();
   MR.pultUI.init();
+  MR.layouts.init();
   MR.statsUI.init();
+  // T13-шов теста: последующие boot'ы перезагружают pult/index.js, и реестр
+  // уже считает console активным, поэтому не зовёт adapter.activate().
+  // Возвращаем активацию контроллера, чтобы поздние тесты видели «Пульт».
+  const layouts = MR.layouts;
+  const baseApply = layouts.apply;
+  layouts.apply = function () {
+    baseApply();
+    if (store.state.ui.layout === "console") {
+      const adapter = layouts.active();
+      if (adapter && adapter.id === "console" && typeof adapter.activate === "function") {
+        adapter.activate();
+      }
+    }
+  };
+  // Последующие boot'ы (№19/№20/B04) не знают о реестре и зовут только
+  // MR.pultUI.init(): без init() он снова идёт прежней веткой applyLayout(),
+  // которая через apply() выше активирует контроллер.
+  layouts.init = null;
   return { pultUI: MR.pultUI, statsUI: MR.statsUI, modalState: statsModalState };
 }
 
@@ -2453,18 +2482,18 @@ test("B05 поведение: обновление данных при откр�
   pultUI.closePanel();
 });
 
-test("B05 поведение: fallback — без MR.pultUI.openPanel статистика в модалке", () => {
+test("B05 поведение: fallback — без MR.layouts статистика в модалке", () => {
   const boot = bootStatsLayerUI();
   const statsUI = boot.statsUI;
 
-  // Убираем панельный API — остаётся прежняя модалка #modal-stats.
-  const savedPultUI = MR.pultUI;
-  MR.pultUI = { isActive: function () { return false; } };
+  // Убираем реестр представлений — остаётся прежняя модалка #modal-stats.
+  const savedLayouts = MR.layouts;
+  MR.layouts = null;
 
   try {
     statsUI.open();
   } finally {
-    MR.pultUI = savedPultUI;
+    MR.layouts = savedLayouts;
   }
 
   assert.strictEqual(boot.modalState.open, true, "фолбэк должен открыть модалку #modal-stats");
@@ -3802,7 +3831,7 @@ test("B04 статика: openSettings открывает слой через op
     "нет фолбэка на модалку #pult-settings-modal");
   // Команда settings:open в «Пульте» ведёт в слой (маршрутизация ui/settings.js).
   const settingsUiJs = read("js/ui/settings.js");
-  assert.ok(settingsUiJs.includes("MR.pultUI.openSettings"));
+  assert.ok(settingsUiJs.includes('route("openSettings")'));
   assert.ok(settingsUiJs.includes("settings:open-legacy"));
 });
 

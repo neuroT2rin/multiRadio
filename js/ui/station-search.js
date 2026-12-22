@@ -9,11 +9,12 @@
  * мимо кеша проб в MR.radioSearch (в минималистичном режиме скрыта).
  *
  * B10: в «Пульте» поиск открывается контентным слоем основной панели
- * (MR.pultUI.openPanel, id "search") — физический перенос .modal__panel
+ * (маршрут openPanel, id "search") — физический перенос .modal__panel
  * в .pult-layer__body по образцу openInfoLayer (#info-card); плеер и строка
  * состояния остаются доступными. В «Карточках» и при недоступном слое —
  * модалка #modal-search, как раньше. Закрытие изнутри (кнопка «✕»/Esc от
- * модалки) и закрытие слоя завершаются одним cleanupSearch().
+ * модалки) и закрытие слоя завершаются одним cleanupSearch(). T13: выбор
+ * поверхности — только через capabilities()/route() активного адаптера.
  */
 (function (global) {
   "use strict";
@@ -52,7 +53,7 @@
 
   /* ------------------------------------------------------------------------
      B10: режим панельного слоя «Пульта». true — поиск открыт слоем
-     MR.pultUI.openPanel (id "search") в #pult-main; false — модалкой.
+     openPanel (id "search") в #pult-main; false — модалкой.
      ------------------------------------------------------------------------ */
 
   let panelMode = false;
@@ -582,8 +583,8 @@
   function isSearchVisible() {
     if (!modal || !state.open) return false;
     if (panelMode) {
-      return Boolean(MR.pultUI && typeof MR.pultUI.isPanelOpen === "function" &&
-        MR.pultUI.isPanelOpen("search"));
+      return Boolean(MR.layouts && typeof MR.layouts.route === "function" &&
+        MR.layouts.route("isPanelOpen", "search"));
     }
     return !MR.modal || Boolean(MR.modal.isOpen(modal));
   }
@@ -1240,14 +1241,14 @@
 
   /**
    * B10: поиск открыт контентным слоем «Пульта»? Доступность самого слоя
-   * (контроллер представления жив и активен) проверяет вызывающий код.
+   * T13: capability panelHost + живой активный адаптер; сам слой открывает
+   * openPanelLayer() через route("openPanel", spec).
    */
   function pultLayerAvailable() {
-    return Boolean(MR.pultUI &&
-      typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive() &&
-      typeof MR.pultUI.openPanel === "function" &&
-      typeof MR.pultUI.isPanelOpen === "function" &&
-      modalPanel);
+    const layouts = MR.layouts;
+    if (!layouts || typeof layouts.capabilities !== "function" || !modalPanel) return false;
+    if (!layouts.capabilities().panelHost) return false;
+    return Boolean(typeof layouts.active === "function" && layouts.active());
   }
 
   /**
@@ -1260,28 +1261,29 @@
   function openPanelLayer() {
     panelMode = true;
 
-    const opened = MR.pultUI.openPanel({
-      id: "search",
-      title: "Поиск станций",
-      subtitle: "Каталоги интернет-радио",
-      mount: function (body) {
-        if (!MR.domHost || !body) return;
-        MR.domHost.mount({
-          id: "search",
-          nodeOrFactory: modalPanel,
-          host: body,
-          className: "pult-embedded-panel",
-        });
-        // Класс панели поиска — поверх переноса; domHost восстановит
-        // class целиком при unmount.
-        modalPanel.classList.add("pult-search-panel");
-      },
-      onClose: function () {
-        returnPanelToModal();
-        panelMode = false;
-        cleanupSearch();
-      },
-    });
+    const opened = Boolean(MR.layouts && typeof MR.layouts.route === "function" &&
+      MR.layouts.route("openPanel", {
+        id: "search",
+        title: "Поиск станций",
+        subtitle: "Каталоги интернет-радио",
+        mount: function (body) {
+          if (!MR.domHost || !body) return;
+          MR.domHost.mount({
+            id: "search",
+            nodeOrFactory: modalPanel,
+            host: body,
+            className: "pult-embedded-panel",
+          });
+          // Класс панели поиска — поверх переноса; domHost восстановит
+          // class целиком при unmount.
+          modalPanel.classList.add("pult-search-panel");
+        },
+        onClose: function () {
+          returnPanelToModal();
+          panelMode = false;
+          cleanupSearch();
+        },
+      }));
 
     if (!opened) {
       panelMode = false;
@@ -1315,7 +1317,8 @@
 
     // B10: «Пульт» — контентный слой; «Карточки» и недоступный слой — модалка.
     if (pultLayerAvailable()) {
-      if (panelMode || MR.pultUI.isPanelOpen("search")) {
+      if (panelMode || (MR.layouts && typeof MR.layouts.route === "function" &&
+          MR.layouts.route("isPanelOpen", "search"))) {
         if (queryInput) queryInput.focus();
         return;
       }
@@ -1355,8 +1358,8 @@
    */
   function closePanel() {
     if (panelMode) {
-      if (MR.pultUI && typeof MR.pultUI.closePanel === "function") {
-        MR.pultUI.closePanel();
+      if (MR.layouts && typeof MR.layouts.route === "function") {
+        MR.layouts.route("closePanel");
       }
       return;
     }
@@ -1459,8 +1462,8 @@
 
   function dispose() {
     // B10: слой мог быть открыт — возвращаем панель на место.
-    if (panelMode && MR.pultUI && typeof MR.pultUI.closePanel === "function") {
-      try { MR.pultUI.closePanel(); } catch (error) { /* слой уже снят */ }
+    if (panelMode && MR.layouts && typeof MR.layouts.route === "function") {
+      try { MR.layouts.route("closePanel"); } catch (error) { /* слой уже снят */ }
     }
     panelMode = false;
     returnPanelToModal();

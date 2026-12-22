@@ -77,9 +77,8 @@
 
   function isOverlayOpen() {
     if (MR.modal && MR.modal.hasOpen) return true;
-    if (MR.pultUI && typeof MR.pultUI.isOverlayOpen === "function" && MR.pultUI.isOverlayOpen()) {
-      return true;
-    }
+    if (MR.layouts && typeof MR.layouts.route === "function" &&
+        MR.layouts.route("isOverlayOpen")) return true;
     const dom = MR.dom;
     if (!dom) return false;
 
@@ -117,12 +116,11 @@
       return;
     }
 
-    // «Пульт» — отдельное представление со своим поиском; старый #stations-search
-    // в это время скрыт, поэтому фокус должен уйти в #pult-search.
-    if (MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive()) {
-      if (typeof MR.pultUI.focusSearch === "function") MR.pultUI.focusSearch();
-      return;
-    }
+    // T13: поверхность поиска выбирает активный адаптер. «Пульт» фокусирует
+    // свой #pult-search, «Карточки» — #stations-search; без layouts ниже
+    // остаётся прежний fallback.
+    if (MR.layouts && typeof MR.layouts.route === "function" &&
+        MR.layouts.route("focusSearch")) return;
 
     // T04: раздел читаем из навигации стора. «/» — поиск по станциям, поэтому
     // из служебных разделов (эквалайзер/записи) выходим: навигация → «все»,

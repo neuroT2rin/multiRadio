@@ -36,11 +36,15 @@
   /**
    * №1: в компоновке «Пульт» fixed-полоса проверки не показывается —
    * вместо неё индикатор в строке состояния #pult-status
-   * (js/ui/pult/player.js, renderCheck). Проверяем активное представление
-   * так же, как visualizer/index.js: через MR.pultUI.isActive().
+   * (js/ui/pult/player.js, renderCheck). T13: признак — capability
+   * inlineHealthProgress активного адаптера (false у «Пульта»).
+   * Без активного адаптера (ранняя загрузка) полоса остаётся доступной.
    */
-  function isPultLayout() {
-    return Boolean(MR.pultUI && typeof MR.pultUI.isActive === "function" && MR.pultUI.isActive());
+  function inlineHealthProgress() {
+    const layouts = MR.layouts;
+    if (!layouts || typeof layouts.capabilities !== "function" ||
+        typeof layouts.active !== "function" || !layouts.active()) return true;
+    return layouts.capabilities().inlineHealthProgress !== false;
   }
 
   /**
@@ -115,7 +119,7 @@
     // (js/ui/pult/player.js). Полоса здесь не активируется: гоним её в
     // закрытое состояние и уходим — классы/timer не трогаем, чтобы возврат
     // в «Карточки» восстановил полосу по следующему событию health:progress.
-    if (isPultLayout()) {
+    if (!inlineHealthProgress()) {
       if (hideTimer) {
         clearTimeout(hideTimer);
         hideTimer = null;
