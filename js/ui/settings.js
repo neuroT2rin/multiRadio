@@ -1129,7 +1129,15 @@
         }
       });
       layoutSelect.addEventListener("change", function () {
-        const applied = store.setLayout(layoutSelect.value);
+        const requested = layoutSelect.value;
+        const applied = store.setLayout(requested);
+        // T14: адаптер может отменить переключение (например, редактор группы
+        // не дал себя закрыть). Silent-откат не эмитит «ui», поэтому сам
+        // контрол возвращаем к фактической компоновке вручную.
+        if (store.state.ui.layout !== requested) {
+          layoutSelect.value = store.state.ui.layout;
+          return;
+        }
         if (applied && config.layoutLabels[applied]) {
           MR.toast.info("Компоновка: «" + config.layoutLabels[applied] + "».");
         }

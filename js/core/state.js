@@ -3002,11 +3002,14 @@
    * Компоновка независима от темы и минималистичного режима: ни один
    * из переключателей не меняет это поле, звук при смене не трогается.
    */
-  function setLayout(value) {
+  function setLayout(value, options) {
     if (config.layouts.indexOf(value) === -1) return state.ui.layout;
     if (state.ui.layout === value) return value;
     state.ui = Object.assign({}, state.ui, { layout: value });
-    emit("ui");
+    // T14: silent — тихий откат без эмита «ui» (например, активация упала),
+    // чтобы не вызывать повторный apply; снимок всё равно сохраняется.
+    const silent = Boolean(options && options.silent);
+    if (!silent) emit("ui");
     save();
     return value;
   }
