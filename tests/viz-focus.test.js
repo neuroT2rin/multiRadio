@@ -12,7 +12,7 @@
  *  5. hint-таймер: подсказка «Двойной клик — управление» появляется по
  *     таймеру долгого наведения (заглушка часов), исчезает при уходе/клике;
  *  6. CSS-контракт: player.css скрывает элементы тайм-машины вне фокуса,
- *     pult.css содержит .pult-wave__controls и .viz-hint;
+ *     console.css содержит .pult-wave__controls и .viz-hint;
  *  7. drag-отмотка тайм-машины не конфликтует с dblclick: в clip-режиме
  *     pointerdown по шкале не переключает фокус-режим (dblclick по шкале —
  *     двойной клик по слайдеру, не по виджету: события идут, но фокус
@@ -573,8 +573,8 @@ test("css/player.css: вне фокуса элементы тайм-машины
     "нет светлой пары подсказки");
 });
 
-test("css/pult.css: контейнер кнопок, пауза и подсказка на акцентном фоне", () => {
-  const css = read("css/pult.css");
+test("css/layouts/console.css: контейнер кнопок, пауза и подсказка на акцентном фоне", () => {
+  const css = read("css/layouts/console.css");
   assert.ok(css.indexOf(".pult-wave__controls") !== -1,
     "нет контейнера кнопок .pult-wave__controls");
   assert.ok(css.indexOf(".pult-wave__ctrl") !== -1, "нет стилей кнопок");

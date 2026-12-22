@@ -463,6 +463,19 @@ test("B19: nav-view.css стилизует .view-pip-toggle", () => {
     "нет стилей .view-pip-toggle в nav-view.css");
 });
 
+/* --- T08: объём CSS «Пульта» после удаления дубля --- */
+
+test("T08: css/layouts/console.css меньше 3500 строк", () => {
+  /* План T08 писан по v3.13.0 и ждал < 3400 строк (3619 − ~280 дубля).
+     В v3.14.3 файл вырос (3 744 строки); после удаления дубля — 3 460,
+     потолок 3 500 держим с небольшим запасом на текущий объём. */
+  const consoleCss = fs.readFileSync(
+    path.join(__dirname, "..", "css", "layouts", "console.css"), "utf8");
+  const lineCount = consoleCss.trimEnd().split(/\r?\n/).length;
+  assert.ok(lineCount < 3500,
+    "console.css разросся: " + lineCount + " строк, потолок — 3500");
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));

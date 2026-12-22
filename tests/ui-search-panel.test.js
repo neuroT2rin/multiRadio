@@ -30,7 +30,7 @@ const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 
-const pultCssPath = path.join(__dirname, "..", "css", "pult.css");
+const pultCssPath = path.join(__dirname, "..", "css", "layouts", "console.css");
 const componentsCssPath = path.join(__dirname, "..", "css", "components.css");
 const stationSearchJsPath = path.join(__dirname, "..", "js", "ui", "station-search.js");
 
@@ -265,7 +265,7 @@ test("station-search.js по-прежнему открывает поиск сл
 /* --- 6: корневая причина №24 — баланс скобок CSS --- */
 
 test("все CSS-файлы сбалансированы по скобкам (незакрытый @media глотает правила)", () => {
-  /* Первопричина бага №24: в css/pult.css не закрывался
+  /* Первопричина бага №24: в css/layouts/console.css не закрывался
      @media (max-width: 900px) — все B10-правила поиска в конце файла
      оказывались вложены в него и не применялись на десктопе: панель
      получала модальную геометрию (760×90vh), как в «Карточках». */

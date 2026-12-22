@@ -1,5 +1,5 @@
 /* ==========================================================================
-   pult.css — представление «Пульт» (U3).
+   console.css — представление «Пульт» (U3).
 
    Совсем отдельный экран (#pult-root), а не переделка «Карточек»:
    собственные меню, библиотека, таблица с сортировкой, нижний плеер,
@@ -170,7 +170,6 @@ html[data-layout="console"] .bg-visualizer {
 .pult {
   position: fixed;
   inset: 0;
-  z-index: 20;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -2812,86 +2811,13 @@ html[data-layout="console"] .health-progress {
 }
 
 
-@media (max-width: 900px) {
-  html[data-layout="console"] {
-    --pult-player-offset: 132px;
-  }
-}
-
-@media (max-width: 600px) {
-  html[data-layout="console"] {
-    --pult-player-offset: 123px;
-  }
-
-  /* B02: редактор группы — компактный вид */
-  .pult-group-edit__header { gap: 6px; }
-  .pult-group-edit__hint { font-size: 10px; }
-  .pult-group-edit__title { font-size: 12px; }
-  .pult-group-edit__footer { gap: 6px; }
-  .pult-group-edit__meta { flex: 1 1 100%;
-    order: 2;
-    font-size: 10px; }
-  .pult-group-edit__actions { flex: 1 1 100%;
-    justify-content: flex-end; }
-  .pult-group-edit__actions .pult-btn { flex: 1 1 auto; }
-}
-
 /* --------------------------------------------------------------------------
    Адаптив: телефон/планшет — библиотека-оверлей, компактный плеер
    -------------------------------------------------------------------------- */
 
 @media (max-width: 900px) {
-  .pult-iconbtn.pult-topbar__mobile {
-    display: inline-flex;
-  }
-
-  .pult-menubar {
-    display: none;
-  }
-
-  .pult-sidebar {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 160;
-    width: min(300px, 86vw);
-    flex: 0 0 auto;
-    padding-top: env(safe-area-inset-top, 0px);
-    background: var(--pult-popover);
-    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.28);
-    visibility: hidden;
-    transform: translateX(-104%);
-    transition: transform 0.2s ease, visibility 0s linear 0.2s;
-  }
-
-  .pult--sidebar-open .pult-sidebar {
-    visibility: visible;
-    transform: none;
-    transition: transform 0.2s ease, visibility 0s;
-    /* B03: открытая библиотека выше тостов (z-index 900 в components.css). */
-    z-index: 1000;
-  }
-
-  .pult-iconbtn.pult-sidebar__close {
-    display: inline-flex;
-  }
-
-  .pult-sidebar-scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 950;
-    display: block;
-    background: rgba(0, 0, 0, 0.45);
-  }
-
-  .pult-layer__head {
-    min-height: 38px;
-    padding: 5px 10px;
-  }
-
-  .pult-layer__body {
-    padding: 12px 10px;
+  html[data-layout="console"] {
+    --pult-player-offset: 132px;
   }
 
   /* B04: настройки в слое — вкладки горизонтальные, как в модалке. */
@@ -2919,237 +2845,7 @@ html[data-layout="console"] .health-progress {
   .pult-layer__body .pult-settings__tab.is-active {
     border-bottom-color: var(--pult-accent);
   }
-}
 
-/* --------------------------------------------------------------------------
-   Редактирование группы в основной панели (B02)
-   -------------------------------------------------------------------------- */
-
-.pult-group-edit {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.pult-group-edit__header {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 10px 12px 8px;
-  border-bottom: 1px solid var(--pult-line);
-}
-
-.pult-group-edit__head {
-  display: flex;
-  flex: 1 1 220px;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.pult-group-edit__title {
-  margin: 0;
-  overflow: hidden;
-  color: var(--pult-text);
-  font-size: 13px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pult-group-edit__hint {
-  color: var(--pult-text-dim);
-  font-size: 10.5px;
-  line-height: 1.35;
-}
-
-.pult-group-edit__field {
-  position: relative;
-  display: flex;
-  flex: 0 1 240px;
-  align-items: center;
-  min-width: 150px;
-  height: 28px;
-  background: var(--pult-input);
-  border: 1px solid var(--pult-line);
-  border-radius: 2px;
-}
-
-.pult-group-edit__field:focus-within {
-  border-color: var(--pult-accent);
-}
-
-.pult-group-edit__input {
-  width: 100%;
-  height: 100%;
-  padding: 0 9px;
-  color: var(--pult-text);
-  font-size: 12px;
-  background: transparent;
-  border: 0;
-  outline: 0;
-}
-
-.pult-group-edit__input::placeholder {
-  color: var(--pult-text-dim);
-}
-
-.pult-group-edit__error {
-  flex: 1 1 100%;
-  margin: 0;
-  color: var(--pult-danger);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.pult-group-edit__tablewrap {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.pult-group-edit__cell {
-  width: 34px;
-  padding: 0 8px;
-  text-align: center;
-}
-
-.pult-col--check {
-  width: 34px;
-}
-
-.pult-group-edit__head .pult-group-edit__headmark {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--pult-line);
-  border-radius: 2px;
-}
-
-.pult-group-edit__check {
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  accent-color: var(--pult-accent);
-  cursor: pointer;
-}
-
-.pult-group-edit__row {
-  cursor: pointer;
-}
-
-.pult-group-edit__row.is-checked {
-  background: var(--pult-accent-soft);
-}
-
-.pult-group-edit__row.is-checked .pult-row__name {
-  color: var(--pult-text);
-  font-weight: 600;
-}
-
-.pult-group-edit__row:focus-visible {
-  outline: 1px solid var(--pult-accent);
-  outline-offset: -1px;
-}
-
-.pult-group-edit__empty {
-  padding: 32px 20px;
-}
-
-.pult-group-edit__footer {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  min-height: 46px;
-  padding: 7px 12px;
-  border-top: 1px solid var(--pult-line);
-}
-
-.pult-group-edit__meta {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--pult-text-dim);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.pult-group-edit__actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.pult-btn--danger {
-  color: var(--pult-danger);
-  border-color: color-mix(in srgb, var(--pult-danger) 45%, transparent);
-  background: transparent;
-}
-
-.pult-btn--danger:hover {
-  color: var(--pult-accent-ink);
-  background: var(--pult-danger);
-  border-color: var(--pult-danger);
-}
-
-/* Контейнер редактора в #pult-main (фолбэк без панельного слоя). */
-.pult-group-edit__container {
-  display: none;
-}
-
-.pult-group-edit__container > .pult-group-edit {
-  display: flex;
-}
-
-/* Группа в библиотеке во время редактирования (B02). */
-.pult-group.is-editing .pult-group__main {
-  color: var(--pult-text);
-  background: var(--pult-accent-soft);
-}
-
-.pult-group.is-editing .pult-group__icon {
-  color: var(--pult-accent);
-}
-
-.pult-group.is-editing .pult-group__edit {
-  opacity: 1;
-}
-
-
-@media (max-width: 900px) {
-  html[data-layout="console"] {
-    --pult-player-offset: 132px;
-  }
-}
-
-@media (max-width: 600px) {
-  html[data-layout="console"] {
-    --pult-player-offset: 123px;
-  }
-
-  /* B02: редактор группы — компактный вид */
-  .pult-group-edit__header { gap: 6px; }
-  .pult-group-edit__hint { font-size: 10px; }
-  .pult-group-edit__title { font-size: 12px; }
-  .pult-group-edit__footer { gap: 6px; }
-  .pult-group-edit__meta { flex: 1 1 100%;
-    order: 2;
-    font-size: 10px; }
-  .pult-group-edit__actions { flex: 1 1 100%;
-    justify-content: flex-end; }
-  .pult-group-edit__actions .pult-btn { flex: 1 1 auto; }
-  /* «Удалить группу» — в отдельный ряд (B02). */
-  .pult-btn--danger { order: 3; }
-}
-
-/* --------------------------------------------------------------------------
-   Адаптив: телефон/планшет — библиотека-оверлей, компактный плеер
-   -------------------------------------------------------------------------- */
-
-@media (max-width: 900px) {
   .pult-iconbtn.pult-topbar__mobile {
     display: inline-flex;
   }
@@ -3178,8 +2874,8 @@ html[data-layout="console"] .health-progress {
     visibility: visible;
     transform: none;
     transition: transform 0.2s ease, visibility 0s;
-    /* B03: открытая библиотека выше тостов (z-index 900 в components.css). */
-    z-index: 1000;
+    /* B03: открытая библиотека (1100) выше тостов (900 в components.css), скрим — 1050. */
+    z-index: 1100;
   }
 
   .pult-iconbtn.pult-sidebar__close {
@@ -3189,7 +2885,7 @@ html[data-layout="console"] .health-progress {
   .pult-sidebar-scrim {
     position: fixed;
     inset: 0;
-    z-index: 950;
+    z-index: 1050;
     display: block;
     background: rgba(0, 0, 0, 0.45);
   }
@@ -3248,6 +2944,26 @@ html[data-layout="console"] .health-progress {
     width: 17px;
     height: 17px;
   }
+}
+
+@media (max-width: 600px) {
+  html[data-layout="console"] {
+    --pult-player-offset: 123px;
+  }
+
+  /* B02: редактор группы — компактный вид */
+  .pult-group-edit__header { gap: 6px; }
+  .pult-group-edit__hint { font-size: 10px; }
+  .pult-group-edit__title { font-size: 12px; }
+  .pult-group-edit__footer { gap: 6px; }
+  .pult-group-edit__meta { flex: 1 1 100%;
+    order: 2;
+    font-size: 10px; }
+  .pult-group-edit__actions { flex: 1 1 100%;
+    justify-content: flex-end; }
+  .pult-group-edit__actions .pult-btn { flex: 1 1 auto; }
+  /* «Удалить группу» — в отдельный ряд (B02). */
+  .pult-btn--danger { order: 3; }
 }
 
 @media (max-width: 760px) {
