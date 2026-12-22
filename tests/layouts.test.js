@@ -22,6 +22,8 @@
 "use strict";
 
 const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
 const harness = require("./_harness.js");
 
 const CORE_MODULES = [
@@ -379,6 +381,29 @@ test("15. поздняя регистрация после init() сразу п�
     deactivate: function () {},
   }), false, "повторная регистрация позднего id accepted");
   assert.strictEqual(seen.length, 1, "повторная регистрация повторно вызвала init()");
+});
+
+/* --------------------------------------------------------------------------
+   16. Документация §3 не расходится с кодом (T16)
+   -------------------------------------------------------------------------- */
+
+test("16. AI_PROMPT.md §3 перечисляет новые файлы компоновок", function () {
+  const promptPath = path.join(__dirname, "..", "AI_PROMPT.md");
+  const text = fs.readFileSync(promptPath, "utf8");
+  const start = text.indexOf("## 3. Карта проекта");
+  const end = text.indexOf("## 4. Ответственность");
+  assert.ok(start !== -1 && end > start, "AI_PROMPT.md: не найден §3");
+  const section = text.slice(start, end);
+  [
+    "js/core/lifecycle.js",
+    "js/ui/layouts/manager.js",
+    "js/ui/layouts/cards.js",
+    "js/ui/layouts/console.js",
+    "js/ui/shared/dom-host.js",
+  ].forEach(function (file) {
+    assert.ok(section.indexOf(file) !== -1,
+      "AI_PROMPT.md §3 не перечисляет " + file);
+  });
 });
 
 /* --------------------------------------------------------------------------
