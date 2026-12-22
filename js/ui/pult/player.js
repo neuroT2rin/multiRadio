@@ -13,7 +13,15 @@
  * точки, косинусная выборка спектра, Catmull-Rom, ATTACK/RELEASE.
  * Дополнительные режимы spectrum/aurora/tunnel (B13+); режимы
  * orbit/spiral/voice убраны из полосы (№5) и остаются только в фоновой
- * визуализации «Карточек» (visualizer/background.js).
+ * визуализации «Карточек» (visualizer/background.js). «Сияние» (№7) —
+ * «дышащий туман»: три горизонтальные вуали по пять мягких пятен вместо
+ * синусоидальных лент. Вуали плывут вдоль полосы с разной скоростью и
+ * направлением (скорость растёт с уровнем), бас качает нижнюю, середина и
+ * высокие — среднюю (×0.8) и верхнюю (×0.65), бит даёт упругий импульс
+ * плотности, а в тишине работает «дыхание» 0.1 + 0.05·sin(t). Радиальные
+ * градиенты кешируются по квантованной альфе (24 шага) и рисуются в
+ * единичных координатах (save/translate/scale/restore); размытых теней нет
+ * — свечение чистое аддитивное, края пятен прозрачные.
  * Буферы точек создаются один раз (init/measure), в кадре нет аллокаций;
  * свечение — globalAlpha + globalCompositeOperation:"lighter" одним
  * акцентным цветом waveColor (кроме «sparkle»: №6 — частицы без свечения,
@@ -52,13 +60,28 @@
   const PARTICLE_POOL = 96;
   /** Часть пула, занятая «музыкальными» частицами бита. */
   const PARTICLE_BEAT_SHARE = 0.25;
-  /** «Аврора»: два слоя сияний, шаг выборки по X. */
-  const AURORA_LAYERS = 2;
-  const AURORA_STEP = 24;
   /** «Спектр»: 48 зеркальных полос (24 левых + 24 правых). */
   const SPECTRUM_BARS = 48;
   /** «Туннель»: 10 перспективных колец. */
   const TUNNEL_RINGS = 10;
+
+  /* «Сияние» (№7) — концепт «дышащий туман»: три горизонтальные вуали из   */
+  /* мягких пятен. Радиальные градиенты кешируются по квантованной альфе и  */
+  /* рисуются в единичных координатах (save/translate/scale/restore) —       */
+  /* паттерн §9, как кеши «авроры» в background.js.                         */
+  const MIST_LAYERS = 3;
+  /** Пятен в каждой вуали (базовые X задаются в resetWaveState). */
+  const MIST_SPOTS = 5;
+  /** Шаг квантования альфы для кеша радиальных градиентов (24 ступени). */
+  const MIST_ALPHA_STEPS = 24;
+  /** Лимит записей кеша: тон/размер меняются — старые записи не копятся. */
+  const MIST_CACHE_LIMIT = 200;
+  /** Потолок шага времени: после простоя вуаль не прыгает через полосу. */
+  const MIST_DT_CAP = 0.08;
+  /** Затухание упругого импульса бита (1/с): ~0.4 с «выдоха» плотности. */
+  const MIST_PULSE_DECAY = 2.6;
+  /** Общий «пустой» буфер: dispose отдаёт его вместо новых аллокаций. */
+  const MIST_EMPTY_BUFFER = new Float32Array(0);
 
   /* Громкость колесом мыши (№10): шаг и нормализация дельты — те же
      константы, что в js/ui/player.js (карточный плеер), чтобы жест
@@ -112,16 +135,56 @@
   /** Накопитель пиков уровня: рождает частицы без спама в каждом кадре. */
   let particleBurstCooldown = 0;
   let waveMode = "wave";
-  /** Кеш градиентов «авроры»: квантованные уровни, сброс при resize. */
-  let auroraFloorCache = new Map();
-  /** Квантование уровня для кеша градиентов «авроры». */
-  const AURORA_FLOOR_STEPS = 10;
 
   // Буферы дополнительных режимов (spectrum/aurora/tunnel).
   let spectrumBarLevels = new Float32Array(SPECTRUM_BARS / 2);
   let tunnelCamera = 0;
   let tunnelSpeed = 0;
   let tunnelLastAt = 0;
+
+  // Буферы «Сияния» (№7): базовые X пятен вуали на слой (0..1, задаются в
+  // resetWaveState), фаза дрейфа слоя, время кадра и сглаженные уровни.
+  // Всё создано вне кадра (§9): в drawAuroraMode только чтение/запись.
+  let mistDrift = new Float32Array(MIST_LAYERS);
+  let mistSpotX = new Float32Array(MIST_LAYERS * MIST_SPOTS);
+  let mistLastAt = 0;
+  let mistLevels = new Float32Array(MIST_LAYERS);
+  let mistPulse = 0;
+  /** Кеш радиальных градиентов: ключ «цвет·шаг альфы», лимит записей. */
+  let mistGradCache = new Map();
+  /** Тон пятен — rgb-компоненты акцента Пульта (waveColor). */
+  let mistRed = 255;
+  let mistGreen = 255;
+  let mistBlue = 255;
+  /** Числовой ключ тона для кеша градиентов (без строк в кадре). */
+  let mistColorKey = 0;
+
+  /** Разбор computed color «rgb(r,g,b)»/«rgba(…)»/«#rrggbb» — вне кадра. */
+  const MIST_RGB_PREFIX = "rgb";
+  function parseMistColor(color) {
+    let red = 255;
+    let green = 255;
+    let blue = 255;
+    if (typeof color === "string" && color) {
+      if (color.lastIndexOf(MIST_RGB_PREFIX, 0) === 0) {
+        // «rgb(210, 160, 94)» / «rgba(210, 160, 94, 0.5)»
+        const parts = color.substring(color.indexOf("(") + 1, color.indexOf(")")).split(",");
+        red = parseInt(parts[0], 10) || 0;
+        green = parseInt(parts[1], 10) || 0;
+        blue = parseInt(parts[2], 10) || 0;
+      } else if (color.charCodeAt(0) === 35 && color.length === 7) {
+        // «#d2a05e»
+        red = parseInt(color.substring(1, 3), 16) || 0;
+        green = parseInt(color.substring(3, 5), 16) || 0;
+        blue = parseInt(color.substring(5, 7), 16) || 0;
+      }
+    }
+    if (red === mistRed && green === mistGreen && blue === mistBlue) return;
+    mistRed = red;
+    mistGreen = green;
+    mistBlue = blue;
+    mistColorKey = (red << 16) + (green << 8) + blue;
+  }
 
   function formatPercent(volume) {
     return Math.round(Math.max(0, Math.min(1, Number(volume) || 0)) * 100) + "%";
@@ -481,7 +544,7 @@
 
   /**
    * Полный сброс буферов: пересоздаём опорные точки, гасим частицы и
-   * кеш градиентов «авроры», обнуляем состояние дополнительных режимов.
+   * кеш градиентов «Сияния», обнуляем состояние дополнительных режимов.
    * Вызывается при init, реальном resize и смене режима.
    */
   function resetWaveState() {
@@ -500,7 +563,20 @@
     tunnelCamera = 0;
     tunnelSpeed = 0;
     tunnelLastAt = 0;
-    if (auroraFloorCache) auroraFloorCache.clear();
+    // «Сияние» (№7): пятна вуали раскладываем по слоям равномерно.
+    mistDrift = new Float32Array(MIST_LAYERS);
+    mistSpotX = new Float32Array(MIST_LAYERS * MIST_SPOTS);
+    for (let layer = 0; layer < MIST_LAYERS; layer += 1) {
+      for (let spot = 0; spot < MIST_SPOTS; spot += 1) {
+        mistSpotX[layer * MIST_SPOTS + spot] = (spot + 0.5) / MIST_SPOTS;
+      }
+    }
+    mistLastAt = 0;
+    mistLevels = new Float32Array(MIST_LAYERS);
+    mistPulse = 0;
+    // Кеш привязан к размеру полосы и тону акцента — после сброса он
+    // непригоден: записи создаются заново в первом кадре нового режима.
+    if (mistGradCache) mistGradCache.clear();
   }
 
   /**
@@ -535,9 +611,8 @@
     waveDpr = dpr;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
-    // Градиенты «авроры» привязаны к высоте полосы — после resize кеш
-    // непригоден; частицы пересоздаются по тому же пулу.
-    if (auroraFloorCache) auroraFloorCache.clear();
+    // Буферы кадра и кеш градиентов «Сияния» привязаны к геометрии полосы —
+    // resetWaveState пересоздаёт их и чистит кеш (в кадре — только чтение).
     resetWaveState();
     if (!c2d) return true;
     c2d.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -545,6 +620,10 @@
     const style = global.getComputedStyle(canvas);
     waveColor = style.color || "";
     waveBorder = style.getPropertyValue("--pult-line") || "rgba(255,255,255,0.08)";
+    // Тон пятен «Сияния» следует за акцентом; кеш градиентов привязан к
+    // цвету ключом — при смене тона записи просто не находятся и
+    // пересоздаются, а старые вытесняются лимитом кеша.
+    parseMistColor(waveColor);
     return true;
   }
 
@@ -931,17 +1010,32 @@
   /* кешированные градиенты по квантованным уровням, буферы вне кадра.       */
   /* ======================================================================== */
 
-  /** Общие данные кадра для дополнительных режимов: уровень/полосы/спектр. */
+  /**
+   * Общие данные кадра для дополнительных режимов. Один объект на модуль:
+   * поля перезаписываются, а не создаются заново — литералов в кадре нет
+   * (§9, правило нулевых аллокаций rAF).
+   */
+  const analysisFrame = {
+    active: false,
+    level: 0,
+    bass: 0,
+    mid: 0,
+    treble: 0,
+    beat: false,
+    spectrum: null,
+  };
+
+  /** Заполняет покадровый срез: уровень/полосы/бит/спектр (без new). */
   function readAnalysis(analysis) {
     const active = Boolean(analysis && analysis.active);
-    return {
-      active: active,
-      level: active ? ctx.utils.clamp(analysis.level, 0, 1) : 0,
-      bass: active ? ctx.utils.clamp(analysis.bass, 0, 1) : 0,
-      treble: active ? ctx.utils.clamp(analysis.treble, 0, 1) : 0,
-      beat: active && Boolean(analysis.beat),
-      spectrum: active && analysis.spectrum ? analysis.spectrum : null,
-    };
+    analysisFrame.active = active;
+    analysisFrame.level = active ? ctx.utils.clamp(analysis.level, 0, 1) : 0;
+    analysisFrame.bass = active ? ctx.utils.clamp(analysis.bass, 0, 1) : 0;
+    analysisFrame.mid = active ? ctx.utils.clamp(analysis.mid, 0, 1) : 0;
+    analysisFrame.treble = active ? ctx.utils.clamp(analysis.treble, 0, 1) : 0;
+    analysisFrame.beat = active && Boolean(analysis.beat);
+    analysisFrame.spectrum = active && analysis.spectrum ? analysis.spectrum : null;
+    return analysisFrame;
   }
 
   /* ---------------------------- Режим «spectrum» -------------------------- */
@@ -1000,64 +1094,123 @@
   }
 
   /* ----------------------------- Режим «aurora» --------------------------- */
-  /* Волны-«сияния»: 2 слоя полупрозрачных синусоидальных лент,              */
-  /* движущихся вдоль полосы; бас качает амплитуду, верх — частоту.          */
+  /* №7 — «дышащий туман»: три горизонтальные вуали мягких пятен, которые  */
+  /* плывут вдоль полосы с разной скоростью и направлением. Каждая вуаль —  */
+  /* MIST_SPOTS пятен в Float32Array-буфере (базовые X задаются в            */
+  /* resetWaveState, дрейф слоя — отдельная фаза). Бас качает нижнюю вуаль, */
+  /* середина и высокие питают среднюю (×0.8) и верхнюю (×0.65); бит даёт    */
+  /* упругий импульс плотности (взлёт + экспоненциальное затухание), а в     */
+  /* тишине работает «дыхание» 0.1 + 0.05·sin(t) — полоса не гаснет.         */
+  /* Пятна — радиальные градиенты кеша mistGradCache по квантованной альфе   */
+  /* (24 ступени, ключ «цвет·шаг», лимит 200 записей) и рисуются в           */
+  /* единичных координатах 0..1 через save/translate/scale/restore (§9).     */
+  /* Тон — акцент Пульта (waveColor → rgb в measureWave, вне кадра).         */
+  /* Свечение аддитивное («lighter»), края пятен прозрачные — кромок виджета */
+  /* не видно; размытых теней и линейных заливок нет.                       */
+
+  /** Мягкое пятно с прозрачными краями: единичный градиент 0..1 из кеша. */
+  function mistGradient(alphaStep) {
+    // Числовой ключ «цвет + шаг альфы»: без строк в кадре.
+    const key = mistColorKey * (MIST_ALPHA_STEPS + 1) + alphaStep;
+    let gradient = mistGradCache.get(key);
+    if (!gradient) {
+      // Альфа с полом: даже первый шаг читается как лёгкая дымка, а не ноль.
+      const alpha = 0.08 + (alphaStep / MIST_ALPHA_STEPS) * 0.42;
+      gradient = c2d.createRadialGradient(0.5, 0.5, 0, 0.5, 0.5, 0.5);
+      gradient.addColorStop(0, "rgba(" + mistRed + "," + mistGreen + "," + mistBlue + "," + alpha.toFixed(3) + ")");
+      gradient.addColorStop(1, "rgba(" + mistRed + "," + mistGreen + "," + mistBlue + ",0)");
+      if (mistGradCache.size > MIST_CACHE_LIMIT) mistGradCache.clear();
+      mistGradCache.set(key, gradient);
+    }
+    return gradient;
+  }
+
+  /**
+   * Одно пятно тумана: градиент единичный (0..1), позиция/размер — через
+   * translate/scale, центр пятна в точке (x, y). Без аллокаций в кадре.
+   */
+  function fillMistSpot(gradient, x, y, width, height, alpha) {
+    c2d.save();
+    c2d.globalAlpha = alpha;
+    c2d.translate(x - width / 2, y - height / 2);
+    c2d.scale(width, height);
+    c2d.fillStyle = gradient;
+    c2d.fillRect(0, 0, 1, 1);
+    c2d.restore();
+  }
 
   function drawAuroraMode(analysis) {
     const data = readAnalysis(analysis);
     const now = global.performance.now();
-    const middle = waveHeight / 2;
+    let dt = mistLastAt ? (now - mistLastAt) / 1000 : 0.016;
+    mistLastAt = now;
+    dt = ctx.utils.clamp(dt, 0, MIST_DT_CAP);
+
+    // Упругий импульс бита: мгновенный взлёт плотности и экспоненциальный
+    // «выдох» (~0.4 с) — удар чувствуется, но не мигает.
+    mistPulse *= Math.exp(-dt * MIST_PULSE_DECAY);
+    if (data.beat) mistPulse = Math.min(1, mistPulse + 0.45 + data.bass * 0.35);
+
+    // «Дыхание» — нижний порог плотности: полоса живёт и в паузе, и в
+    // тишине без данных анализатора (period ≈ 10.5 с).
+    const breathing = 0.1 + 0.05 * Math.sin(now * 0.0006);
+    const k = data.active ? WAVE_ATTACK : 0.02;
+    for (let layer = 0; layer < MIST_LAYERS; layer += 1) {
+      const band = layer === 0 ? data.bass
+        : layer === 1 ? data.mid * 0.8
+          : data.treble * 0.65;
+      const target = data.active
+        ? Math.max(breathing, ctx.utils.clamp(band + data.level * 0.22, 0, 1))
+        : breathing;
+      mistLevels[layer] += (target - mistLevels[layer]) * k;
+    }
 
     c2d.save();
+    // Аддитивное свечение: полупрозрачные пятна складываются в туман.
     c2d.globalCompositeOperation = "lighter";
 
-    for (let layer = 0; layer < AURORA_LAYERS; layer += 1) {
-      const baseY = middle + (layer === 0 ? -waveHeight * 0.1 : waveHeight * 0.08);
-      const amplitude = waveHeight * (0.1 + data.bass * 0.24) * (layer === 0 ? 1 : 0.7);
-      const phase = now * (0.00022 + layer * 0.00008) + layer * 2.3;
-      const frequency = (0.003 + data.treble * 0.0024) * (1 + layer * 0.3);
+    for (let layer = 0; layer < MIST_LAYERS; layer += 1) {
+      // Дрейф вдоль полосы: у каждой вуали своя скорость и направление,
+      // уровень подхватывает скорость. Фаза завёрнута в 0..1, поэтому
+      // базовые X пятен не пересчитываются.
+      const speed = 0.05 - layer * 0.012;
+      const direction = layer % 2 === 0 ? 1 : -1;
+      mistDrift[layer] += dt * speed * direction * (0.55 + data.level * 0.9);
+      mistDrift[layer] -= Math.floor(mistDrift[layer]);
 
-      // Кеш градиента по квантованной энергии (кеш «авроры», №6).
-      const step = Math.round(ctx.utils.clamp(data.level, 0, 1) * AURORA_FLOOR_STEPS);
-      const key = "aurora" + layer + ":" + step;
-      let fill = auroraFloorCache.get(key);
-      if (!fill) {
-        const alpha = 0.04 + (step / AURORA_FLOOR_STEPS) * 0.13;
-        fill = c2d.createLinearGradient(0, 0, 0, waveHeight);
-        fill.addColorStop(0, "rgba(255,255,255,0)");
-        fill.addColorStop(0.5, "rgba(255,255,255," + alpha.toFixed(3) + ")");
-        fill.addColorStop(1, "rgba(255,255,255,0)");
-        if (auroraFloorCache.size > 200) auroraFloorCache.clear();
-        auroraFloorCache.set(key, fill);
+      const density = ctx.utils.clamp(mistLevels[layer] + mistPulse * 0.22, 0, 1);
+      // Вуали на своей высоте: бас ниже середины, высокие — выше.
+      const baseY = waveHeight * (0.68 - layer * 0.19);
+      const spotH = waveHeight * 0.56;
+      const spotW = waveWidth * (0.32 - layer * 0.024);
+
+      // Квантованная альфа: градиент берётся из кеша и пересоздаётся только
+      // при смене шага (паттерн §9). Пол «дыхания» держит шаг ≥ 1.
+      const alphaStep = ctx.utils.clamp(Math.round(density * MIST_ALPHA_STEPS), 1, MIST_ALPHA_STEPS);
+      const gradient = mistGradient(alphaStep);
+      const layerAlpha = ctx.utils.clamp(0.3 + density * 0.32, 0.3, 0.62);
+
+      for (let spot = 0; spot < MIST_SPOTS; spot += 1) {
+        const base = mistSpotX[layer * MIST_SPOTS + spot];
+        let x = base + mistDrift[layer];
+        x -= Math.floor(x);
+
+        // Пятно тает у краёв полосы: прозрачные края не выдают ни
+        // вертикальных, ни горизонтальных кромок виджета.
+        const edgeFade = Math.pow(Math.sin(Math.PI * x), 0.65);
+        // Медленное вертикальное «дыхание» вуали (period ≈ 15.7 с).
+        const bob = Math.sin(now * 0.0004 + spot * 1.26 + layer * 2.1) * waveHeight * 0.05;
+        const y = baseY + bob;
+        const alpha = layerAlpha * edgeFade;
+
+        // Пятно рисуется в единичных координатах (save/translate/scale/
+        // restore, §9); к краям полосы его альфа сходит на нет, поэтому
+        // дрейф не обрывается жёсткой кромкой canvas.
+        fillMistSpot(gradient, x * waveWidth, y, spotW, spotH, alpha);
       }
-
-      // Тело сияния: путь в нормализованных координатах по вертикали,
-      // затем заливка градиентом всей полосы (трансформ не нужен —
-      // градиент уже в координатах полосы).
-      c2d.beginPath();
-      c2d.moveTo(0, baseY);
-      for (let x = 0; x <= waveWidth + AURORA_STEP; x += AURORA_STEP) {
-        const y = baseY +
-          Math.sin(x * frequency + phase) * amplitude +
-          Math.sin(x * frequency * 0.37 + phase * 1.7) * amplitude * 0.5;
-        c2d.lineTo(x, y);
-      }
-      c2d.strokeStyle = waveColor;
-      c2d.lineWidth = 1.1;
-      c2d.globalAlpha = ctx.utils.clamp(0.18 + data.level * 0.3, 0.1, 0.55);
-      c2d.stroke();
-
-      // Мягкая заливка — «сияние» под кромкой.
-      c2d.globalAlpha = 1;
-      c2d.lineTo(waveWidth, baseY);
-      c2d.lineTo(0, baseY);
-      c2d.closePath();
-      c2d.fillStyle = fill;
-      c2d.fill();
     }
 
     c2d.restore();
-    drawBaseline();
   }
 
   /* ----------------------------- Режим «tunnel» --------------------------- */
@@ -1280,12 +1433,17 @@
     wheelHint = null;
     wheelAccumulator = 0;
     wheelLastStepAt = 0;
-    // №6: чистим пул частиц и кеш градиентов «авроры».
+    // №6: чистим пул частиц; №7: буферы «Сияния» и кеш его градиентов.
     particleCount = 0;
     particles = [];
     lastParticleFrameAt = 0;
     particleBurstCooldown = 0;
-    if (auroraFloorCache) auroraFloorCache.clear();
+    mistDrift = MIST_EMPTY_BUFFER;
+    mistSpotX = MIST_EMPTY_BUFFER;
+    mistLevels = MIST_EMPTY_BUFFER;
+    mistPulse = 0;
+    mistLastAt = 0;
+    if (mistGradCache) mistGradCache.clear();
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;

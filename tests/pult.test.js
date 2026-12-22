@@ -663,10 +663,13 @@ test("B13: плеер рисует полосу потока в трёх реж�
   // Свечение — акцентным цветом через lighter/globalAlpha, без цветных градиентов.
   assert.ok(playerJs.includes('globalCompositeOperation = "lighter"'));
   assert.ok(playerJs.includes("globalAlpha"));
-  // Кеш градиентов режимов с заливкой по квантованным уровням («аврора»,
-  // №6: sparkle больше не рисует градиентов, кеш живёт только у aurora).
-  assert.ok(playerJs.includes("auroraFloorCache"));
-  assert.ok(playerJs.includes("AURORA_FLOOR_STEPS"));
+  // Кеш градиентов режимов с заливкой по квантованным уровням (№6: sparkle
+  // больше не рисует градиентов; после №7 кеш живёт у «Сияния» — туман).
+  assert.ok(playerJs.includes("mistGradCache"), "нет кеша градиентов «Сияния»");
+  assert.ok(playerJs.includes("MIST_ALPHA_STEPS"), "нет квантования альфы кеша");
+  // Старые ленты-«сияния» удалены (№7): ни кеша основания, ни констант лент.
+  assert.ok(!playerJs.includes("auroraFloorCache"), "остался auroraFloorCache");
+  assert.ok(!playerJs.includes("AURORA_FLOOR_STEPS"), "остался AURORA_FLOOR_STEPS");
   // Смена режима сбрасывает буферы; режим читается из ui.pult.waveMode.
   assert.ok(playerJs.includes("resetWaveState"));
   assert.ok(playerJs.includes("syncWaveMode"));
@@ -738,6 +741,151 @@ test("B13+: полоса потока «Пульта» поддерживает 
   // Буферы оставшихся режимов живут в resetWaveState (сброс при смене/resize).
   assert.ok(playerJs.includes("spectrumBarLevels"));
   assert.ok(playerJs.includes("tunnelCamera"));
+});
+
+test("№7: сияние — «дышащий туман», новый рендер в drawAuroraMode", () => {
+  // Новый концепт: вуали пятен, а не синусоидальные ленты-волны.
+  assert.ok(playerJs.includes("MIST_LAYERS"), "нет константы слоёв вуали");
+  assert.ok(playerJs.includes("MIST_SPOTS"), "нет константы пятен вуали");
+  assert.ok(playerJs.includes("mistDrift"), "нет буфера дрейфа вуали");
+  assert.ok(playerJs.includes("mistSpotX"), "нет буфера базовых X пятен");
+  assert.ok(playerJs.includes("mistLevels"), "нет буфера сглаженных уровней");
+  assert.ok(playerJs.includes("mistPulse"), "нет импульса бита");
+  assert.ok(playerJs.includes("mistGradCache"), "нет кеша радиальных градиентов");
+  // Радиальные градиенты (не линейные ленты), кеш по квантованной альфе.
+  assert.ok(playerJs.includes("createRadialGradient"), "нет радиальных пятен");
+  assert.ok(playerJs.includes("MIST_ALPHA_STEPS"), "нет квантования альфы");
+  assert.ok(playerJs.includes("mistGradient"), "нет функции кеша градиентов");
+  // Пятна рисуются в единичных координатах (save/translate/scale/restore).
+  assert.ok(/drawAuroraMode[\s\S]*?c2d\.translate\(/.test(playerJs),
+    "нет translate для единичных координат");
+  assert.ok(/drawAuroraMode[\s\S]*?c2d\.scale\(/.test(playerJs),
+    "нет scale для единичных координат");
+  // Тон — акцент Пульта (waveColor → rgb-компоненты).
+  assert.ok(playerJs.includes("parseMistColor"), "нет разбора акцентного цвета");
+  assert.ok(playerJs.includes("mistRed"), "нет rgb-компонент тона");
+  // Отклик: бас/бит/уровень и вторичные mid/treble читаются.
+  assert.ok(/drawAuroraMode[\s\S]*?data\.bass/.test(playerJs), "бас не читается");
+  assert.ok(/drawAuroraMode[\s\S]*?data\.mid/.test(playerJs), "mid не читается");
+  assert.ok(/drawAuroraMode[\s\S]*?data\.treble/.test(playerJs), "treble не читается");
+  assert.ok(/drawAuroraMode[\s\S]*?data\.beat/.test(playerJs), "бит не читается");
+  assert.ok(/drawAuroraMode[\s\S]*?data\.level/.test(playerJs), "уровень не читается");
+  // Дыхание в тишине: idle-цель вне ветки active.
+  assert.ok(playerJs.includes("breathing"), "нет «дыхания» в тишине");
+  // Буферы сбрасываются в resetWaveState (смена режима/resize).
+  assert.ok(/resetWaveState[\s\S]*?mistSpotX/.test(playerJs),
+    "вуаль не сбрасывается в resetWaveState");
+  // Свечение — аддитивный акцент, без shadowBlur.
+  assert.ok(/drawAuroraMode[\s\S]*?globalCompositeOperation = "lighter"/.test(playerJs),
+    "нет аддитивного свечения");
+  assert.ok(!/shadowBlur/.test(playerJs), "shadowBlur запрещён в полосе Пульта");
+  // Старые ленты-«сияния» удалены: нет синусоидальных лент AURORA_*.
+  assert.ok(!playerJs.includes("AURORA_LAYERS"), "осталась константа лент");
+  assert.ok(!playerJs.includes("AURORA_STEP"), "осталёлся шаг лент");
+  assert.ok(!playerJs.includes("auroraFloorCache"), "остался старый кеш auroraFloorCache");
+  assert.ok(!playerJs.includes("AURORA_FLOOR"), "остался кеш основания AURORA_FLOOR");
+  // Раздел режима целиком (кеш + рендер) и тело самого кадра.
+  const mistSection = (playerJs.split("Режим «aurora»")[1] || "")
+    .split("Режим «tunnel»")[0];
+  const auroraBody = (playerJs.split("function drawAuroraMode")[1] || "")
+    .split("function drawTunnelMode")[0];
+  assert.ok(mistSection, "раздел aurora не найден");
+  assert.ok(auroraBody, "тело drawAuroraMode не найдено");
+  // Вуали не рисуют базовую линию полосы: это туман, а не волна.
+  assert.ok(!mistSection.includes("drawBaseline"), "drawBaseline остался в aurora-ветке");
+  // Градиенты — только через кеш: createRadialGradient живёт в mistGradient.
+  assert.ok(!/createRadialGradient/.test(auroraBody),
+    "градиент создаётся в кадре drawAuroraMode (вне кеша)");
+  assert.ok(/function mistGradient[\s\S]*?createRadialGradient/.test(mistSection),
+    "кеш не создаёт радиальный градиент");
+  assert.ok(/if \(mistGradCache\.size > MIST_CACHE_LIMIT\) mistGradCache\.clear\(\)/.test(mistSection),
+    "кеш не ограничен лимитом записей");
+  // Буферы «Сияния» и кеш чистятся в dispose (смена компоновки не течёт).
+  assert.ok(/function dispose\([\s\S]*?mistGradCache\.clear\(\)/.test(playerJs),
+    "dispose не чистит кеш «Сияния»");
+  assert.ok(/function dispose\([\s\S]*?mistSpotX = MIST_EMPTY_BUFFER/.test(playerJs),
+    "dispose не освобождает буферы пятен");
+  // Бюджет кадра: никаких аллокаций внутри drawAuroraMode (§9).
+  assert.ok(!/new (Float32Array|Array|Map)/.test(auroraBody),
+    "аллокация в кадре drawAuroraMode");
+  // Покадровый срез анализа переиспользуется, а не создаётся литералом.
+  assert.ok(/const analysisFrame = \{/.test(playerJs), "нет переиспользуемого среза анализа");
+  assert.ok(/analysisFrame\.level = /.test(playerJs), "срез анализа не заполняется");
+});
+
+test("№7: aurora — «дышащий туман»; старые ленты и drawBaseline удалены", () => {
+  // Раздел режима целиком (кеш градиентов + рендер) — только он содержит
+  // туман; старые ленты жили в AURORA_* и auroraFloorCache.
+  const mistStart = playerJs.indexOf("Режим «aurora»");
+  const mistEnd = playerJs.indexOf("Режим «tunnel»", mistStart);
+  assert.ok(mistStart > 0, "нет раздела aurora");
+  const mist = playerJs.slice(mistStart, mistEnd > 0 ? mistEnd : undefined);
+
+  // Концепт: вуали пятен и их буферы.
+  ["MIST_LAYERS", "MIST_SPOTS", "MIST_ALPHA_STEPS", "MIST_CACHE_LIMIT"].forEach((name) => {
+    assert.ok(mist.includes(name), "нет константы " + name);
+  });
+  ["mistDrift", "mistSpotX", "mistLevels", "mistPulse", "mistGradCache", "mistColorKey"].forEach((name) => {
+    assert.ok(playerJs.includes(name), "нет буфера " + name);
+  });
+  assert.ok(mist.includes("parseMistColor") || playerJs.includes("function parseMistColor"),
+    "нет разбора акцентного цвета");
+
+  // Градиент только из кеша, ключ «цвет·шаг», лимит 200, единичные 0..1.
+  assert.ok(/function mistGradient\(alphaStep\)/.test(mist), "нет функции кеша mistGradient");
+  assert.ok(/mistColorKey \* \(MIST_ALPHA_STEPS \+ 1\) \+ alphaStep/.test(mist),
+    "ключ кеша не «цвет·шаг альфы»");
+  assert.ok(/mistGradCache\.size > MIST_CACHE_LIMIT\) mistGradCache\.clear\(\)/.test(mist),
+    "кеш не ограничен MIST_CACHE_LIMIT");
+  assert.ok(/createRadialGradient\(0\.5, 0\.5, 0, 0\.5, 0\.5, 0\.5\)/.test(mist),
+    "радиальный градиент не в единичных координатах");
+  assert.ok(/function fillMistSpot\(/.test(mist), "нет отрисовки пятна");
+  assert.ok(/c2d\.translate\(/.test(mist) && /c2d\.scale\(/.test(mist)
+    && /c2d\.restore\(\)/.test(mist), "пятно не рисуется save/translate/scale/restore");
+  // В кадре градиент не создаётся и буферы не аллоцируются (§9).
+  const body = (playerJs.split("function drawAuroraMode")[1] || "").split("function drawTunnelMode")[0];
+  assert.ok(!/createRadialGradient|createLinearGradient/.test(body), "градиент в кадре");
+  assert.ok(!/new (Float32Array|Array|Map|Set)/.test(body), "аллокация в кадре");
+  assert.ok(!/\.push\(|\.slice\(|\.splice\(/.test(body), "массивные операции в кадре");
+
+  // Механика: бас/середина/высокие, коэффициенты 0.8/0.65, бит, уровень.
+  assert.ok(/layer === 1 \? data\.mid \* 0\.8/.test(body), "mid не с коэффициентом 0.8");
+  assert.ok(/: data\.treble \* 0\.65/.test(body), "treble не с коэффициентом 0.65");
+  assert.ok(/mistPulse \*= Math\.exp\(-dt \* MIST_PULSE_DECAY\)/.test(body),
+    "бит не затухает экспоненциально");
+  assert.ok(/if \(data\.beat\) mistPulse = Math\.min\(1, mistPulse \+ /.test(body),
+    "бит не даёт импульс плотности");
+  assert.ok(/const breathing = 0\.1 \+ 0\.05 \* Math\.sin\(now \* 0\.0006\)/.test(body),
+    "нет «дыхания» 0.1 + 0.05·sin(t) в тишине");
+  assert.ok(/data\.level/.test(body), "скорость/плотность не реагирует на уровень");
+  assert.ok(/globalCompositeOperation = "lighter"/.test(body), "свечение не аддитивное");
+  // Скорости/направления вуалей различаются.
+  assert.ok(/const speed = 0\.05 - layer \* 0\.012/.test(body), "нет разной скорости вуалей");
+  assert.ok(/const direction = layer % 2 === 0 \? 1 : -1/.test(body),
+    "нет разного направления вуалей");
+
+  // Старый код удалён полностью; drawBaseline в aurora-ветке не зовётся.
+  assert.ok(!playerJs.includes("auroraFloorCache"), "остался auroraFloorCache");
+  assert.ok(!playerJs.includes("AURORA_FLOOR"), "остался AURORA_FLOOR*");
+  assert.ok(!playerJs.includes("AURORA_LAYERS"), "остались ленты AURORA_LAYERS");
+  assert.ok(!playerJs.includes("AURORA_STEP"), "остался шаг лент AURORA_STEP");
+  assert.ok(!playerJs.includes("shadowBlur"), "shadowBlur запрещён в полосе Пульта");
+  assert.ok(!mist.includes("drawBaseline"), "drawBaseline остался в aurora-ветке");
+  // aurora-ветка drawWave рисуется только туманом и возвращается сразу.
+  assert.ok(/waveMode === "aurora"\) \{\s*drawAuroraMode\(analysis\);\s*return;/.test(playerJs),
+    "ветка aurora в drawWave не изолирована");
+
+  // resetWaveState и dispose чистят mist-буферы и кеш.
+  assert.ok(/function resetWaveState\(\)[\s\S]*?mistGradCache\.clear\(\)/.test(playerJs),
+    "resetWaveState не чистит кеш «Сияния»");
+  assert.ok(/function resetWaveState\(\)[\s\S]*?mistSpotX = new Float32Array\(MIST_LAYERS \* MIST_SPOTS\)/.test(playerJs),
+    "resetWaveState не пересоздаёт X пятен");
+  assert.ok(/function dispose\(\)[\s\S]*?mistGradCache\.clear\(\)/.test(playerJs),
+    "dispose не чистит кеш «Сияния»");
+  assert.ok(/function dispose\(\)[\s\S]*?mistSpotX = MIST_EMPTY_BUFFER/.test(playerJs),
+    "dispose не освобождает буфер пятен");
+  assert.ok(/function dispose\(\)[\s\S]*?mistPulse = 0/.test(playerJs),
+    "dispose не сбрасывает импульс бита");
 });
 
 test("№5: удалённые режимы orbit/spiral/voice мигрируют к дефолту wave", () => {
