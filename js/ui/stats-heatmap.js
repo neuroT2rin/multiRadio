@@ -40,9 +40,19 @@
   const LABEL_GAP = 4;
   /** Зазор между клетками в долях клетки (совпадает с CSS --heat-gap). */
   const GAP_RATIO = 0.22;
-  /** Минимальный/максимальный размер клетки: год обязан влезать целиком. */
-  const CELL_MIN = 7;
+  /**
+   * Минимальный/максимальный размер клетки: год обязан влезать целиком.
+   * На узкой мобильной панели (≈336px) 53 недели помещаются только в
+   * клетку ~4.8px — прежний минимум 7px делал canvas шире контейнера,
+   * и глобальный canvas{max-width:100%} сжимал его по горизонтали
+   * (клетки 5×7px, подписи месяцев наезжали друг на друга).
+   */
+  const CELL_MIN = 3;
   const CELL_MAX = 14;
+  /** Запас справа под пунктирную рамку «сегодня»/выделения (выступает на 1.5px). */
+  const RIGHT_PAD = 2;
+  /** Минимальный зазор между подписями месяцев, px. */
+  const MONTH_LABEL_GAP = 5;
   /** Радиус скругления клетки в долях клетки (3–4px при клетке 11–13px). */
   const RADIUS_RATIO = 0.28;
   /** Уровни акцента: альфа заливки var(--accent-3) по уровню дня. */
@@ -164,7 +174,7 @@
       gridHeight: gridHeight,
       gridX: LEFT_LABEL + LABEL_GAP,
       gridY: TOP_LABEL + LABEL_GAP,
-      width: Math.ceil(LEFT_LABEL + LABEL_GAP + gridWidth),
+      width: Math.ceil(LEFT_LABEL + LABEL_GAP + gridWidth + RIGHT_PAD),
       height: Math.ceil(TOP_LABEL + LABEL_GAP + gridHeight),
     };
   }
@@ -178,7 +188,7 @@
   function measure() {
     if (!canvas || !container) return false;
     const rect = container.getBoundingClientRect();
-    const available = Math.max(1, Math.round(rect.width)) - LEFT_LABEL - LABEL_GAP;
+    const available = Math.max(1, Math.round(rect.width)) - LEFT_LABEL - LABEL_GAP - RIGHT_PAD;
     const nextLayout = computeLayout(available);
     const nextWidth = nextLayout.width;
     const nextHeight = nextLayout.height;
@@ -297,14 +307,27 @@
     });
 
     // Месяцы сверху: метка на колонке, содержащей 1-е число (span уже
-    // посчитан моделью), текст прижат к левому краю колонки.
+    // посчитан моделью), текст прижат к левому краю колонки. На узкой
+    // панели соседние метки не помещаются — метку, которая наехала бы на
+    // предыдущую (или вышла за правый край), пропускаем.
     c.textAlign = "left";
     c.textBaseline = "alphabetic";
     c.font = "9px " + fontStack();
+    const canMeasure = typeof c.measureText === "function";
+    let prevRight = -Infinity;
     (model && model.months ? model.months : []).forEach(function (mark) {
       if (!mark || typeof mark.weekIndex !== "number") return;
       const x = layout.gridX + mark.weekIndex * (layout.cell + layout.gap);
-      if (mark.label) c.fillText(mark.label, x, TOP_LABEL - 4);
+      if (!mark.label) return;
+      let labelWidth = mark.label.length * 5.6;
+      if (canMeasure) {
+        const measured = c.measureText(mark.label);
+        if (measured && Number.isFinite(measured.width)) labelWidth = measured.width;
+      }
+      if (x < prevRight + MONTH_LABEL_GAP) return;
+      if (x + labelWidth > layout.width - RIGHT_PAD) return;
+      c.fillText(mark.label, x, TOP_LABEL - 4);
+      prevRight = x + labelWidth;
     });
   }
 
