@@ -124,7 +124,18 @@
       return;
     }
 
-    if (store.state.view !== "stations") store.setView("stations");
+    // T04: раздел читаем из навигации стора. «/» — поиск по станциям, поэтому
+    // из служебных разделов (эквалайзер/записи) выходим: навигация → «все»,
+    // вкладка → stations (setNav сам view не переключает — это делает
+    // переход представления). В остальных случаях поведение прежнее: не
+    // трогаем выбранную категорию, только скрытую вкладку.
+    const nav = store.getNav();
+    if (nav.scope === "equalizer" || nav.scope === "recordings") {
+      store.setNav({ scope: "all", groupId: null });
+      store.setView("stations");
+    } else if (store.state.view !== "stations") {
+      store.setView("stations");
+    }
 
     const focus = function () {
       const dom = MR.dom;

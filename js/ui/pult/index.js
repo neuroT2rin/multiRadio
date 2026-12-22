@@ -51,31 +51,34 @@
   // tbody убила бы строку-якорь, а безусловный closeRow — само меню (баг 1).
   let tableRenderPending = false;
 
-  const localState = {
-    category: "all",
-    groupId: null,
-    query: "",
-    workingOnly: false,
-  };
-
   function isNarrow() {
     return typeof global.innerWidth === "number" && global.innerWidth <= NARROW_BREAKPOINT;
   }
 
   /* ------------------------------------------------------------------------ */
-  /* Связка фильтров с общим стором                                             */
+  /* Навигация (T04): единственный источник — store.nav (§11.4)                 */
   /* ------------------------------------------------------------------------ */
 
-  function syncFilters() {
-    const category = localState.category;
-    store.setView("stations");
-    store.setFilters({
-      favoritesOnly: category === "favorites",
-      recentOnly: category === "recent",
-      groupId: category === "group" ? localState.groupId : null,
-      query: localState.query,
-      workingOnly: localState.workingOnly,
-    });
+  /** Копия NavState из стора (T04). */
+  function nav() {
+    return store.getNav();
+  }
+
+  /**
+   * Живое представление навигации для подсистем «Пульта» (library/menus/
+   * table/player читают ctx.state.category/groupId/query/workingOnly и
+   * менять их не должны). Геттеры читают стор — второй истины нет.
+   */
+  const navView = {
+    get category() { return nav().scope; },
+    get groupId() { return nav().groupId; },
+    get query() { return nav().query; },
+    get workingOnly() { return nav().workingOnly; },
+  };
+
+  /** Запись навигации — только через стор; «второй истины» больше нет. */
+  function syncFilters(patch) {
+    return store.setNav(patch || {});
   }
 
   function selectCategory(category) {
@@ -92,11 +95,9 @@
   }
 
   function applyCategory(category) {
-    localState.category = category;
-    localState.groupId = null;
     if (layerState.id) closePanelLayer(false);
     closeSidebar(true);
-    syncFilters();
+    syncFilters({ scope: category, groupId: null });
   }
 
   function selectGroup(groupId) {
@@ -116,11 +117,9 @@
   }
 
   function applyGroup(groupId) {
-    localState.category = "group";
-    localState.groupId = groupId;
     if (layerState.id) closePanelLayer(false);
     closeSidebar(true);
-    syncFilters();
+    syncFilters({ scope: "group", groupId: groupId });
   }
 
   function sortBy(key) {
@@ -191,11 +190,9 @@
   }
 
   function clearSearch() {
-    localState.query = "";
-    localState.workingOnly = false;
     const search = dom.$("#pult-search", root);
     if (search) search.value = "";
-    syncFilters();
+    syncFilters({ query: "", workingOnly: false });
     updateToolbar();
   }
 
@@ -534,7 +531,7 @@
 
     // №19: при открытом контентном слое активна ТОЛЬКО кнопка панели —
     // подсветка категории/группы библиотеки гаснет (визуально,
-    // состояние фильтров в localState не меняется).
+    // состояние навигации в сторе не меняется).
     refreshLibraryTabs();
 
     if (!layerState.mountCalled && typeof spec.mount === "function") {
@@ -756,15 +753,16 @@
     const heading = dom.$("#pult-heading", root);
     if (!heading) return;
 
+    const current = nav();
     let label = "Все станции";
     if (store.state.ui.perfMode) {
       label = "Избранные";
-    } else if (localState.category === "favorites") {
+    } else if (current.scope === "favorites") {
       label = "Избранные";
-    } else if (localState.category === "recent") {
+    } else if (current.scope === "recent") {
       label = "Недавние";
-    } else if (localState.category === "group") {
-      const group = store.getGroup(localState.groupId);
+    } else if (current.scope === "group") {
+      const group = store.getGroup(current.groupId);
       label = group ? group.name : "Группа";
     }
     heading.textContent = label;
@@ -775,9 +773,10 @@
     const clear = dom.$("#pult-search-clear", root);
     const working = dom.$("#pult-working", root);
 
-    if (search && search.value !== localState.query) search.value = localState.query;
-    if (clear) clear.hidden = !String(localState.query || "");
-    if (working) working.setAttribute("aria-pressed", String(Boolean(localState.workingOnly)));
+    const current = nav();
+    if (search && search.value !== current.query) search.value = current.query;
+    if (clear) clear.hidden = !String(current.query || "");
+    if (working) working.setAttribute("aria-pressed", String(Boolean(current.workingOnly)));
   }
 
   /** Дорисовка отложенного рендера таблицы (вызывается menus.js menuClosed). */
@@ -954,27 +953,17 @@
       MR.visualizer.setVizMode(false);
     }
 
-    // Старый выбор раздела превращаем в категорию библиотеки «Пульта».
-    const view = store.state.view;
-    const filters = store.state.filters || {};
-    if (view === "favorites" || filters.favoritesOnly) {
-      localState.category = "favorites";
-      localState.groupId = null;
-    } else if (filters.recentOnly) {
-      localState.category = "recent";
-      localState.groupId = null;
-    } else if (filters.groupId) {
-      localState.category = "group";
-      localState.groupId = filters.groupId;
-    } else {
-      localState.category = "all";
-      localState.groupId = null;
-    }
+    // T04: точка навигации «Пульта» — в ui.nav.console (§11.4). Записи могло
+    // не быть (старый снимок или первый вход) — тогда это «Все станции».
     // Поиск и «Только рабочие» принадлежат старому экрану: не тащим их
     // в новый вид, чтобы «Пульт» открывался в предсказуемом состоянии.
-    localState.query = "";
-    localState.workingOnly = false;
-    syncFilters();
+    const memory = store.getNavMemory("console") || { scope: "all", groupId: null };
+    syncFilters({
+      scope: memory.scope,
+      groupId: memory.groupId,
+      query: "",
+      workingOnly: false,
+    });
 
     // Старая модалка настроек могла быть открыта в момент переключения.
     const legacySettings = dom.$("#modal-settings");
@@ -1003,26 +992,16 @@
     closePultModals();
     setBackgroundInert(false);
 
-    // Возвращаем выбранную категорию в язык «Карточек».
-    const filters = {
-      favoritesOnly: false,
-      recentOnly: false,
-      groupId: null,
-      query: "",
-      workingOnly: false,
-    };
-    if (localState.category === "favorites") {
-      store.setView("favorites");
-      store.setFilters(filters);
-    } else if (localState.category === "recent") {
-      store.setView("stations");
-      store.setFilters(Object.assign({}, filters, { recentOnly: true }));
-    } else if (localState.category === "group") {
-      store.setView("stations");
-      store.setFilters(Object.assign({}, filters, { groupId: localState.groupId }));
-    } else {
-      store.setView("stations");
-      store.setFilters(filters);
+    // T04: сохраняем точку «Пульта» (менеджер layouts делает это сам шагом 3
+    // §11.2, но изолированный контроллер в тестах живёт без реестра) и
+    // проецируем категорию во вкладку «Карточек» (T02): view = deriveView(nav).
+    const current = store.getNav();
+    if (typeof store.setNavMemory === "function") store.setNavMemory("console", current);
+    store.setView(store.deriveView(current));
+    // Поиск и «Только рабочие» — принадлежность «Пульта»: в «Карточках»
+    // фильтры не должны переживать уход представления (T02, кейс 6).
+    if (typeof store.setNav === "function") {
+      store.setNav({ scope: current.scope, groupId: current.groupId, query: "", workingOnly: false });
     }
 
     const oldSearch = dom.$("#stations-search");
@@ -1074,13 +1053,8 @@
     ].forEach(function (name) {
       offs.push(store.on(name, function () {
         if (!active || activating) return;
-        if (name === "groups" && localState.category === "group" &&
-            !store.getGroup(localState.groupId)) {
-          // Выбранную группу удалили — возвращаемся ко всем станциям.
-          localState.category = "all";
-          localState.groupId = null;
-          syncFilters();
-        }
+        // Выбранную группу удалили — стор уже выродил навигацию во «Все
+        // станции» (deleteGroup → setNav), здесь достаточно перерисовать.
         renderAll();
       }));
     });
@@ -1137,16 +1111,14 @@
     const search = dom.$("#pult-search", root);
     if (search) {
       search.addEventListener("input", function () {
-        localState.query = search.value;
-        syncFilters();
+        syncFilters({ query: search.value });
         updateToolbar();
       });
       search.addEventListener("keydown", function (event) {
         if (event.key !== "Escape") return;
         event.preventDefault();
-        localState.query = "";
         search.value = "";
-        syncFilters();
+        syncFilters({ query: "" });
         updateToolbar();
       });
     }
@@ -1154,9 +1126,8 @@
     const clear = dom.$("#pult-search-clear", root);
     if (clear) {
       clear.addEventListener("click", function () {
-        localState.query = "";
         if (search) search.value = "";
-        syncFilters();
+        syncFilters({ query: "" });
         updateToolbar();
         if (search) search.focus();
       });
@@ -1165,8 +1136,7 @@
     const working = dom.$("#pult-working", root);
     if (working) {
       working.addEventListener("click", function () {
-        localState.workingOnly = !localState.workingOnly;
-        syncFilters();
+        syncFilters({ workingOnly: !nav().workingOnly });
         updateToolbar();
       });
     }
@@ -1200,7 +1170,8 @@
       store: store,
       utils: MR.utils,
       icons: MR.pultIcons,
-      state: localState,
+      // T04: подсистемы читают навигацию из стора; запись — только actions.
+      state: navView,
       pultTable: Pult.table,
       actions: {
         selectCategory: selectCategory,

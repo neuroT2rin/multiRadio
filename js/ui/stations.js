@@ -17,6 +17,14 @@
     "no-url": "нет адреса",
   };
 
+  /**
+   * T04: «Карточки» читают навигацию из стора (§11.4), а не из filters.
+   * Отображение прежнее: scope проецируется в те же признаки.
+   */
+  function navState() {
+    return store.getNav();
+  }
+
   /** Радиокнопки 1–9 (F15): цифра, назначенная станции, или null. */
   function stationHotkeyDigit(stationId) {
     const hotkeys = store.getStationHotkeys ? store.getStationHotkeys() : {};
@@ -488,20 +496,20 @@
         title: "В избранном пусто",
         text: "Минималистичный режим показывает только избранные станции. Выключите его в меню «Вид», чтобы увидеть все.",
       };
-    } else if (store.state.filters.workingOnly) {
+    } else if (navState().workingOnly) {
       emptyMessage = {
         title: "Нет рабочих станций",
         text: "Дождитесь окончания проверки или снимите фильтр.",
       };
-    } else if (store.state.filters.favoritesOnly) {
+    } else if (navState().scope === "favorites") {
       emptyMessage = { title: "В избранном пусто", text: "Нажмите ★ у станции — она появится здесь." };
-    } else if (store.state.filters.groupId) {
-      const group = store.getGroup(store.state.filters.groupId);
+    } else if (navState().groupId) {
+      const group = store.getGroup(navState().groupId);
       emptyMessage = {
         title: "В группе пусто",
         text: group ? "Добавьте станции в группу «" + group.name + "»." : "Группа не найдена.",
       };
-    } else if (store.state.filters.recentOnly) {
+    } else if (navState().scope === "recent") {
       emptyMessage = store.getRecentStations().length
         ? { title: "Ничего не найдено", text: "Попробуйте изменить запрос или сбросить фильтры." }
         : { title: "Недавних станций пока нет", text: "Включите любую станцию — она появится здесь." };
@@ -516,9 +524,9 @@
     observeRows();
 
     if (countLabel) {
-      const filtered = store.state.filters.favoritesOnly || store.state.filters.workingOnly ||
-        store.state.filters.recentOnly || store.state.filters.groupId || store.state.filters.query ||
-        store.state.ui.perfMode;
+      const current = navState();
+      const filtered = current.scope !== "all" || current.workingOnly ||
+        current.groupId || current.query || store.state.ui.perfMode;
       const text = filtered
         ? visible.length + " из " + all.length + " " + utils.pluralRu(all.length, "stationGen")
         : all.length + " " + utils.pluralRu(all.length, "station");
@@ -526,24 +534,24 @@
     }
 
     if (searchInput && document.activeElement !== searchInput &&
-        searchInput.value !== store.state.filters.query) {
-      searchInput.value = store.state.filters.query;
+        searchInput.value !== navState().query) {
+      searchInput.value = navState().query;
     }
 
     if (workingChip) {
-      workingChip.setAttribute("aria-pressed", String(store.state.filters.workingOnly));
+      workingChip.setAttribute("aria-pressed", String(navState().workingOnly));
     }
 
     if (recentChip) {
-      recentChip.setAttribute("aria-pressed", String(store.state.filters.recentOnly));
+      recentChip.setAttribute("aria-pressed", String(navState().scope === "recent"));
     }
 
     if (recentClear) {
-      recentClear.hidden = !(store.state.filters.recentOnly && store.state.recent.length > 0);
+      recentClear.hidden = !(navState().scope === "recent" && store.state.recent.length > 0);
     }
 
     if (groupChip && groupChipName) {
-      const group = store.getGroup(store.state.filters.groupId);
+      const group = store.getGroup(navState().groupId);
       groupChip.hidden = !group;
       if (group) groupChipName.textContent = group.name;
     }
@@ -721,7 +729,7 @@
   }
 
   function isRecentOnlyView() {
-    return Boolean(store.state.filters.recentOnly) && !store.state.ui.perfMode;
+    return navState().scope === "recent" && !store.state.ui.perfMode;
   }
 
   /** Перетаскивание: станции внутри выбранной группы или избранного. */
@@ -734,7 +742,7 @@
         // В минималистичном режиме список — это избранное (вкладки скрыты):
         // разрешаем перестановку порядка избранного без фильтра группы.
         if (store.state.ui.perfMode) return true;
-        return Boolean(store.state.filters.groupId) && !isRecentOnlyView();
+        return Boolean(navState().groupId) && !isRecentOnlyView();
       },
       allowGroupDrop: allowGroupDrop,
       onGroupDrop: onGroupDrop,
@@ -747,7 +755,7 @@
         if (store.state.ui.perfMode) {
           return store.moveFavorite(sourceId, targetId, place);
         }
-        const groupId = store.state.filters.groupId;
+        const groupId = navState().groupId;
         if (!groupId) return false;
         return store.moveGroupStation(groupId, sourceId, targetId, place);
       },
@@ -824,10 +832,10 @@
         if (stationId) openHotkeyMenu(stationId);
       },
       "filter:working": function () {
-        store.setFilters({ workingOnly: !store.state.filters.workingOnly });
+        store.setFilters({ workingOnly: !navState().workingOnly });
       },
       "filter:recent": function () {
-        store.setFilters({ recentOnly: !store.state.filters.recentOnly });
+        store.setFilters({ recentOnly: navState().scope !== "recent" });
       },
       "recent:clear": function () {
         if (!store.state.recent.length) return;

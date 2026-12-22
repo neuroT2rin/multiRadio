@@ -42,7 +42,10 @@
         MR.recorder.stop();
       }
       // Разделы «Эквалайзер» и «Записи» в режиме недоступны.
-      if (store.state.view === "equalizer" || store.state.view === "recordings") {
+      // T04: навигация — в сторе; выход к станциям = nav «все» + view «stations».
+      const nav = store.getNav();
+      if (nav.scope === "equalizer" || nav.scope === "recordings") {
+        store.setNav({ scope: "all", groupId: null });
         store.setView("stations");
       }
     }
