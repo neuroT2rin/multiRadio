@@ -871,6 +871,9 @@ body.modal-open {
 .share-link {
   font-family: ui-monospace, "Cascadia Code", "Consolas", monospace;
   font-size: 0.76rem;
+  /* Длинный file://-адрес не обрывается посреди символа: в покое показываем
+     многоточие, при фокусе поле по-прежнему прокручивает всю ссылку. */
+  text-overflow: ellipsis;
 }
 
 .share-warning {
