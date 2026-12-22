@@ -8,7 +8,7 @@
  *  2. статический контракт отдельного представления: #pult-root, своя
  *     разметка/меню/таблица/плеер/настройки, переключатель в настройках;
  *  3. отсутствие эмодзи и старой Pult-разметки в «Пультах»;
- *  4. css/pult.css: показ/скрытие представлений, токены, панели, адаптив,
+ *  4. css/layouts/console.css: показ/скрытие представлений, токены, панели, адаптив,
  *     акцент «Из фона»;
  *  5. модули js/ui/pult/*: таблица с сортировкой (без перетаскивания),
  *     собственные меню и настройки, общие данные через MR.pultUI;
@@ -212,14 +212,14 @@ test("компоновка «Пульта» и его настройки не з
    -------------------------------------------------------------------------- */
 
 const index = read("index.html");
-const pultCss = read("css/pult.css");
+const pultCss = read("css/layouts/console.css");
 
-test("index: pult.css перед performance.css и отдельные скрипты представления", () => {
-  const pultLink = index.indexOf('href="css/pult.css"');
+test("index: console.css перед performance.css и отдельные скрипты представления", () => {
+  const pultLink = index.indexOf('href="css/layouts/console.css"');
   const perfLink = index.indexOf('href="css/performance.css"');
-  assert.ok(pultLink !== -1, "нет ссылки на pult.css");
+  assert.ok(pultLink !== -1, "нет ссылки на console.css");
   assert.ok(perfLink !== -1);
-  assert.ok(pultLink < perfLink, "pult.css должен идти до performance.css");
+  assert.ok(pultLink < perfLink, "console.css должен идти до performance.css");
 
   [
     "js/ui/pult/icons.js",
@@ -1263,7 +1263,7 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
     ".pult-group.is-editing .pult-group__main",
     ".pult-col--check",
   ].forEach(function (needle) {
-    assert.ok(pultCss.includes(needle), "css/pult.css: нет " + needle);
+    assert.ok(pultCss.includes(needle), "css/layouts/console.css: нет " + needle);
   });
   // Адаптив по тем же порогам, что и таблица.
   assert.ok(/@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.pult-group-edit__header/.test(pultCss),
@@ -1313,7 +1313,7 @@ test("старые Pult-файлы удалены, остался только �
   assert.strictEqual(fs.existsSync(path.join(root, "js/ui/console.js")), false);
   assert.strictEqual(fs.existsSync(path.join(root, "css/console.css")), false);
   assert.strictEqual(fs.existsSync(path.join(root, "tests/console.test.js")), false);
-  assert.ok(fs.existsSync(path.join(root, "css/pult.css")));
+  assert.ok(fs.existsSync(path.join(root, "css/layouts/console.css")));
   assert.ok(fs.existsSync(path.join(root, "js/ui/pult/index.js")));
 });
 
@@ -1770,7 +1770,7 @@ test("B03 api: MR.pultUI.openPanel/closePanel/isPanelOpen объявлены в 
   assert.ok(!pultIndexJs.includes("pult-layer__close"),
     "№4: в контроллере не должно быть кнопки-крестика .pult-layer__close");
   assert.ok(!pultCss.includes(".pult-layer__close"),
-    "№4: в pult.css не должно быть правила .pult-layer__close");
+    "№4: в console.css не должно быть правила .pult-layer__close");
   assert.ok(index.includes("pult-panel-modal") && index.includes("pult-settings-modal"),
     "модалки-фолбэки с крестиками должны остаться в разметке");
 });
@@ -1795,7 +1795,10 @@ test("B03 css: слой панели, скрытие шапки/таблицы �
   assert.ok(/--pult-status-offset:\s*23px/.test(pultCss));
   assert.ok(/\.toast-region\s*\{[\s\S]*?bottom:\s*calc\(/.test(pultCss));
   // Оверлей мобильной библиотеки выше тостов.
-  assert.ok(/\.pult--sidebar-open \.pult-sidebar\s*\{[\s\S]*?z-index:\s*1000/.test(pultCss));
+  assert.ok(/\.pult--sidebar-open \.pult-sidebar\s*\{[\s\S]*?z-index:\s*1100/.test(pultCss),
+    "открытая библиотека должна быть выше тостов (z-index 1100)");
+  assert.ok(/\.pult-sidebar-scrim\s*\{[\s\S]*?z-index:\s*1050/.test(pultCss),
+    "скрим библиотеки должен быть выше тостов и ниже самой библиотеки (z-index 1050)");
 });
 
 test("№13 css: ширина летающих панелей — 912px (760 × 1.2)", () => {

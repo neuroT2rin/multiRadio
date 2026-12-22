@@ -28,7 +28,7 @@ const assert = require("assert");
 
 const root = path.join(__dirname, "..");
 const componentsCss = fs.readFileSync(path.join(root, "css", "components.css"), "utf8");
-const pultCss = fs.readFileSync(path.join(root, "css", "pult.css"), "utf8");
+const pultCss = fs.readFileSync(path.join(root, "css", "layouts", "console.css"), "utf8");
 const statsJs = fs.readFileSync(path.join(root, "js", "ui", "stats.js"), "utf8");
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 
@@ -84,7 +84,7 @@ console.log("\n№16: детали дня справа от тепловой к�
 test("№16: .stats-panel в слое «Пульта» — контейнер container-type: inline-size", () => {
   const probe = 'html[data-layout="console"] .pult-layer__body .stats-panel';
   const start = pultCss.indexOf(probe);
-  assert.ok(start !== -1, "нет правила контейнера для .stats-panel в pult.css");
+  assert.ok(start !== -1, "нет правила контейнера для .stats-panel в console.css");
   const block = extractBlockAt(pultCss, start);
   const lines = declarations(block.body);
   const line = findLine(lines, "container-type:");
@@ -97,7 +97,7 @@ test("№16: .stats-panel в слое «Пульта» — контейнер co
 
 function extractContainerBlock() {
   const start = pultCss.indexOf("@container (min-width: 800px)");
-  assert.ok(start !== -1, "нет @container (min-width: 800px) в pult.css");
+  assert.ok(start !== -1, "нет @container (min-width: 800px) в console.css");
   return extractBlockAt(pultCss, start);
 }
 

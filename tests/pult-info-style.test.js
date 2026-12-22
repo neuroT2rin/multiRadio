@@ -4,7 +4,7 @@
  * Запуск: node tests/pult-info-style.test.js
  *
  * Проверяется текст CSS без браузера:
- *  1. В css/pult.css есть переопределение стиля #info-card ПОД селектором
+ *  1. В css/layouts/console.css есть переопределение стиля #info-card ПОД селектором
  *     слоя «Пульта» (html[data-layout="console"] .pult-layer__body #info-card):
  *     карточные скругления сняты (radius 0, не 24px), фон/кромка/тень/blur
  *     панелей сброшены — минималистичный плоский стиль «Пульта».
@@ -26,7 +26,7 @@ const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 
-const pultCssPath = path.join(__dirname, "..", "css", "pult.css");
+const pultCssPath = path.join(__dirname, "..", "css", "layouts", "console.css");
 const componentsCssPath = path.join(__dirname, "..", "css", "components.css");
 const htmlPath = path.join(__dirname, "..", "index.html");
 const pultIndexJsPath = path.join(__dirname, "..", "js", "ui", "pult", "index.js");
@@ -101,9 +101,9 @@ const SCOPED = 'html[data-layout="console"] .pult-layer__body #info-card';
 
 /* --- 1. Переопределение стиля «Карточек» под селектором слоя --- */
 
-test("№3: в pult.css есть переопределение #info-card внутри слоя «Пульта»", () => {
+test("№3: в console.css есть переопределение #info-card внутри слоя «Пульта»", () => {
   assert.ok(pultCss.includes(SCOPED),
-    "нет правила " + SCOPED + " в css/pult.css");
+    "нет правила " + SCOPED + " в css/layouts/console.css");
 });
 
 test("№3: карточные скругления сняты (radius 0, не 24px)", () => {
@@ -164,7 +164,7 @@ test("№3: в «Карточках» .card сохраняет карточны�
 });
 
 test("№3: переопределения #info-card только под селектором слоя", () => {
-  /* Голых (незаскопленных) правил #info-card в pult.css быть не должно:
+  /* Голых (незаскопленных) правил #info-card в console.css быть не должно:
      #info-card вне слоя — обычная карточка «Карточек». Проверяем строки-
      селекторы (с { или запятой), упоминания в комментариях не считаются. */
   pultCss.split(/\r?\n/).forEach((rawLine) => {

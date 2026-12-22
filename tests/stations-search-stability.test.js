@@ -133,7 +133,7 @@ test("CSS: модалка поиска по-прежнему центрируе�
 });
 
 test("CSS: встроенная панель «Пульта» сбрасывает фиксированную высоту", () => {
-  const pultCss = fs.readFileSync(path.join(root, "css", "pult.css"), "utf8");
+  const pultCss = fs.readFileSync(path.join(root, "css", "layouts", "console.css"), "utf8");
   const start = pultCss.indexOf(".pult-layer__body .pult-search-panel .search-results");
   assert.ok(start !== -1, "нет правила search-results для слоя «Пульта»");
   const block = extractBlockAt(pultCss, start);

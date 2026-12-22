@@ -5,7 +5,7 @@
  *
  * Проверяется текст CSS без браузера:
  *  1. В светлом блоке html[data-theme="light"][data-layout="console"]
- *     (css/pult.css) ключевые поверхности заданы rgba() с alpha < 1 —
+ *     (css/layouts/console.css) ключевые поверхности заданы rgba() с alpha < 1 —
  *     обои едва проступают сквозь заливки, как в тёмной теме (там
  *     0.80–0.94). Поверхности: --pult-topbar, --pult-sidebar,
  *     --pult-main, --pult-player, --pult-status.
@@ -23,7 +23,7 @@ const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 
-const pultCssPath = path.join(__dirname, "..", "css", "pult.css");
+const pultCssPath = path.join(__dirname, "..", "css", "layouts", "console.css");
 const pultCss = fs.readFileSync(pultCssPath, "utf8");
 
 /* --- Разбор CSS-текста (как в ui-fixes.test.js) --- */
