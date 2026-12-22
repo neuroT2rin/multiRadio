@@ -1,0 +1,424 @@
+/**
+ * tests/pult-panels.test.js — T11: PultPanels и PultSidebar без браузера.
+ *
+ * Проверяется поведение настоящих модулей js/ui/pult/{panels,sidebar,index}.js
+ * на фейковом DOM из tests/_harness.js:
+ *  1. открытие/закрытие слоя; 2. идемпотентность; 3. смена слоя;
+ *  4. возврат фокуса (включая смену слоя); 5. isOpen(id); 6. highlight;
+ *  7. dispose очищает; 8. openPanelModal закрывает живой слой;
+ *  9. sidebar.toggle; 10. trapTab (первый/последний);
+ *  11. sidebar.close снимает inert; 12. Esc-приоритет слоя над сайдбаром.
+ */
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+const harness = require("./_harness.js");
+
+const ROOT = path.resolve(__dirname, "..");
+const INDEX_HTML = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+const BODY_HTML = INDEX_HTML.slice(
+  INDEX_HTML.indexOf("<body"),
+  INDEX_HTML.lastIndexOf("</body>") + "</body>".length
+);
+const BODY_OPEN = BODY_HTML.indexOf(">") + 1;
+const BODY_MARKUP = BODY_HTML.slice(BODY_OPEN, BODY_HTML.lastIndexOf("</body>"));
+
+const MODULES = [
+  "js/core/utils.js",
+  "js/config/app.js",
+  "js/config/stations.js",
+  "js/config/equalizer.js",
+  "js/config/search-providers.js",
+  "js/config/backgrounds.js",
+  "js/core/storage.js",
+  "js/core/state.js",
+  "js/core/dom.js",
+  "js/ui/toast.js",
+  "js/ui/modal.js",
+  "js/ui/commands.js",
+  "js/ui/views.js",
+  "js/ui/station-form.js",
+  "js/ui/shared/dom-host.js",
+  "js/ui/layouts/manager.js",
+  "js/ui/layouts/cards.js",
+  "js/ui/layouts/console.js",
+  "js/ui/pult/icons.js",
+  "js/ui/pult/library.js",
+  "js/ui/pult/table.js",
+  "js/ui/pult/player.js",
+  "js/ui/pult/settings.js",
+  "js/ui/pult/menus.js",
+  "js/ui/pult/group-edit.js",
+  "js/ui/pult/panels.js",
+  "js/ui/pult/sidebar.js",
+  "js/ui/pult/index.js",
+];
+
+/** Полный boot приложения во фейковом браузере (как tests/pult-render-zones.js). */
+function boot() {
+  const env = harness.installGlobals({ html: BODY_MARKUP, localStorage: harness.createStorage() });
+  delete global.MR; // «перезагрузка страницы»: новый граф модулей
+  harness.loadModules(MODULES, { fresh: true });
+  const MR = global.MR;
+  MR.store.init();
+  MR.toast.init();
+  MR.modal.init();
+  MR.commands.init();
+  MR.views.init();
+  MR.pultUI.init();
+  MR.layouts.init();
+  MR.stationForm.init();
+  return { env: env, MR: MR, doc: env.document, root: env.document.querySelector("#pult-root") };
+}
+
+let passed = 0;
+const failures = [];
+
+function test(name, fn) {
+  try {
+    fn();
+  } catch (error) {
+    failures.push({ name: name, error: error });
+    console.log("  ✗ " + name + " — " + error.message);
+    return;
+  }
+  passed += 1;
+  console.log("  ✓ " + name);
+}
+
+function focusables(doc) {
+  const sidebar = doc.querySelector("#pult-sidebar");
+  return Array.prototype.slice.call(
+    sidebar.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), ' +
+      'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter(function (node) {
+    return node.getClientRects && node.getClientRects().length > 0;
+  });
+}
+
+console.log("\nT11: PultPanels и PultSidebar");
+
+test("T11 panels: открытие/закрытие слоя, mount(body, actions), onClose", function () {
+  const app = boot();
+  const doc = app.doc;
+  const root = app.root;
+  const panels = app.MR.pult.panels;
+  const calls = { mount: 0, close: 0 };
+  let mountBody = null;
+  let mountActions = null;
+
+  const opened = panels.open({
+    id: "t11-open-close",
+    title: "Тест",
+    subtitle: "подзаголовок",
+    mount: function (body, actions) {
+      calls.mount += 1;
+      mountBody = body;
+      mountActions = actions;
+      body.appendChild(doc.createElement("p"));
+    },
+    onClose: function () { calls.close += 1; },
+  });
+
+  assert.strictEqual(opened, true, "open не вернул true");
+  assert.strictEqual(panels.isOpen(), true);
+  assert.strictEqual(panels.isOpen("t11-open-close"), true);
+  const layer = doc.querySelector("#pult-panel-layer");
+  assert.ok(layer, "слой #pult-panel-layer не создан");
+  assert.strictEqual(layer.hidden, false, "слой должен быть видим");
+  assert.ok(root.querySelector("#pult-main").classList.contains("pult-main--layered"),
+    "нет .pult-main--layered");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Тест");
+  assert.strictEqual(doc.querySelector("#pult-layer-subtitle").textContent, "подзаголовок");
+  assert.strictEqual(calls.mount, 1, "mount не вызван ровно один раз");
+  assert.ok(mountBody, "mount не получил body");
+  assert.ok(mountActions, "mount не получил actions");
+
+  assert.strictEqual(panels.close(true), true, "close(true) не вернул true");
+  assert.strictEqual(panels.isOpen(), false);
+  assert.strictEqual(panels.isOpen("t11-open-close"), false);
+  assert.strictEqual(layer.hidden, true, "слой должен быть скрыт");
+  assert.strictEqual(root.querySelector("#pult-main").classList.contains("pult-main--layered"), false);
+  assert.strictEqual(calls.close, 1, "onClose не вызван");
+  assert.strictEqual(mountBody.children.length, 0, "тело слоя не очищено");
+  assert.strictEqual(panels.close(), false, "повторное закрытие должно быть false");
+});
+
+test("T11 panels: open идемпотентен по id — mount не повторяется", function () {
+  const app = boot();
+  const doc = app.doc;
+  const panels = app.MR.pult.panels;
+  let mounts = 0;
+  let closes = 0;
+
+  panels.open({
+    id: "t11-same",
+    title: "Первая",
+    mount: function () { mounts += 1; },
+    onClose: function () { closes += 1; },
+  });
+  panels.open({
+    id: "t11-same",
+    title: "Вторая",
+    mount: function () { mounts += 1; },
+    onClose: function () { closes += 1; },
+  });
+
+  assert.strictEqual(mounts, 1, "повторный open с тем же id вызвал mount");
+  assert.strictEqual(doc.querySelectorAll("#pult-panel-layer").length, 1,
+    "создан второй #pult-panel-layer");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Вторая",
+    "заголовок слоя не обновился");
+  panels.close();
+  assert.strictEqual(closes, 1, "onClose вызван не один раз");
+});
+
+test("T11 panels: смена слоя закрывает прежний и монтирует новый", function () {
+  const app = boot();
+  const doc = app.doc;
+  const panels = app.MR.pult.panels;
+  let closedA = 0;
+  let mountedB = 0;
+
+  panels.open({ id: "t11-a", title: "A", mount: function () {}, onClose: function () { closedA += 1; } });
+  panels.open({ id: "t11-b", title: "B", mount: function () { mountedB += 1; } });
+
+  assert.strictEqual(closedA, 1, "onClose прежнего слоя не вызван");
+  assert.strictEqual(mountedB, 1, "новый слой не смонтирован");
+  assert.strictEqual(panels.isOpen("t11-a"), false);
+  assert.strictEqual(panels.isOpen("t11-b"), true);
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "B");
+  assert.strictEqual(doc.querySelectorAll("#pult-panel-layer").length, 1,
+    "смена слоя создала второй контейнер");
+});
+
+test("T11 panels: close возвращает исходный фокус, в том числе после смены слоя", function () {
+  const app = boot();
+  const doc = app.doc;
+  const root = app.root;
+  const panels = app.MR.pult.panels;
+  const trigger = doc.createElement("button");
+  trigger.setAttribute("id", "t11-trigger");
+  root.appendChild(trigger);
+  trigger.focus();
+  assert.strictEqual(doc.activeElement, trigger, "предусловие: фокус на trigger");
+
+  let inner = null;
+  panels.open({
+    id: "t11-focus-a",
+    mount: function (body) {
+      inner = doc.createElement("button");
+      body.appendChild(inner);
+    },
+  });
+  assert.strictEqual(doc.activeElement, doc.querySelector(".pult-layer__back"),
+    "фокус не переведён на «Назад»");
+  inner.focus();
+  panels.open({ id: "t11-focus-b", mount: function () {} });
+  assert.strictEqual(panels.isOpen("t11-focus-b"), true);
+  panels.close(true);
+
+  assert.strictEqual(doc.activeElement, trigger,
+    "фокус до первого открытия не возвращён после смены слоя");
+
+  // close(false) не возвращает фокус (контракт restoreFocus !== false).
+  trigger.focus();
+  panels.open({
+    id: "t11-focus-c",
+    mount: function (body) {
+      inner = doc.createElement("button");
+      body.appendChild(inner);
+    },
+  });
+  inner.focus();
+  panels.close(false);
+  assert.strictEqual(panels.isOpen(), false);
+  assert.notStrictEqual(doc.activeElement, trigger, "close(false) вернул фокус");
+});
+
+test("T11 panels: isOpen() и isOpen(id) различают id", function () {
+  const app = boot();
+  const panels = app.MR.pult.panels;
+
+  assert.strictEqual(panels.isOpen(), false);
+  assert.strictEqual(panels.isOpen("t11-id"), false);
+  panels.open({ id: "t11-id", mount: function () {} });
+  assert.strictEqual(panels.isOpen(), true);
+  assert.strictEqual(panels.isOpen("t11-id"), true);
+  assert.strictEqual(panels.isOpen("t11-other"), false);
+  panels.close();
+  assert.strictEqual(panels.isOpen(), false);
+  assert.strictEqual(panels.isOpen("t11-id"), false);
+});
+
+test("T11 panels: highlight(active) подсвечивает кнопку data-pult-open и снимает aria-current", function () {
+  const app = boot();
+  const doc = app.doc;
+  const panels = app.MR.pult.panels;
+  const button = doc.querySelector('#pult-sidebar [data-pult-open="equalizer"]');
+  assert.ok(button, "нет кнопки библиотеки data-pult-open=\"equalizer\"");
+
+  panels.open({ id: "equalizer", mount: function () {} });
+  assert.strictEqual(button.classList.contains("is-active"), true, "кнопка слоя не подсвечена");
+  assert.strictEqual(button.getAttribute("aria-current"), "page", "aria-current не выставлен");
+
+  button.classList.remove("is-active");
+  button.removeAttribute("aria-current");
+  panels.highlight(true);
+  assert.strictEqual(button.classList.contains("is-active"), true, "highlight(true) не вернул .is-active");
+  assert.strictEqual(button.getAttribute("aria-current"), "page");
+
+  panels.highlight(false);
+  assert.strictEqual(button.classList.contains("is-active"), false, "highlight(false) не снял .is-active");
+  assert.strictEqual(button.getAttribute("aria-current"), null, "highlight(false) не снял aria-current");
+  panels.close();
+});
+
+test("T11 dispose: MR.pultUI.dispose очищает слой, сайдбар, inert и DOM слоя", function () {
+  const app = boot();
+  const doc = app.doc;
+  const root = app.root;
+  const panels = app.MR.pult.panels;
+  const sidebar = app.MR.pult.sidebar;
+  global.innerWidth = 390;
+
+  sidebar.open();
+  panels.open({ id: "t11-dispose", mount: function () {} });
+  assert.strictEqual(sidebar.isOpen(), true, "предусловие: сайдбар открыт");
+  assert.strictEqual(panels.isOpen(), true, "предусловие: слой открыт");
+
+  app.MR.pultUI.dispose();
+
+  assert.strictEqual(panels.isOpen(), false, "dispose не закрыл слой");
+  assert.strictEqual(sidebar.isOpen(), false, "dispose не закрыл сайдбар");
+  assert.strictEqual(root.classList.contains("pult--sidebar-open"), false,
+    "dispose оставил .pult--sidebar-open");
+  assert.strictEqual(root.querySelector("#pult-main").classList.contains("pult-main--layered"), false,
+    "dispose оставил .pult-main--layered");
+  assert.strictEqual(doc.querySelector("#pult-panel-layer"), null, "dispose не убрал DOM слоя");
+  assert.strictEqual(root.querySelector("#pult-main").inert, false, "dispose оставил фон inert");
+});
+
+test("T11 panels: openPanelModal при живом слое закрывает его", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+
+  assert.strictEqual(MR.pultUI.openPanel({ id: "t11-live", title: "Живой", mount: function () {} }), true);
+  assert.strictEqual(MR.pultUI.isPanelOpen("t11-live"), true, "предусловие: слой открыт");
+
+  const equalizer = doc.querySelector('#pult-sidebar [data-pult-open="equalizer"]');
+  assert.ok(equalizer, "нет кнопки панели equalizer");
+  equalizer.dispatchEvent({ type: "click" });
+
+  assert.strictEqual(MR.pultUI.isPanelOpen(), false, "openPanelModal не закрыл живой слой");
+  assert.strictEqual(MR.pultUI.isPanelOpen("t11-live"), false);
+  const modal = doc.querySelector("#pult-panel-modal");
+  assert.strictEqual(modal.hidden, false, "модалка панели equalizer не открылась");
+});
+
+test("T11 sidebar: toggle открывает и закрывает drawer", function () {
+  const app = boot();
+  const doc = app.doc;
+  const root = app.root;
+  const sidebar = app.MR.pult.sidebar;
+  global.innerWidth = 390;
+
+  assert.strictEqual(sidebar.isOpen(), false);
+  sidebar.toggle();
+  assert.strictEqual(sidebar.isOpen(), true, "toggle не открыл сайдбар");
+  assert.strictEqual(root.classList.contains("pult--sidebar-open"), true);
+  assert.strictEqual(doc.querySelector("#pult-sidebar-scrim").hidden, false, "scrim не показан");
+  assert.strictEqual(doc.querySelector("#pult-sidebar-toggle").getAttribute("aria-expanded"), "true");
+  harness.flushTimers();
+
+  sidebar.toggle();
+  assert.strictEqual(sidebar.isOpen(), false, "повторный toggle не закрыл сайдбар");
+  assert.strictEqual(root.classList.contains("pult--sidebar-open"), false);
+  assert.strictEqual(doc.querySelector("#pult-sidebar-scrim").hidden, true, "scrim не скрыт");
+  assert.strictEqual(doc.querySelector("#pult-sidebar-toggle").getAttribute("aria-expanded"), "false");
+});
+
+test("T11 sidebar: trapTab замыкает Tab на первом и последнем элементе", function () {
+  const app = boot();
+  const doc = app.doc;
+  const sidebar = app.MR.pult.sidebar;
+  global.innerWidth = 390;
+  sidebar.open();
+  harness.flushTimers();
+
+  const items = focusables(doc);
+  assert.ok(items.length >= 2, "в сайдбаре меньше двух focusable-элементов");
+  const first = items[0];
+  const last = items[items.length - 1];
+
+  last.focus();
+  assert.strictEqual(doc.activeElement, last);
+  let prevented = 0;
+  sidebar.trapTab({ shiftKey: false, preventDefault: function () { prevented += 1; } });
+  assert.strictEqual(prevented, 1, "Tab с последнего элемента не перехвачен");
+  assert.strictEqual(doc.activeElement, first, "Tab с последнего не перевёл фокус на первый");
+
+  first.focus();
+  prevented = 0;
+  sidebar.trapTab({ shiftKey: true, preventDefault: function () { prevented += 1; } });
+  assert.strictEqual(prevented, 1, "Shift+Tab с первого элемента не перехвачен");
+  assert.strictEqual(doc.activeElement, last, "Shift+Tab с первого не перевёл фокус на последний");
+});
+
+test("T11 sidebar: close снимает inert фона и возвращает фокус на toggle", function () {
+  const app = boot();
+  const doc = app.doc;
+  const sidebar = app.MR.pult.sidebar;
+  global.innerWidth = 390;
+  sidebar.open();
+  harness.flushTimers();
+
+  const background = ["#pult-topbar", "#pult-main", "#pult-player", "#pult-status"];
+  background.forEach(function (selector) {
+    const node = doc.querySelector(selector);
+    assert.ok(node, "нет узла " + selector);
+    assert.strictEqual(node.inert, true, selector + " не стал inert при открытом сайдбаре");
+  });
+
+  sidebar.close(true);
+  assert.strictEqual(sidebar.isOpen(), false);
+  background.forEach(function (selector) {
+    assert.strictEqual(doc.querySelector(selector).inert, false, selector + " остался inert");
+  });
+  assert.strictEqual(doc.activeElement, doc.querySelector("#pult-sidebar-toggle"),
+    "фокус не вернулся на кнопку библиотеки");
+});
+
+test("T11 Esc-приоритет: сначала закрывается слой, затем мобильная библиотека", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  global.innerWidth = 390;
+  MR.pult.sidebar.open();
+  harness.flushTimers();
+  MR.pultUI.openPanel({ id: "t11-esc", title: "Esc", mount: function () {} });
+
+  assert.strictEqual(MR.pult.sidebar.isOpen(), true, "предусловие: сайдбар открыт");
+  assert.strictEqual(MR.pult.panels.isOpen(), true, "предусловие: слой открыт");
+
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(MR.pult.panels.isOpen(), false, "первый Esc не закрыл слой");
+  assert.strictEqual(MR.pult.sidebar.isOpen(), true, "первый Esc закрыл сайдбар раньше слоя");
+
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(MR.pult.sidebar.isOpen(), false, "второй Esc не закрыл сайдбар");
+});
+
+console.log("\nИтог: " + passed + "/" + (passed + failures.length) + " проверок ok.");
+if (failures.length) {
+  console.log("\nПадения:");
+  failures.forEach(function (item) {
+    console.log("  ✗ " + item.name + " — " + (item.error && item.error.stack || item.error));
+  });
+}
+process.exitCode = failures.length ? 1 : 0;
