@@ -1370,6 +1370,10 @@ body.modal-open {
 .stats-heat__canvas {
   display: block;
   flex: none;
+  /* Не сжимать canvas глобальным max-width:100%: при несовпадении ширины
+     это искажает квадратные клетки по горизонтали. Геометрию под
+     контейнер подгоняет computeLayout(). */
+  max-width: none;
   cursor: pointer;
   /* Геометрию (width/height) выставляет JS после measure(). */
 }
