@@ -49,10 +49,12 @@
   const LEVEL_ALPHA = [0.06, 0.38, 0.58, 0.8, 1];
   /** Тонкая рамка off-дня. */
   const OFF_BORDER_ALPHA_DARK = 0.16;
-  const OFF_BORDER_ALPHA_LIGHT = 0.16;
+  /** Светлая тема: рамка заметнее, иначе off-клетки тонут на белом фоне. */
+  const OFF_BORDER_ALPHA_LIGHT = 0.3;
   /** Прозрачность фона нулевой клетки. */
   const EMPTY_FILL_DARK = "rgba(255, 255, 255, 0.06)";
-  const EMPTY_FILL_LIGHT = "rgba(20, 40, 70, 0.08)";
+  /** Светлая тема: заливка контрастнее белого фона (QA-fix2). */
+  const EMPTY_FILL_LIGHT = "rgba(20, 40, 70, 0.14)";
 
   let container = null;
   let canvas = null;
