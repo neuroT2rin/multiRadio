@@ -17,6 +17,11 @@
   let contentRoot = null;
   let inertSupported = null;   // null — ещё не проверяли поддержку inert
   let lastFocusedInside = null; // последний сфокусированный элемент внутри drawer
+  /* T12: глобальные слушатели и подписки, снимаемые при заморозке. */
+  let offs = [];
+  let desktopQuery = null;
+  let handleBreakpoint = null;
+  let active = true;
 
   function resolveContentRoot() {
     if (contentRoot) return contentRoot;
@@ -240,6 +245,85 @@
     });
   }
 
+  function onDocumentClick(event) {
+    if (!isDrawerOpen() && !nav.querySelector(".nav-group.is-open")) return;
+    if (toggle.contains(event.target)) return;
+
+    if (isDrawerOpen()) {
+      // На мобильных клик по пустому месту вне панели закрывает drawer.
+      const insideNav = nav.contains(event.target);
+      if (!insideNav) setDrawer(false);
+      return;
+    }
+
+    if (!nav.contains(event.target)) closeGroups();
+  }
+
+  function onDocumentKeydown(event) {
+    if (event.key !== "Escape") return;
+    if (nav.querySelector(".nav-group.is-open") || isDrawerOpen()) {
+      closeAll({ restoreFocus: true });
+    }
+  }
+
+  function onBreakpointChange(event) {
+    if (event.matches) setDrawer(false);
+  }
+
+  function subscribe() {
+    if (offs.length) return;
+    document.addEventListener("click", onDocumentClick);
+    offs.push(function () { document.removeEventListener("click", onDocumentClick); });
+    document.addEventListener("keydown", onDocumentKeydown);
+    offs.push(function () { document.removeEventListener("keydown", onDocumentKeydown); });
+
+    desktopQuery = global.matchMedia("(min-width: 1081px)");
+    handleBreakpoint = onBreakpointChange;
+    if (typeof desktopQuery.addEventListener === "function") {
+      desktopQuery.addEventListener("change", handleBreakpoint);
+      offs.push(function () {
+        if (typeof desktopQuery.removeEventListener === "function") {
+          desktopQuery.removeEventListener("change", handleBreakpoint);
+        }
+      });
+    } else if (typeof desktopQuery.addListener === "function") {
+      desktopQuery.addListener(handleBreakpoint);
+      offs.push(function () {
+        if (typeof desktopQuery.removeListener === "function") {
+          desktopQuery.removeListener(handleBreakpoint);
+        }
+      });
+    }
+
+    offs.push(store.on("view", syncChecked));
+    offs.push(store.on("ui", syncChecked));
+  }
+
+  function unsubscribe() {
+    offs.forEach(function (off) {
+      if (typeof off === "function") off();
+    });
+    offs = [];
+  }
+
+  /**
+   * T12: false — закрыть меню/drawer и снять глобальные слушатели;
+   * true — вернуть их и синхронизировать галочки. Идемпотентно.
+   */
+  function setActive(next) {
+    const value = Boolean(next);
+    if (value === active) return;
+    active = value;
+    if (!value) {
+      closeAll({ restoreFocus: false });
+      unsubscribe();
+      return;
+    }
+    unsubscribe();
+    subscribe();
+    syncChecked();
+  }
+
   function init() {
     header = dom.$("#app-header");
     nav = dom.$("#main-nav");
@@ -345,35 +429,11 @@
       setDrawer(!isDrawerOpen());
     });
 
-    document.addEventListener("click", function (event) {
-      if (!isDrawerOpen() && !nav.querySelector(".nav-group.is-open")) return;
-      if (toggle.contains(event.target)) return;
-
-      if (isDrawerOpen()) {
-        // На мобильных клик по пустому месту вне панели закрывает drawer.
-        const insideNav = nav.contains(event.target);
-        if (!insideNav) setDrawer(false);
-        return;
-      }
-
-      if (!nav.contains(event.target)) closeGroups();
-    });
-
-    document.addEventListener("keydown", function (event) {
-      if (event.key !== "Escape") return;
-      if (nav.querySelector(".nav-group.is-open") || isDrawerOpen()) {
-        closeAll({ restoreFocus: true });
-      }
-    });
-
-    const desktopQuery = global.matchMedia("(min-width: 1081px)");
-    const handleBreakpoint = function (event) {
-      if (event.matches) setDrawer(false);
-    };
-    if (typeof desktopQuery.addEventListener === "function") {
-      desktopQuery.addEventListener("change", handleBreakpoint);
-    } else if (typeof desktopQuery.addListener === "function") {
-      desktopQuery.addListener(handleBreakpoint);
+    // Повторный init (тесты/пересборка DOM) не должен копить слушатели:
+    // старые снимаем и вешаем на текущий document.
+    if (active) {
+      unsubscribe();
+      subscribe();
     }
 
     const brand = dom.$("#brand-link");
@@ -388,8 +448,6 @@
       });
     }
 
-    store.on("view", syncChecked);
-    store.on("ui", syncChecked);
     syncChecked();
   }
 
@@ -408,6 +466,7 @@
 
   MR.navUI = {
     init: init,
+    setActive: setActive,
     closeAll: closeAll,
     isContentInert: isContentInert,
     isFallbackActive: isFallbackActive,

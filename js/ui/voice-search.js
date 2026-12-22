@@ -360,8 +360,33 @@
   }
 
   let offPlayback = null;
+  /* T12: подписка «Карточек»; в фоне не нужна. */
+  let active = true;
+  let disposed = false;
+
+  function setActive(next) {
+    const value = Boolean(next);
+    if (disposed || value === active) return;
+    active = value;
+    if (!value) {
+      if (typeof offPlayback === "function") {
+        offPlayback();
+        offPlayback = null;
+      }
+      if (listening) stopListening();
+      return;
+    }
+    ensureSubscribed();
+  }
+
+  function ensureSubscribed() {
+    if (!offPlayback && !disposed && store && typeof store.on === "function") {
+      offPlayback = store.on("playback", onPlaybackChange);
+    }
+  }
 
   function dispose() {
+    disposed = true;
     if (offPlayback) {
       offPlayback();
       offPlayback = null;
@@ -383,6 +408,7 @@
   MR.voiceSearch = {
     init: init,
     dispose: dispose,
+    setActive: setActive,
     start: startListening,
     stop: stopListening,
     match: match,

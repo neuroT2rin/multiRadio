@@ -38,6 +38,10 @@
   let clipStartHandle = null;
   let clipEndHandle = null;
   let clipLabel = null;
+  /* T12: глобальные слушатели и подписка, снимаемые при заморозке. */
+  let offs = [];
+  let active = true;
+  let disposed = false;
   let dragging = false;
 
   /** Сколько последних секунд буфера скачивать по кнопке (если буфер короче — весь). */
@@ -629,20 +633,50 @@
       });
     }
 
-    document.addEventListener("pointermove", onPointerMove);
-    document.addEventListener("pointerup", onPointerUp);
-    document.addEventListener("pointercancel", onPointerUp);
-    document.addEventListener("keydown", onDocumentKeydown);
+    subscribe();
+    render();
+  }
 
-    store.on("timemachine", render);
+  function subscribe() {
+    if (offs.length) return;
+    document.addEventListener("pointermove", onPointerMove);
+    offs.push(function () { document.removeEventListener("pointermove", onPointerMove); });
+    document.addEventListener("pointerup", onPointerUp);
+    offs.push(function () { document.removeEventListener("pointerup", onPointerUp); });
+    document.addEventListener("pointercancel", onPointerUp);
+    offs.push(function () { document.removeEventListener("pointercancel", onPointerUp); });
+    document.addEventListener("keydown", onDocumentKeydown);
+    offs.push(function () { document.removeEventListener("keydown", onDocumentKeydown); });
+    offs.push(store.on("timemachine", render));
+  }
+
+  function unsubscribe() {
+    offs.forEach(function (off) {
+      if (typeof off === "function") off();
+    });
+    offs = [];
+  }
+
+  /**
+   * T12: false — снять глобальные слушатели и подписку скрытой шкалы;
+   * true — вернуть их и один раз отрисовать.
+   */
+  function setActive(next) {
+    const value = Boolean(next);
+    if (disposed || value === active) return;
+    active = value;
+    if (!value) {
+      unsubscribe();
+      clipDrag = null;
+      return;
+    }
+    subscribe();
     render();
   }
 
   function dispose() {
-    document.removeEventListener("pointermove", onPointerMove);
-    document.removeEventListener("pointerup", onPointerUp);
-    document.removeEventListener("pointercancel", onPointerUp);
-    document.removeEventListener("keydown", onDocumentKeydown);
+    disposed = true;
+    unsubscribe();
     clipMode = false;
     clipDrag = null;
   }
@@ -652,6 +686,7 @@
     render: render,
     exportClip: exportClip,
     dispose: dispose,
+    setActive: setActive,
     /** Режим выбора фрагмента (F3): вкл/выкл и состояние для тестов. */
     toggleClipMode: function (force) { return toggleClipMode(force); },
     isClipMode: function () { return clipMode; },

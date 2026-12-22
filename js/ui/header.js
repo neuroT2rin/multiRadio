@@ -28,6 +28,10 @@
 
   const BASE_TITLE = "MultiRadio — многофункциональное интернет-радио";
   let hideTimer = null;
+  /* T12: полные подписки «Карточек» и лёгкая подписка на заголовок вкладки. */
+  let offs = [];
+  let titleOffs = [];
+  let active = true;
 
   /**
    * №1: в компоновке «Пульт» fixed-полоса проверки не показывается —
@@ -176,16 +180,69 @@
   }
 
   function init() {
-    store.on("network", renderNetwork);
-    store.on("playback", renderPlayback);
-    store.on("stations", function () { updateTitle(store.state.playback); });
-    store.on("health:progress", renderProgress);
+    subscribeFull();
+
+    renderNetwork(store.state.network);
+    renderPlayback(store.state.playback);
+    renderProgress(store.state.healthProgress);
+    renderFooterVersion();
+  }
+
+  function subscribeFull() {
+    if (offs.length) return;
+    offs.push(store.on("network", renderNetwork));
+    offs.push(store.on("playback", renderPlayback));
+    offs.push(store.on("stations", function () { updateTitle(store.state.playback); }));
+    offs.push(store.on("health:progress", renderProgress));
     // №1: компоновка может смениться посреди прогона — полоса обязана
     // уйти (или вернуться) сразу, не дожидаясь следующего шага проверки.
-    store.on("ui", function () {
+    offs.push(store.on("ui", function () {
       if (store.state.healthProgress.running) renderProgress(store.state.healthProgress);
-    });
+    }));
+  }
 
+  function unsubscribeFull() {
+    offs.forEach(function (off) {
+      if (typeof off === "function") off();
+    });
+    offs = [];
+  }
+
+  /** В фоне остаётся только заголовок вкладки: он общий для обеих компоновок. */
+  function subscribeTitle() {
+    if (titleOffs.length) return;
+    titleOffs.push(store.on("playback", function (playback) {
+      updateTitle(playback || store.state.playback);
+    }));
+    titleOffs.push(store.on("stations", function () { updateTitle(store.state.playback); }));
+  }
+
+  function unsubscribeTitle() {
+    titleOffs.forEach(function (off) {
+      if (typeof off === "function") off();
+    });
+    titleOffs = [];
+  }
+
+  /**
+   * T12: false — снять подписки скрытой шапки (заголовок вкладки остаётся);
+   * true — вернуть подписки и один раз отрисовать шапку.
+   */
+  function setActive(next) {
+    const value = Boolean(next);
+    if (value === active) return;
+    active = value;
+    if (!value) {
+      unsubscribeFull();
+      subscribeTitle();
+      if (hideTimer) {
+        clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+      return;
+    }
+    unsubscribeTitle();
+    subscribeFull();
     renderNetwork(store.state.network);
     renderPlayback(store.state.playback);
     renderProgress(store.state.healthProgress);
@@ -194,5 +251,6 @@
 
   MR.headerUI = {
     init: init,
+    setActive: setActive,
   };
 })(window);

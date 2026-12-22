@@ -32,6 +32,47 @@
     iconSet: "emoji",
   };
 
+  /**
+   * T12: модули «Карточек», у которых есть публичный setActive(active).
+   * Список фиксированный (без нового реестра): отсутствующие/не умеющие
+   * замораживаться модули пропускаются проверкой typeof.
+   */
+  const CARD_MODULES = [
+    MR.stationsUI,
+    MR.groupsUI,
+    MR.headerUI,
+    MR.playerUI,
+    MR.settingsUI,
+    MR.eqUI,
+    MR.recordingsUI,
+    MR.infoUI,
+    MR.statsUI,
+    MR.navUI,
+    MR.timemachineUI,
+    MR.sleepTimer,
+    MR.voiceSearch,
+    MR.stationForm,
+    MR.performance,
+  ];
+
+  /** Синхронное состояние модулей: null — ещё не выставляли. */
+  let modulesActive = null;
+
+  function setModulesActive(active) {
+    const value = Boolean(active);
+    if (value === modulesActive) return;
+    modulesActive = value;
+
+    CARD_MODULES.forEach(function (module) {
+      if (!module || typeof module.setActive !== "function") return;
+      try {
+        module.setActive(value);
+      } catch (error) {
+        console.error("[MultiRadio] layouts: setActive «cards»:", error);
+      }
+    });
+  }
+
   /* ------------------------------------------------------------------------ */
   /* Навигация (T04) — только под guard                                         */
   /* ------------------------------------------------------------------------ */
@@ -77,6 +118,9 @@
 
   function init() {
     // Модули «Карточек» инициализирует main.js — здесь ничего не поднимаем.
+    // T12: если стартовая компоновка не «Карточки», скрытые модули сразу
+    // замораживаются (deactivate() первого apply() для них не вызывается).
+    setModulesActive(Boolean(store && store.state.ui.layout === ID));
   }
 
   function activate() {
@@ -84,10 +128,12 @@
     // затем сама подсистема уже видима: её никто не скрывал, CSS решает по
     // data-layout, который поставит менеджер.
     restoreNav();
+    setModulesActive(true);
   }
 
   function deactivate() {
     saveNav();
+    setModulesActive(false);
   }
 
   MR.layouts.register({
@@ -97,5 +143,6 @@
     init: init,
     activate: activate,
     deactivate: deactivate,
+    setActive: setModulesActive,
   });
 })(window);

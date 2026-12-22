@@ -35,6 +35,10 @@
   let measureToken = 0;
   /** Перерисовка, отложенная на время перетаскивания. */
   let dragRenderPending = false;
+  /* T12: подписки и ручка перетаскивания, снимаемые при заморозке. */
+  let storeOffs = [];
+  let reorderOff = null;
+  let active = true;
 
   /* ------------------------------------------------------------------------
      Сохранение фокуса при перерисовке списка групп (T1)
@@ -600,27 +604,66 @@
       });
     }
 
-    store.on("groups", requestRender);
-    store.on("stations", requestRender);
-    store.on("filters", requestRender);
+    subscribeStore();
+    attachReorder();
 
-    if (MR.reorder) {
-      MR.reorder.attach(container, {
-        kind: "group",
-        scrollContainer: container,
-        onDragEnd: flushDeferredRender,
-        onDrop: function (sourceId, targetId, place) {
-          return store.moveGroup(sourceId, targetId, place);
-        },
-      });
+    render();
+  }
+
+  function subscribeStore() {
+    if (storeOffs.length) return;
+    storeOffs.push(store.on("groups", requestRender));
+    storeOffs.push(store.on("stations", requestRender));
+    storeOffs.push(store.on("filters", requestRender));
+  }
+
+  function unsubscribeStore() {
+    storeOffs.forEach(function (off) {
+      if (typeof off === "function") off();
+    });
+    storeOffs = [];
+  }
+
+  function attachReorder() {
+    if (!MR.reorder || !container || reorderOff) return;
+    reorderOff = MR.reorder.attach(container, {
+      kind: "group",
+      scrollContainer: container,
+      onDragEnd: flushDeferredRender,
+      onDrop: function (sourceId, targetId, place) {
+        return store.moveGroup(sourceId, targetId, place);
+      },
+    });
+  }
+
+  function detachReorder() {
+    if (typeof reorderOff === "function") reorderOff();
+    reorderOff = null;
+  }
+
+  /**
+   * T12: заморозка скрытого представления. false — снять подписки и
+   * перетаскивание; true — вернуть их и один render(). Идемпотентно.
+   */
+  function setActive(next) {
+    const value = Boolean(next);
+    if (value === active) return;
+    active = value;
+    if (!value) {
+      unsubscribeStore();
+      detachReorder();
+      dragRenderPending = false;
+      return;
     }
-
+    subscribeStore();
+    attachReorder();
     render();
   }
 
   MR.groupsUI = {
     init: init,
     render: render,
+    setActive: setActive,
     openEditor: openEditor,
     // Жест мог начаться в списке станций: тогда onDragEnd вызывает этот flush.
     flushDeferredRender: flushDeferredRender,

@@ -21,6 +21,9 @@
   let timerId = null;
   let fading = false;
   let offPlayback = null;
+  /* T12: интервал отсчёта остаётся, гейтится только рендер скрытой кнопки. */
+  let active = true;
+  let disposed = false;
 
   function formatLeft(ms) {
     const total = Math.max(0, Math.ceil(ms / 1000));
@@ -34,6 +37,7 @@
   }
 
   function render() {
+    if (!active) return;
     if (!button || !label) return;
 
     if (!endAt) {
@@ -195,7 +199,19 @@
     render();
   }
 
+  /**
+   * T12: false — не писать в скрытую кнопку (интервал и отсчёт живут);
+   * true — один render() с актуальным остатком.
+   */
+  function setActive(next) {
+    const value = Boolean(next);
+    if (disposed || value === active) return;
+    active = value;
+    if (value) render();
+  }
+
   function dispose() {
+    disposed = true;
     if (offPlayback) {
       offPlayback();
       offPlayback = null;
@@ -209,6 +225,7 @@
   MR.sleepTimer = {
     init: init,
     dispose: dispose,
+    setActive: setActive,
     start: start,
     cancel: cancel,
     FADE_MS: FADE_MS,

@@ -59,6 +59,10 @@
   let loadToken = 0;
   let usageToken = 0;
   let searchTimer = null;
+  /* T12: подписки record:saved/record:quota остаются всегда — гейтится
+     только загрузка/рендер архива, когда «Карточки» скрыты. */
+  let active = true;
+  let disposed = false;
   /** Метаданные архива с последнего list() — источник фильтрации. */
   let entries = [];
 
@@ -1139,6 +1143,7 @@
     MR.commands.register("recordings:clear", clearAll);
 
     offs.push(store.on("view", function () {
+      if (!active) return;
       if (isVisible()) load();
     }));
 
@@ -1159,6 +1164,7 @@
   }
 
   function dispose() {
+    disposed = true;
     offs.forEach(function (off) {
       if (typeof off === "function") off();
     });
@@ -1177,9 +1183,30 @@
     releaseAll();
   }
 
+  /**
+   * T12: неактивность «Карточек» не отключает record:saved/record:quota
+   * (панель «Записи» живёт и в «Пульте») — только откладывает load().
+   */
+  function setActive(next) {
+    const value = Boolean(next);
+    if (disposed || value === active) return;
+    active = value;
+    if (!value) {
+      loadToken += 1;
+      usageToken += 1;
+      if (searchTimer) {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+      }
+      return;
+    }
+    if (isVisible()) load();
+  }
+
   MR.recordingsUI = {
     init: init,
     dispose: dispose,
+    setActive: setActive,
     // №12: «Пульт» переносит панель в свою модалку/слой без события view —
     // при открытии список перечитывается этим методом (см. ui/pult/index.js).
     load: load,

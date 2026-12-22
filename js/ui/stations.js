@@ -149,6 +149,11 @@
   let healthRenderTimer = null;
   /** Во время перетаскивания DOM под пальцем не перерисовываем. */
   let dragRenderPending = false;
+  /* T12: подписки и ручки перетаскивания, снимаемые при заморозке. */
+  let storeOffs = [];
+  let reorderOffs = [];
+  let active = true;
+  let disposed = false;
 
   /* ------------------------------------------------------------------------
      Сохранение фокуса при перерисовке списка (T1)
@@ -624,6 +629,7 @@
   /** Сообщает планировщику health актуальный набор строк активной панели. */
   function syncObservableStations() {
     if (!MR.health || !MR.health.setObservableStations) return;
+    if (!active) return;
     // «Карточки» скрыты, пока активен «Пульт»: набором строк владеет он.
     // Арбитраж health всё равно отклонит запись, но лишнюю работу не делаем.
     if (store.state.ui.layout === "console") return;
@@ -639,6 +645,7 @@
   }
 
   function observeRows() {
+    if (!active) return;
     const observer = ensureRowObserver();
     if (!observer) {
       // Без IntersectionObserver вторая очередь просто не наполняется:
@@ -735,8 +742,9 @@
   /** Перетаскивание: станции внутри выбранной группы или избранного. */
   function attachReorder() {
     if (!MR.reorder) return;
+    if (reorderOffs.length) return;
 
-    MR.reorder.attach(list, {
+    reorderOffs.push(MR.reorder.attach(list, {
       kind: "station",
       allowDrop: function () {
         // В минималистичном режиме список — это избранное (вкладки скрыты):
@@ -775,10 +783,10 @@
           { timeout: 4200 }
         );
       },
-    });
+    }));
 
     if (favoritesList) {
-      MR.reorder.attach(favoritesList, {
+      reorderOffs.push(MR.reorder.attach(favoritesList, {
         kind: "station",
         allowGroupDrop: allowGroupDrop,
         onGroupDrop: onGroupDrop,
@@ -787,8 +795,68 @@
         onDrop: function (sourceId, targetId, place) {
           return store.moveFavorite(sourceId, targetId, place);
         },
-      });
+      }));
     }
+  }
+
+  /** T12: снять ручки перетаскивания, полученные от MR.reorder.attach. */
+  function detachReorder() {
+    reorderOffs.forEach(function (detach) {
+      if (typeof detach === "function") detach();
+    });
+    reorderOffs = [];
+  }
+
+  /** T12: подписки активного представления. */
+  function subscribeStore() {
+    if (storeOffs.length) return;
+    storeOffs.push(store.on("stations", scheduleRender));
+    storeOffs.push(store.on("favorites", scheduleRender));
+    storeOffs.push(store.on("groups", scheduleRender));
+    storeOffs.push(store.on("filters", scheduleRender));
+    storeOffs.push(store.on("recent", scheduleRender));
+    storeOffs.push(store.on("playback", scheduleRender));
+    storeOffs.push(store.on("health", scheduleHealthRender));
+    storeOffs.push(store.on("ui", function () {
+      applyViewMode();
+      // Настройки вида могут менять состав списка (например, минималистичный режим).
+      scheduleRender();
+    }));
+  }
+
+  function unsubscribeStore() {
+    storeOffs.forEach(function (off) {
+      if (typeof off === "function") off();
+    });
+    storeOffs = [];
+  }
+
+  /**
+   * T12: заморозка скрытого представления. false — снять подписки,
+   * наблюдатель строк и перетаскивание; true — вернуть их и один render().
+   * Идемпотентно; после dispose — no-op.
+   */
+  function setActive(next) {
+    const value = Boolean(next);
+    if (disposed || value === active) return;
+    active = value;
+
+    if (!value) {
+      unsubscribeStore();
+      detachRowObserver();
+      detachReorder();
+      if (healthRenderTimer) {
+        clearTimeout(healthRenderTimer);
+        healthRenderTimer = null;
+      }
+      renderQueued = false;
+      dragRenderPending = false;
+      return;
+    }
+
+    subscribeStore();
+    attachReorder();
+    render();
   }
 
   function init() {
@@ -857,18 +925,7 @@
       });
     }
 
-    store.on("stations", scheduleRender);
-    store.on("favorites", scheduleRender);
-    store.on("groups", scheduleRender);
-    store.on("filters", scheduleRender);
-    store.on("recent", scheduleRender);
-    store.on("playback", scheduleRender);
-    store.on("health", scheduleHealthRender);
-    store.on("ui", function () {
-      applyViewMode();
-      // Настройки вида могут менять состав списка (например, минималистичный режим).
-      scheduleRender();
-    });
+    subscribeStore();
 
     attachReorder();
     render();
@@ -876,13 +933,17 @@
 
   /** Снимает наблюдение строк (вызывается из main.js cleanup). */
   function dispose() {
+    disposed = true;
+    unsubscribeStore();
     detachRowObserver();
+    detachReorder();
   }
 
   MR.stationsUI = {
     init: init,
     render: render,
     dispose: dispose,
+    setActive: setActive,
     /** F15: цифра при открытом меню строки назначает станцию (true — обработано). */
     handleHotkeyDigit: handleHotkeyDigit,
     /** F15: Esc закрывает меню назначения, снимая закреплённую цифру. */
