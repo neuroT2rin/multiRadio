@@ -623,7 +623,9 @@ body.is-checking .app-footer {
     border-bottom: 1px solid var(--border-soft);
   }
 
-  .nav-btn {
+  /* Только пункты drawer: общие .nav-btn здесь ломали .viz-btn в шапке
+     (растягивали кнопку «Визуализация» на всю ширину без скругления). */
+  .main-nav .nav-btn {
     width: 100%;
     justify-content: space-between;
     padding: 16px 8px;
