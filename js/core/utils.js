@@ -258,6 +258,138 @@
     return terms.every(function (term) { return haystack.indexOf(term) !== -1; });
   }
 
+  /* ------------------------------------------------------------------------
+     Цвет: производная «акцентная поверхность» (№2, «Пульт»)
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Диапазоны алгоритма насыщения (№2): акцент приводится к цвету нижних
+   * панелей «Пульта» — приятно насыщенному, но не режущему глаза.
+   */
+  const ACCENT_SURFACE_SPEC = {
+    satMin: 0.35,           // нижняя граница насыщенности
+    satMax: 0.7,            // верхняя граница насыщенности
+    satBoost: 2.1,          // множитель: мутный акцент «оживляется»
+    darkL: [0.16, 0.24],    // светлота поверхности в тёмной теме
+    lightL: [0.88, 0.93],   // светлота поверхности в светлой теме
+    inkDark: "#1c1a15",     // чернила на светлой поверхности
+    inkLight: "#f4f1ea",    // чернила на тёмной поверхности
+  };
+
+  /** #rgb/#rrggbb → {r,g,b}; мусор → null. */
+  function hexToRgbParts(value) {
+    if (typeof value !== "string") return null;
+    let hex = value.trim().replace(/^#/, "");
+    if (hex.length === 3) {
+      hex = hex.charAt(0) + hex.charAt(0) +
+        hex.charAt(1) + hex.charAt(1) +
+        hex.charAt(2) + hex.charAt(2);
+    }
+    if (!/^[0-9a-fA-F]{6}$/.test(hex)) return null;
+    return {
+      r: parseInt(hex.slice(0, 2), 16),
+      g: parseInt(hex.slice(2, 4), 16),
+      b: parseInt(hex.slice(4, 6), 16),
+    };
+  }
+
+  function rgbToHexParts(rgb) {
+    const parts = [rgb.r, rgb.g, rgb.b].map(function (channel) {
+      const part = clamp(Math.round(channel), 0, 255).toString(16);
+      return part.length === 1 ? "0" + part : part;
+    });
+    return "#" + parts.join("");
+  }
+
+  /** @returns {{h: number, s: number, l: number}} h — 0..360, s/l — 0..1 */
+  function rgbToHslParts(rgb) {
+    const r = clamp(rgb.r, 0, 255) / 255;
+    const g = clamp(rgb.g, 0, 255) / 255;
+    const b = clamp(rgb.b, 0, 255) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const delta = max - min;
+    const l = (max + min) / 2;
+    if (delta < 0.00001) return { h: 0, s: 0, l: l };
+    const s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+    let h;
+    if (max === r) h = (g - b) / delta + (g < b ? 6 : 0);
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+    return { h: (h * 60 + 360) % 360, s: s, l: l };
+  }
+
+  function hueToRgbParts(p, q, t) {
+    let value = t;
+    if (value < 0) value += 1;
+    if (value > 1) value -= 1;
+    if (value < 1 / 6) return p + (q - p) * 6 * value;
+    if (value < 1 / 2) return q;
+    if (value < 2 / 3) return p + (q - p) * (2 / 3 - value) * 6;
+    return p;
+  }
+
+  function hslToRgbParts(hsl) {
+    const h = ((hsl.h % 360) + 360) % 360 / 360;
+    const s = clamp(hsl.s, 0, 1);
+    const l = clamp(hsl.l, 0, 1);
+    if (s === 0) {
+      const value = Math.round(l * 255);
+      return { r: value, g: value, b: value };
+    }
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    return {
+      r: Math.round(hueToRgbParts(p, q, h + 1 / 3) * 255),
+      g: Math.round(hueToRgbParts(p, q, h) * 255),
+      b: Math.round(hueToRgbParts(p, q, h - 1 / 3) * 255),
+    };
+  }
+
+  function channelLuminanceParts(value) {
+    const c = clamp(value, 0, 255) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  /** Относительная яркость WCAG (0..1). */
+  function relativeLuminance(rgb) {
+    return 0.2126 * channelLuminanceParts(rgb.r) +
+      0.7152 * channelLuminanceParts(rgb.g) +
+      0.0722 * channelLuminanceParts(rgb.b);
+  }
+
+  /**
+   * Производная «акцентная поверхность» нижних панелей «Пульта» (№2):
+   * hex → HSL, насыщенность поднимается множителем и клампится в
+   * 0.35–0.7, светлота — в 0.16–0.24 (тёмная тема) или 0.88–0.93
+   * (светлая); к поверхности подбираются контрастные чернила. Офлайн,
+   * без внешних API; тот же алгоритм для палитр «Тёплый/Графит/Зелёный»
+   * и «Из фона» (wallpaper-акцент).
+   * @param {string} hex цвет акцента (#rgb или #rrggbb)
+   * @param {{light?: boolean}} options light — фактическая светлая тема
+   * @returns {{hex: string, ink: string}|null} null — цвет не разобран
+   */
+  function deriveAccentSurface(hex, options) {
+    const rgb = hexToRgbParts(hex);
+    if (!rgb) return null;
+
+    const light = Boolean(options && options.light);
+    const hsl = rgbToHslParts(rgb);
+    const saturation = clamp(
+      hsl.s * ACCENT_SURFACE_SPEC.satBoost,
+      ACCENT_SURFACE_SPEC.satMin,
+      ACCENT_SURFACE_SPEC.satMax
+    );
+    const range = light ? ACCENT_SURFACE_SPEC.lightL : ACCENT_SURFACE_SPEC.darkL;
+    const lightness = clamp(hsl.l, range[0], range[1]);
+
+    const surface = hslToRgbParts({ h: hsl.h, s: saturation, l: lightness });
+    const ink = relativeLuminance(surface) > 0.4
+      ? ACCENT_SURFACE_SPEC.inkDark
+      : ACCENT_SURFACE_SPEC.inkLight;
+    return { hex: rgbToHexParts(surface), ink: ink };
+  }
+
   MR.utils = {
     qs: qs,
     qsa: qsa,
@@ -279,5 +411,12 @@
     normalizeSearchText: normalizeSearchText,
     parseSearchQuery: parseSearchQuery,
     matchSearchQuery: matchSearchQuery,
+    hexToRgb: hexToRgbParts,
+    rgbToHex: rgbToHexParts,
+    rgbToHsl: rgbToHslParts,
+    hslToRgb: hslToRgbParts,
+    relativeLuminance: relativeLuminance,
+    deriveAccentSurface: deriveAccentSurface,
+    ACCENT_SURFACE_SPEC: ACCENT_SURFACE_SPEC,
   };
 })(window);

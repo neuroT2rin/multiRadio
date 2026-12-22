@@ -1243,11 +1243,34 @@ html[data-layout="console"] .pult-layer__body #info-card .info-source.is-over-li
   align-items: center;
   gap: 12px;
   /* B12: плеер в 1.5× выше (62→93px) и залит полупрозрачной акцентной
-     плёнкой — без свечения, кромка усилена. */
+     плёнкой — без свечения, кромка усилена.
+     №2: в режиме «Плеер: цвет акцента» (data-pult-player-color="accent",
+     дефолт) плёнка кладётся поверх производного насыщенного цвета
+     --pult-player-accent (алгоритм hex→HSL, js/ui/pult/index.js), а не
+     поверх основного фона; в режиме «bg» переменная снята и плеер
+     остаётся нейтральной поверхностью, как строка состояния. */
   height: 93px;
   padding: 0 18px;
   background: color-mix(in srgb, var(--pult-accent) 22%, var(--pult-bg));
   border-top: 1px solid color-mix(in srgb, var(--pult-accent) 55%, transparent);
+}
+
+/* №2: акцентная заливка нижних панелей (плеер + строка состояния).
+   --pult-player-accent-ink — контрастные чернила к производной
+   поверхности (выбираются в js по светлоте), заменяют --pult-accent-ink
+   только на этих двух панелях. */
+html[data-pult-player-color="accent"] .pult-player {
+  background: var(--pult-player-accent, color-mix(in srgb, var(--pult-accent) 22%, var(--pult-bg)));
+  border-top-color: color-mix(in srgb, var(--pult-accent) 55%, transparent);
+}
+
+html[data-pult-player-color="accent"] .pult-status {
+  background: color-mix(in srgb, var(--pult-player-accent, var(--pult-accent)) 92%, var(--pult-bg));
+}
+
+html[data-pult-player-color="accent"] .pult-player .pult-player__track,
+html[data-pult-player-color="accent"] .pult-player .pult-player__wave {
+  color: var(--pult-player-accent-ink, var(--pult-accent-ink));
 }
 
 .pult-player__now {

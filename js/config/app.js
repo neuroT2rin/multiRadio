@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "3.14.1",
+    version: "3.14.2",
     storageKey: "multiradio:state:v2",
     /** Слот резервной копии перед «Заменить», «Сбросить всё» и возвратом станций. */
     backupKey: "multiradio:backup:v1",
@@ -44,6 +44,13 @@
       columns: ["genre", "bitrate", "favorite"],
       sorts: ["name", "genre", "bitrate", "favorite"],
       accents: ["auto", "warm", "graphite", "green"],
+      /**
+       * Цвет нижних панелей «Пульта» (№2): "accent" — плеер и строка
+       * состояния окрашиваются в производный от акцента цвет (с дефолтным
+       * поведением B12), "bg" — нейтральные поверхности, как у статус-бара
+       * прежде. Валидируется в state.js::normalizePultPrefs.
+       */
+      playerColors: ["accent", "bg"],
       /**
        * Режимы полосы потока (#pult-wave): три базовых (wave/ribbon/sparkle,
        * те же имена, что у мини-визуализатора «Карточек») плюс «большие»

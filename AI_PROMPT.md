@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.14.1** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
+> Версия проекта: **3.14.2** · обновлено: 2026-12-20 («Пульт» — основная компоновка)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 > **Схема версионирования (обязательна для каждого коммита):**
@@ -157,7 +157,9 @@ MultiRadio — одностраничное интернет-радио **без
   умолчанию; «Карточки» — прежний интерфейс. Переключаются в
   «Настройки → Внешний вид → Компоновка» (`ui.layout`), а у «Пульта» есть
   собственное окно настроек (вкладки
-  «Интерфейс / Панели / Таблица / Фон / Акцент»). «Пульт» — отдельное
+  «Интерфейс / Панели / Таблица / Фон / Акцент»; во вкладке «Акцент», кроме
+  палитр, живёт сегмент «Плеер» (№2) — цвет нижних панелей: «Цвет акцента»
+  (производный насыщенный, дефолт) или «Цвет основного фона»). «Пульт» — отдельное
   представление `#pult-root` с другой разметкой, меню, панелями, таблицей,
   плеером и настройками: сверху тонкая строка меню, слева библиотека
   (Все станции / Избранные / Недавние / группы), справа поиск и настоящая
@@ -475,12 +477,12 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 
 | Файл | Отвечает за | Ключевые функции / экспорт |
 |---|---|---|
-| `js/config/app.js` | Версия, ключи хранилища, интервалы, лимиты (источники/битрейт, недавние, свои EQ-пресеты, станции/группы/фоны), 4 раздела, 6 режимов фона, окно тайм-машины, уровни прозрачности, компоновки, подписи статусов | `MR.config` (`views`, `visualizerModes`, `layouts`, `audio.maxSources`, `audio.livenessGraceMs`, `audio.livenessMinAdvanceSec`, `panelOpacities`, `autocheckKey`, `health.autocheckDebounceMs`, `limits.recent`, `limits.eqCustomPresets`, `limits.eqPresetNameLength`), `MR.config.playbackLabels`, `panelOpacityLabels`, `layoutLabels` |
+| `js/config/app.js` | Версия, ключи хранилища, интервалы, лимиты (источники/битрейт, недавние, свои EQ-пресеты, станции/группы/фоны), 4 раздела, 6 режимов фона, окно тайм-машины, уровни прозрачности, компоновки, подписи статусов | `MR.config` (`views`, `visualizerModes`, `layouts`, `audio.maxSources`, `audio.livenessGraceMs`, `audio.livenessMinAdvanceSec`, `panelOpacities`, `autocheckKey`, `health.autocheckDebounceMs`, `limits.recent`, `limits.eqCustomPresets`, `limits.eqPresetNameLength`, `pult.playerColors` (№2: `["accent","bg"]`)), `MR.config.playbackLabels`, `panelOpacityLabels`, `layoutLabels` |
 | `js/config/stations.js` | 8 стартовых станций с источниками и битрейтами | `MR.defaults.stations` |
 | `js/config/equalizer.js` | 10 полос EQ, пределы предусиления (P0: −12…0 дБ, шаг 0.5), 7 встроенных пресетов (без preamp); свои пресеты живут в `state.eqCustomPresets` | `MR.defaults.eqBands`, `eqPresets`, `eqPreamp` (`{min, max, step}`), `findPreset(gains)`, `normalizeEqPreamp(value)` |
 | `js/config/search-providers.js` | Реестр 6 каталогов для поиска станций, страны/языки, резервный каталог | `MR.searchProviders` (`providers`, `countries`, `languages`, `fallbackStations`) |
 | `js/config/backgrounds.js` | Каталог 14 готовых фонов: путь к файлу на Wikimedia Commons, собранные адреса превью (`url` 3840, `thumb` 960, `tile` 500, `srcset` 960/1280/1920/3840), имя, палитра акцентов, credit | `MR.backgroundPresets` |
-| `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid`, `normalizeSearchText`, `parseSearchQuery`, `matchSearchQuery` |
+| `js/core/utils.js` | Чистые функции | `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, `formatDuration`, `formatRelative`, `formatBytes`, `debounce`, `prefersReducedMotion`, `uid`, `normalizeSearchText`, `parseSearchQuery`, `matchSearchQuery`, №2: `hexToRgb`, `rgbToHex`, `rgbToHsl`, `hslToRgb`, `relativeLuminance`, `deriveAccentSurface(hex, {light})` (алгоритм насыщения нижних панелей «Пульта»: hex→HSL, S=clamp(S·2.1, 0.35..0.7), L=0.16..0.24/0.88..0.93, контрастные чернила), `ACCENT_SURFACE_SPEC` |
 | `js/core/storage.js` | Безопасный localStorage + memory fallback (чтение сначала из памяти — при переполнении квоты новое значение сразу видно; удаление чистит оба слоя); `peek` читает без удаления битой записи (сверка ревизий вкладок, T2) | `get`, `set`, `remove`, `peek`, `size`, `status() → {supported, persistent, memoryKeys, lastError}`, `takeMemoryNotice() → string|null`, `isAvailable` |
 | `js/core/state.js` | Единое состояние, действия, события, порядок списков, нормализация, persist, импорт/экспорт; ревизии снимка `rev` и разрешение конфликтов двух вкладок (T2): `storage`-событие обновляет knownRev, debounce-`save()` сверяет rev диска, merge настроек тихий, расхождение данных — выбор пользователя (одна запись, без циклов) | `MR.store` (§5) |
 | `js/core/dom.js` | DOM-хелперы | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready` |
@@ -550,7 +552,7 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
 | `css/wallpaper.css` | Слой фонового изображения, скрим, совместимость с canvas, галерея фонов в настройках | `.bg-wallpaper`, `html.has-wallpaper`, `.bg-gallery`, `.bg-tile` |
 | `css/panels.css` | Три уровня прозрачности панелей и общая кромка (карточки, модалки, меню, тосты); меню и модалки берут уровень на шаг плотнее режима | `html[data-panels]`, `--lvl-<уровень>-*` → `--panel-*`/`--sheet-*`/`--menu-*`, `--edge`, `--rim` |
 | `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели (в т.ч. `view-pip-toggle` — U4; сами стили PiP-окна инлайном в `js/ui/pip.js`) | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle`, `.view-pip-toggle` |
-| `css/pult.css` | «Пульт» (U3): токены `--pult-*` (тёмная/светлая, полупрозрачные поверхности для обоев, тёплый акцент и палитры «Из фона»), собственный каркас `#pult-root` (топбар, библиотека, таблица, плеер, строка состояния), меню/формы/модалки/тосты, настройки и вкладка «Фон», адаптив, показ/скрытие панелей; старый экран скрыт в `console`, `#pult-root` вне `console` скрыт; подключается до `performance.css` | `html[data-layout="console"]`, `#pult-root`, `.pult-*`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--sidebar-open`, `.pult-menu*`, `.pult-background`, `.pult-only`/`.cards-only`, `.shortcut-row--cards-only`; `html[data-theme="light"][data-layout="console"]` |
+| `css/pult.css` | «Пульт» (U3): токены `--pult-*` (тёмная/светлая, полупрозрачные поверхности для обоев, тёплый акцент и палитры «Из фона»), собственный каркас `#pult-root` (топбар, библиотека, таблица, плеер, строка состояния), меню/формы/модалки/тосты, настройки и вкладка «Фон», адаптив, показ/скрытие панелей; №2: селекторы `html[data-pult-player-color="accent"] .pult-player/.pult-status` красят нижние панели в `var(--pult-player-accent)` (fallback — прежний `color-mix` B12), трек/волна — в `var(--pult-player-accent-ink)`; старый экран скрыт в `console`, `#pult-root` вне `console` скрыт; подключается до `performance.css` | `html[data-layout="console"]`, `#pult-root`, `.pult-*`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--sidebar-open`, `.pult-menu*`, `.pult-background`, `.pult-only`/`.cards-only`, `.shortcut-row--cards-only`, `html[data-pult-player-color="accent"]`; `html[data-theme="light"][data-layout="console"]` |
 | `css/repair.css` | Окно «Корректировка станции»: чек-лист найденных потоков и секция замены при заполненной станции | `.repair-list`, `.repair-item`, `.repair-status`, `.repair-replace`, `.repair-old`, `.repair-old__item` |
 | `css/reorder.css` | Призрак перетаскивания (карточка/папка), щель и подсветка группы-цели | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering`, `.group-card.is-reorder-target` |
 | `css/performance.css` | Минималистичный режим: скрытие тяжёлого UI, бейдж, пункт меню, заголовок «Избранные» вместо вкладок | `body.is-perf-mode`, `.perf-badge`, `.perf-favorites-label` |
@@ -604,7 +606,10 @@ wallpaper → panels → nav-view → repair → reorder → pult → performanc
         stationHotkeys,               // радиокнопки 1–9 (F15): { "1": stationId, … }
         pult,                         // настройки «Пульта» (U3): panels/columns/sort/accent +
                                       //   waveMode 'wave'|'ribbon'|'sparkle'|'spectrum'|'aurora'|'tunnel' (B13);
-                                      //   удалённые orbit/spiral/voice при hydrate → 'wave' (№5)
+                                      //   удалённые orbit/spiral/voice при hydrate → 'wave' (№5);
+                                      //   playerColor 'accent'|'bg' (№2): цвет плеера и строки
+                                      //   состояния — производный от акцента (дефолт) или
+                                      //   нейтральный фон; при hydrate мусор → 'accent'
         quality }                     // выбор качества (F2): { mode: 'auto'|'limit'|'manual', limitKbps, manualUrl }
 }
 ```
@@ -1106,6 +1111,12 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
   поверхность `color-mix(--pult-accent 22%, --pult-bg)`, без свечения,
   элементы плеера перекрашены под акцентный фон (трек/волна/ползунок —
   `--pult-accent-ink`, play — «чернильная» кнопка на акцентном фоне).
+  №2: при `ui.pult.playerColor === "accent"` (дефолт) плеер И `#pult-status`
+  дополнительно окрашиваются в производный от акцента цвет
+  `--pult-player-accent` (hex→HSL-алгоритм `utils.deriveAccentSurface`,
+  см. §4 `pult/index.js`; текст — `--pult-player-accent-ink`), при
+  `"bg"` — остаются нейтральными поверхностями (как статус-бар прежде);
+  настройка — сегмент «Плеер» во вкладке «Акцент» настроек «Пульта».
 - `#pult-status` — сеть, статус плеера, битрейт, число станций, индикатор
   проверки станций (`#pult-check` + `#pult-check-text`, №1: пульсирующая
   точка и «Проверка X/Y»/«Проверено N станций» вместо fixed-полосы),
@@ -1936,9 +1947,10 @@ VPN точно определить нельзя — не обещать это�
 
 ### K. Правка «Пульта» / отдельного представления (U3)
 1. Состояние — `ui.layout` (`console|cards`, `store.setLayout`) и `ui.pult`
-   (панели/колонки/сортировка/акцент, `store.setPultPrefs`); снимок и `hydrate`
-   валидируют по `config.layouts`/`config.pult`; старые снимки → основная
-   компоновка `config.layouts[0]` (сейчас «Пульт») и значения по умолчанию.
+   (панели/колонки/сортировка/акцент/цвет нижних панелей №2, `store.setPultPrefs`);
+   снимок и `hydrate` валидируют по `config.layouts`/`config.pult`; старые
+   снимки → основная компоновка `config.layouts[0]` (сейчас «Пульт») и значения
+   по умолчанию.
 2. «Пульт» — отдельный DOM `#pult-root`, а не переделка «Карточек». Старые
    `.app-header`/`.app-container`/`.app-footer` скрываются CSS, но не удаляются;
    не дублируй плеер/стор/аудио и не вызывай `boot`. `#pult-root` вне `console`
@@ -2519,8 +2531,7 @@ node tests/health-queue.test.js # 11 passed — H1: планировщик (од
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 9 passed — плюс №28: Backquote → ui:command-palette
-node tests/pult.test.js         # 77 passed — U3: ui.layout/ui.pult (default/serialize/
-                                  #   hydrate/setLayout/setPultPrefs), старые снимки → console,
+node tests/pult.test.js         # 86 passed — U3: ui.layout/ui.pult (default/serialize/
                                   #   контракт разметки/команд/CSS «Пульта», маршрутизация
                                   #   палитры/разделов/настроек/поиска, модули-связки;
                                   #   полоса потока: 6 режимов (B13+), №5-миграция
@@ -2528,7 +2539,11 @@ node tests/pult.test.js         # 77 passed — U3: ui.layout/ui.pult (default/s
                                   #   меню строки (T1–T6, отложенный рендер);
                                   #   B03: панельные слои (openPanel/closePanel/isPanelOpen,
                                   #   CSS-контракт, поведение на FakeNode-DOM, #pult-info,
-                                  #   №4: слой без крестика, «Назад»/Esc закрывают)
+                                  #   №4: слой без крестика, «Назад»/Esc закрывают);
+                                  #   №2: цвет нижних панелей — persist/hydrate/мусор,
+                                  #   алгоритм насыщения utils.deriveAccentSurface
+                                  #   (мутный → S/L в диапазонах, яркий клампится),
+                                  #   гейт CSS по data-pult-player-color
 node tests/pip.test.js           # 12 passed — U4: Document PiP (стаб requestWindow): скрытие
                                   #   пункта/тост без API, пульт 320×160, кнопки зовут те же
                                   #   методы, события стора обновляют PiP, закрытие чистит

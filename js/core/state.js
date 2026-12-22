@@ -188,6 +188,15 @@
            * normalizePultPrefs по config.pult.waveModes).
            */
           waveMode: "wave",
+          /**
+           * Цвет нижних панелей «Пульта» (№2): "accent" — плеер и строка
+           * состояния заливаются производным от акцента цветом (алгоритм
+           * насыщения utils.deriveAccentSurface), "bg" — нейтральные
+           * поверхности, как у статус-бара прежде. Дефолт — "accent"
+           * (прежнее поведение B12). Валидация в normalizePultPrefs
+           * по config.pult.playerColors.
+           */
+          playerColor: "accent",
         },
         /**
          * Качество и экономия трафика (F2): режим «Лучшее» (как раньше,
@@ -2981,8 +2990,9 @@
   /**
    * Нормализация настроек «Пульта» (U3): панели/колонки — только известные
    * ключи с булевым значением (по умолчанию true), сортировка — ключ из
-   * config.pult.sorts и направление asc/desc, акцент — из config.pult.accents.
-   * Неизвестные поля отбрасываются, мусор не ломает загрузку.
+   * config.pult.sorts и направление asc/desc, акцент — из config.pult.accents,
+   * цвет нижних панелей — из config.pult.playerColors (№2). Неизвестные
+   * поля отбрасываются, мусор не ломает загрузку.
    */
   function normalizePultPrefs(raw) {
     const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
@@ -3013,13 +3023,17 @@
       // «большие» визуализации в стиле «Пульта»; удалённые режимы
       // orbit/spiral/voice откатываются к дефолту "wave", №5).
       waveMode: spec.waveModes.indexOf(source.waveMode) !== -1 ? source.waveMode : "wave",
+      // Цвет нижних панелей (№2): акцентная заливка (дефолт) или нейтральный
+      // фон, как у статус-бара прежде. Мусор откатывается к "accent".
+      playerColor: spec.playerColors.indexOf(source.playerColor) !== -1 ? source.playerColor : "accent",
     };
   }
 
   /**
    * Настройки представления «Пульт» (U3): принимает частичный патч
-   * ({panels, columns, sort, accent}), объединяет с текущими и валидирует.
-   * Возвращает копию применённых настроек. Звук и «Карточки» не трогает.
+   * ({panels, columns, sort, accent, playerColor}), объединяет с текущими
+   * и валидирует. Возвращает копию применённых настроек. Звук и «Карточки»
+   * не трогает.
    */
   function setPultPrefs(patch) {
     const current = state.ui.pult;
@@ -3033,6 +3047,7 @@
         source.sort && typeof source.sort === "object" ? source.sort : {}),
       accent: source.accent !== undefined ? source.accent : current.accent,
       waveMode: source.waveMode !== undefined ? source.waveMode : current.waveMode,
+      playerColor: source.playerColor !== undefined ? source.playerColor : current.playerColor,
     };
     const next = normalizePultPrefs(merged);
     if (JSON.stringify(next) === JSON.stringify(current)) {

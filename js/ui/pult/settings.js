@@ -28,6 +28,10 @@
     graphite: "Графит",
     green: "Зелёный",
   };
+  const PLAYER_COLOR_LABELS = {
+    accent: "Цвет акцента",
+    bg: "Цвет основного фона",
+  };
   const PANEL_LABELS = {
     sidebar: ["Библиотека", "Левая панель со списком разделов и групп"],
     player: ["Плеер", "Нижняя панель управления воспроизведением"],
@@ -258,6 +262,23 @@
       text: "Нейтральные панели и один акцент — без цветных подложек и свечения.",
     }));
 
+    // №2: цвет нижних панелей — акцентная заливка (дефолт, B12) или
+    // нейтральный фон, как у статус-бара прежде. Живёт рядом с выбором
+    // акцента: цвет панелей — производная от выбранной палитры.
+    const playerColorSpec = (MR.config && MR.config.pult && MR.config.pult.playerColors) ||
+      ["accent", "bg"];
+    const playerColor = segmented(playerColorSpec.map(function (value) {
+      return { value: value, label: PLAYER_COLOR_LABELS[value] || value };
+    }), ctx.store.state.ui.pult.playerColor || "accent", function (value) {
+      ctx.store.setPultPrefs({ playerColor: value });
+    });
+    section.appendChild(row(
+      "Плеер",
+      "Цвет плеера и строки состояния: акцент (насыщенный, но не режущий глаз) или основной фон.",
+      playerColor
+    ));
+    controls.playerColor = Array.prototype.slice.call(playerColor.querySelectorAll("[data-value]"));
+
     return section;
   }
 
@@ -364,7 +385,7 @@
   }
 
   function buildContentRoot() {
-    controls = { layout: [], theme: [], panels: {}, columns: {}, accents: [], waveMode: [] };
+    controls = { layout: [], theme: [], panels: {}, columns: {}, accents: [], waveMode: [], playerColor: [] };
 
     const node = dom.el("div", { class: "pult-settings" });
 
@@ -459,6 +480,9 @@
     });
     (controls.waveMode || []).forEach(function (button) {
       button.setAttribute("aria-pressed", String(button.dataset.value === (ui.pult.waveMode || "wave")));
+    });
+    (controls.playerColor || []).forEach(function (button) {
+      button.setAttribute("aria-pressed", String(button.dataset.value === (ui.pult.playerColor || "accent")));
     });
 
     if (controls.panels && controls.panels.groups) {

@@ -641,6 +641,87 @@
   /* Панели «Пульта»                                                            */
   /* ------------------------------------------------------------------------ */
 
+  /* ------------------------------------------------------------------------ */
+  /* Цвет нижних панелей «Пульта» (№2)                                          */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * Производный акцентный цвет плеера и строки состояния. Источники:
+   * палитры warm/graphite/green (фиксированные hex), «Из фона» — inline
+   * --wallpaper-accent (или --accent) из MR.wallpaper (applyAccents), без
+   * фона в «auto» — тёплый дефолт. hex → HSL: S = clamp(S*2.1, 0.35..0.7),
+   * L = 0.16..0.24 (тёмная) / 0.88..0.93 (светлая) — utils.deriveAccentSurface.
+   * Значения пишутся inline на <html> как --pult-player-accent /
+   * --pult-player-accent-ink (pult.css гейтит их по data-pult-player-color).
+   * В режиме «bg» и на ошибку разбора переменные снимаются.
+   */
+  function applyPlayerColor() {
+    const html = document.documentElement;
+    const style = html.style;
+    const supportsVars = style && typeof style.setProperty === "function" &&
+      typeof style.removeProperty === "function";
+    if (!root || !html.classList || !html.dataset) return;
+    const prefs = store.state.ui.pult;
+    const accentMode = prefs.playerColor !== "bg";
+
+    if (html.dataset.pultPlayerColor !== (accentMode ? "accent" : "bg")) {
+      html.dataset.pultPlayerColor = accentMode ? "accent" : "bg";
+    }
+    if (!supportsVars) return;
+    style.removeProperty("--pult-player-accent");
+    style.removeProperty("--pult-player-accent-ink");
+    if (!accentMode) return;
+
+    const derived = MR.utils.deriveAccentSurface(
+      resolvePultAccentHex(html),
+      { light: isLightPultTheme() }
+    );
+    if (!derived) return; // неразборчивый цвет: pult.css оставит цвет темы
+    style.setProperty("--pult-player-accent", derived.hex);
+    style.setProperty("--pult-player-accent-ink", derived.ink);
+  }
+
+  /** hex текущего акцента «Пульта»: палитры или «Из фона». */
+  function resolvePultAccentHex(html) {
+    const prefs = store.state.ui.pult;
+    const map = {
+      warm: { dark: "#d2a05e", light: "#9c6a2e" },
+      graphite: { dark: "#c8cbd1", light: "#4b525c" },
+      green: { dark: "#8fb58f", light: "#416e46" },
+    };
+    const light = isLightPultTheme();
+    if (prefs.accent === "warm" || prefs.accent === "graphite" || prefs.accent === "green") {
+      const palette = map[prefs.accent];
+      if (palette) return light ? palette.light : palette.dark;
+    }
+    // «auto»: акцент обоев (--wallpaper-accent/--accent из wallpaper.js),
+    // без фона — тёплый дефолт (токен темы).
+    if (typeof getComputedStyle === "function") {
+      const computed = getComputedStyle(html);
+      const wallpaper = computed.getPropertyValue("--wallpaper-accent");
+      if (wallpaper && String(wallpaper).trim().charAt(0) === "#") {
+        return String(wallpaper).trim();
+      }
+      const accent = computed.getPropertyValue("--accent");
+      if (accent && String(accent).trim().charAt(0) === "#") {
+        return String(accent).trim();
+      }
+    }
+    return light ? "#9c6a2e" : "#d2a05e";
+  }
+
+  /** Фактическая светлая тема: auto учитывает prefers-color-scheme. */
+  function isLightPultTheme() {
+    const theme = store.state.ui.theme;
+    if (theme === "auto") {
+      if (MR.themeUI && typeof MR.themeUI.effectiveTheme === "function") {
+        return MR.themeUI.effectiveTheme() === "light";
+      }
+      return Boolean(global.matchMedia && global.matchMedia("(prefers-color-scheme: light)").matches);
+    }
+    return theme === "light";
+  }
+
   function applyPrefs() {
     if (!root) return;
     const ui = store.state.ui;
@@ -648,6 +729,8 @@
     const html = document.documentElement;
 
     html.dataset.pultAccent = prefs.accent || "auto";
+    // №2: производный цвет нижних панелей (плеер + строка состояния).
+    applyPlayerColor();
     root.classList.toggle("pult--no-sidebar", prefs.panels.sidebar === false);
     root.classList.toggle("pult--no-player", prefs.panels.player === false);
     root.classList.toggle("pult--no-wave", prefs.panels.wave === false);

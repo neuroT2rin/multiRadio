@@ -758,6 +758,171 @@ test("№5: удалённые режимы orbit/spiral/voice мигрирую�
   assert.strictEqual(store.state.ui.pult.waveMode, "wave");
 });
 
+/* --------------------------------------------------------------------------
+   №2: цвет нижних панелей «Пульта» (ui.pult.playerColor) и алгоритм
+   насыщения utils.deriveAccentSurface.
+   -------------------------------------------------------------------------- */
+
+test("№2: playerColor — дефолт accent, config знает оба значения", () => {
+  assert.deepStrictEqual(config.pult.playerColors, ["accent", "bg"]);
+  assert.strictEqual(store.state.ui.pult.playerColor, "accent");
+});
+
+test("№2: setPultPrefs({playerColor}) — валидация, событие, снимок, диск", () => {
+  let events = 0;
+  const off = store.on("ui", () => { events += 1; });
+
+  // Валидное значение применяется и попадает в снимок.
+  const applied = store.setPultPrefs({ playerColor: "bg" });
+  assert.strictEqual(applied.playerColor, "bg");
+  assert.strictEqual(store.state.ui.pult.playerColor, "bg");
+  assert.strictEqual(events, 1);
+
+  const snapshot = store.serialize();
+  assert.strictEqual(snapshot.ui.pult.playerColor, "bg");
+
+  store.saveNow();
+  const saved = JSON.parse(global.localStorage.getItem(config.storageKey));
+  assert.strictEqual(saved.ui.pult.playerColor, "bg");
+
+  // Мусор откатывается к дефолту "accent" (нормализация) с событием:
+  // текущее значение "bg" меняется на безопасное.
+  const junk = store.setPultPrefs({ playerColor: "purple" });
+  assert.strictEqual(junk.playerColor, "accent");
+  assert.strictEqual(store.state.ui.pult.playerColor, "accent");
+  assert.strictEqual(events, 2);
+
+  // null — мусорный тип: откат к "accent", повторное применение того же
+  // значения "accent" — no-op без события и записи.
+  const nullish = store.setPultPrefs({ playerColor: null });
+  assert.strictEqual(nullish.playerColor, "accent");
+  assert.strictEqual(store.state.ui.pult.playerColor, "accent");
+  assert.strictEqual(events, 2);
+
+  off();
+  store.setPultPrefs({ playerColor: "accent" });
+  assert.strictEqual(store.state.ui.pult.playerColor, "accent");
+});
+
+test("№2: hydrate — снимок сохраняет playerColor, старые снимки → accent", () => {
+  const snapshot = store.serialize();
+  const stations = snapshot.stations;
+
+  // Старый снимок без поля получает дефолт "accent".
+  const legacy = JSON.parse(JSON.stringify(snapshot));
+  delete legacy.ui.pult.playerColor;
+  store.hydrate(legacy);
+  assert.strictEqual(store.state.ui.pult.playerColor, "accent");
+
+  // Новый снимок с "bg" сохраняет настройку.
+  const custom = JSON.parse(JSON.stringify(snapshot));
+  custom.ui.pult.playerColor = "bg";
+  store.hydrate(custom);
+  assert.strictEqual(store.state.ui.pult.playerColor, "bg");
+
+  // Мусор в снимке отбрасывается.
+  const junk = JSON.parse(JSON.stringify(snapshot));
+  junk.ui.pult.playerColor = "bright";
+  store.hydrate(junk);
+  assert.strictEqual(store.state.ui.pult.playerColor, "accent");
+
+  // pult: "bogus" целиком — нормализация даёт дефолты.
+  store.hydrate({ version: 2, stations: stations, ui: { pult: "bogus" } });
+  assert.strictEqual(store.state.ui.pult.playerColor, "accent");
+});
+
+test("№2: алгоритм насыщения deriveAccentSurface — мутный акцент оживляется", () => {
+  const spec = MR.utils.ACCENT_SURFACE_SPEC;
+  assert.strictEqual(spec.satMin, 0.35);
+  assert.strictEqual(spec.satMax, 0.7);
+  // Допуск на квантование rgb (8 бит/канал): обратный перевод hex→HSL
+  // смещает S/L на ~0.005.
+  const EPS = 0.008;
+
+  // Мутный бежевый (S≈0.14, L≈0.78): насыщенность поднимается
+  // множителем до диапазона, светлота тёмной темы — 0.16..0.24.
+  const muted = MR.utils.deriveAccentSurface("#b7a58c", { light: false });
+  assert.notStrictEqual(muted, null);
+  assert.ok(/^#[0-9a-f]{6}$/i.test(muted.hex), "hex поверхности: " + muted.hex);
+  const mutedHsl = MR.utils.rgbToHsl(MR.utils.hexToRgb(muted.hex));
+  assert.ok(mutedHsl.s >= 0.35 - EPS && mutedHsl.s <= 0.7 + EPS,
+    "S мутного " + mutedHsl.s + " вне 0.35..0.7");
+  assert.ok(mutedHsl.l >= 0.16 - EPS && mutedHsl.l <= 0.24 + EPS,
+    "L тёмной " + mutedHsl.l + " вне 0.16..0.24");
+  // Тёмная поверхность — светлые чернила.
+  assert.strictEqual(muted.ink, spec.inkLight);
+
+  // Светлая тема: L 0.88..0.93, чернила тёмные.
+  const mutedLight = MR.utils.deriveAccentSurface("#b7a58c", { light: true });
+  const lightHsl = MR.utils.rgbToHsl(MR.utils.hexToRgb(mutedLight.hex));
+  assert.ok(lightHsl.l >= 0.88 - EPS && lightHsl.l <= 0.93 + EPS,
+    "L светлой " + lightHsl.l + " вне 0.88..0.93");
+  assert.strictEqual(mutedLight.ink, spec.inkDark);
+
+  // Тон сохраняется (в пределах округления rgb).
+  assert.ok(Math.abs(mutedHsl.h - MR.utils.rgbToHsl(MR.utils.hexToRgb("#b7a58c")).h) < 2,
+    "тон исказился: " + mutedHsl.h);
+});
+
+test("№2: яркий акцент клампится в те же диапазоны", () => {
+  const EPS = 0.008;
+  // Электрический насыщенный (S≈1, L≈0.5): S клампится сверху до 0.7.
+  const vivid = MR.utils.deriveAccentSurface("#ff3cac", { light: false });
+  assert.notStrictEqual(vivid, null);
+  const hsl = MR.utils.rgbToHsl(MR.utils.hexToRgb(vivid.hex));
+  assert.ok(hsl.s <= 0.7 + EPS, "S яркого " + hsl.s + " > 0.7 (не клампится)");
+  assert.ok(hsl.s >= 0.35 - EPS, "S яркого " + hsl.s + " < 0.35");
+  assert.ok(hsl.l >= 0.16 - EPS && hsl.l <= 0.24 + EPS, "L яркого вне 0.16..0.24");
+
+  // Серо-белый акцент (S≈0): насыщенность поднимается минимумом 0.35 —
+  // «приятно насыщенный», но тон задаёт сам акцент.
+  const gray = MR.utils.deriveAccentSurface("#c9c9c9", { light: false });
+  const grayHsl = MR.utils.rgbToHsl(MR.utils.hexToRgb(gray.hex));
+  assert.ok(grayHsl.s >= 0.35 - EPS, "S серого " + grayHsl.s + " < 0.35");
+
+  // Мусорный вход — null, интерфейс не ломается.
+  assert.strictEqual(MR.utils.deriveAccentSurface("not-a-color", {}), null);
+  assert.strictEqual(MR.utils.deriveAccentSurface(null, {}), null);
+  // Короткая #rgb форма разбирается.
+  const short = MR.utils.deriveAccentSurface("#d2a", { light: false });
+  assert.notStrictEqual(short, null);
+});
+
+test("№2: контроллер красит нижние панели через data-pult-player-color", () => {
+  // applyPrefs пишет атрибут и переменные; deriveAccentSurface — из utils.
+  assert.ok(pultIndexJs.includes("applyPlayerColor"), "нет applyPlayerColor");
+  assert.ok(pultIndexJs.includes("pultPlayerColor"), "нет data-pult-player-color");
+  assert.ok(pultIndexJs.includes("--pult-player-accent"), "нет переменной --pult-player-accent");
+  assert.ok(pultIndexJs.includes("--pult-player-accent-ink"), "нет --pult-player-accent-ink");
+  assert.ok(pultIndexJs.includes("deriveAccentSurface"), "цвет не через deriveAccentSurface");
+  assert.ok(pultIndexJs.includes("--wallpaper-accent"), "«Из фона» не читает --wallpaper-accent");
+  assert.ok(/removeProperty\("--pult-player-accent"\)/.test(pultIndexJs),
+    "режим «bg» не снимает переменные");
+});
+
+test("№2: настройки — сегмент «Плеер» во вкладке «Акцент»", () => {
+  assert.ok(settingsJs.includes("PLAYER_COLOR_LABELS"), "нет карты подписей playerColor");
+  assert.ok(settingsJs.includes("Цвет акцента"), "нет подписи «Цвет акцента»");
+  assert.ok(settingsJs.includes("Цвет основного фона"), "нет подписи «Цвет основного фона»");
+  assert.ok(settingsJs.includes("setPultPrefs({ playerColor:"), "persist не через setPultPrefs");
+  assert.ok(/controls\.playerColor[\s\S]*?ui\.pult\.playerColor/.test(settingsJs),
+    "сегмент не синхронизируется в sync()");
+  assert.ok(settingsJs.includes("config.pult.playerColors"), "сегмент не из конфига");
+});
+
+test("№2: CSS гейтит акцентные нижние панели по data-pult-player-color", () => {
+  // Режим «accent»: плеер и статус берут производный цвет.
+  assert.ok(/html\[data-pult-player-color="accent"\] \.pult-player\s*\{/.test(pultCss),
+    "нет правила акцентного плеера");
+  assert.ok(/html\[data-pult-player-color="accent"\] \.pult-status\s*\{/.test(pultCss),
+    "нет правила акцентного статуса");
+  assert.ok(/var\(--pult-player-accent,/.test(pultCss), "нет фолбэка --pult-player-accent");
+  assert.ok(/var\(--pult-player-accent-ink,/.test(pultCss), "нет фолбэка --pult-player-accent-ink");
+  // Нейтральный блок .pult-player остаётся прежним (B12-контракт ниже).
+  const playerBlock = pultCss.match(/\.pult-player \{[\s\S]*?\n\}/);
+  assert.ok(playerBlock, "нет базового правила .pult-player");
+});
+
 test("B13+: общие настройки знают мини-визуализацию потока (ui.miniMode)", () => {
   // В разметке общих настроек появился селектор «Визуализация потока».
   assert.ok(index.includes('id="setting-mini-mode"'), "нет #setting-mini-mode в index.html");
