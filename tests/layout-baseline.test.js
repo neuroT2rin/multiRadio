@@ -29,6 +29,8 @@
  *     повторный apply() ничего не дёргает, неизвестный ui.layout →
  *     config.layouts[0], переключение cards↔console с data-layout,
  *     capabilities() активного адаптера и route() в консоль.
+ * 10. порядок §12.4 (T05/T03): владелец набора видимых строк назначается до
+ *     activate(), поэтому запись таблицы/списка принимается, а не отклоняется.
  */
 "use strict";
 
@@ -62,6 +64,7 @@ const MODULES = [
   "js/core/storage.js",
   "js/core/state.js",
   "js/core/dom.js",
+  "js/services/health.js",
   "js/ui/toast.js",
   "js/ui/modal.js",
   "js/ui/commands.js",
@@ -577,6 +580,63 @@ test("9f. capabilities() активного адаптера и route()", functi
   app.MR.store.setLayout("console");
   assert.strictEqual(layouts.route("openView", "favorites"), true, "console: route(openView) не выполнен");
   assert.strictEqual(layouts.route("no-such-method"), false, "route() неизвестного метода не false");
+});
+
+/* --------------------------------------------------------------------------
+   10. Порядок §12.4 (T05/T03): владелец набора видимых строк — до activate()
+   -------------------------------------------------------------------------- */
+
+/**
+ * Адаптер при activate() сразу рендерит таблицу/список и пишет
+ * setObservableStations(map, ownerId). Если менеджер назначает владельца
+ * после activate(), запись отклоняется, а затем setObservableOwner очищает
+ * набор — видимых строк не остаётся. Тест ловит именно отказ записи.
+ */
+test("10a. после boot владелец console, и запись набора таблицей принимается", function () {
+  const app = boot(harness.createStorage());
+  assert.ok(app.MR.health && typeof app.MR.health.getObservableOwner === "function",
+    "services/health не подключён в harness (MODULES)");
+  assert.strictEqual(app.MR.health.getObservableOwner(), "console",
+    "после boot владелец набора не console");
+
+  // table.init() рисует таблицу ещё до layouts.init(), поэтому первую запись
+  // набора проверяем на ближайшей перерисовке: уход в cards сбрасывает ключ
+  // рендера (table.dispose), и возврат в console снова рендерит таблицу.
+  const writes = [];
+  const health = app.MR.health;
+  const original = health.setObservableStations;
+  health.setObservableStations = function (map, ownerId) {
+    const accepted = original.call(health, map, ownerId);
+    writes.push({ owner: ownerId == null ? null : String(ownerId), accepted: accepted });
+    return accepted;
+  };
+
+  app.MR.store.setLayout("cards");
+  writes.length = 0;
+  app.MR.store.setLayout("console");
+
+  assert.strictEqual(health.getObservableOwner(), "console",
+    "после возврата в console владелец набора не console");
+  const consoleWrites = writes.filter(function (write) { return write.owner === "console"; });
+  assert.ok(consoleWrites.length > 0,
+    "таблица «Пульта» не сообщила набор строк при активации console");
+  assert.ok(consoleWrites.every(function (write) { return write.accepted; }),
+    "запись набора отклонена: владелец назначен после activate() (T05/T03, §12.4)");
+});
+
+test("10b. после setLayout('cards') владелец набора — cards, при возврате — console", function () {
+  const app = boot(harness.createStorage());
+  assert.strictEqual(app.MR.health.getObservableOwner(), "console",
+    "предусловие: после boot владелец не console");
+
+  app.MR.store.setLayout("cards");
+  assert.strictEqual(app.MR.layouts.activeId(), "cards", "не переключились на cards");
+  assert.strictEqual(app.MR.health.getObservableOwner(), "cards",
+    "после setLayout('cards') владелец набора не cards");
+
+  app.MR.store.setLayout("console");
+  assert.strictEqual(app.MR.health.getObservableOwner(), "console",
+    "при возврате в console владелец набора не console");
 });
 
 /* --------------------------------------------------------------------------
