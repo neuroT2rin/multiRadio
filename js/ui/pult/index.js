@@ -14,6 +14,10 @@
  * №19: при открытом слое активна только кнопка панели — подсветка
  * категории/группы библиотеки гаснет (refreshLibraryTabs) и возвращается
  * при закрытии.
+ *
+ * T06: рендер разбит на зоны (`Pult.render(zones)`): подписки на стор
+ * перерисовывают только то, что зависит от события; health обновляет строки
+ * таблицы точечно и коалесится в один кадр; ввод поиска дебаунсится.
  */
 (function (global) {
   "use strict";
@@ -24,6 +28,13 @@
   const store = MR.store;
 
   const NARROW_BREAKPOINT = 900;
+  /** T06: задержка поиска «Пульта» (как у «Карточек», §15.6). */
+  const SEARCH_DEBOUNCE = 150;
+  /**
+   * T06 (§15.1): зоны рендера в каноническом порядке. Полный набор —
+   * renderAll(); render(zones) — только запрошенные зоны.
+   */
+  const ALL_ZONES = ["prefs", "heading", "toolbar", "library", "table", "player", "settings"];
   const panels = {
     equalizer: { node: "#panel-equalizer", title: "Эквалайзер", subtitle: "10 полос и предусиление" },
     recordings: { node: "#panel-recordings", title: "Записи эфира", subtitle: "Личные копии фрагментов" },
@@ -50,6 +61,12 @@
   // Рендер таблицы, отложенный на время открытого меню строки: пересборка
   // tbody убила бы строку-якорь, а безусловный closeRow — само меню (баг 1).
   let tableRenderPending = false;
+  /** T06: событие health уже запланировало один updateRowStates() в кадре. */
+  let healthRenderQueued = false;
+  /** T06: отмена устаревшего debounce-ввода поиска (очистка/деактивация). */
+  let searchSeq = 0;
+  /** T06 (§15.2): снимок ui до прошлого события `ui` — дешёвый diff префов. */
+  let uiSnapshot = null;
 
   function isNarrow() {
     return typeof global.innerWidth === "number" && global.innerWidth <= NARROW_BREAKPOINT;
@@ -190,9 +207,15 @@
   }
 
   function clearSearch() {
+    // T06 (§15.6): очистка — немедленно, отложенный ввод устаревает.
+    searchSeq += 1;
     const search = dom.$("#pult-search", root);
     if (search) search.value = "";
-    syncFilters({ query: "", workingOnly: false });
+    updateSearchClear("");
+    const current = nav();
+    if (current.query !== "" || current.workingOnly) {
+      syncFilters({ query: "", workingOnly: false });
+    }
     updateToolbar();
   }
 
@@ -729,9 +752,13 @@
     const prefs = ui.pult;
     const html = document.documentElement;
 
-    html.dataset.pultAccent = prefs.accent || "auto";
-    // №2: производный цвет нижних панелей (плеер + строка состояния).
-    applyPlayerColor();
+    // В изолированных тестах документ бывает без <html>; в браузере он есть
+    // всегда. Без узла настройки темы/акцента применять некуда.
+    if (html && html.dataset) {
+      html.dataset.pultAccent = prefs.accent || "auto";
+      // №2: производный цвет нижних панелей (плеер + строка состояния).
+      applyPlayerColor();
+    }
     root.classList.toggle("pult--no-sidebar", prefs.panels.sidebar === false);
     root.classList.toggle("pult--no-player", prefs.panels.player === false);
     root.classList.toggle("pult--no-wave", prefs.panels.wave === false);
@@ -779,32 +806,212 @@
     if (working) working.setAttribute("aria-pressed", String(Boolean(current.workingOnly)));
   }
 
+  /**
+   * T06: кнопка очистки поиска — по значению поля, а не по стору. Нужна,
+   * чтобы индикатор появлялся сразу при вводе (запись в стор — после debounce).
+   */
+  function updateSearchClear(value) {
+    const clear = dom.$("#pult-search-clear", root);
+    if (!clear) return;
+    clear.hidden = !String(value == null ? "" : value);
+  }
+
+  /** T06 (§15.6): немедленная очистка поиска (кнопка/Escape). */
+  function clearQuery() {
+    searchSeq += 1;
+    const search = dom.$("#pult-search", root);
+    if (search) search.value = "";
+    updateSearchClear("");
+    if (nav().query !== "") syncFilters({ query: "" });
+    updateToolbar();
+  }
+
   /** Дорисовка отложенного рендера таблицы (вызывается menus.js menuClosed). */
   function flushDeferredTableRender() {
     if (!tableRenderPending) return;
     tableRenderPending = false;
-    if (active && Pult.table) Pult.table.render();
+    if (active) renderZones(["table"]);
   }
 
-  function renderAll() {
-    if (!active || !ctx) return;
+  /* ------------------------------------------------------------------------ */
+  /* Зоны рендера (T06)                                                        */
+  /* ------------------------------------------------------------------------ */
 
-    applyPrefs();
-    updateHeading();
-    updateToolbar();
-
-    if (Pult.library) Pult.library.render();
-    if (Pult.table) {
-      if (Pult.menus && Pult.menus.isRowOpen && Pult.menus.isRowOpen()) {
-        // Меню строки открыто: не рендерим таблицу (и не закрываем меню),
-        // а откладываем рендер до закрытия — паттерн MR.reorder.isBusy().
-        tableRenderPending = true;
-      } else {
-        Pult.table.render();
-      }
+  /**
+   * Зона "table": при открытом меню строки полная пересборка tbody убила бы
+   * строку-якорь (баг 1), поэтому рендер откладывается до menuClosed.
+   * Pult.table.render() сам решает: пересобрать DOM или обновить строки.
+   */
+  function renderTableZone() {
+    if (!Pult.table || typeof Pult.table.render !== "function") return;
+    if (Pult.menus && typeof Pult.menus.isRowOpen === "function" && Pult.menus.isRowOpen()) {
+      tableRenderPending = true;
+      return;
     }
-    if (Pult.player) Pult.player.render();
-    if (Pult.settings) Pult.settings.sync();
+    tableRenderPending = false;
+    Pult.table.render();
+  }
+
+  function applyZone(zone) {
+    if (zone === "prefs") { applyPrefs(); return; }
+    if (zone === "heading") { updateHeading(); return; }
+    if (zone === "toolbar") { updateToolbar(); return; }
+    if (zone === "library") {
+      if (Pult.library && typeof Pult.library.render === "function") Pult.library.render();
+      return;
+    }
+    if (zone === "table") { renderTableZone(); return; }
+    if (zone === "player") {
+      if (Pult.player && typeof Pult.player.render === "function") Pult.player.render();
+      return;
+    }
+    if (zone === "settings") {
+      if (Pult.settings && typeof Pult.settings.sync === "function") Pult.settings.sync();
+    }
+  }
+
+  /**
+   * T06 §15.1/§17: рендер запрошенных зон. Без аргументов — полный набор.
+   * Неизвестная зона игнорируется (с предупреждением); порядок зон всегда
+   * канонический, поэтому результат не зависит от порядка аргументов.
+   *
+   * @param {string|string[]} [zones]
+   * @returns {string[]} фактически отрисованные зоны.
+   */
+  function renderZones(zones) {
+    if (!active || !ctx) return [];
+    const requested = zones === undefined || zones === null
+      ? ALL_ZONES.slice()
+      : (Array.isArray(zones) ? zones : [zones]);
+    const wanted = [];
+    requested.forEach(function (zone) {
+      const name = String(zone == null ? "" : zone);
+      if (!name || wanted.indexOf(name) !== -1) return;
+      if (ALL_ZONES.indexOf(name) === -1) {
+        if (global.console && typeof global.console.warn === "function") {
+          global.console.warn("[MultiRadio] Pult.render: неизвестная зона «" + name + "»");
+        }
+        return;
+      }
+      wanted.push(name);
+    });
+    ALL_ZONES.forEach(function (zone) {
+      if (wanted.indexOf(zone) === -1) return;
+      applyZone(zone);
+    });
+    return wanted;
+  }
+
+  /** Полный рендер (алиас полного набора зон, §15.1). */
+  function renderAll() {
+    return renderZones(ALL_ZONES);
+  }
+
+  /**
+   * T06: точечное обновление строк таблицы (health/playback). При открытом
+   * меню строки полная пересборка tbody убила бы якорь (баг 1) — тогда
+   * дорисовываем при закрытии через tableRenderPending, как и раньше.
+   */
+  function refreshTableRows() {
+    if (!Pult.table || typeof Pult.table.updateRowStates !== "function") return;
+    if (Pult.menus && typeof Pult.menus.isRowOpen === "function" && Pult.menus.isRowOpen()) {
+      tableRenderPending = true;
+      return;
+    }
+    const pointwise = Pult.table.updateRowStates();
+    // Набор видимых строк изменился (например, health + «Только рабочие») —
+    // таблица пересобрана; счётчики/мета библиотеки тоже устарели.
+    if (pointwise === false && Pult.library && typeof Pult.library.render === "function") {
+      Pult.library.render();
+    }
+  }
+
+  /**
+   * T06 (§15.7): health приходит по станции — N событий в одном кадре дают
+   * ровно один updateRowStates(). Кадр одноразовый (флаг снимается в
+   * колбэке), нового rAF-цикла здесь нет.
+   */
+  function queueHealthRows() {
+    if (healthRenderQueued) return;
+    if (!Pult.table || typeof Pult.table.updateRowStates !== "function") return;
+    healthRenderQueued = true;
+    const flush = function () {
+      healthRenderQueued = false;
+      if (!active || !ctx) return;
+      // updateRowStates() сам проверит ключ таблицы: если набор/порядок строк
+      // изменился (например, включён фильтр «Только рабочие»), он пересоберёт
+      // таблицу; иначе обновит health-точки существующих строк.
+      refreshTableRows();
+    };
+    if (typeof global.requestAnimationFrame === "function") {
+      global.requestAnimationFrame(flush);
+    } else {
+      flush();
+    }
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Подписки на события стора (T06 §15.2)                                     */
+  /* ------------------------------------------------------------------------ */
+
+  /** Какие зоны перерисовывает событие (таблица §15.2). */
+  const ZONES_BY_EVENT = {
+    stations: ["heading", "library", "table"],
+    favorites: ["heading", "library", "table"],
+    groups: ["heading", "library", "table"],
+    recent: ["heading", "library", "table"],
+    filters: ["heading", "toolbar", "library", "table"],
+    view: ["heading", "library"],
+    network: ["player"],
+  };
+
+  /** Снимок ui для дешёвого сравнения префов между событиями `ui`. */
+  function uiStateSnapshot() {
+    const ui = store.state.ui;
+    const prefs = ui.pult || {};
+    return {
+      theme: String(ui.theme || ""),
+      perfMode: Boolean(ui.perfMode),
+      layout: String(ui.layout || ""),
+      columns: JSON.stringify(prefs.columns || {}),
+      sort: JSON.stringify(prefs.sort || {}),
+      panels: JSON.stringify(prefs.panels || {}),
+      accent: String(prefs.accent || ""),
+      waveMode: String(prefs.waveMode || ""),
+      playerColor: String(prefs.playerColor || ""),
+    };
+  }
+
+  function bindStoreEvents() {
+    uiSnapshot = uiStateSnapshot();
+    offs.push(store.on("ui", onUiPrefsChanged));
+
+    Object.keys(ZONES_BY_EVENT).forEach(function (name) {
+      const zones = ZONES_BY_EVENT[name];
+      offs.push(store.on(name, function () {
+        if (!active || activating) return;
+        renderZones(zones);
+      }));
+    });
+
+    // T06 §15.2/§15.5: playback — только строка состояния таблицы и плеер.
+    offs.push(store.on("playback", function () {
+      if (!active || activating) return;
+      refreshTableRows();
+      if (Pult.player && typeof Pult.player.render === "function") Pult.player.render();
+    }));
+
+    // T06 §15.2/§15.7: health — только строки таблицы, с коалесингом по кадру.
+    offs.push(store.on("health", function () {
+      if (!active || activating) return;
+      queueHealthRows();
+    }));
+
+    ["nowplaying", "record", "volume"].forEach(function (name) {
+      offs.push(store.on(name, function () {
+        if (active && Pult.player) Pult.player.render();
+      }));
+    });
   }
 
   /* ------------------------------------------------------------------------ */
@@ -974,11 +1181,16 @@
     if (Pult.player) Pult.player.start();
     applyPrefs();
     renderAll();
+    // T06: базовая точка diff'а префов — после полной отрисовки.
+    uiSnapshot = uiStateSnapshot();
   }
 
   function deactivate() {
     if (!active) return;
     active = false;
+    // T06: отложенный ввод поиска и кадр health не должны сработать в «Карточках».
+    searchSeq += 1;
+    healthRenderQueued = false;
 
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false, internal: true });
     // Редактор группы закрываем тихо: подтверждение поверх уже не нужно.
@@ -1033,37 +1245,39 @@
   /**
    * Своя реакция «Пульта» на событие `ui` (акцент, панели, колонки, тема):
    * переключение представлений сюда больше не входит — его ведёт MR.layouts.
+   * T06 §15.2: сравнение с прошлым снимком ui — перерисовываем только зоны,
+   * которые действительно зависят от изменившихся префов.
    */
   function onUiPrefsChanged() {
-    if (!active) return;
+    if (!active || activating) return;
     if (store.state.ui.layout !== "console") return;
-    applyPrefs();
-    renderAll();
+    const next = uiStateSnapshot();
+    const previous = uiSnapshot;
+    uiSnapshot = next;
+    if (!previous || previous.layout !== next.layout) {
+      renderZones(ALL_ZONES);
+      return;
+    }
+
+    const zones = ["prefs", "settings"];
+    if (previous.perfMode !== next.perfMode) {
+      // Минималистичный режим меняет видимый набор и заголовок.
+      zones.push("heading", "library", "table");
+    }
+    if (previous.sort !== next.sort || previous.columns !== next.columns) {
+      zones.push("table");
+    }
+    if (previous.theme !== next.theme || previous.accent !== next.accent ||
+        previous.waveMode !== next.waveMode || previous.playerColor !== next.playerColor ||
+        previous.panels !== next.panels) {
+      zones.push("player");
+    }
+    renderZones(zones);
   }
 
   /* ------------------------------------------------------------------------ */
   /* Инициализация                                                              */
   /* ------------------------------------------------------------------------ */
-
-  function bindStoreEvents() {
-    offs.push(store.on("ui", onUiPrefsChanged));
-    [
-      "stations", "favorites", "groups", "recent", "filters", "view",
-      "health", "playback", "network",
-    ].forEach(function (name) {
-      offs.push(store.on(name, function () {
-        if (!active || activating) return;
-        // Выбранную группу удалили — стор уже выродил навигацию во «Все
-        // станции» (deleteGroup → setNav), здесь достаточно перерисовать.
-        renderAll();
-      }));
-    });
-    ["nowplaying", "record", "volume"].forEach(function (name) {
-      offs.push(store.on(name, function () {
-        if (active && Pult.player) Pult.player.render();
-      }));
-    });
-  }
 
   function bindDomEvents() {
     const menubar = dom.$("#pult-menubar", root);
@@ -1110,25 +1324,32 @@
 
     const search = dom.$("#pult-search", root);
     if (search) {
+      // T06 §15.6: ввод дебаунсится (150 мс, как в «Карточках»), а запись
+      // навигации происходит только при реальном изменении значения.
+      // searchSeq отменяет устаревший вызов после очистки/деактивации.
+      const applySearch = MR.utils.debounce(function (value, token) {
+        if (token !== searchSeq) return;
+        if (!active) return;
+        if (nav().query === value) return;
+        syncFilters({ query: value });
+      }, SEARCH_DEBOUNCE);
       search.addEventListener("input", function () {
-        syncFilters({ query: search.value });
-        updateToolbar();
+        searchSeq += 1;
+        // Кнопка очистки видна сразу, хотя запрос уйдёт в стор через debounce.
+        updateSearchClear(search.value);
+        applySearch(search.value, searchSeq);
       });
       search.addEventListener("keydown", function (event) {
         if (event.key !== "Escape") return;
         event.preventDefault();
-        search.value = "";
-        syncFilters({ query: "" });
-        updateToolbar();
+        clearQuery();
       });
     }
 
     const clear = dom.$("#pult-search-clear", root);
     if (clear) {
       clear.addEventListener("click", function () {
-        if (search) search.value = "";
-        syncFilters({ query: "" });
-        updateToolbar();
+        clearQuery();
         if (search) search.focus();
       });
     }
@@ -1188,7 +1409,7 @@
         menuClosed: flushDeferredTableRender,
         // B02: редактор группы закрылся — перерисовать основной экран.
         onGroupEditorClose: function () {
-          if (active) renderAll();
+          if (active) renderZones(ALL_ZONES);
         },
       },
     };
@@ -1246,6 +1467,9 @@
     closePultModals();
     setBackgroundInert(false);
     tableRenderPending = false;
+    healthRenderQueued = false;
+    searchSeq += 1;
+    uiSnapshot = null;
     active = false;
   }
 
@@ -1253,6 +1477,9 @@
     init: init,
     dispose: dispose,
     apply: applyLayout,
+    // T06 §16: публичный рендер для тестов и внешних вызовов.
+    render: renderZones,
+    renderAll: renderAll,
     isActive: function () { return Boolean(active && store.state.ui.layout === "console"); },
     isOverlayOpen: function () {
       return Boolean((Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen()) || sidebarOpen || layerState.id);
@@ -1276,4 +1503,7 @@
    */
   Pult.activate = activate;
   Pult.deactivate = deactivate;
+  // T06 §8/§16: Pult.render(zones) и алиас полного набора.
+  Pult.render = renderZones;
+  Pult.renderAll = renderAll;
 })(window);
