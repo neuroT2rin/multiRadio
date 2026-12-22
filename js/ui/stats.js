@@ -312,38 +312,28 @@
       return true;
     }
 
-    let home = null;
-
     pult.openPanel({
       id: "stats",
       title: "Статистика",
       subtitle: "Время прослушивания по станциям и жанрам",
       mount: function (body) {
-        home = {
-          parent: source.parentNode,
-          next: source.nextSibling,
-          hidden: source.hidden,
-        };
-        source.classList.add("pult-embedded-panel");
-        source.hidden = false;
-        body.appendChild(source);
+        if (MR.domHost) {
+          MR.domHost.mount({
+            id: "stats",
+            nodeOrFactory: source,
+            host: body,
+            className: "pult-embedded-panel",
+          });
+        }
         // Свежие данные и принудительная пересборка карты: canvas меряет
         // контейнер уже видимым внутри слоя.
         render();
         renderHeatmap(true);
       },
       onClose: function () {
-        if (!home) return;
-        if (source.parentNode) source.parentNode.removeChild(source);
-        if (home.parent) {
-          if (home.next && home.next.parentNode === home.parent) {
-            home.parent.insertBefore(source, home.next);
-          } else {
-            home.parent.appendChild(source);
-          }
-        }
-        source.classList.remove("pult-embedded-panel");
-        home = null;
+        // T10: domHost возвращает .stats-panel на место и восстанавливает
+        // hidden (раньше дефект: hidden не возвращался).
+        if (MR.domHost) MR.domHost.unmount("stats");
       },
     });
     return true;

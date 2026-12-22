@@ -89,6 +89,8 @@ global.Audio = function () {};
   "js/config/backgrounds.js",
   "js/core/storage.js",
   "js/core/state.js",
+  // T10: единый механизм переноса панелей (нужен поведенческим тестам B03/B05).
+  "js/ui/shared/dom-host.js",
 ].forEach((file) => require(path.join(root, file)));
 
 const MR = global.MR;
@@ -1324,14 +1326,22 @@ test("старые Pult-файлы удалены, остался только �
 /* --- FakeNode-DOM (паттерн tests/ui-drawer-inert.test.js) --- */
 
 class FakeClassList {
-  constructor() { this.set = new Set(); }
-  add(name) { this.set.add(String(name)); }
-  remove(name) { this.set.delete(String(name)); }
+  constructor(owner) { this.set = new Set(); this.owner = owner || null; }
+  sync() {
+    if (!this.owner) return;
+    // В реальном DOM атрибут class и classList — одно представление:
+    // domHost читает/пишет class через getAttribute/setAttribute.
+    if (!this.owner.attrs) return;
+    this.owner.attrs.class = Array.from(this.set).join(" ");
+  }
+  add(name) { this.set.add(String(name)); this.sync(); }
+  remove(name) { this.set.delete(String(name)); this.sync(); }
   toggle(name, force) {
     const key = String(name);
     const has = this.set.has(key);
     const next = force === undefined ? !has : Boolean(force);
     if (next) this.set.add(key); else this.set.delete(key);
+    this.sync();
     return next;
   }
   contains(name) { return this.set.has(String(name)); }
@@ -1382,8 +1392,8 @@ class FakeNode {
     this.tagName = String(tagName || "div").toUpperCase();
     this.children = [];
     this.parentNode = null;
-    this.classList = new FakeClassList();
     this.attrs = {};
+    this.classList = new FakeClassList(this);
     this.dataset = {};
     this.style = {};
     this.hidden = false;
@@ -1403,12 +1413,32 @@ class FakeNode {
 
   get className() { return Array.from(this.classList.set).join(" "); }
   set className(value) {
-    this.classList = new FakeClassList();
+    this.classList = new FakeClassList(this);
     String(value).split(/\s+/).filter(Boolean).forEach((name) => this.classList.add(name));
   }
 
-  appendChild(node) { node.parentNode = this; this.children.push(node); return node; }
+  /** T10: тестам нужен реальный сосед для проверки возврата на место. */
+  get nextSibling() {
+    if (!this.parentNode) return null;
+    const siblings = this.parentNode.children;
+    const index = siblings.indexOf(this);
+    if (index === -1 || index + 1 >= siblings.length) return null;
+    return siblings[index + 1];
+  }
+
+  appendChild(node) {
+    // Как в DOM: узел может жить только у одного родителя.
+    if (node.parentNode && node.parentNode !== this) node.parentNode.removeChild(node);
+    const existing = this.children.indexOf(node);
+    if (existing !== -1) this.children.splice(existing, 1);
+    node.parentNode = this;
+    this.children.push(node);
+    return node;
+  }
   insertBefore(node, ref) {
+    if (node.parentNode && node.parentNode !== this) node.parentNode.removeChild(node);
+    const existing = this.children.indexOf(node);
+    if (existing !== -1) this.children.splice(existing, 1);
     node.parentNode = this;
     const index = this.children.indexOf(ref);
     if (index === -1) this.children.push(node);
@@ -1459,8 +1489,19 @@ class FakeNode {
   getAttribute(name) {
     return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
   }
-  setAttribute(name, value) { this.attrs[name] = String(value); }
-  removeAttribute(name) { delete this.attrs[name]; }
+  setAttribute(name, value) {
+    const key = String(name);
+    this.attrs[key] = String(value);
+    if (key === "class") {
+      this.classList.set.clear();
+      String(value).split(/\s+/).filter(Boolean).forEach((token) => this.classList.set.add(token));
+    }
+  }
+  removeAttribute(name) {
+    const key = String(name);
+    delete this.attrs[key];
+    if (key === "class") this.classList.set.clear();
+  }
 
   addEventListener(type, handler) {
     (this._listeners[type] = this._listeners[type] || []).push(handler);
@@ -1502,6 +1543,13 @@ class FakeDocument {
   createTextNode(text) {
     const node = new FakeNode("#text");
     node.textContent = text;
+    return node;
+  }
+  /** T10: domHost ставит на место узла якорь-комментарий. */
+  createComment(data) {
+    const node = new FakeNode("#comment");
+    node.nodeType = 8;
+    node.data = String(data == null ? "" : data);
     return node;
   }
   createDocumentFragment() { return new FakeNode("#fragment"); }
@@ -1986,6 +2034,44 @@ test("B03 поведение: #pult-info открывает слой, #info-card
   assert.strictEqual(pultUI.isPanelOpen("info"), false);
 });
 
+test("T10: после закрытия слоя #info-card возвращается к тому же nextSibling", () => {
+  const pultUI = bootLayerUI();
+
+  // Сосед после карточки: возврат должен попасть ИМЕННО перед ним.
+  const marker = new FakeNode("p");
+  marker.setAttribute("id", "info-card-next");
+  envC.cardsHome.appendChild(marker);
+  assert.strictEqual(envC.infoCard.nextSibling, marker,
+    "дети cardsHome: " + envC.cardsHome.children.map(function (child) {
+      return child.getAttribute("id") || ("#" + child.tagName);
+    }).join(","));
+
+  // Штатный путь открытия «Источников и сети» — клик по кнопке библиотеки.
+  const trigger = new FakeNode("button");
+  trigger.setAttribute("type", "button");
+  trigger.setAttribute("data-pult-open", "info");
+  envC.root.appendChild(trigger);
+  fire(trigger, "click", makeEvent("click", trigger));
+
+  assert.strictEqual(pultUI.isPanelOpen("info"), true, "слой info не открыт");
+  const layers = envC.main.querySelectorAll("#pult-panel-layer");
+  const layer = layers[layers.length - 1];
+  const layerBody = layer.querySelector("#pult-layer-body");
+  assert.strictEqual(envC.infoCard.parentNode, layerBody, "#info-card не перенесён");
+  assert.strictEqual(envC.doc.querySelectorAll("#info-card").length, 1,
+    "перенос продублировал #info-card");
+
+  pultUI.closePanel();
+  assert.strictEqual(envC.infoCard.parentNode, envC.cardsHome, "#info-card не вернулся домой");
+  assert.strictEqual(envC.infoCard.nextSibling, marker,
+    "#info-card вернулся не на исходную позицию (nextSibling изменился)");
+  assert.strictEqual(envC.doc.querySelectorAll("#info-card").length, 1,
+    "после возврата #info-card продублирован");
+
+  envC.root.removeChild(trigger);
+  envC.cardsHome.removeChild(marker);
+});
+
 test("№4 поведение: слой без кнопки-крестика, «Назад» и Esc закрывают", () => {
   const pultUI = bootLayerUI();
 
@@ -2374,6 +2460,78 @@ test("B05 очистка: сервис статистики остановлен
   }
 });
 
+test("T10: stats-panel.hidden восстанавливается после закрытия слоя", () => {
+  const boot = bootStatsLayerUI();
+
+  // Тело модалки может быть скрыто в момент открытия слоя — перенос
+  // показывает его, а возврат обязан восстановить исходное hidden (T10).
+  envD.statsPanel.hidden = true;
+  boot.statsUI.open();
+
+  assert.strictEqual(boot.pultUI.isPanelOpen("stats"), true, "слой статистики не открыт");
+  assert.strictEqual(envD.statsPanel.hidden, false, "hidden не снят при переносе в слой");
+
+  boot.pultUI.closePanel();
+  assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats,
+    ".stats-panel не вернулся в #modal-stats");
+  assert.strictEqual(envD.statsPanel.hidden, true,
+    "hidden .stats-panel не восстановлен после закрытия слоя");
+  assert.strictEqual(MR.domHost.isMounted("stats"), false, "слот stats не освобождён");
+
+  envD.statsPanel.hidden = false;
+});
+
+test("T10: повторное открытие слоя не дублирует stats-panel", () => {
+  const boot = bootStatsLayerUI();
+
+  boot.statsUI.open();
+  boot.statsUI.open();
+
+  assert.strictEqual(boot.pultUI.isPanelOpen("stats"), true, "слой не открыт");
+  assert.strictEqual(envD.doc.querySelectorAll(".stats-panel").length, 1,
+    "повторное открытие продублировало .stats-panel");
+  const layers = envD.main.querySelectorAll("#pult-panel-layer");
+  const layer = layers[layers.length - 1];
+  const layerBody = layer.querySelector("#pult-layer-body");
+  assert.strictEqual(envD.statsPanel.parentNode, layerBody,
+    ".stats-panel не в теле слоя после повторного открытия");
+
+  boot.pultUI.closePanel();
+  assert.strictEqual(envD.doc.querySelectorAll(".stats-panel").length, 1,
+    "после закрытия .stats-panel продублирован");
+  assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats);
+});
+
+test("T10: dispose возвращает все узлы, перенесённые domHost", () => {
+  const boot = bootStatsLayerUI();
+  boot.statsUI.open();
+  assert.strictEqual(boot.pultUI.isPanelOpen("stats"), true, "слой статистики не открыт");
+
+  // Второй независимый слот: проверяет именно returnAll в dispose,
+  // а не штатное закрытие слоя через onClose.
+  const extra = new FakeNode("section");
+  extra.setAttribute("id", "domhost-extra");
+  envD.main.appendChild(extra);
+  const extraHost = new FakeNode("div");
+  envD.cardsHome.appendChild(extraHost);
+  MR.domHost.mount({ id: "dispose-extra", nodeOrFactory: extra, host: extraHost });
+  assert.strictEqual(extra.parentNode, extraHost, "второй узел не перенесён");
+  assert.strictEqual(MR.domHost.isMounted("dispose-extra"), true);
+
+  boot.pultUI.dispose();
+
+  assert.strictEqual(envD.statsPanel.parentNode, envD.modalStats,
+    "dispose не вернул .stats-panel в модалку");
+  assert.strictEqual(extra.parentNode, envD.main,
+    "dispose не вернул второй узел на место");
+  assert.strictEqual(MR.domHost.isMounted("stats"), false, "слот stats не освобождён");
+  assert.strictEqual(MR.domHost.isMounted("dispose-extra"), false,
+    "слот dispose-extra не освобождён");
+
+  envD.main.removeChild(extra);
+  envD.cardsHome.removeChild(extraHost);
+});
+
 /* --------------------------------------------------------------------------
    5.6. №19: одна активная вкладка при открытом контентном слое.
    При открытии слоя (статистика/настройки/ред. группы) активна ТОЛЬКО
@@ -2394,14 +2552,20 @@ test("B05 очистка: сервис статистики остановлен
   }
 
   class ClassList {
-    constructor() { this.set = new Set(); }
-    add(name) { this.set.add(String(name)); }
-    remove(name) { this.set.delete(String(name)); }
+    constructor(owner) { this.set = new Set(); this.owner = owner || null; }
+    sync() {
+      if (this.owner && this.owner.attrs) {
+        this.owner.attrs.class = Array.from(this.set).join(" ");
+      }
+    }
+    add(name) { this.set.add(String(name)); this.sync(); }
+    remove(name) { this.set.delete(String(name)); this.sync(); }
     toggle(name, force) {
       name = String(name);
       const has = this.set.has(name);
       const next = force === undefined ? !has : Boolean(force);
       if (next) this.set.add(name); else this.set.delete(name);
+      this.sync();
       return next;
     }
     contains(name) { return this.set.has(String(name)); }
@@ -2443,8 +2607,8 @@ test("B05 очистка: сервис статистики остановлен
       this.tagName = String(tagName || "div").toUpperCase();
       this.children = [];
       this.parentNode = null;
-      this.classList = new ClassList();
       this.attrs = {};
+      this.classList = new ClassList(this);
       this.style = {};
       this.disabled = false;
       this.hidden = false;
@@ -2488,7 +2652,7 @@ test("B05 очистка: сервис статистики остановлен
     }
     get className() { return Array.from(this.classList.set).join(" "); }
     set className(value) {
-      this.classList = new ClassList();
+      this.classList = new ClassList(this);
       String(value).split(/\s+/).filter(Boolean).forEach((name) => this.classList.add(name));
     }
     appendChild(node) {
@@ -2498,11 +2662,17 @@ test("B05 очистка: сервис статистики остановлен
         node.children = [];
         return node;
       }
+      if (node.parentNode && node.parentNode !== this) node.parentNode.removeChild(node);
+      const existing = this.children.indexOf(node);
+      if (existing !== -1) this.children.splice(existing, 1);
       node.parentNode = this;
       this.children.push(node);
       return node;
     }
     insertBefore(node, ref) {
+      if (node.parentNode && node.parentNode !== this) node.parentNode.removeChild(node);
+      const existing = this.children.indexOf(node);
+      if (existing !== -1) this.children.splice(existing, 1);
       node.parentNode = this;
       const index = this.children.indexOf(ref);
       if (index === -1) this.children.push(node);
@@ -2547,8 +2717,19 @@ test("B05 очистка: сервис статистики остановлен
     getAttribute(name) {
       return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
     }
-    setAttribute(name, value) { this.attrs[name] = String(value); }
-    removeAttribute(name) { delete this.attrs[name]; }
+    setAttribute(name, value) {
+      const key = String(name);
+      this.attrs[key] = String(value);
+      if (key === "class") {
+        this.classList.set.clear();
+        String(value).split(/\s+/).filter(Boolean).forEach((token) => this.classList.set.add(token));
+      }
+    }
+    removeAttribute(name) {
+      const key = String(name);
+      delete this.attrs[key];
+      if (key === "class") this.classList.set.clear();
+    }
     addEventListener(type, handler) {
       (this._listeners[type] = this._listeners[type] || []).push(handler);
     }
@@ -3686,14 +3867,20 @@ const envS = (function () {
   }
 
   class ClassList {
-    constructor() { this.set = new Set(); }
-    add(name) { this.set.add(String(name)); }
-    remove(name) { this.set.delete(String(name)); }
+    constructor(owner) { this.set = new Set(); this.owner = owner || null; }
+    sync() {
+      if (this.owner && this.owner.attrs) {
+        this.owner.attrs.class = Array.from(this.set).join(" ");
+      }
+    }
+    add(name) { this.set.add(String(name)); this.sync(); }
+    remove(name) { this.set.delete(String(name)); this.sync(); }
     toggle(name, force) {
       name = String(name);
       const has = this.set.has(name);
       const next = force === undefined ? !has : Boolean(force);
       if (next) this.set.add(name); else this.set.delete(name);
+      this.sync();
       return next;
     }
     contains(name) { return this.set.has(String(name)); }
@@ -3735,8 +3922,8 @@ const envS = (function () {
       this.tagName = String(tagName || "div").toUpperCase();
       this.children = [];
       this.parentNode = null;
-      this.classList = new ClassList();
       this.attrs = {};
+      this.classList = new ClassList(this);
       this.style = {};
       this.disabled = false;
       this.hidden = false;
@@ -3780,7 +3967,7 @@ const envS = (function () {
     }
     get className() { return Array.from(this.classList.set).join(" "); }
     set className(value) {
-      this.classList = new ClassList();
+      this.classList = new ClassList(this);
       String(value).split(/\s+/).filter(Boolean).forEach((name) => this.classList.add(name));
     }
     appendChild(node) {
@@ -3790,11 +3977,17 @@ const envS = (function () {
         node.children = [];
         return node;
       }
+      if (node.parentNode && node.parentNode !== this) node.parentNode.removeChild(node);
+      const existing = this.children.indexOf(node);
+      if (existing !== -1) this.children.splice(existing, 1);
       node.parentNode = this;
       this.children.push(node);
       return node;
     }
     insertBefore(node, ref) {
+      if (node.parentNode && node.parentNode !== this) node.parentNode.removeChild(node);
+      const existing = this.children.indexOf(node);
+      if (existing !== -1) this.children.splice(existing, 1);
       node.parentNode = this;
       const index = this.children.indexOf(ref);
       if (index === -1) this.children.push(node);
@@ -3839,8 +4032,19 @@ const envS = (function () {
     getAttribute(name) {
       return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
     }
-    setAttribute(name, value) { this.attrs[name] = String(value); }
-    removeAttribute(name) { delete this.attrs[name]; }
+    setAttribute(name, value) {
+      const key = String(name);
+      this.attrs[key] = String(value);
+      if (key === "class") {
+        this.classList.set.clear();
+        String(value).split(/\s+/).filter(Boolean).forEach((token) => this.classList.set.add(token));
+      }
+    }
+    removeAttribute(name) {
+      const key = String(name);
+      delete this.attrs[key];
+      if (key === "class") this.classList.set.clear();
+    }
     addEventListener(type, handler) {
       (this._listeners[type] = this._listeners[type] || []).push(handler);
     }
@@ -4003,7 +4207,9 @@ test("B04 поведение: вкладка «Фон» переносит се�
   const slot = layerBody.querySelector(".pult-background-slot");
   assert.ok(slot, "нет слота фона в слое");
   assert.strictEqual(bgSection.parentNode, slot, "секция фона не перенесена в слой");
-  assert.ok(bgSection.classList.contains("pult-background"), "нет класса pult-background");
+  assert.ok(bgSection.classList.contains("pult-background"),
+    "нет класса pult-background (class=" + bgSection.getAttribute("class") +
+    ", mounted=" + (MR.domHost && MR.domHost.isMounted("bg-section")) + ")");
 
   // Закрытие слоя возвращает секцию на место.
   pultUI.closePanel();

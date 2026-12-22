@@ -45,8 +45,6 @@
   let root = null;
   /** Только fallback: контейнер редактора, живущий в #pult-main. */
   let container = null;
-  /** Позиция контейнера в дереве до переноса в модалку. */
-  let hostState = null;
   /** Состояние тулбара до входа в режим (поиск скрывается). */
   let savedToolbar = null;
   /** id редактируемой группы; null — режим создания. */
@@ -818,13 +816,11 @@
       }
     } else if (container) {
       const modal = dom.$("#pult-panel-modal", ctx.root);
-      if (container.parentNode) container.parentNode.removeChild(container);
-      if (hostState && hostState.parent) {
-        if (hostState.next && hostState.next.parentNode === hostState.parent) {
-          hostState.parent.insertBefore(container, hostState.next);
-        } else {
-          hostState.parent.appendChild(container);
-        }
+      // T10: domHost возвращает контейнер на якорь, затем чистим содержимое.
+      if (MR.domHost && MR.domHost.isMounted("group-edit")) {
+        MR.domHost.unmount("group-edit");
+      } else if (container.parentNode) {
+        container.parentNode.removeChild(container);
       }
       container.hidden = true;
       container.textContent = "";
@@ -832,7 +828,6 @@
       if (modal && MR.modal && typeof MR.modal.isOpen === "function" && MR.modal.isOpen(modal)) {
         MR.modal.close(modal, { reason: "pult-group-edit" });
       }
-      hostState = null;
       container = null;
       notifyClosed();
       return;
@@ -926,11 +921,6 @@
       }
     }
     panelMode = false;
-    hostState = {
-      parent: container.parentNode,
-      next: container.nextSibling,
-      hidden: container.hidden,
-    };
 
     const built = buildDom(groupId, {});
     if (!built) return false;
@@ -951,7 +941,13 @@
       ? "Отметьте станции — они войдут в группу"
       : "Назовите группу и выберите станции";
     if (actions) actions.hidden = true;
-    if (body) body.appendChild(container);
+    if (body && MR.domHost) {
+      MR.domHost.mount({
+        id: "group-edit",
+        nodeOrFactory: container,
+        host: body,
+      });
+    }
 
     raiseMenuZ();
 
