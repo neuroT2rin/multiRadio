@@ -282,7 +282,7 @@
       .map(function (stationId) { return store.findStation(stationId); })
       .filter(Boolean);
 
-    const isFiltered = store.state.filters.groupId === group.id;
+    const isFiltered = store.getNav().groupId === group.id;
 
     const filterButton = dom.el("button", {
       class: "icon-btn icon-btn--sm",
@@ -478,14 +478,18 @@
       return;
     }
 
-    if (store.state.filters.groupId === groupId) {
-      store.setFilters({ groupId: null });
+    // T04: навигация — единая модель в сторе; «Карточки» больше не пишут
+    // filters напрямую (§11.4).
+    if (store.getNav().groupId === groupId && store.getNav().scope === "group") {
+      store.setNav({ scope: "all", groupId: null });
       return;
     }
 
-    // Фильтр имеет смысл только на вкладке станций.
+    // Фильтр имеет смысл только на вкладке станций: setNav снимает
+    // favoritesOnly/recentOnly сам (scope="group"); саму вкладку «Карточек»
+    // переключаем как раньше.
     store.setView("stations");
-    store.setFilters({ favoritesOnly: false, groupId: groupId });
+    store.setNav({ scope: "group", groupId: groupId });
   }
 
   /** Пока идёт перетаскивание, не перерисовываем список под указателем. */
@@ -571,7 +575,7 @@
         render();
       },
       "group:clear-filter": function () {
-        store.setFilters({ groupId: null });
+        store.setNav({ scope: "all", groupId: null });
       },
       "group:remove-station": function (payload) {
         const dataset = (payload && payload.dataset) || {};

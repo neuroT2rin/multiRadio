@@ -94,6 +94,14 @@
       filters: { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" },
       view: "stations",
 
+      /**
+       * Навигация (T04, §11.4): единственный источник истины о том, где
+       * пользователь в библиотеке. `filters` и `view` — производные проекции:
+       * их пересчитывает только setNav() (§11.4), старый язык filters
+       * переводится в nav через setFilters().
+       */
+      nav: { scope: "all", groupId: null, query: "", workingOnly: false },
+
       playback: {
         status: "idle",
         stationId: null,
@@ -205,6 +213,15 @@
          * «Авто» сбрасывается UI (валидность проверяет hydrate).
          */
         quality: { mode: "auto", limitKbps: 0, manualUrl: null },
+        /**
+         * Память навигации по представлениям (T04, §11.4): при переключении
+         * компоновки каждое сохраняет свою точку, независимо от соседнего.
+         * Старые снимки без поля читаются с дефолтами (hydrate).
+         */
+        nav: {
+          console: { scope: "all", groupId: null, query: "", workingOnly: false },
+          cards: { scope: "all", groupId: null, query: "", workingOnly: false },
+        },
       },
 
       loadedAt: Date.now(),
@@ -802,6 +819,10 @@
     state.eqPreamp = preamp;
     state.eqCustomPresets = eqCustomPresets;
     state.view = view;
+    // Навигация (T04): память по представлениям. Старые снимки без ui.nav
+    // читаются с дефолтами; неизвестный groupId отбрасывается (валидация
+    // идёт уже по загруженным группам), мусорные scope откатываются к "all".
+    const navMemory = normalizeNavMemory(ui.nav);
     state.ui = {
       bgEnabled: ui.bgEnabled !== false,
       mode: mode,
@@ -821,8 +842,11 @@
       stationHotkeys: stationHotkeys,
       pult: pult,
       quality: quality,
+      nav: navMemory,
     };
-    state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
+    // Навигация после загрузки — дефолт; filters — её проекция (T04).
+    state.nav = createNav();
+    state.filters = deriveFilters(state.nav);
     state.health = {};
     state.healthProgress = {
       running: false, done: 0, total: 0,
@@ -1064,6 +1088,11 @@
           mode: state.ui.quality.mode,
           limitKbps: state.ui.quality.limitKbps,
           manualUrl: state.ui.quality.manualUrl,
+        },
+        // Память навигации по представлениям (T04, §11.4).
+        nav: {
+          console: copyNav(state.ui.nav && state.ui.nav.console),
+          cards: copyNav(state.ui.nav && state.ui.nav.cards),
         },
       },
     };
@@ -2316,9 +2345,11 @@
 
     state.groups = state.groups.filter(function (item) { return item.id !== id; });
 
-    if (state.filters.groupId === id) {
-      state.filters.groupId = null;
-      emit("filters");
+    // Удалённая группа не должна оставаться в навигации: «группа» без
+    // валидного groupId вырождается во «Все станции», «недавние» теряют
+    // только фильтр группы (§11.4).
+    if (state.nav.groupId === id) {
+      setNav({ scope: state.nav.scope === "group" ? "all" : state.nav.scope, groupId: null });
     }
 
     emit("groups");
@@ -2387,23 +2418,185 @@
     return { ok: true, group: group, errors: {} };
   }
 
-  function setFilters(patch) {
-    const next = Object.assign({}, state.filters, patch || {});
+  /* ------------------------------------------------------------------------
+     Навигация (T04, §11.4): state.nav — источник, filters/view — проекции
+     ------------------------------------------------------------------------ */
 
-    state.filters.favoritesOnly = Boolean(next.favoritesOnly);
-    state.filters.workingOnly = Boolean(next.workingOnly);
-    state.filters.recentOnly = Boolean(next.recentOnly);
-    state.filters.query = cleanText(next.query, 60);
-    state.filters.groupId = next.groupId && getGroup(next.groupId) ? next.groupId : null;
+  /** Допустимые области навигации (§11.4). */
+  const NAV_SCOPES = ["all", "favorites", "recent", "group", "equalizer", "recordings"];
+  /** Потолок запроса — как у прежнего setFilters (state.js:2387). */
+  const NAV_QUERY_MAX = 60;
 
+  /** Дефолтная навигация: «Все станции», без группы и поиска. */
+  function createNav() {
+    return { scope: "all", groupId: null, query: "", workingOnly: false };
+  }
+
+  /** Копия NavState (наружу отдаём только копии, как filters раньше). */
+  function copyNav(nav) {
+    const source = nav && typeof nav === "object" ? nav : createNav();
+    return {
+      scope: NAV_SCOPES.indexOf(source.scope) !== -1 ? source.scope : "all",
+      groupId: typeof source.groupId === "string" && source.groupId ? source.groupId : null,
+      query: typeof source.query === "string" ? source.query : "",
+      workingOnly: Boolean(source.workingOnly),
+    };
+  }
+
+  /**
+   * Нормализация NavState (§11.4): допустимый scope; groupId существует и
+   * только у «группы»/«недавних»; query ≤ 60; workingOnly — boolean.
+   * «Группа» без валидной группы вырождается во «Все станции».
+   * У equalizer/recordings фильтры сброшены (инвариант §11.4).
+   */
+  function normalizeNav(raw) {
+    const source = raw && typeof raw === "object" ? raw : {};
+    const nav = {
+      scope: NAV_SCOPES.indexOf(source.scope) !== -1 ? source.scope : "all",
+      groupId: typeof source.groupId === "string" && source.groupId && getGroup(source.groupId)
+        ? source.groupId
+        : null,
+      query: cleanText(source.query, NAV_QUERY_MAX),
+      workingOnly: Boolean(source.workingOnly),
+    };
+    if (nav.scope === "group" && !nav.groupId) nav.scope = "all";
+    if (nav.scope === "all" || nav.scope === "favorites" ||
+        nav.scope === "equalizer" || nav.scope === "recordings") {
+      nav.groupId = null;
+    }
+    if (nav.scope === "equalizer" || nav.scope === "recordings") {
+      nav.query = "";
+      nav.workingOnly = false;
+    }
+    return nav;
+  }
+
+  /**
+   * Проекция nav → filters (чистая функция, §11.4). Совместимость со старым
+   * кодом: getVisibleStations и другие читают state.filters как раньше.
+   */
+  function deriveFilters(nav) {
+    const source = nav && typeof nav === "object" ? nav : createNav();
+    const scope = NAV_SCOPES.indexOf(source.scope) !== -1 ? source.scope : "all";
+    return {
+      favoritesOnly: scope === "favorites",
+      workingOnly: Boolean(source.workingOnly),
+      recentOnly: scope === "recent",
+      groupId: typeof source.groupId === "string" && source.groupId ? source.groupId : null,
+      query: typeof source.query === "string" ? source.query : "",
+    };
+  }
+
+  /**
+   * Проекция nav → view (чистая функция, §11.4). Никогда не возвращает
+   * "console": компоновка — не навигация.
+   */
+  function deriveView(nav) {
+    const scope = nav && NAV_SCOPES.indexOf(nav.scope) !== -1 ? nav.scope : "all";
+    if (scope === "favorites") return "favorites";
+    if (scope === "equalizer") return "equalizer";
+    if (scope === "recordings") return "recordings";
+    return "stations";
+  }
+
+  /** Память навигации представлений из снимка: console/cards с дефолтами. */
+  function normalizeNavMemory(raw) {
+    const source = raw && typeof raw === "object" ? raw : {};
+    const memory = {};
+    config.layouts.forEach(function (layoutId) {
+      const entry = source[layoutId];
+      // Совместимость: «Карточки» могут помнить вкладку ({view}) — переводим
+      // её в эквивалентный scope; полноценный NavState читается как есть.
+      if (entry && typeof entry === "object" && entry.scope === undefined &&
+          typeof entry.view === "string") {
+        memory[layoutId] = normalizeNav({
+          scope: entry.view === "favorites" ? "favorites"
+            : entry.view === "equalizer" ? "equalizer"
+              : entry.view === "recordings" ? "recordings" : "all",
+        });
+        return;
+      }
+      memory[layoutId] = normalizeNav(entry);
+    });
+    return memory;
+  }
+
+  /** Копия текущей навигации. */
+  function getNav() {
+    return copyNav(state.nav);
+  }
+
+  /**
+   * Единственная точка записи навигации (§11.4): нормализация → filters =
+   * deriveFilters(nav), view = deriveView(nav) для equalizer/recordings
+   * (вкладки «Карточек» проецируются на переходах представлений, см. T02),
+   * emit("filters"), emit("view") только при смене, save().
+   */
+  function setNav(patch) {
+    const source = patch && typeof patch === "object" ? patch : {};
+    const next = normalizeNav(Object.assign({}, state.nav, source));
+    state.nav = next;
+    state.filters = deriveFilters(next);
     emit("filters");
+    if (next.scope === "equalizer" || next.scope === "recordings") {
+      const nextView = deriveView(next);
+      if (state.view !== nextView) {
+        state.view = nextView;
+        emit("view");
+      }
+    }
+    save();
+    return getNav();
+  }
+
+  /**
+   * Алиас setNav для старого кода (§11.4): патч в языке filters переводится
+   * в nav. Приоритет при конфликте: recentOnly > favoritesOnly > groupId >
+   * все станции (зафиксировано в T04, п.4).
+   */
+  function setFilters(patch) {
+    const source = patch && typeof patch === "object" ? patch : {};
+    const current = deriveFilters(state.nav);
+    const next = Object.assign({}, current, source);
+    const navPatch = {
+      query: next.query,
+      workingOnly: next.workingOnly,
+      groupId: null,
+      scope: "all",
+    };
+    if (next.recentOnly) {
+      navPatch.scope = "recent";
+      navPatch.groupId = next.groupId || null;
+    } else if (next.favoritesOnly) {
+      navPatch.scope = "favorites";
+    } else if (next.groupId && getGroup(next.groupId)) {
+      navPatch.scope = "group";
+      navPatch.groupId = next.groupId;
+    }
+    setNav(navPatch);
     return state.filters;
   }
 
+  /** Сброс навигации к дефолту; возвращает NavState (§11.4). */
   function clearFilters() {
-    state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
-    emit("filters");
-    return state.filters;
+    setNav(createNav());
+    return getNav();
+  }
+
+  /** Память навигации компоновки: копия ui.nav[layoutId] или null. */
+  function getNavMemory(layoutId) {
+    const id = typeof layoutId === "string" ? layoutId : "";
+    if (!id || !state.ui.nav || !state.ui.nav[id]) return null;
+    return copyNav(normalizeNav(state.ui.nav[id]));
+  }
+
+  /** Сохранить точку навигации компоновки в ui.nav (§11.4). */
+  function setNavMemory(layoutId, nav) {
+    const id = typeof layoutId === "string" ? layoutId : "";
+    if (!id || config.layouts.indexOf(id) === -1) return;
+    if (!state.ui.nav || typeof state.ui.nav !== "object") state.ui.nav = {};
+    state.ui.nav[id] = normalizeNav(nav);
+    save();
   }
 
   /* ------------------------------------------------------------------------
@@ -3638,7 +3831,8 @@
     }
     storage.remove(config.storageKey);
     hydrate({});
-    state.filters = { favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" };
+    state.nav = createNav();
+    state.filters = deriveFilters(state.nav);
     state.view = "stations";
     state.healthProgress = {
       running: false, done: 0, total: 0,
@@ -3768,6 +3962,14 @@
 
     setFilters: setFilters,
     clearFilters: clearFilters,
+    // T04 (§11.4): единая модель навигации; setFilters/clearFilters выше —
+    // обратно совместимые алиасы старого языка filters.
+    getNav: getNav,
+    setNav: setNav,
+    getNavMemory: getNavMemory,
+    setNavMemory: setNavMemory,
+    deriveFilters: deriveFilters,
+    deriveView: deriveView,
 
     setPlayback: setPlayback,
     setVolume: setVolume,

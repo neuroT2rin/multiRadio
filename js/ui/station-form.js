@@ -481,7 +481,9 @@
     }
 
     const group = station ? store.getGroupOfStation(station.id) : null;
-    const preselectedGroup = station ? (group ? group.id : "") : (store.state.filters.groupId || "");
+    // T04: предзаполнение группы — из навигации стора, а не из filters.
+    const selectedGroupId = store.getNav().groupId;
+    const preselectedGroup = station ? (group ? group.id : "") : (selectedGroupId || "");
 
     dom.$("#st-name", modal).value = station ? station.name : "";
     dom.$("#st-emoji", modal).value = station ? station.emoji : "📻";
@@ -539,9 +541,18 @@
     );
 
     if (!wasEditing) {
-      // Новая станция должна быть видна, даже если включён фильтр.
-      store.setView("stations");
-      store.setFilters({ favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "" });
+      // Новая станция должна быть видна, даже если включён поиск. Категория
+      // «Группа» — навигация пользователя и сохраняется: полный сброс filters
+      // здесь терял её (дефект §6.3, T04). «Избранные»/«Недавние» показать
+      // новую станцию не могут в принципе (её там нет), поэтому из них
+      // осознанно выходим ко всем станциям — иначе добавление выглядело бы
+      // как «станция не появилась».
+      const nav = store.getNav();
+      if (nav.scope === "favorites" || nav.scope === "recent") {
+        store.setNav({ scope: "all", groupId: null, query: "" });
+      } else {
+        store.setNav({ query: "" });
+      }
       highlightCreatedStation(station.id);
       return;
     }
