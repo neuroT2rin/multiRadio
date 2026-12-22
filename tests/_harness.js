@@ -29,7 +29,7 @@
  *   fakeTimers() — фасад управляемых таймеров текущего окружения.
  *   mountRealPult(options?) — настоящее приложение по разметке index.html:
  *     модули в порядке <script> (кроме main.js), store.init(), тосты/модалки/
- *     команды/виды и MR.pultUI.init(); MR.layouts.init() вызывает тест.
+ *     команды/виды и MR.pult.init(); MR.layouts.init() вызывает тест.
  *
  * Контракт: harness НЕ вызывает MR.*.init() и не знает о приложении —
  * это делает тест. FakeNode/FakeDocument намеренно минимальны: достаточно
@@ -1362,7 +1362,7 @@ function indexBodyMarkup() {
 /**
  * Поднимает настоящее приложение без main.js: окружение по разметке index.html,
  * модули в порядке <script>, store.init(), тосты/модалки/команды/виды и
- * MR.pultUI.init(). Реестр MR.layouts НЕ инициализируется — это делает тест
+ * MR.pult.init(). Реестр MR.layouts НЕ инициализируется — это делает тест
  * (чтобы снять baseline подписок до первого apply).
  *
  * @param {{html?: string, localStorage?: object, modules?: string[],
@@ -1387,8 +1387,8 @@ function mountRealPult(options) {
       if (module && typeof module.init === "function") module.init();
     });
   }
-  if (opts.initPult !== false && MR.pultUI && typeof MR.pultUI.init === "function") {
-    MR.pultUI.init();
+  if (opts.initPult !== false && MR.pult && typeof MR.pult.init === "function") {
+    MR.pult.init();
   }
 
   return {

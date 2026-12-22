@@ -2550,6 +2550,10 @@
   }
 
   /**
+   * @deprecated 2026-12-22 (T17): оставлен как совместимый алиас — на него
+   * ещё опираются js/ui/stations.js (3 вызова) и tests/nav-model.test.js;
+   * внутренний код state.js сам setFilters не вызывает. Новый код — setNav.
+   *
    * Алиас setNav для старого кода (§11.4): патч в языке filters переводится
    * в nav. Приоритет при конфликте: recentOnly > favoritesOnly > groupId >
    * все станции (зафиксировано в T04, п.4).

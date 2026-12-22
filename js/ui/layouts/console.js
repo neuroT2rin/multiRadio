@@ -34,16 +34,12 @@
     return pult && typeof pult.activate === "function" ? pult : null;
   }
 
-  function pultUI() {
-    return MR.pultUI && typeof MR.pultUI === "object" ? MR.pultUI : null;
-  }
-
   /* ------------------------------------------------------------------------ */
   /* Контракт адаптера                                                          */
   /* ------------------------------------------------------------------------ */
 
   function init() {
-    // Инициализацию «Пульта» ведёт main.js (MR.pultUI.init).
+    // Инициализацию «Пульта» ведёт main.js (MR.pult.init).
   }
 
   function activate() {
@@ -107,41 +103,35 @@
   }
 
   function openView(view) {
-    const api = pultUI();
-    if (!api || typeof api.openView !== "function") return false;
-    return Boolean(api.openView(view));
+    const pult = MR.pult;
+    if (!pult || typeof pult.openView !== "function") return false;
+    return Boolean(pult.openView(view));
   }
 
   function openSettings(tab) {
-    const api = pultUI();
-    if (!api || typeof api.openSettings !== "function") return false;
-    api.openSettings(tab);
+    const pult = MR.pult;
+    if (!pult || typeof pult.openSettings !== "function") return false;
+    pult.openSettings(tab);
     return true;
   }
 
   function focusSearch() {
-    const api = pultUI();
-    if (!api || typeof api.focusSearch !== "function") return false;
-    return Boolean(api.focusSearch());
+    const pult = MR.pult;
+    if (!pult || typeof pult.focusSearch !== "function") return false;
+    return Boolean(pult.focusSearch());
   }
 
   function isOverlayOpen() {
-    const api = pultUI();
-    if (!api || typeof api.isOverlayOpen !== "function") return false;
-    return Boolean(api.isOverlayOpen());
+    const pult = MR.pult;
+    if (!pult || typeof pult.isOverlayOpen !== "function") return false;
+    return Boolean(pult.isOverlayOpen());
   }
 
   /**
-   * T13: полоса потока рисуется плеером «Пульта». Публичный drawWave сам
-   * проверяет активность, но реестр вызывает метод только у активного
-   * адаптера — двойная защита не нужна.
+   * T13/T17: полоса потока рисуется плеером «Пульта» напрямую
+   * (Pult.player.drawWave); реестр вызывает метод только у активного адаптера.
    */
   function drawStream(analysis) {
-    const api = pultUI();
-    if (api && typeof api.drawWave === "function") {
-      api.drawWave(analysis);
-      return true;
-    }
     const player = MR.pult && MR.pult.player;
     if (player && typeof player.drawWave === "function") {
       player.drawWave(analysis);
@@ -160,22 +150,22 @@
 
   /** T13: контентный слой основной панели (поиск каталогов, статистика). */
   function openPanel(spec) {
-    const api = pultUI();
-    if (!api || typeof api.openPanel !== "function") return false;
-    return Boolean(api.openPanel(spec));
+    const pult = MR.pult;
+    if (!pult || !pult.panels || typeof pult.panels.open !== "function") return false;
+    return Boolean(pult.panels.open(spec));
   }
 
   function closePanel() {
-    const api = pultUI();
-    if (!api || typeof api.closePanel !== "function") return false;
-    api.closePanel();
+    const pult = MR.pult;
+    if (!pult || !pult.panels || typeof pult.panels.close !== "function") return false;
+    pult.panels.close();
     return true;
   }
 
   function isPanelOpen(id) {
-    const api = pultUI();
-    if (!api || typeof api.isPanelOpen !== "function") return false;
-    return Boolean(api.isPanelOpen(id));
+    const pult = MR.pult;
+    if (!pult || !pult.panels || typeof pult.panels.isOpen !== "function") return false;
+    return Boolean(pult.panels.isOpen(id));
   }
 
   MR.layouts.register({

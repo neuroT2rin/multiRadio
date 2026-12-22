@@ -5,11 +5,12 @@
  *
  * Проверяется:
  *  1. статически: в общих js/ui/*.js (кроме layouts/ и pult/) нет прямых
- *     проверок представлений — pultUI, MR.pult., "console", "cards",
+ *     проверок представлений — MR.pult., "console", "cards",
  *     dataset.layout. Исключение — stations.js: владелец набора строк health
  *     закреплён контрактом T05 ("cards") и проверяется отдельным
  *     health-observability.test.js; файл вне allow-list T13. У stations.js
- *     проверяются только pultUI/MR.pult./dataset.layout;
+ *     проверяются только MR.pult./dataset.layout (T17: переходный фасад
+ *     удалён, проверять его больше нечего);
  *  2. views.js переводит view:* через MR.layouts.route("openView", view);
  *  3. shortcuts.js переводит поиск через MR.layouts.route("focusSearch");
  *  4. visualizer рисует полосу через MR.layouts.route("drawStream", analysis);
@@ -53,9 +54,9 @@ function test(name, fn) {
 }
 
 /** Полный запрет прямых знаний о представлениях. */
-const FORBIDDEN = /pultUI|MR\.pult\.|["']console["']|["']cards["']|dataset\.layout/;
+const FORBIDDEN = /MR\.pult\.|["']console["']|["']cards["']|dataset\.layout/;
 /** stations.js: литералы "console"/"cards" закреплены контрактом T05. */
-const STATIONS_FORBIDDEN = /pultUI|MR\.pult\.|dataset\.layout/;
+const STATIONS_FORBIDDEN = /MR\.pult\.|dataset\.layout/;
 
 /* --------------------------------------------------------------------------
    1–4. Статические контракты T13

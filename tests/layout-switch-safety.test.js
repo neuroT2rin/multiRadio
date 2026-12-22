@@ -133,7 +133,7 @@ function boot(storage) {
   });
   MR.settingsUI.init();
   MR.themeUI.init();
-  MR.pultUI.init();
+  MR.pult.init();
   MR.layouts.init();
   return { env, MR, doc: env.document, storage: env.storage };
 }
@@ -180,7 +180,7 @@ test("1. брошенный activate() откатывает layout, активи
 
     assert.strictEqual(MR.store.state.ui.layout, "console", "ui.layout не вернулся к прежнему");
     assert.strictEqual(MR.layouts.activeId(), "console", "активен не прежний адаптер");
-    assert.strictEqual(MR.pultUI.isActive(), true, "прежнее представление не активно");
+    assert.strictEqual(MR.layouts.isActive("console"), true, "прежнее представление не активно");
     assert.strictEqual(app.doc.documentElement.dataset.layout, "console", "data-layout не восстановлен");
     assert.strictEqual(deactivated, 1, "несостоявшийся адаптер не деактивирован при откате");
     assert.ok(
@@ -224,7 +224,7 @@ test("2. deactivate() вернул false → переключения нет, ui
   assert.strictEqual(MR.layouts.activeId(), "console", "активный адаптер сменился вопреки отмене");
   assert.strictEqual(MR.store.state.ui.layout, "console", "ui.layout не восстановлен без события");
   assert.strictEqual(app.doc.documentElement.dataset.layout, "console", "data-layout не прежний");
-  assert.strictEqual(MR.pultUI.isActive(), true, "«Пульт» перестал быть активным");
+  assert.strictEqual(MR.layouts.isActive("console"), true, "«Пульт» перестал быть активным");
 });
 
 /* --------------------------------------------------------------------------
@@ -328,7 +328,7 @@ test("6. редактор группы: отказ отменяет перекл
   const nameField = app.doc.querySelector("#pult-ge-name");
   assert.ok(nameField, "нет поля имени редактора группы");
   nameField.value = "T14-группа (изменено)";
-  assert.strictEqual(MR.pultUI.isActive(), true, "предусловие: «Пульт» не активен");
+  assert.strictEqual(MR.layouts.isActive("console"), true, "предусловие: «Пульт» не активен");
 
   let resolveConfirm = null;
   let confirms = 0;
@@ -379,7 +379,7 @@ test("6. редактор группы: отказ отменяет перекл
   assert.strictEqual(MR.pult.groupEdit.isOpen(groupId), false, "согласие не закрыло редактор");
   assert.strictEqual(MR.store.state.ui.layout, "cards", "после согласия переключение не повторилось");
   assert.strictEqual(MR.layouts.activeId(), "cards", "после согласия активен не cards");
-  assert.strictEqual(MR.pultUI.isActive(), false, "после согласия «Пульт» остался активным");
+  assert.strictEqual(MR.layouts.isActive("console"), false, "после согласия «Пульт» остался активным");
   assert.strictEqual(app.doc.documentElement.dataset.layout, "cards", "data-layout не cards после повтора");
   assert.strictEqual(select.value, "cards", "контрол не показал итоговую компоновку");
 });

@@ -146,7 +146,7 @@ function boot(storage) {
   MR.modal.init();
   MR.commands.init();
   MR.views.init();
-  MR.pultUI.init();
+  MR.pult.init();
   MR.layouts.init();
   MR.stationForm.init();
   return { env: env, MR: MR, doc: env.document, storage: env.storage };
@@ -219,7 +219,7 @@ test("1. пустое хранилище → layout console, представл�
   assert.strictEqual(app.MR.config.layouts[0], "console", "config.layouts[0] не console");
   assert.strictEqual(app.MR.store.state.ui.layout, "console", "store не открыл console по умолчанию");
   assert.strictEqual(app.doc.documentElement.dataset.layout, "console", "data-layout не console");
-  assert.strictEqual(app.MR.pultUI.isActive(), true, "pultUI.isActive() должно быть истинно");
+  assert.strictEqual(app.MR.layouts.isActive("console"), true, "MR.layouts.isActive(console) должно быть истинно");
   assert.ok(rowCount(app.doc) > 0, "таблица «Пульта» не отрисована");
   assert.strictEqual(app.doc.querySelector("#modal-station").hidden, true, "форма станции не должна быть открыта");
 });
@@ -240,7 +240,7 @@ test("2. cards сохраняются в снимке и восстанавли�
 
   const second = boot(storage);
   assert.strictEqual(second.MR.store.state.ui.layout, "cards", "reload не восстановил cards");
-  assert.strictEqual(second.MR.pultUI.isActive(), false, "после reload с cards «Пульт» активен");
+  assert.strictEqual(second.MR.layouts.isActive("console"), false, "после reload с cards «Пульт» активен");
   assert.notStrictEqual(second.doc.documentElement.dataset.layout, "console",
     "после reload с cards на <html> остался data-layout=console");
 });
@@ -252,12 +252,12 @@ test("2. cards сохраняются в снимке и восстанавли�
 test("3. setLayout('console') ставит data-layout='console' и isActive() истинно", function () {
   const app = boot(harness.createStorage());
   app.MR.store.setLayout("cards");
-  assert.strictEqual(app.MR.pultUI.isActive(), false, "предусловие: cards не деактивировал «Пульт»");
+  assert.strictEqual(app.MR.layouts.isActive("console"), false, "предусловие: cards не деактивировал «Пульт»");
 
   const applied = app.MR.store.setLayout("console");
   assert.strictEqual(applied, "console", "setLayout('console') вернул не console");
   assert.strictEqual(app.doc.documentElement.dataset.layout, "console", "data-layout не console");
-  assert.strictEqual(app.MR.pultUI.isActive(), true, "isActive() ложно после активации console");
+  assert.strictEqual(app.MR.layouts.isActive("console"), true, "isActive() ложно после активации console");
   assert.ok(rowCount(app.doc) > 0, "таблица не отрисована после активации");
   assert.strictEqual(app.doc.querySelector("#pult-heading").textContent, "Все станции",
     "заголовок «Пульта» не отражает категорию «Все станции»");
@@ -275,8 +275,8 @@ test("4. setLayout('cards') ставит data-layout='cards', isActive() лож�
   const applied = app.MR.store.setLayout("cards");
   assert.strictEqual(applied, "cards", "setLayout('cards') вернул не cards");
   assert.strictEqual(app.doc.documentElement.dataset.layout, "cards", "data-layout не cards");
-  assert.strictEqual(app.MR.pultUI.isActive(), false, "isActive() истинно после ухода в cards");
-  assert.strictEqual(app.MR.pultUI.isPanelOpen(), false, "в cards не должно быть открытой панели «Пульта»");
+  assert.strictEqual(app.MR.layouts.isActive("console"), false, "isActive() истинно после ухода в cards");
+  assert.strictEqual(app.MR.pult.panels.isOpen(), false, "в cards не должно быть открытой панели «Пульта»");
   // Обратная проекция категории: «Избранные» становятся вкладкой «Карточек».
   assert.strictEqual(app.MR.store.state.view, "favorites", "категория не спроецирована во view=favorites");
   assert.strictEqual(app.doc.querySelector("#tab-favorites").getAttribute("aria-selected"), "true",
@@ -296,7 +296,7 @@ test("5. view:favorites в console открывает категорию, не �
   const ok = app.MR.commands.run("view:favorites");
   assert.strictEqual(ok, true, "команда view:favorites не выполнена");
 
-  assert.strictEqual(app.MR.pultUI.isActive(), true, "«Пульт» перестал быть активным");
+  assert.strictEqual(app.MR.layouts.isActive("console"), true, "«Пульт» перестал быть активным");
   assert.strictEqual(app.MR.store.state.view, "stations", "команда переключила скрытую вкладку «Карточек»");
   assert.strictEqual(app.MR.store.state.filters.favoritesOnly, true, "фильтр favoritesOnly не выставлен");
   assert.strictEqual(app.doc.querySelector('[data-pult-category="favorites"]').getAttribute("aria-current"), "page",
@@ -422,7 +422,7 @@ test("8. модули «Пульта» грузятся в порядке index.
   harness.loadModules(MODULES.slice(0, MODULES.indexOf("js/ui/pult/icons.js")), { fresh: true });
   let MR = global.MR;
   assert.ok(MR.store && MR.dom && MR.commands && MR.views, "ядро/общие UI-модули не загрузились");
-  assert.strictEqual(MR.pultUI, undefined, "MR.pultUI появился до pult/index.js");
+  assert.strictEqual(MR.pult, undefined, "MR.pult появился до pult/index.js");
   MR.store.init();
   MR.toast.init();
   MR.modal.init();
@@ -442,19 +442,20 @@ test("8. модули «Пульта» грузятся в порядке index.
   assert.ok(MR.pult.settings && MR.pult.settings.buildDom, "нет MR.pult.settings");
   assert.ok(MR.pult.menus && MR.pult.menus.openTop, "нет MR.pult.menus");
   assert.ok(MR.pult.groupEdit && MR.pult.groupEdit.open, "нет MR.pult.groupEdit");
-  assert.strictEqual(MR.pultUI, undefined, "MR.pultUI появился до pult/index.js");
+  assert.strictEqual(typeof MR.pult.init, "undefined", "MR.pult.init появился до pult/index.js");
 
   // Контроллер представления — последним.
   harness.loadModules([PULT_INDEX], { fresh: true });
   MR = global.MR;
-  assert.ok(MR.pultUI && typeof MR.pultUI.init === "function", "pult/index.js не создал MR.pultUI");
-  assert.strictEqual(MR.pultUI.isActive(), false, "до init() представление не должно быть активным");
+  assert.ok(MR.pult && typeof MR.pult.init === "function", "pult/index.js не создал MR.pult.init");
+  assert.ok(MR.pult.panels && typeof MR.pult.panels.open === "function", "pult/index.js не связал Pult.panels");
+  assert.strictEqual(MR.layouts.isActive("console"), false, "до init() представление не должно быть активным");
 
-  MR.pultUI.init();
+  MR.pult.init();
   MR.layouts.init();
-  assert.strictEqual(MR.pultUI.isActive(), true, "pultUI.init() не активировал console");
+  assert.strictEqual(MR.layouts.isActive("console"), true, "MR.pult.init() не активировал console");
   assert.strictEqual(env.document.documentElement.dataset.layout, "console", "data-layout не console после init()");
-  assert.ok(MR.pultUI.openView && typeof MR.pultUI.openView === "function", "нет MR.pultUI.openView");
+  assert.ok(MR.pult.openView && typeof MR.pult.openView === "function", "нет MR.pult.openView");
 });
 
 /* --------------------------------------------------------------------------
@@ -507,7 +508,7 @@ test("9b. apply() активирует console при ui.layout=console", functi
   assert.strictEqual(consoleCalls.activate, 1, "console.activate() не вызван ровно один раз");
   assert.strictEqual(cardsCalls.deactivate, 1, "cards.deactivate() не вызван ровно один раз");
   assert.strictEqual(app.MR.layouts.activeId(), "console", "активен не console");
-  assert.strictEqual(app.MR.pultUI.isActive(), true, "«Пульт» не активен после apply()");
+  assert.strictEqual(app.MR.layouts.isActive("console"), true, "«Пульт» не активен после apply()");
 });
 
 test("9c. повторный apply() не вызывает activate/deactivate", function () {
@@ -549,7 +550,7 @@ test("9e. apply() переключает cards↔console и ставит data-la
   app.MR.store.setLayout("cards");
   assert.strictEqual(layouts.activeId(), "cards", "не переключились на cards");
   assert.strictEqual(app.doc.documentElement.dataset.layout, "cards", "data-layout не cards");
-  assert.strictEqual(app.MR.pultUI.isActive(), false, "«Пульт» активен в cards");
+  assert.strictEqual(app.MR.layouts.isActive("console"), false, "«Пульт» активен в cards");
   assert.strictEqual(cardsCalls.activate, 1, "cards.activate() не вызван");
   assert.strictEqual(consoleCalls.deactivate, 1, "console.deactivate() не вызван");
 

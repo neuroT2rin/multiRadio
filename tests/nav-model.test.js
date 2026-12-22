@@ -601,7 +601,7 @@ function boot(storage) {
   MR.modal.init();
   MR.commands.init();
   MR.views.init();
-  MR.pultUI.init();
+  MR.pult.init();
   MR.layouts.init();
   MR.stationForm.init();
   MR.shortcuts.init();
@@ -662,7 +662,7 @@ test("39. station-form из «Избранных» выходит ко всем 
 test("40. console.deactivate проецирует «Избранные» в view «Карточек»", function () {
   const app = boot(harness.createStorage());
   const MR = app.MR;
-  assert.strictEqual(MR.pultUI.isActive(), true, "предусловие: «Пульт» активен");
+  assert.strictEqual(MR.layouts.isActive("console"), true, "предусловие: «Пульт» активен");
   MR.store.setNav({ scope: "favorites" });
   assert.strictEqual(MR.store.state.view, "stations", "предусловие: view ещё не переключён");
 
