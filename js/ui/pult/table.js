@@ -9,6 +9,12 @@
  * Видимость строк наблюдается IntersectionObserver (root — скролл-контейнер
  * #pult-tablewrap): планировщик health (H1) перепроверяет только реально
  * видимые строки, паттерн тот же, что в ui/stations.js.
+ *
+ * T06: полная пересборка thead/tbody — только при изменении ключа (`id` в
+ * порядке отрисовки + сортировка + видимые колонки). Остальные события
+ * (health, смена текущей/играющей станции, избранное, правка текста) идут
+ * через updateRowStates(): уже нарисованные строки обновляются точечно,
+ * без новых узлов и без пересоздания IntersectionObserver.
  */
 (function (global) {
   "use strict";
@@ -33,6 +39,8 @@
   let emptyTitle = null;
   let emptyText = null;
   let emptyAction = null;
+  /** T06: ключ последней полной пересборки thead/tbody. */
+  let lastRenderKey = null;
   const collator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
 
   function normalizeHealthState(state) {
@@ -124,6 +132,17 @@
   function sortAria(key) {
     if (!isSortActive(key)) return "none";
     return ctx.store.state.ui.pult.sort.dir === "desc" ? "descending" : "ascending";
+  }
+
+  /**
+   * T06 (§15.4): строковый ключ состава tbody — станции в порядке отрисовки,
+   * сортировка и видимые колонки. Совпал ключ — пересборка не нужна.
+   */
+  function renderKey(stations, columns) {
+    const sort = ctx.store.state.ui.pult.sort;
+    return stations.map(function (station) { return station.id; }).join("\u0001") +
+      "\u0002" + sort.key + ":" + sort.dir +
+      "\u0002" + columns.map(function (column) { return column.key; }).join(",");
   }
 
   function columnSpec() {
@@ -365,15 +384,130 @@
     }
   }
 
-  function render() {
-    if (!ctx || !table || !thead || !tbody) return;
+  /* ------------------------------------------------------------------------
+     T06: точечное обновление строк (без пересборки DOM и observer'а)
+     ------------------------------------------------------------------------ */
 
-    const focusToken = captureFocus();
+  /** Записать текст, только если он реально изменился. */
+  function setTextIfChanged(node, text) {
+    if (!node) return;
+    const next = text == null ? "" : String(text);
+    if (node.textContent !== next) node.textContent = next;
+  }
+
+  /** Записать атрибут, только если значение изменилось. */
+  function setAttrIfChanged(node, name, value) {
+    if (!node) return;
+    const next = value == null ? "" : String(value);
+    if (node.getAttribute(name) !== next) node.setAttribute(name, next);
+  }
+
+  /** Сменить иконку узла, только если она другая (SVG пересобирается один раз). */
+  function setIconIfChanged(node, name) {
+    if (!node || !ctx || !ctx.icons || typeof ctx.icons.set !== "function") return;
+    if (node.getAttribute("data-pult-icon") === name) return;
+    ctx.icons.set(node, name);
+  }
+
+  /**
+   * T06 (§15.3): обновить состояние уже нарисованных строк — health-точка,
+   * избранное, текущая/играющая станция, тексты ячеек. DOM-узлы и
+   * IntersectionObserver не пересоздаются, поэтому фокус, скролл и открытое
+   * меню строки не страдают.
+   *
+   * @returns {boolean} true — обновление точечное; false — понадобилась
+   *   пересборка (изменился ключ: набор, порядок, сортировка или колонки).
+   */
+  function updateRowStates() {
+    if (!ctx || !tbody) return false;
+    const store = ctx.store;
+    const playback = store.state.playback;
+    const columns = columnSpec();
+    const visibleStations = typeof store.getVisibleStations === "function"
+      ? store.getVisibleStations()
+      : store.state.stations;
+    const stations = sortStations(visibleStations);
+
+    // Набор/порядок/сортировка/колонки изменились — точечного обновления мало.
+    if (renderKey(stations, columns) !== lastRenderKey) {
+      render();
+      return false;
+    }
+
+    Array.prototype.forEach.call(tbody.querySelectorAll("[data-station-id]"), function (row) {
+      const stationId = row.getAttribute("data-station-id");
+      const station = typeof store.findStation === "function" ? store.findStation(stationId) : null;
+      if (!station) return;
+
+      const health = healthInfo(station);
+      const dot = row.querySelector(".pult-row__health");
+      if (dot) {
+        setAttrIfChanged(dot, "data-health", health.state);
+        setAttrIfChanged(dot, "title", health.title);
+        setAttrIfChanged(dot, "aria-label", health.title);
+      }
+
+      const isCurrent = playback.stationId === stationId;
+      const isPlaying = isCurrent && Boolean(playback.isPlaying);
+
+      setTextIfChanged(row.querySelector(".pult-row__name"), station.name || "Без названия");
+      setTextIfChanged(row.querySelector(".pult-col--genre"), station.genre || "—");
+      const bitrate = stationBitrate(station);
+      setTextIfChanged(row.querySelector(".pult-col--bitrate"), bitrate ? bitrate + " kbps" : "—");
+
+      const favorite = isFavorite(stationId);
+      const star = row.querySelector("[data-pult-favorite]");
+      if (star) {
+        star.classList.toggle("is-favorite", favorite);
+        setAttrIfChanged(star, "aria-pressed", String(favorite));
+        setAttrIfChanged(star, "aria-label",
+          favorite ? "Убрать из избранного" : "Добавить в избранное");
+        setAttrIfChanged(star, "title", favorite ? "Убрать из избранного" : "В избранное");
+        setIconIfChanged(star.querySelector(".pult-icon"), favorite ? "starFill" : "star");
+      }
+
+      row.classList.toggle("is-current", isCurrent);
+      row.classList.toggle("is-playing", isPlaying);
+
+      const stateBox = row.querySelector(".pult-row__state");
+      if (stateBox) {
+        stateBox.classList.toggle("is-playing", isPlaying);
+        setAttrIfChanged(stateBox, "title", isPlaying ? "Играет" : "Нажмите, чтобы включить");
+        setIconIfChanged(stateBox.querySelector(".pult-icon"), isPlaying ? "wave" : "radio");
+      }
+    });
+
+    return true;
+  }
+
+  /**
+   * Отрисовка таблицы. T06: полная пересборка — только когда изменился ключ
+   * (набор/порядок/сортировка/колонки) или передан `{ force: true }`; иначе
+   * обновляются состояния уже нарисованных строк.
+   *
+   * @param {{force?: boolean}} [options]
+   * @returns {boolean} true — таблица пересобрана; false — точечное обновление.
+   */
+  function render(options) {
+    if (!ctx || !table || !thead || !tbody) return false;
+
+    const opts = options && typeof options === "object" ? options : {};
     const columns = columnSpec();
     const visibleStations = typeof ctx.store.getVisibleStations === "function"
       ? ctx.store.getVisibleStations()
       : ctx.store.state.stations;
     const stations = sortStations(visibleStations);
+    const key = renderKey(stations, columns);
+
+    if (opts.force !== true && key === lastRenderKey) {
+      // T06: thead/tbody/observer не трогаем — обновляем только состояния строк.
+      table.hidden = false;
+      setEmptyState(stations.length === 0);
+      updateRowStates();
+      return false;
+    }
+
+    const focusToken = captureFocus();
 
     thead.textContent = "";
     thead.appendChild(buildHeader(columns));
@@ -390,10 +524,12 @@
     if (ctx.icons) ctx.icons.apply(thead);
     if (ctx.icons) ctx.icons.apply(tbody);
     restoreFocus(focusToken);
+    lastRenderKey = key;
 
     // Обновляем набор строк для планировщика health: render() перестроил
     // tbody, старые наблюдения больше не нужны.
     observeRows();
+    return true;
   }
 
   /* ------------------------------------------------------------------------
@@ -555,11 +691,15 @@
   /** Снимает наблюдение строк (вызывается из pult/index.js dispose). */
   function dispose() {
     detachRowObserver();
+    // T06: следующая активация должна пересобрать tbody и заново подписать
+    // observer, а не довольствоваться ключом прошлой отрисовки.
+    lastRenderKey = null;
   }
 
   Pult.table = {
     init: init,
     render: render,
+    updateRowStates: updateRowStates,
     dispose: dispose,
     sortStations: sortStations,
   };
