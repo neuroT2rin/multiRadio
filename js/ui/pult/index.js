@@ -35,6 +35,10 @@
   let ctx = null;
   let initialized = false;
   let active = false;
+  // T03: пока идёт activate(), подписки на данные уже живы (реестр вызывает
+  // активацию после bindStoreEvents) — глушим промежуточные renderAll, как
+  // было, когда активация шла до подписки. Финальный renderAll — в конце.
+  let activating = false;
   let offs = [];
   let sidebarOpen = false;
   let backgroundInert = false;
@@ -926,11 +930,23 @@
   /* Активация представления                                                    */
   /* ------------------------------------------------------------------------ */
 
+  /**
+   * T03: активацию/деактивацию «Пульта» вызывает адаптер console.js
+   * (MR.pult.activate/deactivate). `data-layout` здесь не пишется: атрибут
+   * ставит только реестр MR.layouts после activate() (§11.2 шаг 7).
+   */
   function activate() {
     if (active) return;
     active = true;
-    document.documentElement.dataset.layout = "console";
+    activating = true;
+    try {
+      activateNow();
+    } finally {
+      activating = false;
+    }
+  }
 
+  function activateNow() {
     // Если в «Карточках» был включён полноэкранный режим визуализации,
     // выходим из него до отрисовки «Пульта»: звук при этом не трогаем.
     if (MR.visualizer && typeof MR.visualizer.isVizMode === "function" &&
@@ -1011,10 +1027,19 @@
 
     const oldSearch = dom.$("#stations-search");
     if (oldSearch) oldSearch.value = "";
-    document.documentElement.dataset.layout = "cards";
   }
 
+  /**
+   * T03: переключение представлений вынесено в реестр MR.layouts.
+   * Метод остаётся публичным (MR.pultUI.apply) и делегирует реестру; без
+   * загруженного реестра (изолированный контроллер в тестах) работает
+   * прежняя ветка переключения.
+   */
   function applyLayout() {
+    if (MR.layouts && typeof MR.layouts.apply === "function") {
+      MR.layouts.apply();
+      return;
+    }
     const consoleLayout = store.state.ui.layout === "console";
     if (consoleLayout && !active) {
       activate();
@@ -1026,18 +1051,29 @@
     }
   }
 
+  /**
+   * Своя реакция «Пульта» на событие `ui` (акцент, панели, колонки, тема):
+   * переключение представлений сюда больше не входит — его ведёт MR.layouts.
+   */
+  function onUiPrefsChanged() {
+    if (!active) return;
+    if (store.state.ui.layout !== "console") return;
+    applyPrefs();
+    renderAll();
+  }
+
   /* ------------------------------------------------------------------------ */
   /* Инициализация                                                              */
   /* ------------------------------------------------------------------------ */
 
   function bindStoreEvents() {
-    offs.push(store.on("ui", applyLayout));
+    offs.push(store.on("ui", onUiPrefsChanged));
     [
       "stations", "favorites", "groups", "recent", "filters", "view",
       "health", "playback", "network",
     ].forEach(function (name) {
       offs.push(store.on(name, function () {
-        if (!active) return;
+        if (!active || activating) return;
         if (name === "groups" && localState.category === "group" &&
             !store.getGroup(localState.groupId)) {
           // Выбранную группу удалили — возвращаемся ко всем станциям.
@@ -1201,8 +1237,11 @@
     if (Pult.groupEdit) Pult.groupEdit.init(ctx);
 
     // Начальное состояние до подписки на стор: дальше события обрабатываются
-    // в bindStoreEvents, а активация уже прошла в applyLayout.
-    applyLayout();
+    // в bindStoreEvents. T03: при загруженном реестре первичную активацию
+    // делает MR.layouts.init() (main.js: pult.init → layouts.init), чтобы
+    // адаптеры получили init(ctx) до activate(). Без реестра (изолированный
+    // контроллер в тестах) активируемся сами, как раньше.
+    if (!MR.layouts || typeof MR.layouts.init !== "function") applyLayout();
     bindStoreEvents();
   }
 
@@ -1258,4 +1297,12 @@
       if (active && Pult.player) Pult.player.drawWave(analysis);
     },
   };
+
+  /**
+   * T03: точки входа для адаптера console.js (MR.layouts). Публичный
+   * MR.pultUI остаётся прежним; здесь — только то, что нужно реестру,
+   * чтобы не переписывать внутренние связи «Пульта».
+   */
+  Pult.activate = activate;
+  Pult.deactivate = deactivate;
 })(window);

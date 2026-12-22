@@ -25,6 +25,10 @@
  *     (§6.3 — известный дефект, помечен test.failing);
  *  8. модули грузятся в правильном порядке: pult/index.js последним,
  *     после появления всех MR.pult.*, и поднимает рабочее представление.
+ *  9. MR.layouts (T03): два адаптера и list(), apply() активирует console,
+ *     повторный apply() ничего не дёргает, неизвестный ui.layout →
+ *     config.layouts[0], переключение cards↔console с data-layout,
+ *     capabilities() активного адаптера и route() в консоль.
  */
 "use strict";
 
@@ -63,6 +67,9 @@ const MODULES = [
   "js/ui/commands.js",
   "js/ui/views.js",
   "js/ui/station-form.js",
+  "js/ui/layouts/manager.js",
+  "js/ui/layouts/cards.js",
+  "js/ui/layouts/console.js",
   "js/ui/pult/icons.js",
   "js/ui/pult/library.js",
   "js/ui/pult/table.js",
@@ -135,6 +142,7 @@ function boot(storage) {
   MR.commands.init();
   MR.views.init();
   MR.pultUI.init();
+  MR.layouts.init();
   MR.stationForm.init();
   return { env: env, MR: MR, doc: env.document, storage: env.storage };
 }
@@ -435,9 +443,137 @@ test("8. модули «Пульта» грузятся в порядке index.
   assert.strictEqual(MR.pultUI.isActive(), false, "до init() представление не должно быть активным");
 
   MR.pultUI.init();
+  MR.layouts.init();
   assert.strictEqual(MR.pultUI.isActive(), true, "pultUI.init() не активировал console");
   assert.strictEqual(env.document.documentElement.dataset.layout, "console", "data-layout не console после init()");
   assert.ok(MR.pultUI.openView && typeof MR.pultUI.openView === "function", "нет MR.pultUI.openView");
+});
+
+/* --------------------------------------------------------------------------
+   9. MR.layouts (T03): реестр и адаптеры
+   -------------------------------------------------------------------------- */
+
+/** Счётчики вызовов на уже зарегистрированном адаптере (объект живёт в Map). */
+function spy(adapter) {
+  const calls = { activate: 0, deactivate: 0 };
+  const activate = adapter.activate;
+  const deactivate = adapter.deactivate;
+  adapter.activate = function () {
+    calls.activate += 1;
+    return activate.apply(adapter, arguments);
+  };
+  adapter.deactivate = function () {
+    calls.deactivate += 1;
+    return deactivate.apply(adapter, arguments);
+  };
+  return calls;
+}
+
+test("9a. менеджер регистрирует два адаптера, list() — порядок config.layouts", function () {
+  const app = boot(harness.createStorage());
+  const layouts = app.MR.layouts;
+  assert.ok(layouts && typeof layouts.register === "function", "MR.layouts не создан");
+  assert.deepStrictEqual(layouts.list(), ["console", "cards"], "list() не [console, cards]");
+  assert.strictEqual(layouts.get("console").id, "console", "нет адаптера console");
+  assert.strictEqual(layouts.get("cards").id, "cards", "нет адаптера cards");
+  assert.strictEqual(layouts.get("nope"), null, "get() неизвестного id не null");
+  assert.strictEqual(
+    layouts.register({ id: "console", init: function () {}, activate: function () {}, deactivate: function () {} }),
+    false, "дубль id зарегистрирован"
+  );
+  assert.strictEqual(
+    layouts.register({ id: "", init: function () {}, activate: function () {}, deactivate: function () {} }),
+    false, "пустой id зарегистрирован"
+  );
+  assert.strictEqual(layouts.register({ id: "x", init: function () {} }), false,
+    "адаптер без activate/deactivate зарегистрирован");
+});
+
+test("9b. apply() активирует console при ui.layout=console", function () {
+  const app = boot(harness.createStorage());
+  assert.strictEqual(app.MR.store.setLayout("cards"), "cards", "предусловие: не ушли в cards");
+  const consoleCalls = spy(app.MR.layouts.get("console"));
+  const cardsCalls = spy(app.MR.layouts.get("cards"));
+
+  assert.strictEqual(app.MR.store.setLayout("console"), "console", "setLayout('console') не применился");
+  assert.strictEqual(consoleCalls.activate, 1, "console.activate() не вызван ровно один раз");
+  assert.strictEqual(cardsCalls.deactivate, 1, "cards.deactivate() не вызван ровно один раз");
+  assert.strictEqual(app.MR.layouts.activeId(), "console", "активен не console");
+  assert.strictEqual(app.MR.pultUI.isActive(), true, "«Пульт» не активен после apply()");
+});
+
+test("9c. повторный apply() не вызывает activate/deactivate", function () {
+  const app = boot(harness.createStorage());
+  const consoleCalls = spy(app.MR.layouts.get("console"));
+  const cardsCalls = spy(app.MR.layouts.get("cards"));
+
+  app.MR.layouts.apply();
+  app.MR.layouts.apply();
+  app.MR.store.setLayout("console"); // то же значение — даже события нет
+  assert.strictEqual(consoleCalls.activate, 0, "повторный apply() активировал адаптер");
+  assert.strictEqual(consoleCalls.deactivate, 0, "повторный apply() деактивировал адаптер");
+  assert.strictEqual(cardsCalls.activate, 0, "повторный apply() активировал cards");
+  assert.strictEqual(app.MR.layouts.activeId(), "console", "активный адаптер изменился");
+});
+
+test("9d. неизвестный ui.layout → config.layouts[0]", function () {
+  const app = boot(harness.createStorage());
+  app.MR.store.setLayout("cards");
+  const consoleCalls = spy(app.MR.layouts.get("console"));
+
+  // Снимок/чужой код мог положить в стор неизвестное значение.
+  app.MR.store.state.ui.layout = "bogus";
+  app.MR.layouts.apply();
+  assert.strictEqual(app.MR.layouts.activeId(), "console",
+    "неизвестный ui.layout не откатился к config.layouts[0]");
+  assert.strictEqual(app.doc.documentElement.dataset.layout, "console",
+    "data-layout не вернулся к console");
+  assert.strictEqual(consoleCalls.activate, 1, "console.activate() не вызван при откате");
+});
+
+test("9e. apply() переключает cards↔console и ставит data-layout", function () {
+  const app = boot(harness.createStorage());
+  const layouts = app.MR.layouts;
+  assert.strictEqual(layouts.activeId(), "console", "старт не console");
+  const cardsCalls = spy(layouts.get("cards"));
+  const consoleCalls = spy(layouts.get("console"));
+
+  app.MR.store.setLayout("cards");
+  assert.strictEqual(layouts.activeId(), "cards", "не переключились на cards");
+  assert.strictEqual(app.doc.documentElement.dataset.layout, "cards", "data-layout не cards");
+  assert.strictEqual(app.MR.pultUI.isActive(), false, "«Пульт» активен в cards");
+  assert.strictEqual(cardsCalls.activate, 1, "cards.activate() не вызван");
+  assert.strictEqual(consoleCalls.deactivate, 1, "console.deactivate() не вызван");
+
+  app.MR.store.setLayout("console");
+  assert.strictEqual(layouts.activeId(), "console", "не вернулись в console");
+  assert.strictEqual(app.doc.documentElement.dataset.layout, "console", "data-layout не console");
+  assert.strictEqual(cardsCalls.deactivate, 1, "cards.deactivate() не вызван");
+  assert.strictEqual(consoleCalls.activate, 1, "console.activate() не вызван при возврате");
+});
+
+test("9f. capabilities() активного адаптера и route()", function () {
+  const app = boot(harness.createStorage());
+  const layouts = app.MR.layouts;
+
+  const consoleCaps = layouts.capabilities();
+  assert.strictEqual(consoleCaps.panelHost, true, "console: panelHost не true");
+  assert.strictEqual(consoleCaps.streamWave, true, "console: streamWave не true");
+  assert.strictEqual(consoleCaps.settingsSurface, "console", "console: settingsSurface не console");
+  assert.strictEqual(consoleCaps.backgroundVisualizer, false, "console: backgroundVisualizer не false");
+
+  app.MR.store.setLayout("cards");
+  const cardsCaps = layouts.capabilities();
+  assert.strictEqual(cardsCaps.panelHost, false, "cards: panelHost не false");
+  assert.strictEqual(cardsCaps.backgroundVisualizer, true, "cards: backgroundVisualizer не true");
+  assert.strictEqual(cardsCaps.settingsSurface, "cards", "cards: settingsSurface не cards");
+  assert.strictEqual(cardsCaps.iconSet, "emoji", "cards: iconSet не emoji");
+  assert.strictEqual(layouts.route("openView", "favorites"), false,
+    "cards: route(openView) должен вернуть false без метода");
+
+  app.MR.store.setLayout("console");
+  assert.strictEqual(layouts.route("openView", "favorites"), true, "console: route(openView) не выполнен");
+  assert.strictEqual(layouts.route("no-such-method"), false, "route() неизвестного метода не false");
 });
 
 /* --------------------------------------------------------------------------
