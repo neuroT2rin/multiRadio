@@ -262,7 +262,10 @@ test("№3: пилюля .info-source__mark — плоский бейдж «Пу
 test("№3: общие панели в модалке «Пульта» по-прежнему .pult-embedded-panel", () => {
   assert.ok(pultCss.includes(".pult-embedded-panel"),
     "потеряны общие правила .pult-embedded-panel для модалки «Пульта»");
-  const block = extractSelectorBlock(pultCss, "\n.pult-embedded-panel {");
+  /* T09: правила .pult-embedded-panel ограничены компоновкой «Пульт»
+     (класс вешает только JS «Пульта»), поэтому селектор с префиксом. */
+  const block = extractSelectorBlock(pultCss,
+    "\nhtml[data-layout=\"console\"] .pult-embedded-panel {");
   assert.notStrictEqual(block, null, "нет базового правила .pult-embedded-panel");
   const lines = declarations(block.body);
   assert.ok(findLine(lines, "background: transparent"),

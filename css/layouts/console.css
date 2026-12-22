@@ -50,6 +50,44 @@ html[data-layout="console"] {
      эталон 760px × 1.2 = 912px («чуть шире», +1/5). */
   --pult-layer-width: 912px;
 
+  /* T09: токенная прослойка для ОБЩИХ компонентов («Карточек»). Раньше эти
+     переопределения жили на .modal и действовали только в модалках; слои
+     .pult-layer__body и тосты получали глобальную синюю палитру и требовали
+     поштучных правил. Теперь — на корне компоновки. Значения не менялись. */
+  --text: var(--pult-text);
+  --text-muted: var(--pult-text-muted);
+  --text-dim: var(--pult-text-dim);
+  --border: var(--pult-line);
+  --border-soft: var(--pult-line-soft);
+  --border-strong: var(--pult-line);
+  --success: var(--pult-success);
+  --warning: var(--pult-warning);
+  --danger: var(--pult-danger);
+
+  /* T09: panels.css красит .modal__panel/.toast токенами уровней панелей
+     (--sheet-*/--menu-*/--edge-*/--rim-*). Переопределяем их на корне
+     «Пульта», чтобы убрать поштучные правила: плоская --pult-popover,
+     радиус 3px, кромка --pult-line, прежние тени; блик обнулён. Вне
+     модалок/тостов и скрытого .nav-menu эти токены не используются
+     (.card здесь только #info-card — его тень/кромку снимает слой). */
+  --sheet-bg-a: var(--pult-popover);
+  --sheet-bg-b: var(--pult-popover);
+  --sheet-radius: 3px;
+  --sheet-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  --menu-bg-a: var(--pult-popover);
+  --menu-bg-b: var(--pult-popover);
+  --menu-shadow: 0 12px 34px rgba(0, 0, 0, 0.3);
+  --toast-radius: 2px;
+  --edge-strong: var(--pult-line);
+  --rim: rgba(0, 0, 0, 0);
+  --rim-strong: rgba(0, 0, 0, 0);
+
+  /* T09: НЕ переносятся на html (остаются на .modal/.toast-region):
+     --accent* — цикл с `--pult-accent: var(--accent)` в «Из фона»;
+     --surface*/--radius* — изменили бы фон карточек статистики (--surface-2)
+     и их радиусы (--radius-sm) вне «Пульта»; --glow-accent — нет
+     потребителей (пишется инлайном на html). См. блок ниже. */
+
   color-scheme: dark;
   scrollbar-gutter: auto;
 }
@@ -81,6 +119,15 @@ html[data-theme="light"][data-layout="console"] {
   --pult-accent: #9c6a2e;
   --pult-accent-soft: rgba(156, 106, 46, 0.14);
   --pult-accent-ink: #ffffff;
+
+  /* T09: светлая тема panels.css переопределяет кромку/блик на html[data-panels]
+     (0,2,1) — повторяем значения «Пульта» с той же специфичностью. */
+  --edge-strong: var(--pult-line);
+  --rim: rgba(0, 0, 0, 0);
+  --rim-strong: rgba(0, 0, 0, 0);
+  /* Тени тоже: светлые карточные тени panels.css тут не нужны. */
+  --sheet-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  --menu-shadow: 0 12px 34px rgba(0, 0, 0, 0.3);
 
   color-scheme: light;
 }
@@ -161,6 +208,14 @@ html[data-layout="console"] .skip-link {
 /* В «Пультах» фоновая визуализация не рисуется: полоса потока живёт в плеере. */
 html[data-layout="console"] .bg-visualizer {
   display: none !important;
+}
+
+/* T09: глобальное :focus-visible в base.css даёт радиус 6px — в «Пультах»
+   фокус-рамка плоская, как и остальные углы (2px). #pult-root существует
+   только в компоновке «Пульт» (#pult-root { display:none } в «Карточках»),
+   поэтому префикс компоновки здесь не нужен. */
+#pult-root :focus-visible {
+  border-radius: 2px;
 }
 
 /* ==========================================================================
@@ -1157,16 +1212,19 @@ html[data-layout="console"] .bg-visualizer {
    панель, кромка/блик/тень/blur), поэтому карточные скругления, фон, рамку,
    тень и blur панелей снимаем ТОЛЬКО под селектором слоя «Пульта», а текст
    и внутренние элементы перекрашиваем в токены «Пульта» (--pult-*).
-   !important — из-за .pult-embedded-panel и html[data-panels] .card. */
+   T09: !important больше не нужны — селектор с #info-card (1,2,1)
+   специфичнее html[data-panels] .card (0,2,1) и его светлых вариантов
+   (0,3,1). Значения .pult-embedded-panel (transparent/0/none) совпадают
+   с этим блоком, поэтому конфликта нет. */
 html[data-layout="console"] .pult-layer__body #info-card {
   color: var(--pult-text);
-  border-radius: 0 !important;
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   text-shadow: none;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Неоновая линия .card::before в «Пульте» не нужна: кромку держит слой. */
@@ -1686,7 +1744,9 @@ html[data-layout="console"] .pult-player__wave .viz-hint {
 }
 
 html[data-layout="console"] .pult--perf #pult-sidebar-toggle {
-  display: none !important;
+  /* Без !important: id-селектор (1,2,1) и так сильнее медиа-правила
+     .pult-iconbtn.pult-topbar__mobile (0,2,0) на ≤900px. */
+  display: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -1798,10 +1858,18 @@ html[data-layout="console"] .pult--perf #pult-sidebar-toggle {
    -------------------------------------------------------------------------- */
 
 html[data-layout="console"] .modal {
+  /* T09: токены вида «Пульта» перенесены на html[data-layout="console"],
+     цвет текста приходит из --text. Здесь остаётся только размер:
+     карточная модалка держит 20px отступов, «Пульта» — 12px. */
   padding: 12px;
-  color: var(--pult-text);
-  /* Общие диалоги и встроенные панели используют палитру «Пульта», а не
-     синие акценты «Карточек»: один акцент и нейтральные поверхности. */
+}
+
+/* T09: акцент/поверхности/радиусы для общих диалогов и тостов остаются
+   здесь: на html их переносить нельзя (цикл с --pult-accent в режиме
+   «Из фона»; радиусы/поверхности задели бы карточки статистики — см.
+   комментарий в блоке токенов). Текст/кромки/статусы уже на html. */
+html[data-layout="console"] .modal,
+html[data-layout="console"] .toast-region {
   --accent: var(--pult-accent);
   --accent-2: var(--pult-accent);
   --accent-3: var(--pult-accent);
@@ -1809,35 +1877,14 @@ html[data-layout="console"] .modal {
   --accent-soft: var(--pult-accent-soft);
   --accent-softer: var(--pult-accent-soft);
   --glow-accent: none;
-  --text: var(--pult-text);
-  --text-muted: var(--pult-text-muted);
-  --text-dim: var(--pult-text-dim);
-  --border: var(--pult-line);
-  --border-soft: var(--pult-line-soft);
-  --border-strong: var(--pult-line);
   --surface: var(--pult-popover);
   --surface-2: var(--pult-hover);
   --surface-3: var(--pult-active);
-  --success: var(--pult-success);
-  --warning: var(--pult-warning);
-  --danger: var(--pult-danger);
   --radius-pill: 2px;
   --radius-sm: 2px;
   --radius-md: 2px;
   --radius-lg: 3px;
   --radius-xl: 3px;
-}
-
-html[data-layout="console"] .toast-region {
-  --accent: var(--pult-accent);
-  --accent-soft: var(--pult-accent-soft);
-  --accent-ink: var(--pult-accent-ink);
-  --text: var(--pult-text);
-  --text-muted: var(--pult-text-muted);
-  --text-dim: var(--pult-text-dim);
-  --success: var(--pult-success);
-  --warning: var(--pult-warning);
-  --danger: var(--pult-danger);
 }
 
 html[data-layout="console"] .modal__backdrop {
@@ -1849,12 +1896,10 @@ html[data-layout="console"] .modal__backdrop {
 html[data-layout="console"] .modal__panel {
   width: min(92vw, 560px);
   max-height: min(90vh, 920px);
-  color: var(--pult-text);
-  background: var(--pult-popover);
-  border: 1px solid var(--pult-line);
-  border-radius: 3px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
   animation: pult-modal-in 0.16s ease-out;
+  /* T09: background/border/border-radius/box-shadow даёт panels.css через
+     --sheet-*/--edge-strong/--rim-strong (переопределены на html). Здесь —
+     только размеры и анимация. */
 }
 
 @keyframes pult-modal-in {
@@ -1884,7 +1929,6 @@ html[data-layout="console"] .modal__header {
 }
 
 html[data-layout="console"] .modal__title {
-  color: var(--pult-text);
   font-size: 15px;
   font-weight: 650;
   letter-spacing: 0;
@@ -1892,6 +1936,8 @@ html[data-layout="console"] .modal__title {
 
 html[data-layout="console"] .modal__subtitle {
   margin-top: 2px;
+  /* Не токен: в components.css подзаголовок идёт --text-muted, а «Пульт»
+     рисует его приглушённее (--pult-text-dim). */
   color: var(--pult-text-dim);
   font-size: 11px;
 }
@@ -1902,6 +1948,8 @@ html[data-layout="console"] .modal__body {
 
 html[data-layout="console"] .modal__footer {
   padding: 12px 16px;
+  /* Не токен: components.css использует --border-soft (линия мягче),
+     у «Пульта» разделитель — полноценная --pult-line (видимая разница). */
   border-top: 1px solid var(--pult-line);
 }
 
@@ -1909,40 +1957,45 @@ html[data-layout="console"] .modal__close {
   width: 28px;
   height: 28px;
   margin: 0;
-  color: var(--pult-text-muted);
   border-radius: 50%;
 }
 
 html[data-layout="console"] .modal__close:hover {
-  color: var(--pult-text);
+  /* Цвет текста даёт токен --text; фон — плоская поверхность «Пульта». */
   background: var(--pult-hover);
 }
 
 html[data-layout="console"] .icon-btn {
-  color: var(--pult-text-muted);
   border-radius: 50%;
 }
 
 html[data-layout="console"] .icon-btn:hover {
-  color: var(--pult-text);
   background: var(--pult-hover);
 }
 
-/* Формы и кнопки в общих диалогах (поиск, станция, группа, статистика). */
+/* Формы и кнопки в общих диалогах. T09: цвет/кромку дают --text/--border;
+   остались размеры, плотная заливка «Пульта» (в components.css — литерал
+   rgba(255,255,255,0.04)) и радиус 2px (.btn в components.css — 10px). */
 html[data-layout="console"] .btn {
   height: 30px;
   padding: 0 12px;
-  color: var(--pult-text);
   font-size: 12px;
   background: var(--pult-hover);
-  border: 1px solid var(--pult-line);
   border-radius: 2px;
   box-shadow: none;
 }
 
 html[data-layout="console"] .btn:hover {
   background: var(--pult-active);
-  border-color: var(--pult-line);
+}
+
+/* .btn-outline/.btn-ghost: их «прозрачный» фон в components.css задан с
+   меньшей специфичностью (0,1,0), чем .btn «Пульта» (0,2,1), поэтому
+   заливку приходится повторять — иначе ghost/outline получат hover-фон. */
+html[data-layout="console"] .btn-outline,
+html[data-layout="console"] .btn-ghost,
+html[data-layout="console"] .btn-danger.btn-ghost {
+  background: transparent;
 }
 
 html[data-layout="console"] .btn-primary {
@@ -1956,25 +2009,14 @@ html[data-layout="console"] .btn-primary:hover {
   background: var(--pult-accent);
 }
 
-html[data-layout="console"] .btn-outline {
-  background: transparent;
-}
-
-html[data-layout="console"] .btn-ghost {
-  color: var(--pult-text-muted);
-  background: transparent;
-  border-color: transparent;
-}
-
 html[data-layout="console"] .btn-danger {
-  color: #fff;
   background: var(--pult-danger);
   border-color: var(--pult-danger);
 }
 
 html[data-layout="console"] .btn-danger.btn-ghost {
-  color: var(--pult-danger);
-  background: transparent;
+  /* Цвет совпадает с components.css через токен --danger; отличается
+     только кромка (карточная красная vs нейтральная линия «Пульта»). */
   border-color: var(--pult-line);
 }
 
@@ -1986,15 +2028,15 @@ html[data-layout="console"] .btn-sm {
 
 html[data-layout="console"] .input,
 html[data-layout="console"] .search input {
-  color: var(--pult-text);
   background: var(--pult-input);
-  border: 1px solid var(--pult-line);
   border-radius: 2px;
-  box-shadow: none;
 }
 
 html[data-layout="console"] .input:focus,
 html[data-layout="console"] .search input:focus {
+  /* Акцент в консоли — «плотный» (--pult-accent), тогда как глобальный
+     --accent остаётся синим: токен акцента сюда не переносится (см. блок
+     токенов). Тень фокуса «Карточек» (синее свечение) снимаем. */
   border-color: var(--pult-accent);
   box-shadow: none;
 }
@@ -2004,47 +2046,34 @@ html[data-layout="console"] .search input {
   font-size: 12px;
 }
 
-html[data-layout="console"] .input::placeholder,
-html[data-layout="console"] .search input::placeholder {
-  color: var(--pult-text-dim);
-}
-
 html[data-layout="console"] .settings-row {
+  /* Радиус в components.css — литерал 10px (не токен), поэтому оставляем
+     плоские 2px «Пульта». */
   border-radius: 2px;
 }
 
 html[data-layout="console"] .settings-row:hover {
+  /* Заливка в components.css — rgba(255,255,255,0.03), у «Пульта» —
+     плотная --pult-hover; кромку даёт токен --border-soft. */
   background: var(--pult-hover);
 }
 
-html[data-layout="console"] .settings-row__title {
-  color: var(--pult-text);
-}
-
-html[data-layout="console"] .settings-row__hint,
-html[data-layout="console"] .settings-hint {
-  color: var(--pult-text-dim);
-}
+/* T09: .settings-row__title / .settings-row__hint / .settings-hint больше не
+   перекрашиваются: их цвета в components.css идут через --text/--text-dim,
+   которые на корне «Пульта» уже равны --pult-text/--pult-text-dim. */
 
 /* В «Пультах» из старой модалки настроек не имеют смысла эти строки. */
 html[data-layout="console"] .settings-row[for="setting-bg"],
 html[data-layout="console"] .settings-row[for="setting-mode"],
 html[data-layout="console"] .settings-row[for="setting-panel-opacity"] {
+  /* TODO(T14): заменить на класс ui-hidden-row (JS проставит на строки
+     настроек, недоступные в «Пульте»); пока временная зацепка по id поля. */
   display: none;
 }
 
-html[data-layout="console"] .toast {
-  color: var(--pult-text);
-  background: var(--pult-popover);
-  border-color: var(--pult-line);
-  border-radius: 2px;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.3);
-}
-
-html[data-layout="console"] .toast__text {
-  color: var(--pult-text);
-}
-
+/* Кнопка действия в тосте — плоская, как и остальные углы «Пульта».
+   Не токен: --radius-pill в консоли остаётся 999px (он же задаёт форму
+   скроллбара и бейджей вне модалок), а тост живёт вне .modal. */
 html[data-layout="console"] .toast__action {
   border-radius: 2px;
 }
@@ -2052,7 +2081,9 @@ html[data-layout="console"] .toast__action {
 /* B03: тосты всплывают НАД закреплённым плеером и строкой состояния
    (72px + 23px; 98/23 на ≤900px, 92/23 на ≤600px — те же брейки, что у
    .pult-player), не наезжая на них. Высоты заданы переменными на
-   html[data-layout="console"] — см. блок токенов ниже. */
+   html[data-layout="console"] — см. блок токенов ниже. T09: цвет/фон/
+   радиус/тень/текст тоста больше не переопределяются — их дают токены
+   (--text, --menu-bg-*, --toast-radius, --menu-shadow, --edge-strong). */
 html[data-layout="console"] .toast-region {
   bottom: calc(
     var(--pult-player-offset, 0px) + var(--pult-status-offset, 0px) +
@@ -2357,11 +2388,14 @@ html[data-layout="console"] .toast-region {
 
 /* Встроенная панель эквалайзера теряет собственную «шапку» с эмодзи:
    заголовок и действия уже есть в шапке модалки «Пульта». */
-.pult-embedded-panel .eq-head {
+html[data-layout="console"] .pult-embedded-panel .eq-head {
   display: none;
 }
 
-.pult-embedded-panel {
+/* T09: класс .pult-embedded-panel вешает JS «Пульта» (openInfoLayer /
+   openPanelModal / поиск / статистика), поэтому правила ограничены
+   компоновкой — в «Карточках» их нет. */
+html[data-layout="console"] .pult-embedded-panel {
   display: block;
   max-height: 70vh;
   padding: 16px !important;
@@ -2371,17 +2405,17 @@ html[data-layout="console"] .toast-region {
   box-shadow: none !important;
 }
 
-.pult-embedded-panel.view-panel {
+html[data-layout="console"] .pult-embedded-panel.view-panel {
   flex: 0 0 auto;
   min-height: 0;
   animation: none;
 }
 
-.pult-embedded-panel .info-grid {
+html[data-layout="console"] .pult-embedded-panel .info-grid {
   margin-top: 10px;
 }
 
-.pult-embedded-panel .info-row {
+html[data-layout="console"] .pult-embedded-panel .info-row {
   padding: 6px 0;
   border-bottom: 1px solid var(--pult-line-soft);
 }
@@ -2571,7 +2605,10 @@ html[data-layout="console"] .search-card__add > span[aria-hidden="true"] {
   display: none;
 }
 
-/* Разные подписи для «Карточек» и «Пульта». */
+/* Разные подписи для «Карточек» и «Пульта». .pult-only{display:none}
+   оставлен БЕЗ префикса осознанно: это глобальный переключатель по
+   дизайну — по умолчанию подпись «Пульта» скрыта, а компоновка «Пульт»
+   (правилом ниже) её показывает. */
 .pult-only {
   display: none;
 }
@@ -3417,7 +3454,7 @@ html[data-layout="console"] .pult-layer__body .stats-panel {
 @container (min-width: 800px) {
   /* Карта слева, колонка деталей справа; шапка/подсказка/легенда —
      на всю ширину, заглушка «дней нет» — под картой. */
-  .stats-heatmap {
+  html[data-layout="console"] .stats-heatmap {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 236px;
     grid-template-areas:
@@ -3430,31 +3467,30 @@ html[data-layout="console"] .pult-layer__body .stats-panel {
     gap: 10px 16px;
   }
 
-  .stats-heat__head {
+  html[data-layout="console"] .stats-heat__head {
     grid-area: head;
   }
 
-  .stats-heat__hint {
+  html[data-layout="console"] .stats-heat__hint {
     grid-area: hint;
   }
 
-  .stats-heat__wrap {
+  html[data-layout="console"] .stats-heat__wrap {
     grid-area: map;
   }
 
-  .stats-heat__empty {
+  html[data-layout="console"] .stats-heat__empty {
     grid-area: empty;
   }
 
-  .stats-heat__legend {
+  html[data-layout="console"] .stats-heat__legend {
     grid-area: legend;
   }
 
   /* Колонка деталей справа от карты: и детали дня, и плашка
      «не выбрано» — одна и та же колонка (№16). */
-  .stats-heat__detail {
+  html[data-layout="console"] .stats-heat__detail {
     grid-area: side;
     align-self: start;
   }
 }
-
