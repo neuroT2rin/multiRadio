@@ -1,24 +1,24 @@
 /**
- * tests/pult-info-style.test.js — CSS-контракт №3: «Источники и сеть»
- * (#info-card) в контентном слое «Пульта» без стиля «Карточек».
+ * tests/pult-info-style.test.js — CSS-контракт №3/B14: «Источники и сеть»
+ * (#info-card) в плавающей модалке «Пульта» без стиля «Карточек».
  * Запуск: node tests/pult-info-style.test.js
  *
  * Проверяется текст CSS без браузера:
  *  1. В css/layouts/console.css есть переопределение стиля #info-card ПОД селектором
- *     слоя «Пульта» (html[data-layout="console"] .pult-layer__body #info-card):
+ *     модалки «Пульта» (html[data-layout="console"] .pult-panel__body #info-card):
  *     карточные скругления сняты (radius 0, не 24px), фон/кромка/тень/blur
  *     панелей сброшены — минималистичный плоский стиль «Пульта».
  *  2. Переопределение не глобальное: вне слоя (в «Карточках») #info-card
  *     остаётся общим .card со старым стилем (24px, панельная кромка) —
  *     правила обязаны начинаться с html[data-layout="console"] и
- *     .pult-layer__body, а не с голого #info-card.
+ *     .pult-panel__body, а не с голого #info-card.
  *  3. Внутренние элементы перекрашены в токены «Пульта» (--pult-*):
  *     сетка .info-grid (линия/углы), строки .info-row, источники
  *     .info-source (текущий/лучший — акцент «Пульта»), метка-пилюля
  *     .info-source__mark становится плоским бейджем «Пульта» (без 999px).
  *  4. #info-card остаётся общим узлом: в index.html он один, класс .card
- *     не снят (для «Карточек»), а перенос в слой делает
- *     js/ui/pult/index.js::openInfoLayer (класс pult-embedded-panel).
+ *     не снят (для «Карточек»), а перенос в модалку делает общий
+ *     openPanelModal("info") в js/ui/pult/index.js (класс pult-embedded-panel).
  */
 "use strict";
 
@@ -95,13 +95,13 @@ function test(name, fn) {
   }
 }
 
-console.log("\n№3: стиль #info-card в слое «Пульта» (без стиля «Карточек»)");
+console.log("\n№3/B14: стиль #info-card в модалке «Пульта» (без стиля «Карточек»)");
 
-const SCOPED = 'html[data-layout="console"] .pult-layer__body #info-card';
+const SCOPED = 'html[data-layout="console"] .pult-panel__body #info-card';
 
 /* --- 1. Переопределение стиля «Карточек» под селектором слоя --- */
 
-test("№3: в console.css есть переопределение #info-card внутри слоя «Пульта»", () => {
+test("№3/B14: в console.css есть переопределение #info-card внутри модалки «Пульта»", () => {
   assert.ok(pultCss.includes(SCOPED),
     "нет правила " + SCOPED + " в css/layouts/console.css");
 });
@@ -163,7 +163,7 @@ test("№3: в «Карточках» .card сохраняет карточны�
     ".card потерял карточный радиус: " + radius);
 });
 
-test("№3: переопределения #info-card только под селектором слоя", () => {
+test("№3/B14: переопределения #info-card только под селектором модалки", () => {
   /* Голых (незаскопленных) правил #info-card в console.css быть не должно:
      #info-card вне слоя — обычная карточка «Карточек». Проверяем строки-
      селекторы (с { или запятой), упоминания в комментариях не считаются. */
@@ -188,11 +188,17 @@ test("№3: в index.html #info-card один и остаётся .card", () => 
     "класс .card у #info-card снят — а он нужен сайдбару «Карточек»: " + matches[0]);
 });
 
-test("№3: перенос в слой идёт классом pult-embedded-panel (JS не менялся)", () => {
-  assert.ok(pultIndexJs.includes('dom.$("#info-card")'),
-    "контроллер слоя больше не ищет #info-card");
+test("№3/B14: info открывается общим путём openPanelModal (плавающая модалка)", () => {
+  assert.ok(pultIndexJs.includes('info: { node: "#info-card"'),
+    "в реестре panels нет записи info → #info-card");
+  assert.ok(pultIndexJs.includes('title: "Источники и сеть"'),
+    "у info нет заголовка для шапки модалки");
+  assert.ok(/function openPanelNow[\s\S]{0,260}openPanelModal\(kind\)/.test(pultIndexJs),
+    "openPanelNow не ведёт info в общий openPanelModal");
   assert.ok(pultIndexJs.includes("pult-embedded-panel"),
     "нет класса pult-embedded-panel при переносе");
+  assert.ok(!pultIndexJs.includes("openInfoLayer"),
+    "остался отдельный контентный слой info (openInfoLayer)");
 });
 
 /* --- 3. Внутренние элементы — токены «Пульта» --- */

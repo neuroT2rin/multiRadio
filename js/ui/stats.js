@@ -297,7 +297,7 @@
   /**
    * Контентный слой статистики в «Пульте» (B05): физический перенос тела
    * модалки .modal__body.stats-panel в .pult-layer__body и возврат на место
-   * при закрытии (паттерн openInfoLayer / #info-card). Canvas тепловой карты
+   * при закрытии (паттерн MR.domHost). Canvas тепловой карты
    * не пересоздаётся: ResizeObserver в stats-heatmap.js наблюдает контейнер
    * #stats-heat-canvas-wrap и перемеряет его в новом контейнере сам.
    */

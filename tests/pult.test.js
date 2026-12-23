@@ -565,10 +565,10 @@ test("интеграция: палитра, разделы, поиск и нас
    -------------------------------------------------------------------------- */
 
 test("B6: панель info «Пульта» указывает на существующий в index.html id", () => {
-  // B03: «info» открывается контентным слоем openInfoLayer() — узел
-  // ищется как dom.$("#info-card"); в panels модалки его больше нет.
-  const m = pultIndexJs.match(/openInfoLayer[\s\S]{0,400}dom\.\$\("#([^"]+)"\)/);
-  assert.ok(m, "openInfoLayer не ищет узел панели info");
+  // B14: «info» — запись общего реестра panels модалки (как equalizer/recordings);
+  // узел берётся из spec.node, а не отдельным dom.$ в контентном слое.
+  const m = pultIndexJs.match(/info:\s*\{\s*node:\s*"#([^"]+)"/);
+  assert.ok(m, "в реестре panels нет узла панели info");
   const id = m[1];
   // …и этот id реально есть в разметке (секция «Сеть и источники»).
   assert.ok(
@@ -1901,7 +1901,8 @@ test("B03 api: Pult.panels.open/close/isOpen — единственная точ
   ].forEach(function (needle) {
     assert.ok(pultPanelsJs.includes(needle), "panels api: нет " + needle);
   });
-  assert.ok(pultIndexJs.includes("openInfoLayer"), "api: нет openInfoLayer");
+  assert.ok(/info:\s*\{\s*node:\s*"#info-card"/.test(pultIndexJs),
+    "api: info не в общем реестре панелей модалки");
   // Контроллер и адаптер «Пульта» ходят в слой только через Pult.panels.
   assert.ok(pultIndexJs.includes("Pult.panels.open("), "контроллер не открывает слой через Pult.panels");
   assert.ok(read("js/ui/layouts/console.js").includes("pult.panels.open("),
@@ -2130,86 +2131,60 @@ test("B03 поведение: openPanel строит слой, mount получ�
   assert.strictEqual(mountBody.children.length, 0);
 });
 
-test("B03 поведение: #pult-info открывает слой, #info-card переносится и возвращается", () => {
-  const pult = bootLayerUI();
+test("B14 контракт: #pult-info открывает плавающую модалку, как эквалайзер/записи", () => {
+  // B14: info — такая же запись общего реестра panels, как equalizer/recordings,
+  // а не отдельный контентный слой. Клик #pult-info → ctx.actions.openPanel("info")
+  // → openPanelNow → openPanelModal("info") → #pult-panel-modal.
+  assert.ok(pultIndexJs.includes('info: { node: "#info-card"'),
+    "в реестре panels нет записи info → #info-card");
+  assert.ok(pultIndexJs.includes('title: "Источники и сеть"'),
+    "у info нет заголовка для шапки модалки");
+  assert.ok(pultIndexJs.includes('subtitle: "Как приложение выбрало текущий поток"'),
+    "у info нет подзаголовка для шапки модалки");
+  assert.ok(/function openPanelNow[\s\S]{0,260}openPanelModal\(kind\)/.test(pultIndexJs),
+    "openPanelNow не ведёт info в общий openPanelModal");
+  assert.ok(!pultIndexJs.includes("openInfoLayer"),
+    "остался отдельный контентный слой info (openInfoLayer)");
 
-  // Клик по #pult-info идёт через ctx.actions.openPanel("info") →
-  // openInfoLayer(): тот же контракт, что и прямой Pult.panels.open.
-  assert.strictEqual(envC.infoCard.parentNode, envC.cardsHome);
-  assert.strictEqual(pult.panels.isOpen("info"), false);
-
-  pult.panels.open({
-    id: "info",
-    title: "Источники и сеть",
-    subtitle: "Как приложение выбрало текущий поток",
-    mount: function (body) {
-      envC.infoCard.classList.add("pult-embedded-panel");
-      body.appendChild(envC.infoCard);
-    },
-    onClose: function () { envC.cardsHome.appendChild(envC.infoCard); },
-  });
-
-  // bootLayerUI перезагружает модуль: в #pult-main может остаться скрытый
-  // слой от прошлой загрузки — берём последний (видимый) экземпляр.
-  const layers = envC.main.querySelectorAll("#pult-panel-layer");
-  assert.ok(layers.length > 0, "слой не создан");
-  const layer = layers[layers.length - 1];
-  assert.strictEqual(layer.hidden, false);
-  assert.strictEqual(pult.panels.isOpen("info"), true);
-  const layerBody = layer.querySelector("#pult-layer-body");
-  assert.strictEqual(envC.infoCard.parentNode, layerBody);
-
-  // Повторный openPanel с тем же id — слой уже открыт, mount не вызывается.
-  let secondMount = 0;
-  pult.panels.open({
-    id: "info",
-    title: "Источники и сеть",
-    mount: function () { secondMount += 1; },
-  });
-  assert.strictEqual(secondMount, 0, "повторное открытие не должно звать mount");
-  assert.strictEqual(envC.infoCard.parentNode, layerBody, "#info-card не дублируется");
-
-  pult.panels.close();
-  assert.strictEqual(envC.infoCard.parentNode, envC.cardsHome, "#info-card не вернулся на место");
-  assert.strictEqual(pult.panels.isOpen("info"), false);
+  // Общий путь модалки: domHost, класс pult-embedded-panel, MR.modal (Esc/фокус).
+  assert.ok(pultIndexJs.includes('MR.domHost.mount({ id: "panel-" + kind'),
+    "info не переносится общим domHost-путём модалки");
+  assert.ok(pultIndexJs.includes("className: \"pult-embedded-panel\""),
+    "нет класса pult-embedded-panel при переносе в модалку");
+  assert.ok(pultIndexJs.includes("MR.modal.open(panelModal, { onClose: restorePanel })"),
+    "модалка info не открывается через MR.modal (нет Esc/focus trap)");
+  assert.ok(pultIndexJs.includes("MR.modal.isOpen(panelModal)"),
+    "нет защиты от повторного открытия модалки");
+  assert.ok(index.includes('id="pult-panel-modal"'),
+    "в index.html нет общего контейнера #pult-panel-modal");
 });
 
-test("T10: после закрытия слоя #info-card возвращается к тому же nextSibling", () => {
-  const pult = bootLayerUI();
+test("B14 контракт: #info-card один, переносится и возвращается через domHost", () => {
+  // Один общий узел в разметке: перенос не клонирует и не теряет обработчики.
+  const matches = index.match(/<section[^>]*id="info-card"[^>]*>/g) || [];
+  assert.strictEqual(matches.length, 1, "узел #info-card должен быть один");
+  assert.ok(matches[0].includes('class="card'),
+    "класс .card у #info-card снят — он нужен «Карточкам»");
 
-  // Сосед после карточки: возврат должен попасть ИМЕННО перед ним.
-  const marker = new FakeNode("p");
-  marker.setAttribute("id", "info-card-next");
-  envC.cardsHome.appendChild(marker);
-  assert.strictEqual(envC.infoCard.nextSibling, marker,
-    "дети cardsHome: " + envC.cardsHome.children.map(function (child) {
-      return child.getAttribute("id") || ("#" + child.tagName);
-    }).join(","));
+  // Один слот domHost на модалку: mount/unmount, возврат на место и фокус.
+  const domHost = read("js/ui/shared/dom-host.js");
+  ["domhost:", "insertHome", "restoreFocus", "createComment"].forEach(function (needle) {
+    assert.ok(domHost.includes(needle), "domHost: нет " + needle);
+  });
+  assert.ok(pultIndexJs.includes("MR.domHost.unmount(handle.id)"),
+    "закрытие модалки не возвращает узел через domHost");
+});
 
-  // Штатный путь открытия «Источников и сети» — клик по кнопке библиотеки.
-  const trigger = new FakeNode("button");
-  trigger.setAttribute("type", "button");
-  trigger.setAttribute("data-pult-open", "info");
-  envC.root.appendChild(trigger);
-  fire(trigger, "click", makeEvent("click", trigger));
-
-  assert.strictEqual(pult.panels.isOpen("info"), true, "слой info не открыт");
-  const layers = envC.main.querySelectorAll("#pult-panel-layer");
-  const layer = layers[layers.length - 1];
-  const layerBody = layer.querySelector("#pult-layer-body");
-  assert.strictEqual(envC.infoCard.parentNode, layerBody, "#info-card не перенесён");
-  assert.strictEqual(envC.doc.querySelectorAll("#info-card").length, 1,
-    "перенос продублировал #info-card");
-
-  pult.panels.close();
-  assert.strictEqual(envC.infoCard.parentNode, envC.cardsHome, "#info-card не вернулся домой");
-  assert.strictEqual(envC.infoCard.nextSibling, marker,
-    "#info-card вернулся не на исходную позицию (nextSibling изменился)");
-  assert.strictEqual(envC.doc.querySelectorAll("#info-card").length, 1,
-    "после возврата #info-card продублирован");
-
-  envC.root.removeChild(trigger);
-  envC.cardsHome.removeChild(marker);
+test("B14 контракт: категория/группа и perfMode закрывают модалку info", () => {
+  assert.ok(/function applyCategory\(category\) \{[\s\S]{0,160}closePanelModal\(\)/.test(pultIndexJs),
+    "переход в категорию не закрывает модалку info");
+  assert.ok(/function applyGroup\(groupId\) \{[\s\S]{0,160}closePanelModal\(\)/.test(pultIndexJs),
+    "переход в группу не закрывает модалку info");
+  assert.ok(/if \(ui\.perfMode\) closePanelModal\(\)/.test(pultIndexJs),
+    "perfMode не закрывает модалку info");
+  // dispose/deactivate идут через closePultModals → closePanelModal → restorePanel.
+  assert.ok(/function closePanelModal\(\)[\s\S]{0,200}MR\.modal\.close\(panelModal/.test(pultIndexJs),
+    "нет общего закрытия модалки панели");
 });
 
 test("№4 поведение: слой без кнопки-крестика, «Назад» и Esc закрывают", () => {

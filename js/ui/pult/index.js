@@ -12,9 +12,9 @@
   const store = MR.store;
   const SEARCH_DEBOUNCE = 150;
   const ALL_ZONES = ["prefs", "heading", "toolbar", "library", "table", "player", "settings"];
-  const panels = { equalizer: { node: "#panel-equalizer", title: "Эквалайзер", subtitle: "10 полос и предусиление" }, recordings: { node: "#panel-recordings", title: "Записи эфира", subtitle: "Личные копии фрагментов" }, };
+  const panels = { equalizer: { node: "#panel-equalizer", title: "Эквалайзер", subtitle: "10 полос и предусиление" }, recordings: { node: "#panel-recordings", title: "Записи эфира", subtitle: "Личные копии фрагментов" }, info: { node: "#info-card", title: "Источники и сеть", subtitle: "Как приложение выбрало текущий поток" }, };
   let root = null, ctx = null, initialized = false, active = false, activating = false;
-  let offs = [], panelHandle = null, panelModal = null, documentKeydownHandler = null;
+  let offs = [], panelHandle = null, panelKind = null, panelModal = null, documentKeydownHandler = null;
   let tableRenderPending = false, healthRenderQueued = false, searchSeq = 0, uiSnapshot = null;
   function nav() { return store.getNav(); }
   const navView = { get category() { return nav().scope; }, get groupId() { return nav().groupId; }, get query() { return nav().query; }, get workingOnly() { return nav().workingOnly; }, };
@@ -23,12 +23,12 @@
     if (["all", "favorites", "recent"].indexOf(category) === -1) return;
     if (Pult.groupEdit && Pult.groupEdit.isOpen()) { Pult.groupEdit.requestClose("navigate").then(function (closed) { if (closed) applyCategory(category); }); return; }
     applyCategory(category); }
-  function applyCategory(category) { if (Pult.panels.isOpen()) Pult.panels.close(false); Pult.sidebar.close(true); syncFilters({ scope: category, groupId: null }); }
+  function applyCategory(category) { if (Pult.panels.isOpen()) Pult.panels.close(false); closePanelModal(); Pult.sidebar.close(true); syncFilters({ scope: category, groupId: null }); }
   function selectGroup(groupId) {
     if (!store.getGroup(groupId)) { MR.toast.error("Группа не найдена."); return; }
     if (Pult.groupEdit && Pult.groupEdit.isOpen()) { Pult.groupEdit.requestClose("navigate").then(function (closed) { if (closed) applyGroup(groupId); }); return; }
     applyGroup(groupId); }
-  function applyGroup(groupId) { if (Pult.panels.isOpen()) Pult.panels.close(false); Pult.sidebar.close(true); syncFilters({ scope: "group", groupId: groupId }); }
+  function applyGroup(groupId) { if (Pult.panels.isOpen()) Pult.panels.close(false); closePanelModal(); Pult.sidebar.close(true); syncFilters({ scope: "group", groupId: groupId }); }
   function sortBy(key) {
     const requested = String(key || "");
     if (MR.config.pult.sorts.indexOf(requested) === -1) return;
@@ -98,22 +98,26 @@
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
     if (Pult.groupEdit && Pult.groupEdit.isOpen()) { Pult.groupEdit.requestClose("navigate").then(function (closed) { if (closed) openPanelNow(kind); }); return; }
     openPanelNow(kind); }
-  function openPanelNow(kind) { if (kind === "settings") { openSettings(); return; } if (kind === "stats") { MR.commands.run("stats:open"); return; } if (kind === "info") { openInfoLayer(); return; } if (!panels[kind]) return; openPanelModal(kind); }
-  function openInfoLayer() {
-    const source = dom.$("#info-card");
-    if (!source) { MR.toast.error("Панель «Источники и сеть» недоступна."); return; }
-    if (Pult.panels.isOpen("info")) return;
-    if (!MR.domHost) return;
-    Pult.panels.open({
-      id: "info",
-      title: "Источники и сеть",
-      subtitle: "Как приложение выбрало текущий поток",
-      mount: function (body) { MR.domHost.mount({ id: "info", nodeOrFactory: source, host: body, className: "pult-embedded-panel" }); },
-      onClose: function () { MR.domHost.unmount("info"); }, }); }
+  function openPanelNow(kind) { if (kind === "settings") { openSettings(); return; } if (kind === "stats") { MR.commands.run("stats:open"); return; } if (!panels[kind]) return; openPanelModal(kind); }
+  /**
+   * B14: «Карточки» при старте в «Пульте» замораживают свои модули
+   * (cards.js::setModulesActive), включая infoUI. Пока открыта плавающая
+   * панель «Источники и сеть», модуль должен быть активен — иначе список
+   * источников и ручная проверка показывают устаревшие данные. При закрытии
+   * возвращаем исходное состояние компоновки.
+   */
+  function setInfoActive(on) {
+    if (!MR.infoUI || typeof MR.infoUI.setActive !== "function") return;
+    try { MR.infoUI.setActive(Boolean(on)); }
+    catch (error) { if (global.console && typeof global.console.warn === "function") global.console.warn("[MultiRadio] pult: infoUI.setActive:", error); } }
   function openPanelModal(kind) {
     const spec = panels[kind];
     const source = spec ? dom.$(spec.node) : null;
-    if (!spec || !source || !panelModal) return;
+    if (!spec || !panelModal) return;
+    if (!source) { MR.toast.error("Панель «" + spec.title + "» недоступна."); return; }
+    // Повторный клик по уже открытой панели не пересобирает модалку:
+    // узел остаётся на месте, обработчики и фокус не теряются.
+    if (panelKind === kind && MR.modal.isOpen(panelModal)) return;
     if (Pult.panels.isOpen()) Pult.panels.close(false);
     if (panelHandle) { if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "switch-panel" }); else restorePanel(); }
     if (Pult.settings) Pult.settings.close();
@@ -128,18 +132,25 @@
     if (!MR.domHost) return;
     panelHandle = MR.domHost.mount({ id: "panel-" + kind, nodeOrFactory: source, host: body, className: "pult-embedded-panel", });
     if (!panelHandle) return;
+    panelKind = kind;
+    if (kind === "info") setInfoActive(true);
     if (kind === "recordings" && MR.recordingsUI &&
     typeof MR.recordingsUI.load === "function") MR.recordingsUI.load();
     MR.modal.open(panelModal, { onClose: restorePanel }); }
   function restorePanel() {
     const handle = panelHandle;
     if (!handle) return;
+    const wasKind = panelKind;
     panelHandle = null;
+    panelKind = null;
     const body = dom.$("#pult-panel-body", root);
     MR.domHost.unmount(handle.id);
     if (body) body.textContent = "";
     const actions = dom.$("#pult-panel-actions", root);
-    if (actions) actions.hidden = true; }
+    if (actions) actions.hidden = true;
+    // B14: в «Пульте» infoUI снова замораживается (как в cards.js при
+    // старте не в «Карточках»); в «Карточках» остаётся активным.
+    if (wasKind === "info") setInfoActive(store.state.ui.layout === "cards"); }
   function closePanelModal() { if (!panelModal) return; if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "pult" }); else restorePanel(); }
   function applyPlayerColor() {
     const html = document.documentElement;
@@ -187,6 +198,7 @@
     root.classList.toggle("pult--perf", Boolean(ui.perfMode));
     if (ui.perfMode && Pult.sidebar.isOpen()) Pult.sidebar.close(false);
     if (ui.perfMode && Pult.panels.isOpen()) Pult.panels.close(false);
+    if (ui.perfMode) closePanelModal();
     const sidebarToggle = dom.$("#pult-sidebar-toggle", root);
     if (sidebarToggle) sidebarToggle.hidden = prefs.panels.sidebar === false;
     if (prefs.panels.sidebar === false && Pult.sidebar.isOpen()) Pult.sidebar.close(false); }

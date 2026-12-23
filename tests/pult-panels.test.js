@@ -8,6 +8,8 @@
  *  7. dispose очищает; 8. openPanelModal закрывает живой слой;
  *  9. sidebar.toggle; 10. trapTab (первый/последний);
  *  11. sidebar.close снимает inert; 12. Esc-приоритет слоя над сайдбаром.
+ *  13. B14: #pult-info открывает плавающую модалку #pult-panel-modal
+ *      (как эквалайзер/записи), #info-card переносится/возвращается.
  */
 "use strict";
 
@@ -346,6 +348,98 @@ test("T11 panels: openPanelModal при живом слое закрывает �
   assert.strictEqual(MR.pult.panels.isOpen("t11-live"), false);
   const modal = doc.querySelector("#pult-panel-modal");
   assert.strictEqual(modal.hidden, false, "модалка панели equalizer не открылась");
+});
+
+test("B14: #pult-info открывает плавающую модалку «Источники и сеть»", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const card = doc.querySelector("#info-card");
+  const home = card.parentNode;
+  const trigger = doc.querySelector("#pult-info");
+  assert.ok(card, "в разметке нет #info-card");
+  assert.ok(trigger, "в строке состояния нет #pult-info");
+  const modal = doc.querySelector("#pult-panel-modal");
+  assert.strictEqual(modal.hidden, true, "модалка должна быть скрыта до клика");
+  assert.strictEqual(card.parentNode, home, "предусловие: #info-card дома");
+  // B14: в «Пульте» cards.js замораживает infoUI; на время панели — активен.
+  const infoCalls = [];
+  MR.infoUI = { setActive: function (value) { infoCalls.push(value); } };
+
+  trigger.focus();
+  trigger.dispatchEvent({ type: "click" });
+  harness.flushTimers();
+
+  // Плавающая модалка поверх «Пульта»: тот же путь, что у эквалайзера/записей.
+  assert.strictEqual(modal.hidden, false, "модалка #pult-panel-modal не открылась");
+  assert.strictEqual(modal.classList.contains("is-open"), true, "модалка без .is-open");
+  assert.strictEqual(doc.querySelector("#pult-panel-title").textContent, "Источники и сеть");
+  assert.strictEqual(doc.querySelector("#pult-panel-subtitle").textContent,
+    "Как приложение выбрало текущий поток");
+  const body = doc.querySelector("#pult-panel-body");
+  assert.strictEqual(card.parentNode, body, "#info-card не перенесён в тело модалки");
+  assert.ok(card.classList.contains("pult-embedded-panel"),
+    "нет класса pult-embedded-panel при переносе");
+  assert.strictEqual(doc.querySelectorAll("#info-card").length, 1,
+    "перенос продублировал #info-card");
+  assert.strictEqual(infoCalls[infoCalls.length - 1], true,
+    "модуль «Источники и сеть» не разморожен при открытии панели");
+
+  // Таблица/категория под модалкой не подменяются контентным слоем.
+  assert.strictEqual(MR.pult.panels.isOpen(), false,
+    "info не должен открывать контентный слой поверх таблицы");
+  assert.strictEqual(doc.querySelector("#pult-tablewrap").hidden, false,
+    "таблица под модалкой не должна скрываться");
+
+  // Повторный клик не пересобирает слой и не дублирует узел.
+  trigger.dispatchEvent({ type: "click" });
+  harness.flushTimers();
+  assert.strictEqual(doc.querySelectorAll("#info-card").length, 1,
+    "повторный клик продублировал #info-card");
+  assert.strictEqual(card.parentNode, body, "повторный клик пересобрал тело модалки");
+  assert.strictEqual(modal.hidden, false);
+
+  // Esc закрывает через MR.modal; узел возвращается домой, фокус — на #pult-info.
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  harness.flushTimers();
+  assert.strictEqual(modal.hidden, true, "Esc не закрыл модалку info");
+  assert.strictEqual(card.parentNode, home, "#info-card не вернулся на место");
+  assert.strictEqual(card.classList.contains("pult-embedded-panel"), false,
+    "класс pult-embedded-panel не снят");
+  assert.strictEqual(doc.querySelectorAll("#info-card").length, 1,
+    "после закрытия #info-card продублирован");
+  assert.strictEqual(doc.activeElement, trigger,
+    "фокус не вернулся на #pult-info");
+  assert.strictEqual(infoCalls[infoCalls.length - 1], false,
+    "модуль «Источники и сеть» не возвращён в замороженное состояние");
+});
+
+test("B14: переход в категорию и perfMode закрывают модалку info", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const card = doc.querySelector("#info-card");
+  const home = card.parentNode;
+  const modal = doc.querySelector("#pult-panel-modal");
+
+  function openInfo() {
+    doc.querySelector("#pult-info").dispatchEvent({ type: "click" });
+    harness.flushTimers();
+    assert.strictEqual(modal.hidden, false, "модалка info не открылась");
+  }
+
+  openInfo();
+  MR.pult.selectCategory("favorites");
+  harness.flushTimers();
+  assert.strictEqual(modal.hidden, true, "переход в категорию не закрыл модалку info");
+  assert.strictEqual(card.parentNode, home, "#info-card не вернулся после перехода");
+
+  openInfo();
+  MR.store.setPerfMode(true);
+  harness.flushTimers();
+  assert.strictEqual(modal.hidden, true, "perfMode не закрыл модалку info");
+  assert.strictEqual(card.parentNode, home, "#info-card не вернулся после perfMode");
+  MR.store.setPerfMode(false);
 });
 
 test("T11 sidebar: toggle открывает и закрывает drawer", function () {

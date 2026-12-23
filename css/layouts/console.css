@@ -1224,17 +1224,18 @@ html[data-layout="console"] .bg-visualizer {
   max-height: none;
 }
 
-/* №3: «Источники и сеть» (#info-card) в слое «Пульта» — стиль «Пульта»,
-   без оформления «Карточек». #info-card — общий узел: в «Карточках» он
+/* №3/B14: «Источники и сеть» (#info-card) в плавающей модалке «Пульта»
+   (#pult-panel-modal, тело .pult-panel__body) — стиль «Пульта», без
+   оформления «Карточек». #info-card — общий узел: в «Карточках» он
    остаётся .card в сайдбаре со старым стилем (радиус 24px, полупрозрачная
    панель, кромка/блик/тень/blur), поэтому карточные скругления, фон, рамку,
-   тень и blur панелей снимаем ТОЛЬКО под селектором слоя «Пульта», а текст
-   и внутренние элементы перекрашиваем в токены «Пульта» (--pult-*).
+   тень и blur панелей снимаем ТОЛЬКО под селектором модалки «Пульта», а
+   текст и внутренние элементы перекрашиваем в токены «Пульта» (--pult-*).
    T09: !important больше не нужны — селектор с #info-card (1,2,1)
    специфичнее html[data-panels] .card (0,2,1) и его светлых вариантов
    (0,3,1). Значения .pult-embedded-panel (transparent/0/none) совпадают
    с этим блоком, поэтому конфликта нет. */
-html[data-layout="console"] .pult-layer__body #info-card {
+html[data-layout="console"] .pult-panel__body #info-card {
   color: var(--pult-text);
   border-radius: 0;
   background: transparent;
@@ -1246,63 +1247,63 @@ html[data-layout="console"] .pult-layer__body #info-card {
 }
 
 /* Неоновая линия .card::before в «Пульте» не нужна: кромку держит слой. */
-html[data-layout="console"] .pult-layer__body #info-card::before {
+html[data-layout="console"] .pult-panel__body #info-card::before {
   content: none;
 }
 
 /* Сетка характеристик: линия и углы — как у слоёв «Пульта» (2px вместо
    карточных 12px и var(--border)). */
-html[data-layout="console"] .pult-layer__body #info-card .info-grid {
+html[data-layout="console"] .pult-panel__body #info-card .info-grid {
   border-color: var(--pult-line);
   border-radius: 2px;
 }
 
-html[data-layout="console"] .pult-layer__body #info-card .info-row {
+html[data-layout="console"] .pult-panel__body #info-card .info-row {
   border-bottom-color: var(--pult-line-soft);
 }
 
-html[data-layout="console"] .pult-layer__body #info-card .info-row dt {
+html[data-layout="console"] .pult-panel__body #info-card .info-row dt {
   color: var(--pult-text-dim);
 }
 
 /* Источники станции: текущий/лучший — акцент «Пульта» (не карточные
    var(--accent)/var(--accent-softer)), строки — цвета «Пульта». */
-html[data-layout="console"] .pult-layer__body #info-card .info-source {
+html[data-layout="console"] .pult-panel__body #info-card .info-source {
   border-radius: 2px;
 }
 
-html[data-layout="console"] .pult-layer__body #info-card .info-source.is-current {
+html[data-layout="console"] .pult-panel__body #info-card .info-source.is-current {
   background: var(--pult-accent-soft);
   border-left-color: var(--pult-accent);
 }
 
-html[data-layout="console"] .pult-layer__body #info-card .info-source__bitrate {
+html[data-layout="console"] .pult-panel__body #info-card .info-source__bitrate {
   color: var(--pult-text-muted);
 }
 
-html[data-layout="console"] .pult-layer__body #info-card .info-source.is-best .info-source__bitrate {
+html[data-layout="console"] .pult-panel__body #info-card .info-source.is-best .info-source__bitrate {
   color: var(--pult-accent);
 }
 
-html[data-layout="console"] .pult-layer__body #info-card .info-source__url {
+html[data-layout="console"] .pult-panel__body #info-card .info-source__url {
   color: var(--pult-text-dim);
 }
 
-html[data-layout="console"] .pult-layer__body #info-card .info-sources__title {
+html[data-layout="console"] .pult-panel__body #info-card .info-sources__title {
   color: var(--pult-text-dim);
 }
 
 /* Метка источника («лучший»/«выше лимита»): карточная пилюля 999px —
    плоский бейдж «Пульта». */
-html[data-layout="console"] .pult-layer__body #info-card .info-source__mark {
+html[data-layout="console"] .pult-panel__body #info-card .info-source__mark {
   color: var(--pult-text-muted);
   background: var(--pult-hover);
   border-color: var(--pult-line);
   border-radius: 2px;
 }
 
-html[data-layout="console"] .pult-layer__body #info-card .info-source.is-over-limit .info-source__bitrate,
-html[data-layout="console"] .pult-layer__body #info-card .info-source.is-over-limit .info-source__mark {
+html[data-layout="console"] .pult-panel__body #info-card .info-source.is-over-limit .info-source__bitrate,
+html[data-layout="console"] .pult-panel__body #info-card .info-source.is-over-limit .info-source__mark {
   color: var(--pult-warning);
   border-color: var(--pult-line);
 }
@@ -2350,8 +2351,8 @@ html[data-layout="console"] .pult-embedded-panel .eq-head {
   display: none;
 }
 
-/* T09: класс .pult-embedded-panel вешает JS «Пульта» (openInfoLayer /
-   openPanelModal / поиск / статистика), поэтому правила ограничены
+/* T09: класс .pult-embedded-panel вешает JS «Пульта» (openPanelModal /
+   поиск / статистика), поэтому правила ограничены
    компоновкой — в «Карточках» их нет. */
 html[data-layout="console"] .pult-embedded-panel {
   display: block;
