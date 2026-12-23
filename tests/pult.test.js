@@ -1988,6 +1988,37 @@ test("№13 css: ширина летающих панелей — 912px (760 × 
     "модальная ширина .pult-modal__panel изменена — фолбэк #pult-panel-modal сломан");
 });
 
+test("B11 css: «Записи эфира» в «Пульте» — плоские углы, «Карточки» не тронуты", () => {
+  const playerCss = read("css/player.css");
+  const componentsCss = read("css/components.css");
+
+  // Модалка-фолбэк записей: радиус приходит токеном panels.css (T09 требует
+  // не задавать border-radius у .modal__panel в console.css напрямую).
+  assert.ok(
+    /html\[data-layout="console"\]\s+#pult-panel-modal\s*\{[^}]*--sheet-radius:\s*2px/.test(pultCss),
+    "B11: у #pult-panel-modal нет --sheet-radius: 2px — панель записей снова круглая"
+  );
+  assert.ok(
+    !/html\[data-layout="console"\]\s+#pult-panel-modal\s+\.modal__panel\s*\{[^}]*border-radius/.test(pultCss),
+    "B11: радиус панели задан напрямую — T09 требует токен --sheet-radius"
+  );
+  // Дочерние поверхности встроенной панели записей: карточка записи и пустое
+  // состояние идут углами 2px, как остальные элементы «Пульта».
+  assert.ok(
+    /\.pult-embedded-panel \.record-card[^{}]*\{[^}]*border-radius:\s*2px/.test(pultCss),
+    "B11: .record-card в «Пульте» не получил радиус 2px"
+  );
+  assert.ok(
+    /\.pult-embedded-panel \.empty-state[^{}]*\{[^}]*border-radius:\s*2px/.test(pultCss),
+    "B11: .empty-state в «Пульте» не получил радиус 2px"
+  );
+  // «Карточки»: базовые радиусы не меняются, новые правила ограничены console.
+  assert.ok(/\.record-card\s*\{[^}]*border-radius:\s*12px/.test(playerCss),
+    "B11: базовый .record-card в «Карточках» изменён");
+  assert.ok(/\.empty-state\s*\{[^}]*border-radius:\s*14px/.test(componentsCss),
+    "B11: базовый .empty-state в «Карточках» изменён");
+});
+
 /* --- Поведение слоя (B03): свой env + перезагрузка контроллера --- */
 
 const envC = (function () {

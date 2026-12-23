@@ -2454,9 +2454,13 @@ html[data-layout="console"] .pult-embedded-panel .info-row {
   border-color: var(--pult-accent);
 }
 
+/* B11: плоские 2px у поверхностей встроенной панели; записи — карточка
+   и пустое состояние. В «Карточках» базовые 12/14px не тронуты. */
 .pult-embedded-panel .eq-preset,
 .pult-embedded-panel .eq-controls,
-.pult-embedded-panel .eq-preamp-row {
+.pult-embedded-panel .eq-preamp-row,
+.pult-embedded-panel .record-card,
+.pult-embedded-panel .empty-state {
   border-radius: 2px;
 }
 
@@ -2483,6 +2487,12 @@ html[data-layout="console"] .pult-embedded-panel .info-row {
 .pult-embedded-panel .recordings-head {
   padding-bottom: 8px;
   border-bottom: 1px solid var(--pult-line-soft);
+}
+
+/* B11: панель «Записи эфира» — плоский радиус токеном (T09: .modal__panel
+   не задаёт border-radius напрямую). */
+html[data-layout="console"] #pult-panel-modal {
+  --sheet-radius: 2px;
 }
 
 /* --------------------------------------------------------------------------
