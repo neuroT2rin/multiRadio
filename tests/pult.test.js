@@ -4785,7 +4785,9 @@ const statusEnv = (function () {
   node("input", "pult-volume", volumeBox);
   node("span", "pult-volume-value", volumeBox);
   node("button", "pult-record", player);
-  node("span", "pult-rec", status, "pult-status__item pult-status__rec");
+  const rec = node("span", "pult-rec", status, "pult-status__item pult-status__rec");
+  const recTime = node("span", "pult-rec-time", rec);
+  recTime.textContent = "00:00";
   node("span", "pult-net-dot", status, "pult-status__dot");
   node("span", "pult-net", status, "pult-status__item");
   node("span", "pult-playback-status", status, "pult-status__item");
@@ -4810,7 +4812,7 @@ const statusEnv = (function () {
 
   return {
     root: pultRoot, status: status, check: check, checkText: checkText,
-    player: player, volumeBox: volumeBox,
+    player: player, volumeBox: volumeBox, rec: rec, recTime: recTime,
     documentElement: documentElement,
   };
 })();
@@ -4933,6 +4935,84 @@ test("№1 поведение: без прогона индикатор скры
 
   // Восстанавливаем состояние для последующих тестов.
   store.setHealthProgress({ running: false, finishedAt: null });
+});
+
+/* --- B10: идущее время записи в строке состояния «Пульта» --- */
+
+test("B10 поведение: #pult-rec показывает и тикает время записи, гаснет после стопа", () => {
+  const player = bootCheckPlayer();
+  const savedRecorder = MR.recorder;
+  const realSetInterval = global.setInterval;
+  const realClearInterval = global.clearInterval;
+
+  let recording = false;
+  let elapsed = 0;
+  MR.recorder = {
+    isRecording: function () { return recording; },
+    elapsedMs: function () { return elapsed; },
+  };
+
+  // Фейковые таймеры: проверяем, что у плеера ровно один 1-секундный
+  // интервал (часы/сон/запись) и что stop()/dispose() его снимают.
+  const timers = new Map();
+  let nextTimerId = 1;
+  global.setInterval = function (fn, ms) {
+    const id = nextTimerId++;
+    timers.set(id, { fn: fn, ms: ms });
+    return id;
+  };
+  global.clearInterval = function (id) { timers.delete(id); };
+
+  try {
+    player.start();
+    assert.strictEqual(timers.size, 1, "плеер должен держать один интервал");
+    assert.strictEqual(statusEnv.rec.hidden, true, "до записи индикатор скрыт");
+    assert.strictEqual(statusEnv.recTime.textContent, "00:00");
+
+    // Запись началась: событие record в Pult.player.render() даёт 00:00 сразу.
+    recording = true;
+    elapsed = 0;
+    player.render();
+    assert.strictEqual(statusEnv.rec.hidden, false, "индикатор REC не показан");
+    assert.strictEqual(statusEnv.recTime.textContent, "00:00",
+      "время должно начинаться с 00:00");
+
+    const tick = Array.from(timers.values())[0];
+    assert.strictEqual(tick.ms, 1000, "интервал должен быть секундным");
+
+    elapsed = 12000;
+    tick.fn();
+    assert.strictEqual(statusEnv.recTime.textContent, "00:12",
+      "время записи не тикает: " + statusEnv.recTime.textContent);
+
+    elapsed = 61000;
+    tick.fn();
+    assert.strictEqual(statusEnv.recTime.textContent, "01:01",
+      "формат времени разошёлся с REC-чипом «Карточек»");
+
+    // Стоп: индикатор скрыт, время сброшено; следующий тик его не воскрешает.
+    recording = false;
+    elapsed = 0;
+    player.render();
+    assert.strictEqual(statusEnv.rec.hidden, true, "после стопа индикатор не скрыт");
+    assert.strictEqual(statusEnv.recTime.textContent, "00:00", "время не сброшено");
+    tick.fn();
+    assert.strictEqual(statusEnv.rec.hidden, true);
+    assert.strictEqual(statusEnv.recTime.textContent, "00:00");
+
+    // stop()/dispose() снимают единственный интервал — вечных таймеров нет.
+    player.stop();
+    assert.strictEqual(timers.size, 0, "stop() не снял интервал");
+    player.start();
+    assert.strictEqual(timers.size, 1);
+    player.dispose();
+    assert.strictEqual(timers.size, 0, "dispose() не снял интервал");
+  } finally {
+    player.stop();
+    global.setInterval = realSetInterval;
+    global.clearInterval = realClearInterval;
+    MR.recorder = savedRecorder;
+  }
 });
 
 /* --- №10: громкость колесом мыши в плеере «Пульта» (FakeNode-DOM) --- */

@@ -43,6 +43,17 @@
     offline: "Сеть: офлайн",
   };
 
+  /**
+   * B10: идущее время записи — тот же формат mm:ss, что и REC-чип
+   * «Карточек» (js/ui/recorder.js::formatElapsed): «00:00», «00:12», «12:05».
+   */
+  function formatElapsed(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return (minutes < 10 ? "0" : "") + minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+  }
+
   /* Полоса потока: те же опорные константы, что в visualizer/mini.js. */
   const WAVE_POINTS = 72;
   const WAVE_ATTACK = 0.34;
@@ -364,6 +375,16 @@
       ? "Остановить запись и сохранить в архив (R)"
       : "Записать эфир (R) — личная копия";
     els.rec.hidden = !recording;
+
+    // B10: в строке состояния видно идущее время записи. Источник истины —
+    // recorder.elapsedMs(); тикает уже существующий 1-секундный интервал
+    // плеера (renderClock/renderSleep/renderRecord), отдельного таймера нет.
+    if (els.recTime) {
+      const elapsed = recording && MR.recorder && typeof MR.recorder.elapsedMs === "function"
+        ? MR.recorder.elapsedMs()
+        : 0;
+      els.recTime.textContent = formatElapsed(elapsed);
+    }
   }
 
   function renderNetwork() {
@@ -1358,6 +1379,7 @@
       volumeBox: dom.$(".pult-player__volume", ctx.root),
       record: dom.$("#pult-record", ctx.root),
       rec: dom.$("#pult-rec", ctx.root),
+      recTime: dom.$("#pult-rec-time", ctx.root),
       net: dom.$("#pult-net", ctx.root),
       netDot: dom.$("#pult-net-dot", ctx.root),
       playbackStatus: dom.$("#pult-playback-status", ctx.root),
