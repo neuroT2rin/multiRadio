@@ -334,6 +334,189 @@ test("T11 panels: openPanelModal при живом слое закрывает �
   assert.strictEqual(modal.hidden, false, "модалка панели equalizer не открылась");
 });
 
+/* --------------------------------------------------------------------------
+   B21: «Настройки пульта» и «Статистика» — состояния навигации, а не
+   одноразовые слои. Плавающие панели открываются поверх и не сбрасывают их.
+   -------------------------------------------------------------------------- */
+
+test("B21: настройки — scope settings, подсветка библиотеки, без «Назад»", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  MR.store.setNav({ scope: "favorites" });
+
+  assert.strictEqual(pult.openSettings(), true, "openSettings не открыл настройки");
+  assert.strictEqual(MR.store.getNav().scope, "settings",
+    "настройки не перевели state.nav.scope в settings");
+  assert.strictEqual(pult.panels.isOpen("settings"), true, "слой настроек не открыт");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Настройки пульта");
+  assert.strictEqual(doc.querySelector("#pult-heading").textContent, "Настройки");
+
+  const settingsButton = doc.querySelector('#pult-sidebar [data-pult-open="settings"]');
+  assert.ok(settingsButton.classList.contains("is-active"),
+    "кнопка настроек в библиотеке не подсвечена");
+  assert.strictEqual(settingsButton.getAttribute("aria-current"), "page");
+  assert.strictEqual(doc.querySelector('#pult-sidebar [data-pult-category="favorites"]')
+    .classList.contains("is-active"), false, "категория осталась активной под слоем");
+
+  assert.strictEqual(doc.querySelector("#pult-main").classList.contains("pult-main--layered"), true);
+  assert.strictEqual(doc.querySelector(".pult-layer__back").hidden, true,
+    "B21: у слоя настроек осталась кнопка «Назад»");
+
+  // Esc возвращает в прежнюю категорию (а не в «Все станции» вслепую).
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(pult.panels.isOpen(), false, "Esc не закрыл слой настроек");
+  assert.strictEqual(MR.store.getNav().scope, "favorites",
+    "Esc не вернул прежнюю категорию «Избранные»");
+  assert.strictEqual(doc.querySelector('#pult-sidebar [data-pult-category="favorites"]')
+    .classList.contains("is-active"), true, "категория не подсвечена после закрытия");
+  assert.ok(!settingsButton.classList.contains("is-active"), "подсветка настроек не снята");
+});
+
+test("B21: эквалайзер/источники/группа поверх настроек не сбрасывают scope", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const modal = doc.querySelector("#pult-panel-modal");
+  MR.store.setNav({ scope: "all" });
+  pult.openSettings();
+
+  // Эквалайзер: плавающая модалка поверх слоя настроек.
+  doc.querySelector('#pult-sidebar [data-pult-open="equalizer"]').dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), true, "эквалайзер не открылся");
+  assert.strictEqual(MR.store.getNav().scope, "settings", "эквалайзер сбросил scope");
+  assert.strictEqual(pult.panels.isOpen("settings"), true,
+    "эквалайзер закрыл слой настроек");
+
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  harness.flushTimers();
+  assert.strictEqual(MR.modal.isOpen(modal), false, "Esc не закрыл эквалайзер");
+  assert.strictEqual(MR.store.getNav().scope, "settings",
+    "после закрытия эквалайзера потерялся scope settings");
+  assert.strictEqual(pult.panels.isOpen("settings"), true,
+    "после закрытия эквалайзера слой настроек не виден");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Настройки пульта");
+
+  // «Источники и сеть» — та же плавающая панель.
+  doc.querySelector("#pult-info").dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), true, "инфо-панель не открылась");
+  assert.strictEqual(pult.panels.isOpen("settings"), true,
+    "инфо-панель закрыла слой настроек");
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  harness.flushTimers();
+  assert.strictEqual(pult.panels.isOpen("settings"), true,
+    "инфо-панель сбросила настройки после закрытия");
+
+  // Редактор группы (создание) — тоже поверх слоя.
+  assert.strictEqual(MR.pult.groupEdit.open(null), true, "редактор группы не открылся");
+  assert.strictEqual(pult.panels.isOpen("settings"), true,
+    "редактор группы закрыл слой настроек");
+  doc.querySelector("#pult-panel-body #pult-ge-cancel").dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), false, "редактор группы не закрылся");
+  assert.strictEqual(MR.store.getNav().scope, "settings", "редактор группы сбросил scope");
+  assert.strictEqual(pult.panels.isOpen("settings"), true,
+    "после редактора группы настройки не видны");
+});
+
+test("B21: статистика — scope stats, подсветка, плавающая панель не сбрасывает", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const modal = doc.querySelector("#pult-panel-modal");
+  const calls = { mount: 0, unmount: 0, refresh: 0 };
+  MR.statsUI = {
+    mountPanel: function (body) {
+      calls.mount += 1;
+      const node = doc.createElement("section");
+      node.setAttribute("id", "stats-test-panel");
+      body.appendChild(node);
+      return true;
+    },
+    unmountPanel: function () { calls.unmount += 1; },
+    refreshPanel: function () { calls.refresh += 1; },
+  };
+  MR.store.setNav({ scope: "recent" });
+
+  assert.strictEqual(pult.openView("stats"), true, "openView(stats) не открыл статистику");
+  assert.strictEqual(MR.store.getNav().scope, "stats", "статистика не стала scope stats");
+  assert.strictEqual(pult.panels.isOpen("stats"), true, "слой статистики не открыт");
+  assert.strictEqual(calls.mount, 1, "контент статистики не смонтирован");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Статистика");
+  assert.strictEqual(doc.querySelector("#pult-heading").textContent, "Статистика");
+  const statsButton = doc.querySelector('#pult-sidebar [data-pult-open="stats"]');
+  assert.ok(statsButton.classList.contains("is-active"), "кнопка статистики не подсвечена");
+  assert.strictEqual(statsButton.getAttribute("aria-current"), "page");
+  assert.strictEqual(doc.querySelector(".pult-layer__back").hidden, true,
+    "B21: у слоя статистики осталась кнопка «Назад»");
+
+  doc.querySelector('#pult-sidebar [data-pult-open="recordings"]').dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), true, "записи не открылись");
+  assert.strictEqual(pult.panels.isOpen("stats"), true, "записи закрыли слой статистики");
+  assert.strictEqual(MR.store.getNav().scope, "stats", "записи сбросили scope stats");
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  harness.flushTimers();
+  assert.strictEqual(MR.modal.isOpen(modal), false, "Esc не закрыл записи");
+  assert.strictEqual(MR.store.getNav().scope, "stats",
+    "после закрытия записей потерялся scope stats");
+  assert.strictEqual(pult.panels.isOpen("stats"), true,
+    "после закрытия записей статистика не видна");
+
+  // Esc на самой статистике возвращает прежнюю категорию «Недавние».
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(pult.panels.isOpen(), false, "Esc не закрыл статистику");
+  assert.strictEqual(MR.store.getNav().scope, "recent", "Esc не вернул «Недавние»");
+  assert.strictEqual(calls.unmount, 1, "контент статистики не возвращён на место");
+});
+
+test("B21: переключение компоновки сохраняет settings и открывает слой заново", function () {
+  const app = boot();
+  const MR = app.MR;
+  const pult = MR.pult;
+  MR.store.setNav({ scope: "favorites" });
+  pult.openSettings();
+  assert.strictEqual(MR.store.getNav().scope, "settings");
+
+  MR.store.setLayout("cards");
+  assert.strictEqual(pult.panels.isOpen(), false, "при уходе в «Карточки» слой не закрыт");
+  assert.strictEqual(MR.store.getNavMemory("console").scope, "settings",
+    "settings не сохранён в памяти навигации «Пульта»");
+
+  MR.store.setLayout("console");
+  assert.strictEqual(MR.store.getNav().scope, "settings",
+    "переключение компоновки не восстановило scope settings");
+  assert.strictEqual(pult.panels.isOpen("settings"), true,
+    "после возврата в «Пульт» слой настроек не открылся");
+  assert.ok(app.doc.querySelector('#pult-sidebar [data-pult-open="settings"]')
+    .classList.contains("is-active"), "подсветка настроек не восстановлена");
+});
+
+test("B21: Esc сначала закрывает мобильную библиотеку, затем страницу", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  global.innerWidth = 390;
+  MR.store.setNav({ scope: "all" });
+  pult.openSettings();
+  pult.sidebar.open();
+  harness.flushTimers();
+  assert.strictEqual(pult.sidebar.isOpen(), true, "предусловие: drawer открыт");
+  assert.strictEqual(pult.panels.isOpen("settings"), true, "предусловие: слой открыт");
+
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(pult.sidebar.isOpen(), false,
+    "Esc закрыл фоновую страницу вместо мобильной библиотеки");
+  assert.strictEqual(MR.store.getNav().scope, "settings", "scope сменился вместе с drawer");
+  assert.strictEqual(pult.panels.isOpen("settings"), true, "страница закрылась вместе с drawer");
+
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(pult.panels.isOpen(), false, "второй Esc не закрыл страницу");
+  assert.strictEqual(MR.store.getNav().scope, "all", "второй Esc не вернул категорию");
+});
+
 test("B14: #pult-info открывает плавающую модалку «Источники и сеть»", function () {
   const app = boot();
   const doc = app.doc;

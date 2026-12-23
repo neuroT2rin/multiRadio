@@ -41,10 +41,12 @@
       if (MR.recorder && typeof MR.recorder.isRecording === "function" && MR.recorder.isRecording()) {
         MR.recorder.stop();
       }
-      // Разделы «Эквалайзер» и «Записи» в режиме недоступны.
+      // Разделы «Эквалайзер», «Записи», «Статистика» и «Настройки пульта»
+      // в режиме недоступны (B21: настройки/статистика — состояния навигации).
       // T04: навигация — в сторе; выход к станциям = nav «все» + view «stations».
       const nav = store.getNav();
-      if (nav.scope === "equalizer" || nav.scope === "recordings") {
+      if (nav.scope === "equalizer" || nav.scope === "recordings" ||
+          nav.scope === "settings" || nav.scope === "stats") {
         store.setNav({ scope: "all", groupId: null });
         store.setView("stations");
       }

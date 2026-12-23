@@ -1970,8 +1970,13 @@ test("B03 api: Pult.panels.open/close/isOpen — единственная точ
   });
   // Слой закрывается при переходе в категорию/группу и в perfMode.
   assert.ok(pultIndexJs.includes("if (Pult.panels.isOpen()) Pult.panels.close(false)"));
-  // Esc закрывает слой раньше сайдбара/меню.
-  assert.ok(/Escape[\s\S]{0,120}Pult\.panels\.isOpen\(\)[\s\S]{0,80}Pult\.panels\.close\(true\)/.test(pultIndexJs));
+  // Esc закрывает слой раньше сайдбара/меню. B21: «страницы» (настройки/
+  // статистика) закрываются возвратом в категорию, обычные слои — close(true).
+  assert.ok(/Escape[\s\S]{0,420}Pult\.panels\.isOpen\(\)/.test(pultIndexJs));
+  assert.ok(/isPageScope\(nav\(\)\.scope\)[\s\S]{0,80}returnFromPage\(\)/.test(pultIndexJs),
+    "Esc не различает «страницу» и обычный контентный слой");
+  assert.ok(/else Pult\.panels\.close\(true\)/.test(pultIndexJs),
+    "Esc не закрывает обычный контентный слой");
   // Иконка «Назад».
   assert.ok(iconsJs.includes("arrowLeft"));
   // №4: в шапке контентного слоя нет крестика — «Назад» и Esc закрывают;
@@ -2296,23 +2301,25 @@ test("№4 поведение: слой без кнопки-крестика, «
 
 const statsJs = read("js/ui/stats.js");
 
-test("B05 контракт: stats.js открывает слой статистики через openPanel адаптера", () => {
+test("B21/B05 контракт: статистика — состояние навигации, слой строит «Пульт»", () => {
   [
     "function openStatsPanel",
-    'id: "stats"',
-    'title: "Статистика"',
+    'route("openView", "stats")',
+    "function mountPanel",
+    "function unmountPanel",
+    "function refreshPanel",
     "pult-embedded-panel",
-    "capabilities().panelHost",
-    "pult.openPanel(",
     'route("isPanelOpen", "stats")',
     "renderHeatmap(true)",
   ].forEach(function (needle) {
     assert.ok(statsJs.includes(needle), "stats.js: нет " + needle);
   });
-  // Маршрутизация команды: «Пульт» → слой, «Карточки» → прежняя модалка.
+  // Маршрутизация команды: «Пульт» → состояние навигации, «Карточки» → модалка.
   assert.ok(/function open\(\)[\s\S]{0,200}openStatsPanel\(\)/.test(statsJs),
     "open() не маршрутизирует в слой статистики");
   assert.ok(statsJs.includes('MR.modal.open("#modal-stats")'), "фолбэк-модалка потеряна");
+  assert.ok(statsJs.includes("mountStatsPanel") || statsJs.includes("pultPanelApi"),
+    "stats.js не проверяет доступность панельного хоста");
   // Гейт тепловой карты учитывает открытый слой (не только модалку).
   assert.ok(statsJs.includes('route("isPanelOpen", "stats")'), "renderHeatmap не знает о слое");
   // Подсветка активной вкладки библиотеки: универсальный механизм в Pult.panels
@@ -2320,11 +2327,10 @@ test("B05 контракт: stats.js открывает слой статист�
   assert.ok(pultPanelsJs.includes("function updateOpenPanelHighlight"), "нет подсветки data-pult-open");
   assert.ok(pultPanelsJs.includes('[data-pult-open]'), "подсветка не ищет кнопки библиотеки");
   assert.ok(/updateOpenPanelHighlight\((?:true|false)\)/.test(pultPanelsJs), "слой не обновляет подсветку");
-  // B07: статистика в «Пульте» — на всю ширину контентного слоя. Режим
-  // включает stats.js флагом wide, panels.js вешает модификатор слоя, CSS
-  // снимает ограничение №13 (912px) только у этого слоя.
-  assert.ok(statsJs.includes("wide: true"),
-    "stats.js не просит полноширинный слой (B07)");
+  // B07/B21: статистика в «Пульте» — на всю ширину контентного слоя. Слой
+  // строит контроллер «Пульта» (scope "stats") с флагом wide.
+  assert.ok(pultIndexJs.includes("wide: true"),
+    "pult/index.js не просит полноширинный слой статистики (B07)");
   assert.ok(pultPanelsJs.includes("pult-panel-layer--wide"),
     "panels.js не вешает модификатор полноширинного слоя (B07)");
   assert.ok(/\.pult-panel-layer--wide\s+\.pult-layer__body,[\s\S]{0,220}?max-width:\s*none/.test(pultCss),
@@ -2332,7 +2338,10 @@ test("B05 контракт: stats.js открывает слой статист�
   // Кнопка статистики в библиотеке ведёт в слой (id совпадает со значением
   // data-pult-open — универсальный механизм B05).
   assert.ok(index.includes('data-pult-open="stats"'), "в библиотеке нет кнопки stats");
-  assert.ok(pultIndexJs.includes('MR.commands.run("stats:open")'), "клик библиотеки не идёт через шину");
+  assert.ok(/case "stats": return openStatsPage\(\)/.test(pultIndexJs),
+    "openView(stats) не ведёт в состояние навигации");
+  assert.ok(pultIndexJs.includes('MR.commands.run("stats:open")'),
+    "фолбэк клика по статистике не идёт через шину");
 });
 
 /* --- Поведение (B05): свой env со статистикой + перезагрузка модулей --- */
@@ -2431,6 +2440,11 @@ const envD = (function () {
 
 function bootStatsLayerUI() {
   global.document = envD.doc;
+
+  // B21: «Настройки»/«Статистика» — состояния навигации, поэтому каждый
+  // поведенческий прогон начинается с чистой категории (иначе _reset
+  // сохранит scope предыдущего теста в ui.nav.console).
+  if (store && typeof store.setNav === "function") store.setNav({ scope: "all", groupId: null });
 
   // Чистим следы прошлых прогонов: узел статистики возвращается в модалку,
   // подсветка вкладок снимается (перезагрузка модуля оставляет старый слой).
@@ -4029,12 +4043,16 @@ test("T10: dispose возвращает все узлы, перенесённы�
    8.7. Настройки «Пульта» в панельном слое (B04): статические контракты
    -------------------------------------------------------------------------- */
 
-test("B04 статика: openSettings открывает слой через openPanelLayerApi", () => {
-  // Контроллер: настройки идут в контентный слой с id "settings".
-  assert.ok(/function openSettings[\s\S]{0,400}openSettingsLayer\(tab\)/.test(pultIndexJs),
-    "openSettings не пытается открыть слой");
+test("B21/B04 статика: настройки — состояние навигации, слой без «Назад»", () => {
+  // Контроллер: настройки идут в scope "settings" и контентный слой id "settings".
+  assert.ok(/function openSettings[\s\S]{0,700}syncFilters\(\{ scope: "settings"/.test(pultIndexJs),
+    "openSettings не переводит state.nav в scope settings");
+  assert.ok(/function openSettings[\s\S]{0,900}syncPageLayer\(\)/.test(pultIndexJs),
+    "openSettings не синхронизирует слой с состоянием навигации");
   assert.ok(/function openSettingsLayer[\s\S]{0,600}Pult\.panels\.open\(\{[\s\S]{0,120}id: "settings"/.test(pultIndexJs),
     "слой настроек не регистрируется с id \"settings\"");
+  assert.ok(/function openSettingsLayer[\s\S]{0,500}closable: false/.test(pultIndexJs),
+    "у слоя настроек осталась кнопка «Назад» (B21)");
   assert.ok(pultIndexJs.includes('title: "Настройки пульта"'),
     "нет заголовка слоя «Настройки пульта»");
   // Контент строится в mount через существующую логику pult/settings.js.
@@ -4046,7 +4064,7 @@ test("B04 статика: openSettings открывает слой через op
   assert.ok(/onClose: function[\s\S]{0,200}Pult\.settings\.close\(\)/.test(pultIndexJs),
     "onClose слоя не освобождает настройки");
   // Фолбэк при недоступном слое — модалка (паттерн group-edit.js).
-  assert.ok(/openSettingsLayer\(tab\)\) return;[\s\S]{0,80}Pult\.settings\.open\(tab\)/.test(pultIndexJs),
+  assert.ok(/Pult\.settings\.open\(tab \|\| settingsTab\)/.test(pultIndexJs),
     "нет фолбэка на модалку #pult-settings-modal");
   // Команда settings:open в «Пульте» ведёт в слой (маршрутизация ui/settings.js).
   const settingsUiJs = read("js/ui/settings.js");
@@ -4439,6 +4457,12 @@ const envS = (function () {
 function bootSettingsUI() {
   global.document = envS.doc;
   global.Node = envS.FakeNode;
+  // B21: см. bootStatsLayerUI — «страницы» живут в state.nav.
+  if (store && typeof store.setNav === "function") store.setNav({ scope: "all", groupId: null });
+  if (MR.pult && MR.pult.panels && typeof MR.pult.panels.close === "function" &&
+      MR.pult.panels.isOpen()) {
+    MR.pult.panels.close(false);
+  }
   delete require.cache[require.resolve(path.join(root, "js/ui/pult/settings.js"))];
   require(path.join(root, "js/ui/pult/settings.js"));
   loadPultController();

@@ -295,54 +295,54 @@
   }
 
   /**
-   * Контентный слой статистики в «Пульте» (B05): физический перенос тела
-   * модалки .modal__body.stats-panel в .pult-layer__body и возврат на место
-   * при закрытии (паттерн MR.domHost). Canvas тепловой карты
-   * не пересоздаётся: ResizeObserver в stats-heatmap.js наблюдает контейнер
-   * #stats-heat-canvas-wrap и перемеряет его в новом контейнере сам.
+   * B21: «Статистика» в «Пульте» — состояние навигации (scope "stats"), как
+   * категории библиотеки. Слой показывает её контент, но открытием владеет
+   * контроллер «Пульта»; здесь только маршрут к активному представлению.
    */
   function openStatsPanel() {
     const pult = pultPanelApi();
-    // Тело модалки статистики (.modal__body.stats-panel) — единственный
-    // узел с этим классом в разметке.
-    const source = dom.$(".stats-panel");
-    if (!pult || !source) return false;
-
-    // Повторное открытие того же слоя — переиспользование без mount.
+    if (!pult || !MR.layouts || typeof MR.layouts.route !== "function") return false;
+    // Уже открытый слой статистики — только обновляем данные.
     if (typeof pult.isPanelOpen === "function" && pult.isPanelOpen("stats")) {
-      render();
-      renderHeatmap(true);
+      refreshPanel();
       return true;
     }
+    return Boolean(MR.layouts.route("openView", "stats"));
+  }
 
-    pult.openPanel({
+  /**
+   * B21: контент слоя статистики (вызывает контроллер «Пульта» при открытии
+   * scope "stats"): тело модалки .modal__body.stats-panel физически
+   * переносится в .pult-layer__body через MR.domHost. Canvas тепловой карты
+   * не пересоздаётся: ResizeObserver в stats-heatmap.js наблюдает контейнер
+   * #stats-heat-canvas-wrap и перемеряет его в новом контейнере сам.
+   */
+  function mountPanel(body) {
+    const source = dom.$(".stats-panel");
+    if (!body || !source || !MR.domHost) return false;
+    const handle = MR.domHost.mount({
       id: "stats",
-      title: "Статистика",
-      subtitle: "Время прослушивания по станциям и жанрам",
-      // B07: в «Пульте» статистика занимает всю ширину контентного слоя,
-      // а не колонку 912px (№13) с пустым полем справа.
-      wide: true,
-      mount: function (body) {
-        if (MR.domHost) {
-          MR.domHost.mount({
-            id: "stats",
-            nodeOrFactory: source,
-            host: body,
-            className: "pult-embedded-panel",
-          });
-        }
-        // Свежие данные и принудительная пересборка карты: canvas меряет
-        // контейнер уже видимым внутри слоя.
-        render();
-        renderHeatmap(true);
-      },
-      onClose: function () {
-        // T10: domHost возвращает .stats-panel на место и восстанавливает
-        // hidden (раньше дефект: hidden не возвращался).
-        if (MR.domHost) MR.domHost.unmount("stats");
-      },
+      nodeOrFactory: source,
+      host: body,
+      className: "pult-embedded-panel",
     });
+    if (!handle) return false;
+    // Свежие данные и принудительная пересборка карты: canvas меряет
+    // контейнер уже видимым внутри слоя.
+    render();
+    renderHeatmap(true);
     return true;
+  }
+
+  /** B21: вернуть .stats-panel на место (T10: hidden тоже восстанавливается). */
+  function unmountPanel() {
+    if (MR.domHost) MR.domHost.unmount("stats");
+  }
+
+  /** B21: обновить уже открытый слой статистики без повторного mount. */
+  function refreshPanel() {
+    render();
+    renderHeatmap(true);
   }
 
   /** Открывает панель со свежими данными. */
@@ -1179,6 +1179,9 @@
   MR.statsUI = {
     init: init,
     open: open,
+    mountPanel: mountPanel,
+    unmountPanel: unmountPanel,
+    refreshPanel: refreshPanel,
     render: render,
     exportJson: exportJson,
     exportCsv: exportCsv,

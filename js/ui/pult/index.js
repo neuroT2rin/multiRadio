@@ -13,12 +13,72 @@
   const SEARCH_DEBOUNCE = 150;
   const ALL_ZONES = ["prefs", "heading", "toolbar", "library", "table", "player", "settings"];
   const panels = { equalizer: { node: "#panel-equalizer", title: "Эквалайзер", subtitle: "10 полос и предусиление" }, recordings: { node: "#panel-recordings", title: "Записи эфира", subtitle: "Личные копии фрагментов" }, info: { node: "#info-card", title: "Источники и сеть", subtitle: "Как приложение выбрало текущий поток" }, };
+  /**
+   * B21: «Настройки пульта» и «Статистика» — состояния навигации (scope),
+   * а не одноразовые панели. Слой #pult-panel-layer показывает их контент,
+   * но открытием/закрытием владеет state.nav; «Назад» у них нет.
+   */
+  const PAGE_SCOPES = ["settings", "stats"];
   let root = null, ctx = null, initialized = false, active = false, activating = false;
   let offs = [], panelHandle = null, panelKind = null, panelModal = null, documentKeydownHandler = null;
   let tableRenderPending = false, healthRenderQueued = false, searchSeq = 0, uiSnapshot = null;
+  let pageReturn = null, settingsTab = null;
   function nav() { return store.getNav(); }
+  function isPageScope(scope) { return PAGE_SCOPES.indexOf(String(scope || "")) !== -1; }
+  function pageLayerOpen() {
+    return Boolean(Pult.panels && (Pult.panels.isOpen("settings") || Pult.panels.isOpen("stats")));
+  }
+  function rememberPageReturn(current) {
+    if (!current || isPageScope(current.scope)) return;
+    if (["all", "favorites", "recent", "group"].indexOf(current.scope) === -1) return;
+    pageReturn = { scope: current.scope, groupId: current.groupId, query: current.query, workingOnly: current.workingOnly };
+  }
+  function defaultReturnNav() {
+    return { scope: "all", groupId: null, query: "", workingOnly: false };
+  }
+  /**
+   * B21: если слой страницы закрыли напрямую (не через навигацию/смену слоя),
+   * возвращаем state.nav в прежнюю категорию. Отложенно — чтобы внутренняя
+   * смена слоя (settings → stats) успела открыть новый слой, а deactivate
+   * компоновки (active=false) сохранил точку навигации как есть.
+   */
+  function schedulePageExit() {
+    const run = function () {
+      if (!active || !isPageScope(nav().scope)) return;
+      if (Pult.panels && Pult.panels.isOpen()) return;
+      returnFromPage();
+    };
+    if (typeof queueMicrotask === "function") queueMicrotask(run);
+    else global.setTimeout(run, 0);
+  }
+  /** Возврат из «страницы» (настройки/статистика) в прежнюю категорию. */
+  function returnFromPage() {
+    const target = pageReturn || defaultReturnNav();
+    // Сначала закрываем слой с возвратом фокуса (source — кнопка библиотеки),
+    // затем state.nav возвращает прежнюю категорию.
+    if (Pult.panels && pageLayerOpen()) {
+      Pult.panels.close(true);
+    }
+    syncFilters({
+      scope: target.scope,
+      groupId: target.groupId,
+      query: target.query,
+      workingOnly: target.workingOnly,
+    });
+    return target;
+  }
   const navView = { get category() { return nav().scope; }, get groupId() { return nav().groupId; }, get query() { return nav().query; }, get workingOnly() { return nav().workingOnly; }, };
   function syncFilters(patch) { return store.setNav(patch || {}); }
+  /**
+   * B21: точка навигации «Пульта» в ui.nav.console обновляется и при обычной
+   * смене категории/страницы, а не только при уходе в другую компоновку —
+   * иначе reload не восстановит текущее состояние (settings/stats).
+   */
+  function persistNavMemory() {
+    if (!active || typeof store.setNavMemory !== "function") return;
+    try { store.setNavMemory("console", store.getNav()); }
+    catch (error) { if (global.console && typeof global.console.warn === "function") global.console.warn("[MultiRadio] pult: nav memory:", error); }
+  }
   function selectCategory(category) {
     if (["all", "favorites", "recent"].indexOf(category) === -1) return;
     if (Pult.groupEdit && Pult.groupEdit.isOpen()) { Pult.groupEdit.requestClose("navigate").then(function (closed) { if (closed) applyCategory(category); }); return; }
@@ -47,14 +107,17 @@
       case "recent": selectCategory("recent"); return true;
       case "equalizer":
       case "recordings":
-      case "stats":
-      case "settings":
-      if (Pult.panels.isOpen()) Pult.panels.close(false);
-      openPanel(name);
-      return true;
+        // B21: поверх «страницы» (настройки/статистика) панель открывается
+        // как плавающая модалка — состояние навигации не сбрасывается.
+        if (!isPageScope(nav().scope) && Pult.panels.isOpen()) Pult.panels.close(false);
+        openPanel(name);
+        return true;
+      case "stats": return openStatsPage();
+      case "settings": return openSettings();
       default: return false; } }
   function focusSearch() {
     if (!active || !root) return;
+    if (isPageScope(nav().scope)) returnFromPage();
     if (Pult.sidebar.isOpen()) Pult.sidebar.close(false);
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
     const search = dom.$("#pult-search", root);
@@ -70,7 +133,34 @@
     const current = nav();
     if (current.query !== "" || current.workingOnly) syncFilters({ query: "", workingOnly: false });
     updateToolbar(); }
-  function openSettings(tab) { Pult.sidebar.close(false); if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false }); if (openSettingsLayer(tab)) return; if (Pult.settings) Pult.settings.open(tab); }
+  function openSettings(tab) {
+    Pult.sidebar.close(false);
+    if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
+    if (!Pult.settings || typeof Pult.settings.buildDom !== "function") {
+      if (Pult.settings) Pult.settings.open(tab);
+      return false;
+    }
+    if (tab) settingsTab = tab;
+    const current = nav();
+    if (current.scope !== "settings") {
+      rememberPageReturn(current);
+      syncFilters({ scope: "settings", groupId: null });
+    }
+    if (syncPageLayer()) return true;
+    // Слой недоступен (нет #pult-main или контента): состояние навигации
+    // откатываем и открываем прежнюю модалку-фолбэк #pult-settings-modal.
+    if (isPageScope(nav().scope)) {
+      const back = pageReturn || defaultReturnNav();
+      syncFilters({
+        scope: back.scope,
+        groupId: back.groupId,
+        query: back.query,
+        workingOnly: back.workingOnly,
+      });
+    }
+    if (Pult.settings) Pult.settings.open(tab || settingsTab);
+    return false;
+  }
   function openSettingsLayer(tab) {
     if (!Pult.settings || typeof Pult.settings.buildDom !== "function") return false;
     if (Pult.panels.isOpen("settings")) { Pult.settings.selectTab(tab); return true; }
@@ -78,14 +168,84 @@
       id: "settings",
       title: "Настройки пульта",
       subtitle: "Представление, панели, таблица, фон и акцент",
+      // B21: это состояние навигации, а не разовая панель — «Назад» в шапке
+      // не нужен; выход — другая категория библиотеки или Esc.
+      closable: false,
       mount: function (body, actions) {
         const built = Pult.settings.buildDom(tab);
         if (!built || !body) return;
         const extraNode = actions ? Pult.settings.buildExtraButtonDom() : null;
         Pult.settings.mountInto(body, extraNode);
         if (extraNode && actions) { actions.textContent = ""; actions.appendChild(extraNode); } },
-      onClose: function () { if (Pult.settings) Pult.settings.close(); }, }); }
+      onClose: function () {
+        if (Pult.settings) Pult.settings.close();
+        schedulePageExit();
+      }, }); }
+  /**
+   * B21: слой статистики строится контроллером (владельцем навигации),
+   * а контент готовит statsUI.mountPanel (перенос .stats-panel через domHost).
+   */
+  function openStatsLayer() {
+    if (Pult.panels.isOpen("stats")) {
+      if (MR.statsUI && typeof MR.statsUI.refreshPanel === "function") MR.statsUI.refreshPanel();
+      return true;
+    }
+    if (!MR.statsUI || typeof MR.statsUI.mountPanel !== "function") return false;
+    return Pult.panels.open({
+      id: "stats",
+      title: "Статистика",
+      subtitle: "Время прослушивания по станциям и жанрам",
+      wide: true,
+      closable: false,
+      mount: function (body) { MR.statsUI.mountPanel(body); },
+      onClose: function () {
+        if (MR.statsUI && typeof MR.statsUI.unmountPanel === "function") MR.statsUI.unmountPanel();
+        schedulePageExit();
+      },
+    });
+  }
+  /** B21: открыть статистику как состояние навигации. */
+  function openStatsPage() {
+    if (!MR.statsUI || typeof MR.statsUI.mountPanel !== "function") return false;
+    const current = nav();
+    if (current.scope !== "stats") {
+      rememberPageReturn(current);
+      syncFilters({ scope: "stats", groupId: null });
+    }
+    if (syncPageLayer()) return true;
+    // Слой недоступен — возвращаем прежнюю категорию, вызывающий откроет модалку.
+    if (isPageScope(nav().scope)) {
+      const back = pageReturn || defaultReturnNav();
+      syncFilters({
+        scope: back.scope,
+        groupId: back.groupId,
+        query: back.query,
+        workingOnly: back.workingOnly,
+      });
+    }
+    return false;
+  }
+  /**
+   * B21: единственная синхронизация state.nav.scope ↔ контентный слой.
+   * Вызывается на filters, при активации и после смены «страницы». Слой
+   * settings/stats живёт, пока scope равен соответствующему значению:
+   * плавающие панели (эквалайзер/записи/источники/группа) его не закрывают.
+   */
+  function syncPageLayer() {
+    if (!active || !Pult.panels) return false;
+    const scope = nav().scope;
+    // В минималистичном режиме «страницы» недоступны: возвращаемся к станциям.
+    if (isPageScope(scope) && store.state.ui.perfMode) {
+      syncFilters({ scope: "all", groupId: null });
+      return false;
+    }
+    if (scope === "settings") return openSettingsLayer(settingsTab);
+    if (scope === "stats") return openStatsLayer();
+    if (pageLayerOpen()) Pult.panels.close(false);
+    return false;
+  }
   function openLegacySettings() {
+    if (isPageScope(nav().scope)) returnFromPage();
     if (Pult.panels.isOpen("settings")) Pult.panels.close(false);
     if (Pult.settings) Pult.settings.close();
     Pult.sidebar.close(false);
@@ -98,7 +258,16 @@
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
     if (Pult.groupEdit && Pult.groupEdit.isOpen()) { Pult.groupEdit.requestClose("navigate").then(function (closed) { if (closed) openPanelNow(kind); }); return; }
     openPanelNow(kind); }
-  function openPanelNow(kind) { if (kind === "settings") { openSettings(); return; } if (kind === "stats") { MR.commands.run("stats:open"); return; } if (!panels[kind]) return; openPanelModal(kind); }
+  function openPanelNow(kind) {
+    if (kind === "settings") { openSettings(); return; }
+    if (kind === "stats") {
+      if (openStatsPage()) return;
+      MR.commands.run("stats:open");
+      return;
+    }
+    if (!panels[kind]) return;
+    openPanelModal(kind);
+  }
   /**
    * B14: «Карточки» при старте в «Пульте» замораживают свои модули
    * (cards.js::setModulesActive), включая infoUI. Пока открыта плавающая
@@ -118,9 +287,11 @@
     // Повторный клик по уже открытой панели не пересобирает модалку:
     // узел остаётся на месте, обработчики и фокус не теряются.
     if (panelKind === kind && MR.modal.isOpen(panelModal)) return;
-    if (Pult.panels.isOpen()) Pult.panels.close(false);
+    // B21: «Настройки»/«Статистика» — состояния навигации. Плавающая панель
+    // открывается поверх них и не закрывает их слой.
+    if (Pult.panels.isOpen() && !isPageScope(nav().scope)) Pult.panels.close(false);
     if (panelHandle) { if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "switch-panel" }); else restorePanel(); }
-    if (Pult.settings) Pult.settings.close();
+    if (Pult.settings && !isPageScope(nav().scope)) Pult.settings.close();
     const body = dom.$("#pult-panel-body", root);
     const title = dom.$("#pult-panel-title", root);
     const subtitle = dom.$("#pult-panel-subtitle", root);
@@ -211,6 +382,8 @@
     else if (current.scope === "favorites") label = "Избранные";
     else if (current.scope === "recent") label = "Недавние";
     else if (current.scope === "group") { const group = store.getGroup(current.groupId); label = group ? group.name : "Группа"; }
+    else if (current.scope === "settings") label = "Настройки";
+    else if (current.scope === "stats") label = "Статистика";
     heading.textContent = label; }
   function updateToolbar() {
     const search = dom.$("#pult-search", root);
@@ -281,6 +454,12 @@
   function bindStoreEvents() {
     uiSnapshot = uiStateSnapshot();
     offs.push(store.on("ui", onUiPrefsChanged));
+    // B21: state.nav.scope — источник истины для «страниц» настроек/статистики.
+    offs.push(store.on("filters", function () {
+      if (!active || activating) return;
+      syncPageLayer();
+      persistNavMemory();
+    }));
     Object.keys(ZONES_BY_EVENT).forEach(function (name) {
       const zones = ZONES_BY_EVENT[name];
       offs.push(store.on(name, function () {
@@ -295,7 +474,25 @@
     if (event.defaultPrevented) return;
     if (Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen()) return;
     if (MR.modal && MR.modal.hasOpen) return;
-    if (event.key === "Escape") { if (Pult.panels.isOpen()) { event.preventDefault(); Pult.panels.close(true); return; } if (Pult.sidebar.isOpen()) { event.preventDefault(); Pult.sidebar.close(true); } return; }
+    if (event.key === "Escape") {
+      // B21: мобильная библиотека — верхний оверлей. Если открыта «страница»
+      // (настройки/статистика), Esc закрывает drawer, а не фоновый слой.
+      if (isPageScope(nav().scope) && Pult.sidebar.isOpen()) {
+        event.preventDefault();
+        Pult.sidebar.close(true);
+        return;
+      }
+      if (Pult.panels.isOpen()) {
+        event.preventDefault();
+        // B21: «страницы» закрываются возвратом в прежнюю категорию (слой
+        // гаснет по state.nav), обычные контентные слои — как раньше.
+        if (isPageScope(nav().scope)) returnFromPage();
+        else Pult.panels.close(true);
+        return;
+      }
+      if (Pult.sidebar.isOpen()) { event.preventDefault(); Pult.sidebar.close(true); }
+      return;
+    }
     if (event.key === "Tab" && Pult.sidebar.isOpen()) Pult.sidebar.trapTab(event); }
   function activate() { if (active) return; active = true; activating = true; try { activateNow(); } finally { activating = false; } }
   function activateNow() {
@@ -307,6 +504,8 @@
     if (legacySettings && MR.modal.isOpen(legacySettings)) { MR.modal.close(legacySettings, { reason: "layout" }); }
     if (Pult.player) Pult.player.start();
     applyPrefs();
+    syncPageLayer();
+    persistNavMemory();
     renderAll();
     uiSnapshot = uiStateSnapshot(); }
   function deactivate() {
@@ -468,6 +667,8 @@
   Pult.selectCategory = selectCategory;
   Pult.focusSearch = focusSearch;
   Pult.isOverlayOpen = isOverlayOpen;
+  /** B21: открыт ли слой «страницы» (настройки/статистика). */
+  Pult.isPageLayerOpen = pageLayerOpen;
   /** Закрывает плавающую панель (эквалайзер/записи) и возвращает её узел. */
   Pult.closePanelModal = closePanelModal;
   })(window);

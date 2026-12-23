@@ -503,6 +503,61 @@ test("34. снимок с ui.nav переживает hydrate (полный кр
 });
 
 /* --------------------------------------------------------------------------
+   B21: «Настройки пульта» и «Статистика» — состояния навигации «Пульта»
+   -------------------------------------------------------------------------- */
+
+test("B21-1. settings/stats — допустимые scope, проекции и снятие группы", function () {
+  reset();
+  const groupId = group("B21-группа");
+  store.setNav({ scope: "group", groupId: groupId, query: "рок", workingOnly: true });
+
+  store.setNav({ scope: "settings" });
+  assert.deepStrictEqual(store.getNav(), {
+    scope: "settings", groupId: null, query: "рок", workingOnly: true,
+  }, "settings не стал состоянием навигации или потерял query/workingOnly");
+  assert.strictEqual(store.state.filters.favoritesOnly, false);
+  assert.strictEqual(store.state.filters.recentOnly, false);
+  assert.strictEqual(store.state.filters.groupId, null);
+  assert.strictEqual(store.state.view, "stations",
+    "settings не должен менять вкладку «Карточек» (view)");
+
+  store.setNav({ scope: "stats" });
+  assert.strictEqual(store.getNav().scope, "stats", "stats не стал состоянием навигации");
+  assert.deepStrictEqual(store.getNav(), {
+    scope: "stats", groupId: null, query: "рок", workingOnly: true,
+  }, "stats не сохранил категорийные фильтры");
+
+  assert.deepStrictEqual(MR.store.deriveFilters({ scope: "settings", query: "a" }), {
+    favoritesOnly: false, workingOnly: false, recentOnly: false, groupId: null, query: "a",
+  }, "deriveFilters(settings) сломал проекцию");
+  assert.strictEqual(MR.store.deriveView({ scope: "settings" }), "stations");
+  assert.strictEqual(MR.store.deriveView({ scope: "stats" }), "stations");
+});
+
+test("B21-2. память ui.nav.console хранит settings/stats и переживает reload", function () {
+  reset();
+  store.setNavMemory("console", { scope: "settings", query: "джаз" });
+  assert.deepStrictEqual(store.getNavMemory("console"), {
+    scope: "settings", groupId: null, query: "джаз", workingOnly: false,
+  }, "settings не сохраняется в памяти навигации");
+
+  store.setNavMemory("console", { scope: "stats" });
+  const saved = store.serialize();
+  assert.strictEqual(saved.ui.nav.console.scope, "stats",
+    "serialize не пишет stats в ui.nav.console");
+
+  // «Reload»: новый стор из того же снимка.
+  store.hydrate(saved);
+  assert.strictEqual(store.getNavMemory("console").scope, "stats",
+    "hydrate потерял stats в ui.nav.console");
+
+  store.setNavMemory("console", { scope: "group", groupId: "нет-такой" });
+  assert.deepStrictEqual(store.getNavMemory("console"), {
+    scope: "all", groupId: null, query: "", workingOnly: false,
+  }, "несуществующая группа не выродилась в all");
+});
+
+/* --------------------------------------------------------------------------
    7. Взаимодействие с остальным сторожем
    -------------------------------------------------------------------------- */
 

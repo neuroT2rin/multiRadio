@@ -931,8 +931,10 @@
     if (!body || !MR.domHost) return false;
 
     // Переключение панелей: контентный слой и уже открытая плавающая панель
-    // закрываются и возвращают узлы на место.
-    if (Pult.panels && typeof Pult.panels.isOpen === "function" && Pult.panels.isOpen()) {
+    // закрываются и возвращают узлы на место. B21: слой настроек/статистики —
+    // состояние навигации; редактор группы открывается поверх него и не сбрасывает.
+    const pageLayer = typeof Pult.isPageLayerOpen === "function" && Pult.isPageLayerOpen();
+    if (!pageLayer && Pult.panels && typeof Pult.panels.isOpen === "function" && Pult.panels.isOpen()) {
       Pult.panels.close(false);
     }
     if (typeof Pult.closePanelModal === "function") {

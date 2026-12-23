@@ -2439,8 +2439,13 @@
      Навигация (T04, §11.4): state.nav — источник, filters/view — проекции
      ------------------------------------------------------------------------ */
 
-  /** Допустимые области навигации (§11.4). */
-  const NAV_SCOPES = ["all", "favorites", "recent", "group", "equalizer", "recordings"];
+  /**
+   * Допустимые области навигации (§11.4).
+   * B21: «Настройки пульта» и «Статистика» в «Пульте» — полноценные состояния
+   * навигации (как категории), а не разовые панельные слои.
+   */
+  const NAV_SCOPES = ["all", "favorites", "recent", "group", "equalizer", "recordings",
+    "settings", "stats"];
   /** Потолок запроса — как у прежнего setFilters (state.js:2387). */
   const NAV_QUERY_MAX = 60;
 
@@ -2464,7 +2469,8 @@
    * Нормализация NavState (§11.4): допустимый scope; groupId существует и
    * только у «группы»/«недавних»; query ≤ 60; workingOnly — boolean.
    * «Группа» без валидной группы вырождается во «Все станции».
-   * У equalizer/recordings фильтры сброшены (инвариант §11.4).
+   * У equalizer/recordings фильтры сброшены (инвариант §11.4). B21:
+   * settings/stats — «страницы» «Пульта», группа им не нужна.
    */
   function normalizeNav(raw) {
     const source = raw && typeof raw === "object" ? raw : {};
@@ -2478,7 +2484,8 @@
     };
     if (nav.scope === "group" && !nav.groupId) nav.scope = "all";
     if (nav.scope === "all" || nav.scope === "favorites" ||
-        nav.scope === "equalizer" || nav.scope === "recordings") {
+        nav.scope === "equalizer" || nav.scope === "recordings" ||
+        nav.scope === "settings" || nav.scope === "stats") {
       nav.groupId = null;
     }
     if (nav.scope === "equalizer" || nav.scope === "recordings") {

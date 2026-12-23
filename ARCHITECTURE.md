@@ -5,7 +5,7 @@
 > глубокое описание потоков данных и инвариантов; к нему обращаются при
 > изменении архитектуры.
 >
-> Версия: **3.17.21** · обновлено: 2026-12-23.
+> Версия: **3.17.22** · обновлено: 2026-12-23.
 
 Документ для людей и нейросетей: где что лежит, кто за что отвечает,
 как модули общаются и куда добавлять новое.
@@ -80,7 +80,7 @@ visualizer → wallpaper → panels → nav-view → repair → reorder → layo
 разные файлы с одинаковыми именами: первые рисуют интерфейс, вторые работают
 с данными и браузерными API.
 
-## Панельные слои «Пульта» (B03/B04/B05/B10)
+## Панельные слои «Пульта» (B03/B04/B05/B10/B21)
 
 Основная панель `#pult-main` может показывать контентный слой
 `#pult-panel-layer` вместо таблицы (`MR.layouts.route("openPanel", {id, title,
@@ -98,13 +98,24 @@ canvas — ResizeObserver переезжает вместе с контейне�
 модалки. `#pult-panel-layer` и `#pult-layer-title/subtitle/body/actions`
 создаются JS, в `index.html` их нет.
 
+B21: «Настройки пульта» и «Статистика» — не одноразовые панели, а состояния
+навигации `state.nav.scope` (`settings`/`stats`), равноправные категориям
+`all`/`favorites`/`recent`: `Pult.syncPageLayer()` открывает/закрывает слой по
+scope, `ui.nav.console` обновляется на каждое изменение навигации (reload и
+переключение компоновок восстанавливают раздел). Слой этих страниц создаётся с
+`closable:false` — кнопки «Назад» нет, выход — другая категория библиотеки или
+Esc (возврат в прежнюю категорию). Плавающие панели (эквалайзер, записи,
+«Источники и сеть», редактор группы) открываются модалкой поверх слоя и не
+сбрасывают scope (`Pult.isPageLayerOpen()`); остальные контентные слои
+(поиск станций) сохраняют прежнее поведение.
+
 ## Карта модулей
 
 | Файл | Ответственность |
 |---|---|
 | `js/core/utils.js` | Чистые функции: `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, форматирование, `debounce`, `prefersReducedMotion`, `uid`, поиск с ё→е: `normalizeSearchText`/`parseSearchQuery`/`matchSearchQuery` (F13). |
 | `js/core/storage.js` | Безопасная обёртка `localStorage` с fallback в память (чтение сначала из памяти — при переполнении квоты новое значение сразу видно); `peek` читает без удаления битой записи (сверка ревизий вкладок, T2). |
-| `js/core/state.js` | Стор: состояние, селекторы, действия, события, нормализация, persist, импорт/экспорт (замена и слияние, единая `validateSnapshot` — D1), миграция v1; история «Недавних», свои пресеты EQ (с `preamp`), предусиление `setEqPreamp` (P0), ревизии снимка `rev` и защита двух вкладок (T2): `checkForeignWrite` перед debounce-записью, тихий merge настроек, выбор пользователя при конфликте данных (`resolveTabConflictChoice`); `updateGroup` сохраняет ручной порядок (D7), `uniqueId` укорачивает базу под лимит 48 с переносом связей при `hydrate` (D11), радиокнопки станций `setStationHotkey` (F15), выбор качества `setQuality` (F2), компоновки `setLayout(value, {silent})` и настройки «Пульта» `setPultPrefs` (`ui.layout`, `ui.pult`; по умолчанию `console`, старые снимки без поля получают основную компоновку); T04: единая навигация `state.nav` (`scope`, `groupId`, `query`, `workingOnly`) — `getNav`/`setNav`/`getNavMemory`/`setNavMemory`, проекции `deriveFilters`/`deriveView`; `filters` — производное, `setFilters` — алиас `setNav`. |
+| `js/core/state.js` | Стор: состояние, селекторы, действия, события, нормализация, persist, импорт/экспорт (замена и слияние, единая `validateSnapshot` — D1), миграция v1; история «Недавних», свои пресеты EQ (с `preamp`), предусиление `setEqPreamp` (P0), ревизии снимка `rev` и защита двух вкладок (T2): `checkForeignWrite` перед debounce-записью, тихий merge настроек, выбор пользователя при конфликте данных (`resolveTabConflictChoice`); `updateGroup` сохраняет ручной порядок (D7), `uniqueId` укорачивает базу под лимит 48 с переносом связей при `hydrate` (D11), радиокнопки станций `setStationHotkey` (F15), выбор качества `setQuality` (F2), компоновки `setLayout(value, {silent})` и настройки «Пульта» `setPultPrefs` (`ui.layout`, `ui.pult`; по умолчанию `console`, старые снимки без поля получают основную компоновку); T04: единая навигация `state.nav` (`scope` `all/favorites/recent/group/equalizer/recordings/settings/stats` — B21, `groupId`, `query`, `workingOnly`) — `getNav`/`setNav`/`getNavMemory`/`setNavMemory`, проекции `deriveFilters`/`deriveView`; `filters` — производное, `setFilters` — алиас `setNav`. |
 | `js/core/dom.js` | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready`. |
 | `js/core/lifecycle.js` | `MR.lifecycle.createScope(name)` (T01): `on`/`store`/`add`/`timeout`/`interval`/`raf`, идемпотентный `dispose()`, `size`/`disposed`. `on` после `dispose` — no-op; ошибки освобождения не прерывают остальные. |
 | `js/config/app.js` | Версия, ключи хранилища (состояние, автопроверка, статистика), интервалы, лимиты (источники/битрейт, станции/группы/фоны, недавние, свои пресеты EQ), 4 раздела, 6 фоновых режимов, 3 мини-режима, 3 уровня прозрачности, окно тайм-машины, подписи статусов, две компоновки (`console` — «Пульт» основная и по умолчанию, `cards` — «Карточки») и схема настроек `pult` (панели/колонки/сортировки/акценты). |
@@ -147,7 +158,7 @@ canvas — ResizeObserver переезжает вместе с контейне�
 | `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), компоновка с сохранением выбора, прозрачность, минималистичный режим, compat, буфер, автопроверка, экспорт/импорт JSON с выбором «Заменить/Объединить», импорт плейлистов M3U/M3U8/PLS и экспорт M3U, глобальный drag-and-drop JSON/плейлистов, сброс; в «Пультах» `settings:open` открывает собственные настройки, старое окно — `settings:open-legacy`, вкладка «Фон» временно переносит галерею. |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции с битрейтами, ручная проверка, относительное время. |
 | `js/ui/stats-heatmap.js` | `MR.statsHeat` — календарная тепловая карта на Canvas (S2): рисует модель из `statsUI.buildHeatmapModel` (53 недели × 7 дней), клетки-скруглённые квадраты без скролла (геометрия 7–14 px, высота canvas вычислена), подписи месяцев/дней в canvas, hit-test координат → dateKey, клавиатура (стрелки/Enter/Esc) на canvas (`tabindex="0"`, `role="grid"`), цвета из CSS-переменных обеих тем; рисование по событию, без rAF. Грузится до `ui/stats.js`. |
-| `js/ui/stats.js` | Панель статистики: топ станций и жанров, календарная тепловая карта за год — первая секция панели (S2/B7), рисование делегировано `MR.statsHeat` из модели `buildHeatmapModel`; сводка за период 7/30/всё (S3), экспорт JSON/CSV/CSV-по-дням, импорт своей статистики (S4), сброс. |
+| `js/ui/stats.js` | Панель статистики: топ станций и жанров, календарная тепловая карта за год — первая секция панели (S2/B7), рисование делегировано `MR.statsHeat` из модели `buildHeatmapModel`; сводка за период 7/30/всё (S3), экспорт JSON/CSV/CSV-по-дням, импорт своей статистики (S4), сброс; B21: в «Пульте» `open()` маршрутизирует `route("openView","stats")`, контент слоя — `mountPanel`/`unmountPanel` через `MR.domHost`. |
 | `js/ui/recordings.js` | Вкладка «Записи»: список архива с поиском/сортировкой по метаданным без чтения blob-ов (F12), прослушивание с перемоткой (через арбитраж A1), переименование ✎ (Enter/blur — сохранить, Esc — отмена), скачивание, удаление; окно «Архив заполнен» при квоте (D3). |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, обратный отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость. |
 | `js/ui/voice-search.js` | Голосовой подбор станции: Web Speech API + встроенная модель Chrome или локальный матчер. |
@@ -172,7 +183,7 @@ canvas — ResizeObserver переезжает вместе с контейне�
 | `js/ui/pult/menus.js` | Верхние меню «Пульт / Вид / Плеер / Библиотека / Справка / mobile» и меню строки с подменю «Переместить в группу»; фокус, стрелки, Esc, клик-вне, `aria-checked`; DOM через `dom.el`/`textContent`. |
 | `js/ui/pult/panels.js` | Контентный слой `#pult-panel-layer` (T11): создаёт `#pult-layer-title/subtitle/body/actions` в `#pult-main`, `.pult-main--layered`, «Назад» без крестика (№4), подсветка `[data-pult-open]`, возврат фокуса, `MR.domHost.returnAll()` при закрытии. |
 | `js/ui/pult/sidebar.js` | Мобильная библиотека «Пульта» (T11): оверлей на ≤900 px, scrim, `inert`/focus trap, Esc и выбор закрывают, фокус возвращается на `#pult-sidebar-toggle`. |
-| `js/ui/pult/index.js` | Контроллер «Пульта»: `Pult.init/activate/deactivate/dispose`, навигация через `store.getNav`/`setNav` (категории ↔ `scope`/`groupId`/`query`), память `ui.nav.console`, мобильная библиотека (`inert`/focus trap), маршрутизация `view:*`, перенос общих панелей/модалок, команды `pult:show-all`/`pult:clear-search`. T17: переходный фасад `MR.pultUI` удалён; прямые точки входа — `MR.pult.openView`/`openSettings`/`focusSearch`/`isOverlayOpen` (их зовёт адаптер `console`), панели — `MR.pult.panels`, мобильная библиотека — `MR.pult.sidebar`, волна — `MR.pult.player.drawWave`; активность — `MR.layouts.isActive("console")`. |
+| `js/ui/pult/index.js` | Контроллер «Пульта»: `Pult.init/activate/deactivate/dispose`, навигация через `store.getNav`/`setNav` (категории ↔ `scope`/`groupId`/`query`), память `ui.nav.console` (обновляется на каждое изменение навигации), мобильная библиотека (`inert`/focus trap), маршрутизация `view:*`, перенос общих панелей/модалок, команды `pult:show-all`/`pult:clear-search`; B21: `syncPageLayer()` держит `scope settings/stats` ↔ слой без «Назад», `returnFromPage` по Esc возвращает прежнюю категорию, `isPageLayerOpen()` защищает страницы от закрытия плавающими панелями. T17: переходный фасад `MR.pultUI` удалён; прямые точки входа — `MR.pult.openView`/`openSettings`/`focusSearch`/`isOverlayOpen` (их зовёт адаптер `console`), панели — `MR.pult.panels`, мобильная библиотека — `MR.pult.sidebar`, волна — `MR.pult.player.drawWave`; активность — `MR.layouts.isActive("console")`. |
 | `js/main.js` | Инициализация в правильном порядке (включая `mediaSession.init()`, `MR.pult.init()` → `MR.layouts.init()` → визуализатор, `MR.pip.init()` — после performance, до command-palette — и `shortcuts.init()`), uptime, один `boot()` без повторов, восстановление после bfcache (`pageshow.persisted` — T6), предупреждение `beforeunload` при незавершённой записи (D10), очистка при фактическом `pagehide` (включая `MR.pult.dispose()` и `MR.pip.dispose()`). |
 
 ## Модель состояния
@@ -253,7 +264,10 @@ state = {
   (вкладки «Карточек» проецируются на переходах представлений). `query` —
   строка ≤ 60 символов, `groupId` — только существующая группа, иначе `null`.
   `ui.nav.<layout>` хранит точку навигации каждого представления; менеджер
-  сохраняет её при уходе и восстанавливает при активации.
+  сохраняет её при уходе и восстанавливает при активации. B21: `settings` и
+  `stats` — такие же допустимые `scope` (страницы «Пульта»); контроллер
+  обновляет `ui.nav.console` на каждое изменение навигации, поэтому reload
+  восстанавливает выбранный раздел, а не только точку при смене компоновки.
 - `ui.stationHotkeys` — ключи `"1"`–`"9"`, значения только id существующих
   станций, у станции максимум один номер; при `hydrate` мусор отбрасывается,
   удаление станции освобождает слот (F15).
@@ -1157,7 +1171,10 @@ ui.layout ──> MR.layouts.apply()
   плеер и рендер зон, выключает уже включённый полноэкранный режим
   визуализации; `Pult.deactivate()` закрывает меню/модалки/мобильную
   библиотеку. Категории читаются и пишутся через `store.getNav`/`setNav`,
-  `ui.nav.console` — их память. `html[data-layout]` ставит только менеджер.
+  `ui.nav.console` — их память (обновляется на каждое изменение навигации).
+  B21: `scope settings/stats` — страницы настроек/статистики; `syncPageLayer`
+  открывает их слой без «Назад», Esc возвращает прежнюю категорию.
+  `html[data-layout]` ставит только менеджер.
 - `ui/pult/library.js` рисует категории/группы/счётчики; `table.js` — таблицу с
   сортировкой (`ui.pult.sort`), колонками (`ui.pult.columns`), health-точками,
   звёздами, строковым меню и пустыми состояниями; `player.js` — закреплённый
@@ -1166,7 +1183,9 @@ ui.layout ──> MR.layouts.apply()
 - `ui/pult/panels.js` (T11) владеет контентным слоем `#pult-panel-layer`, а
   `ui/pult/sidebar.js` — мобильной библиотекой. Перенос общих узлов идёт
   через `MR.domHost`, подписки/таймеры представления — через
-  `MR.lifecycle.createScope`.
+  `MR.lifecycle.createScope`. B21: плавающие панели (эквалайзер, записи,
+  «Источники и сеть», редактор группы) открываются модалкой поверх слоя
+  настроек/статистики и не сбрасывают их `scope`.
 - Вкладка «Фон» не копирует галерею: при открытии раздел `#bg-gallery` и форма
   из старой модалки временно переносятся в слот, а при закрытии возвращаются в
   `#modal-settings`. Так же общие панели эквалайзера/записей/источников
