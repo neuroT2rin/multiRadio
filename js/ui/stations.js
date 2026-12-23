@@ -17,6 +17,9 @@
     "no-url": "нет адреса",
   };
 
+  /** B02: предел удержания строк без перерисовки, если pointerup потерялся. */
+  const PRESS_SAFETY_MS = 10000;
+
   /**
    * T04: «Карточки» читают навигацию из стора (§11.4), а не из filters.
    * Отображение прежнее: scope проецируется в те же признаки.
@@ -149,6 +152,17 @@
   let healthRenderTimer = null;
   /** Во время перетаскивания DOM под пальцем не перерисовываем. */
   let dragRenderPending = false;
+  /**
+   * B02: пока кнопка мыши/палец нажаты внутри списка, перерисовку не делаем.
+   * Клик — это пара pointerdown → pointerup: если между ними заменить строку,
+   * нажатая кнопка исчезает из DOM, и браузер не присылает click вовсе
+   * (редактор станции, ★, ссылка и радиокнопка «не срабатывали» во время
+   * проверки источников, когда health-события перерисовывали список).
+   */
+  let pointerPressed = false;
+  let pressRenderPending = false;
+  let pressSafetyTimer = null;
+  let pointerOffs = [];
   /* T12: подписки и ручки перетаскивания, снимаемые при заморозке. */
   let storeOffs = [];
   let reorderOffs = [];
@@ -263,6 +277,70 @@
     if (!MR.reorder) return false;
     if (MR.reorder.isBusy) return MR.reorder.isBusy();
     return MR.reorder.isDragging();
+  }
+
+  /* ------------------------------------------------------------------------
+     B02: клик по кнопке строки не теряется при перерисовке списка
+     ------------------------------------------------------------------------ */
+
+  function isPrimaryPointer(event) {
+    return !event ||
+      ((event.button === undefined || event.button === 0) && event.isPrimary !== false);
+  }
+
+  function clearPressSafetyTimer() {
+    if (pressSafetyTimer === null) return;
+    clearTimeout(pressSafetyTimer);
+    pressSafetyTimer = null;
+  }
+
+  /** Нажатие началось в списке: держим строки в DOM до отпускания. */
+  function onListPointerDown(event) {
+    if (!isPrimaryPointer(event)) return;
+    pointerPressed = true;
+    clearPressSafetyTimer();
+    // Страховка: pointerup может не прийти (окно ушло в фон, жест отменён
+    // браузером) — рендер не должен остаться отложенным навсегда.
+    pressSafetyTimer = setTimeout(function () {
+      pressSafetyTimer = null;
+      releasePointerPress();
+    }, PRESS_SAFETY_MS);
+  }
+
+  /** Кнопка отпущена (pointerup/cancel/blur): дорисовываем отложенное. */
+  function releasePointerPress() {
+    const wasPressed = pointerPressed;
+    pointerPressed = false;
+    clearPressSafetyTimer();
+    if (!wasPressed || !pressRenderPending) return;
+    pressRenderPending = false;
+    // Не рисуем прямо здесь: click (команда station:edit и т.п.) ещё не
+    // обработан, а замена строки до него снова потеряла бы нажатие.
+    scheduleRender();
+  }
+
+  function attachPointerDeferral() {
+    if (pointerOffs.length || !list) return;
+    [list, favoritesList].forEach(function (node) {
+      if (!node) return;
+      pointerOffs.push(dom.on(node, "pointerdown", onListPointerDown, { passive: true }));
+    });
+    // Отпустить кнопку можно вне списка — ловим на документе.
+    pointerOffs.push(dom.on(document, "pointerup", releasePointerPress, { passive: true }));
+    pointerOffs.push(dom.on(document, "pointercancel", releasePointerPress, { passive: true }));
+    if (global.addEventListener) {
+      pointerOffs.push(dom.on(global, "blur", releasePointerPress));
+    }
+  }
+
+  function detachPointerDeferral() {
+    pointerOffs.forEach(function (off) {
+      if (typeof off === "function") off();
+    });
+    pointerOffs = [];
+    pointerPressed = false;
+    pressRenderPending = false;
+    clearPressSafetyTimer();
   }
 
   function flushDeferredRender() {
@@ -682,6 +760,12 @@
       dragRenderPending = true;
       return;
     }
+    // B02: под нажатой кнопкой мыши/пальцем строки не пересоздаём — иначе
+    // click не придёт (см. onListPointerDown).
+    if (pointerPressed) {
+      pressRenderPending = true;
+      return;
+    }
     if (renderQueued) return;
     renderQueued = true;
     requestAnimationFrame(function () {
@@ -691,6 +775,11 @@
       // К этому моменту мог начаться жест — не разрушаем DOM под пальцем.
       if (isDragActive()) {
         dragRenderPending = true;
+        return;
+      }
+      // Или нажатие уже началось после планирования кадра (B02).
+      if (pointerPressed) {
+        pressRenderPending = true;
         return;
       }
       render();
@@ -845,6 +934,7 @@
       unsubscribeStore();
       detachRowObserver();
       detachReorder();
+      detachPointerDeferral();
       if (healthRenderTimer) {
         clearTimeout(healthRenderTimer);
         healthRenderTimer = null;
@@ -856,6 +946,7 @@
 
     subscribeStore();
     attachReorder();
+    attachPointerDeferral();
     render();
   }
 
@@ -928,6 +1019,7 @@
     subscribeStore();
 
     attachReorder();
+    attachPointerDeferral();
     render();
   }
 
@@ -937,6 +1029,7 @@
     unsubscribeStore();
     detachRowObserver();
     detachReorder();
+    detachPointerDeferral();
   }
 
   MR.stationsUI = {

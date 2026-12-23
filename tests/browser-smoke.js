@@ -2657,6 +2657,82 @@ async function main() {
     return result;
   })()`);
 
+  // B02: ✎ в карточке станции открывает редактор даже тогда, когда во время
+  // нажатия стор присылает событие (★/health) и список мог бы перерисоваться.
+  // Нажатие и отпускание — настоящие: если заменить строку между ними,
+  // браузер вообще не присылает click, и «карандаш не работает».
+  await evaluate(`(() => {
+    MR.modal.close('#modal-station');
+    MR.store.setLayout("cards");
+    MR.store.setView("favorites");
+    MR.store.setStationView("grid");
+    window.scrollTo(0, 0);
+    const station = MR.store.state.stations.find((item) =>
+      item.sources.length && item.sources.every((source) => MR.utils.isHttpUrl(source.url)));
+    if (station && !MR.store.state.favorites.has(station.id)) MR.store.toggleFavorite(station.id);
+    return true;
+  })()`);
+  await sleep(300);
+  const editPoint = await evaluate(`(() => {
+    const row = document.querySelector('#favorites-list .station-row');
+    if (!row) return { found: false };
+    const button = row.querySelector('button[data-command="station:edit"]');
+    if (!button) return { found: false };
+    button.scrollIntoView({ block: "nearest" });
+    const rect = button.getBoundingClientRect();
+    const x = Math.round(rect.left + rect.width / 2);
+    const y = Math.round(rect.top + rect.height / 2);
+    const hit = document.elementFromPoint(x, y);
+    const hitCommand = hit && hit.closest ? (hit.closest('[data-command]') || {}).dataset : null;
+    return {
+      found: true,
+      x: x,
+      y: y,
+      top: Math.round(rect.top),
+      hitOk: Boolean(hitCommand && hitCommand.command === 'station:edit'),
+      stationId: row.getAttribute('data-station-id'),
+      name: (MR.store.findStation(row.getAttribute('data-station-id')) || {}).name || '',
+    };
+  })()`);
+  if (editPoint && editPoint.found && editPoint.hitOk) {
+    await cdp.send("Input.dispatchMouseEvent", {
+      type: "mousePressed", x: editPoint.x, y: editPoint.y, button: "left", clickCount: 1,
+    });
+    await sleep(60);
+    // Событие стора посреди нажатия: строка обязана дожить до pointerup.
+    await evaluate(`MR.store.toggleFavorite(${JSON.stringify(editPoint.stationId)})`);
+    await sleep(90);
+    await cdp.send("Input.dispatchMouseEvent", {
+      type: "mouseReleased", x: editPoint.x, y: editPoint.y, button: "left", clickCount: 1,
+    });
+    await sleep(400);
+  }
+  results.stationRowEdit = await evaluate(`(() => {
+    const modal = document.querySelector('#modal-station');
+    const open = !modal.hidden && modal.classList.contains('is-open');
+    const title = document.querySelector('#station-modal-title').textContent;
+    const name = document.querySelector('#st-name').value;
+    const result = {
+      found: ${JSON.stringify(Boolean(editPoint && editPoint.found))},
+      hitOk: ${JSON.stringify(Boolean(editPoint && editPoint.hitOk))},
+      command: 'station:edit',
+      commandRegistered: MR.commands.has('station:edit'),
+      modalOpen: open,
+      title: title,
+      nameMatches: name === ${JSON.stringify(editPoint && editPoint.name || "")},
+    };
+    if (open) MR.modal.close('#modal-station');
+    return result;
+  })()`);
+  // Вернуть состояние «Карточек»: избранное и вкладка станций, как до проверки.
+  await evaluate(`(() => {
+    const id = ${JSON.stringify(editPoint && editPoint.stationId || "")};
+    if (id && !MR.store.state.favorites.has(id)) MR.store.toggleFavorite(id);
+    MR.store.setView("stations");
+    MR.store.setStationView("list");
+  })()`);
+  await sleep(250);
+
   // Мобильный вид
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: 390, height: 844, deviceScaleFactor: 2, mobile: true,
@@ -2951,6 +3027,14 @@ async function main() {
       results.stationRowShare.linkRowVisible === true &&
       results.stationRowShare.copyVisible === true &&
       results.stationRowShare.addHidden === true,
+    stationRowEdit:
+      results.stationRowEdit && results.stationRowEdit.found === true &&
+      results.stationRowEdit.hitOk === true &&
+      results.stationRowEdit.command === "station:edit" &&
+      results.stationRowEdit.commandRegistered === true &&
+      results.stationRowEdit.modalOpen === true &&
+      results.stationRowEdit.title === "Редактировать станцию" &&
+      results.stationRowEdit.nameMatches === true,
     searchPreview:
       // found=false допустим, если каталоги и фолбэк не вернули ни одной карточки.
       results.searchPreview.found === false ||

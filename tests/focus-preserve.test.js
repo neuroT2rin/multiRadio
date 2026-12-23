@@ -8,6 +8,9 @@
  *  • исчезновение строки (фильтр «Только рабочие» скрыл) переводит фокус
  *    на соседнюю строку (не на body);
  *  • фокус в поле ввода или открытой модалке не перехватывается.
+ *  • B02: пока кнопка мыши/палец нажаты в списке, строки не пересоздаются —
+ *    иначе браузер не присылает click и ✎ (station:edit) «не открывает»
+ *    редактор станции во время проверки источников.
  *
  * DOM — заглушки (подход tests/ui-space-modal.test.js): rAF исполняется
  * вручную через runFrame(), часы — через runTimers().
@@ -647,6 +650,100 @@ test("группы: аккордеон (group:toggle) сохраняет фок�
     "true",
     "аккордеон раскрылся"
   );
+});
+
+/* ------------------- B02: клик по кнопке строки и перерисовка ------------------- */
+
+const stationFormCalls = [];
+MR.stationForm = {
+  open(options) { stationFormCalls.push(options); },
+};
+const playCalls = [];
+MR.audio = {
+  playStation(stationId) { playCalls.push(stationId); },
+  toggle() {},
+};
+
+test("B02: нажатие в избранном откладывает перерисовку — ✎ остаётся живым", () => {
+  store.hydrate({ stations: stationData(), groups: [], favorites: ["s-one"] });
+  MR.stationsUI.render();
+
+  const row = findRow(favoritesList, "s-one");
+  assert.ok(row, "строка избранного нарисована");
+  const pencil = findRowButton(row, "station:edit");
+  assert.ok(pencil, "кнопка ✎ есть в карточке");
+
+  favoritesList.dispatch("pointerdown", { button: 0, isPrimary: true });
+  store.toggleFavorite("s-three"); // событие favorites → scheduleRender
+  runFrame();
+
+  assert.strictEqual(
+    findRow(favoritesList, "s-one"),
+    row,
+    "под нажатой кнопкой строка не пересоздана"
+  );
+  assert.strictEqual(findRowButton(row, "station:edit"), pencil, "кнопка ✎ та же");
+
+  // Тот же handler, который вызывает шина команд по click.
+  stationFormCalls.length = 0;
+  MR.commands.handlers["station:edit"]({
+    dataset: { stationId: pencil.getAttribute("data-station-id") },
+    source: pencil,
+  });
+  assert.deepStrictEqual(
+    stationFormCalls,
+    [{ mode: "edit", stationId: "s-one" }],
+    "✎ открывает редактор нужной станции"
+  );
+
+  fakeDocument.dispatch("pointerup", {});
+  runFrame();
+  assert.notStrictEqual(
+    findRow(favoritesList, "s-one"),
+    row,
+    "после отпускания отложенная перерисовка прошла"
+  );
+});
+
+test("B02: кадр, запланированный до нажатия, не разрушает строку", () => {
+  store.hydrate({ stations: stationData(), groups: [], favorites: ["s-one"] });
+  MR.stationsUI.render();
+
+  const row = findRow(stationsList, "s-one");
+  store.toggleFavorite("s-two"); // ☆ → rAF-перерисовка уже запланирована
+
+  stationsList.dispatch("pointerdown", { button: 0, isPrimary: true });
+  runFrame(); // кадр обязан отложиться, а не заменить строку
+
+  assert.strictEqual(
+    findRow(stationsList, "s-one"),
+    row,
+    "строка под нажатием не пересоздана"
+  );
+
+  fakeDocument.dispatch("pointerup", {});
+  runFrame();
+  assert.notStrictEqual(
+    findRow(stationsList, "s-one"),
+    row,
+    "после отпускания кадр дорисован"
+  );
+});
+
+test("B02: клик по карточке запускает станцию, а не открывает редактор", () => {
+  const row = findRow(stationsList, "s-one");
+  const main = findRowButton(row, "station:play");
+  assert.ok(main, "кнопка station:play есть");
+
+  stationFormCalls.length = 0;
+  playCalls.length = 0;
+  MR.commands.handlers["station:play"]({
+    dataset: { stationId: main.getAttribute("data-station-id") },
+    source: main,
+  });
+
+  assert.deepStrictEqual(playCalls, ["s-one"], "прослушивание запущено");
+  assert.deepStrictEqual(stationFormCalls, [], "редактор станции не открывался");
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

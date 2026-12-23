@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.17.1** · обновлено: 2026-12-23 (архитектура компоновок
+> Версия проекта: **3.17.2** · обновлено: 2026-12-23 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -102,7 +102,7 @@ owner-литералы `"cards"`/`"console"` закреплены контрак
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 73/73, тесты 90/90, browser-smoke 133/133.
+Актуальный baseline: синтаксис 73/73, тесты 90/90, browser-smoke 134/134.
 
 **Версия:** минор — релиз, патч — исправление; обновляются 6 мест (см. §1 выше);
 история — в `CHANGELOG.md`.
@@ -591,7 +591,7 @@ wallpaper → panels → nav-view → repair → reorder → layouts/console →
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки (fixed-полоса внизу экрана, B1), `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space`; строка «Исполнитель — Трек» (`#station-track`, F1) по событию `nowplaying` — только для той же станции, пустая скрывается | `init`, `render` |
-| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`, показывает «⌗N» у назначенной — единственный индикатор, отдельного бейджа нет; B18), `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T05: набор строк сообщается как `setObservableStations(map, "cards")` — литерал «cards» закреплён контрактом T05, поэтому stations.js исключён из общей статической A3-проверки T13 (у него проверяются только `MR.pult.`/`dataset.layout`, владелец — `tests/health-observability.test.js`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются; №15: стабилизация вертикали при вводе в поиск — `captureSearchAnchor`/`restoreSearchAnchor` (возврат scrollY по положению тулбара после перерисовки; без геометрии тихо выключается) | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
+| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`, показывает «⌗N» у назначенной — единственный индикатор, отдельного бейджа нет; B18), `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T05: набор строк сообщается как `setObservableStations(map, "cards")` — литерал «cards» закреплён контрактом T05, поэтому stations.js исключён из общей статической A3-проверки T13 (у него проверяются только `MR.pult.`/`dataset.layout`, владелец — `tests/health-observability.test.js`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются; №15: стабилизация вертикали при вводе в поиск — `captureSearchAnchor`/`restoreSearchAnchor` (возврат scrollY по положению тулбара после перерисовки; без геометрии тихо выключается); B02: пока кнопка мыши/палец нажаты в списке, перерисовка откладывается (`pointerPressed`/`pressRenderPending`, `attachPointerDeferral`/`detachPointerDeferral`) — иначе браузер не присылает `click` и ✎ `station:edit` не открывает редактор | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп; T1: сохранение фокуса при перерисовке — по `data-group-id`+command, соседняя карточка при исчезновении | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
@@ -2454,6 +2454,17 @@ VPN точно определить нельзя — не обещать это�
 - **Пока идёт перетаскивание**, `stations.js`/`groups.js` откладывают рендер
   (`MR.reorder.isBusy()`); после drop отложенный рендер выполняется. Не вызывай
   `render()` через `innerHTML` из обработчиков pointer-событий.
+- **Клик по действию в строке станции (B02).** Пока основная кнопка мыши или
+  палец нажаты внутри `#stations-list`/`#favorites-list`, `stations.js`
+  откладывает перерисовку (`pointerPressed`/`pressRenderPending`): если
+  заменить строку между `pointerdown` и `pointerup`, браузер **не присылает
+  `click` вовсе** — ✎ (`station:edit`), ★, 🔗 и ⌗ «не срабатывают». Особенно
+  заметно во время проверки источников: `health` перерисовывает список каждые
+  220 мс. Отложенный рендер выполняется после `pointerup` (страховка — 10 с,
+  если `pointerup` потерялся; слушатели снимаются в `setActive(false)`/
+  `dispose`). Не вызывай `render()` синхронно из `pointerdown`/`pointerup`
+  карточек и не убирай отложение: контракт держат `tests/focus-preserve.test.js`
+  (B02) и browser-smoke `stationRowEdit`.
 - Призрак перетаскивания собирается из данных стора (`stationGhostData`/
   `groupGhostData`), а не клонированием строки: новое поле в карточке — добавь
   туда. Карточка компактная (218×58), «папка» — 202×62; не увеличивай их до
@@ -2737,7 +2748,7 @@ node tests/station-form.test.js  # 6 passed — кнопка «Проверит�
 node tests/recorder.test.js     # 12 passed — двойной stop и dispose, сценарий D9 (persistent:false → warning + «Скачать», persistent:true → прежний текст), isBusy (D10), B20 (запись из «Пульта»), №17 (отказ в compat → тост с action; клик → compat сброшен и запись повторена по playing; повторный отказ — штатный тост без цикла; dispose снимает отложенный повтор)
 node tests/rec-beforeunload.test.js # 6 passed — D10: предупреждение при записи/сохранении, отмена ухода не прерывает запись, после сохранения не блокирует, bfcache не трогает
 node tests/rec-quota.test.js       # 7 passed — D3: постоянная квота — отмена сохраняет все прежние записи и скачивание, выбор удаляет выбранное и сохраняет
-node tests/focus-preserve.test.js  # 14 passed — T1: фокус в списках при перерисовке/★/фильтрах (id+command, сосед при исчезновении, поле/модалка не трогаются)
+node tests/focus-preserve.test.js  # 17 passed — T1: фокус в списках при перерисовке/★/фильтрах (id+command, сосед при исчезновении, поле/модалка не трогаются); B02: под нажатой кнопкой список не пересоздаётся (✎ остаётся живым), кадр, запланированный до нажатия, откладывается, клик по карточке запускает станцию
 node tests/perf-drag.test.js    # 14 passed — perf-drag: перетаскивание избранного в perf-режиме
                                 #   (allowDrop без groupId, onDrop → moveFavorite,
                                 #   порядок видимого списка = порядок избранного,
@@ -2850,12 +2861,12 @@ Esc, возврат фокуса),
 масштаб 200% (720×450: одна колонка, без горизонтального скролла),
 подвал с GitHub, `console.error`/исключения.
 Ожидается `consoleErrors: []`, `exceptions: []`, `localPlayback.state: "playing"`,
-сводка `newChecks` (eqBandReset, recordingsSpeed, stationRowShare,
+сводка `newChecks` (eqBandReset, recordingsSpeed, stationRowShare, stationRowEdit,
 searchPreview, pultDefault, pultLayout, pultSort, pultSearch, pultFavorite, pultRowMenu,
 pultRowEdit, pultPanelToggle, pultSettings, pultPanels, pultBackground,
 pultBackgroundRestored, pultSearchFocus, pultPalette, pultPaletteEqualizer,
 pultPaletteSettings, pultBack, pultAudio, pultMobile, pultZoom) без `false`.
-Полный прогон smoke: 133 проверки (счётчик в выводе).
+Полный прогон smoke: 134 проверки (счётчик в выводе).
 
 **Фоны (CDP):**
 ```bash
