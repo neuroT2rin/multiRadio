@@ -570,6 +570,7 @@ const MODULES = [
   "js/core/storage.js",
   "js/core/state.js",
   "js/core/dom.js",
+  "js/core/lifecycle.js",
   "js/ui/toast.js",
   "js/ui/modal.js",
   "js/ui/commands.js",

@@ -1184,15 +1184,22 @@ html[data-layout="console"] .bg-visualizer {
   max-width: var(--pult-layer-width, 912px);
 }
 
-/* B07: статистика в «Пульте» — на всю ширину слоя. Модификатор wide
-   снимает ограничение №13 (912px); карту центрируем — она уже блока. */
+/* B07/B08: широкие слои статистики и редактора группы занимают всю ширину
+   рабочей области; остальные летающие панели сохраняют №13 (912px). */
 .pult-panel-layer--wide .pult-layer__body,
-.pult-panel-layer--wide .pult-layer__actions {
+.pult-panel-layer--wide .pult-layer__actions,
+.pult-panel-layer.pult-layer--wide .pult-layer__body,
+.pult-panel-layer.pult-layer--wide .pult-layer__actions {
   max-width: none;
 }
 
 .pult-panel-layer--wide .stats-heat__canvas {
   margin-inline: auto;
+}
+
+.pult-panel-layer.pult-layer--wide .pult-layer__body {
+  display: flex;
+  overflow: hidden;
 }
 
 .pult-layer__actions {
@@ -2664,202 +2671,78 @@ html[data-layout="console"] .health-progress {
   }
 
 /* --------------------------------------------------------------------------
-   Редактирование группы в основной панели (B02)
+   Редактирование группы в основной панели (B02/B08)
    -------------------------------------------------------------------------- */
 
-.pult-group-edit {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
+.pult-group-edit { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; width: 100%; }
+.pult-group-edit__header { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px 8px; border-bottom: 1px solid var(--pult-line); }
+.pult-group-edit__head { display: flex; flex: 1 1 220px; flex-direction: column; gap: 2px; min-width: 0; }
+.pult-group-edit__title { margin: 0; overflow: hidden; color: var(--pult-text); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.pult-group-edit__hint { color: var(--pult-text-dim); font-size: 10.5px; line-height: 1.35; }
+.pult-group-edit__field { position: relative; display: flex; flex: 0 1 240px; align-items: center; min-width: 150px; height: 28px; background: var(--pult-input); border: 1px solid var(--pult-line); border-radius: 2px; }
+.pult-group-edit__field:focus-within { border-color: var(--pult-accent); }
+.pult-group-edit__input { width: 100%; height: 100%; padding: 0 9px; color: var(--pult-text); font-size: 12px; background: transparent; border: 0; outline: 0; }
+.pult-group-edit__input::placeholder { color: var(--pult-text-dim); }
+.pult-group-edit__error { flex: 1 1 100%; margin: 0; color: var(--pult-danger); font-size: 11px; line-height: 1.4; }
 
-.pult-group-edit__header {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 10px 12px 8px;
-  border-bottom: 1px solid var(--pult-line);
-}
-
-.pult-group-edit__head {
-  display: flex;
-  flex: 1 1 220px;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.pult-group-edit__title {
-  margin: 0;
-  overflow: hidden;
-  color: var(--pult-text);
-  font-size: 13px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pult-group-edit__hint {
-  color: var(--pult-text-dim);
-  font-size: 10.5px;
-  line-height: 1.35;
-}
-
-.pult-group-edit__field {
-  position: relative;
-  display: flex;
-  flex: 0 1 240px;
-  align-items: center;
-  min-width: 150px;
-  height: 28px;
-  background: var(--pult-input);
-  border: 1px solid var(--pult-line);
-  border-radius: 2px;
-}
-
-.pult-group-edit__field:focus-within {
-  border-color: var(--pult-accent);
-}
-
-.pult-group-edit__input {
-  width: 100%;
-  height: 100%;
-  padding: 0 9px;
-  color: var(--pult-text);
-  font-size: 12px;
-  background: transparent;
-  border: 0;
-  outline: 0;
-}
-
-.pult-group-edit__input::placeholder {
-  color: var(--pult-text-dim);
-}
-
-.pult-group-edit__error {
-  flex: 1 1 100%;
-  margin: 0;
-  color: var(--pult-danger);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.pult-group-edit__tablewrap {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.pult-group-edit__cell {
-  width: 34px;
-  padding: 0 8px;
-  text-align: center;
-}
-
-.pult-col--check {
-  width: 34px;
-}
-
-.pult-group-edit__head .pult-group-edit__headmark {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--pult-line);
-  border-radius: 2px;
-}
-
-.pult-group-edit__check {
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  accent-color: var(--pult-accent);
-  cursor: pointer;
-}
-
-.pult-group-edit__row {
-  cursor: pointer;
-}
-
+/* Сетка списка: свои колонки, как у «Все станции», + чек-бокс слева. */
+.pult-group-edit__tablewrap { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.pult-group-edit__columnhead,
+.pult-group-edit__row { display: grid; grid-template-columns: 38px minmax(0, 1fr) minmax(90px, 210px) 96px 48px 42px; align-items: center; }
+.pult-group-edit--no-genre .pult-group-edit__columnhead,
+.pult-group-edit--no-genre .pult-group-edit__row { grid-template-columns: 38px minmax(0, 1fr) 96px 48px 42px; }
+.pult-group-edit--no-bitrate .pult-group-edit__columnhead,
+.pult-group-edit--no-bitrate .pult-group-edit__row { grid-template-columns: 38px minmax(0, 1fr) minmax(90px, 210px) 48px 42px; }
+.pult-group-edit--no-genre.pult-group-edit--no-bitrate .pult-group-edit__columnhead,
+.pult-group-edit--no-genre.pult-group-edit--no-bitrate .pult-group-edit__row { grid-template-columns: 38px minmax(0, 1fr) 48px 42px; }
+.pult-group-edit__columnhead { flex: 0 0 auto; min-height: 28px; padding: 0 4px; color: var(--pult-text-dim); font-size: 10px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; border-bottom: 1px solid var(--pult-line); }
+.pult-group-edit__list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.pult-group-edit__cell,
+.pult-group-edit__col { min-width: 0; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pult-group-edit__cell--check,
+.pult-group-edit__col--check { padding: 0; text-align: center; }
+.pult-group-edit__cell--favorite,
+.pult-group-edit__col--favorite,
+.pult-group-edit__cell--actions,
+.pult-group-edit__col--actions { padding: 0 2px; text-align: center; }
+.pult-group-edit__cell--name { display: flex; align-items: center; min-width: 0; }
+.pult-group-edit__namebox { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pult-group-edit__name { overflow: hidden; color: var(--pult-text); text-overflow: ellipsis; white-space: nowrap; }
+.pult-group-edit__health { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--pult-text-dim); }
+.pult-group-edit__health[data-health="online"] { background: var(--pult-success); }
+.pult-group-edit__health[data-health="fallback"] { background: var(--pult-warning); }
+.pult-group-edit__health[data-health="offline"] { background: var(--pult-danger); }
+.pult-group-edit__head .pult-group-edit__headmark { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--pult-line); border-radius: 2px; }
+.pult-group-edit__check { width: 13px; height: 13px; margin: 0; accent-color: var(--pult-accent); cursor: pointer; }
+.pult-group-edit__row { min-height: 34px; padding: 0 4px; color: var(--pult-text-muted); cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--pult-line) 55%, transparent); }
+.pult-group-edit__row:hover { background: var(--pult-hover); }
 .pult-group-edit__row.is-checked {
   background: var(--pult-accent-soft);
 }
+.pult-group-edit__row.is-checked .pult-group-edit__name { color: var(--pult-text); font-weight: 600; }
+.pult-group-edit__row:focus-visible { outline: 1px solid var(--pult-accent); outline-offset: -1px; }
+.pult-group-edit__empty { flex: 1 1 auto; padding: 32px 20px; }
+.pult-group-edit__star,
+.pult-group-edit__more { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; color: var(--pult-text-dim); background: transparent; border: 0; border-radius: 2px; cursor: pointer; }
+.pult-group-edit__star:hover,
+.pult-group-edit__more:hover { color: var(--pult-text); background: var(--pult-hover); }
+.pult-group-edit__star.is-favorite { color: var(--pult-accent); }
 
-.pult-group-edit__row.is-checked .pult-row__name {
-  color: var(--pult-text);
-  font-weight: 600;
-}
-
-.pult-group-edit__row:focus-visible {
-  outline: 1px solid var(--pult-accent);
-  outline-offset: -1px;
-}
-
-.pult-group-edit__empty {
-  padding: 32px 20px;
-}
-
-.pult-group-edit__footer {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  min-height: 46px;
-  padding: 7px 12px;
-  border-top: 1px solid var(--pult-line);
-}
-
-.pult-group-edit__meta {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--pult-text-dim);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.pult-group-edit__actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.pult-btn--danger {
-  color: var(--pult-danger);
-  border-color: color-mix(in srgb, var(--pult-danger) 45%, transparent);
-  background: transparent;
-}
-
-.pult-btn--danger:hover {
-  color: var(--pult-accent-ink);
-  background: var(--pult-danger);
-  border-color: var(--pult-danger);
-}
+.pult-group-edit__footer { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 46px; padding: 7px 12px; border-top: 1px solid var(--pult-line); }
+.pult-group-edit__meta { flex: 1 1 auto; min-width: 0; color: var(--pult-text-dim); font-size: 11px; white-space: nowrap; }
+.pult-group-edit__actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 6px; }
+.pult-btn--danger { color: var(--pult-danger); border-color: color-mix(in srgb, var(--pult-danger) 45%, transparent); background: transparent; }
+.pult-btn--danger:hover { color: var(--pult-accent-ink); background: var(--pult-danger); border-color: var(--pult-danger); }
 
 /* Контейнер редактора в #pult-main (фолбэк без панельного слоя). */
-.pult-group-edit__container {
-  display: none;
-}
+.pult-group-edit__container { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.pult-group-edit__container[hidden] { display: none; }
+.pult-group-edit__container > .pult-group-edit { display: flex; }
 
-.pult-group-edit__container > .pult-group-edit {
-  display: flex;
-}
-
-/* Группа в библиотеке во время редактирования (B02). */
-.pult-group.is-editing .pult-group__main {
-  color: var(--pult-text);
-  background: var(--pult-accent-soft);
-}
-
-.pult-group.is-editing .pult-group__icon {
-  color: var(--pult-accent);
-}
-
-.pult-group.is-editing .pult-group__edit {
-  opacity: 1;
-}
-
+/* Группа в библиотеке во время редактирования (B02/B08). */
+.pult-group.is-editing .pult-group__main { color: var(--pult-text); background: var(--pult-accent-soft); box-shadow: inset 2px 0 0 var(--pult-accent); }
+.pult-group.is-editing .pult-group__icon { color: var(--pult-accent); }
+.pult-group.is-editing .pult-group__edit { opacity: 1; }
 
 /* --------------------------------------------------------------------------
    Адаптив: телефон/планшет — библиотека-оверлей, компактный плеер
@@ -3032,6 +2915,20 @@ html[data-layout="console"] .health-progress {
 
   .pult-col--genre,
   .pult-col--bitrate {
+    display: none;
+  }
+
+  /* B08: в редакторе группы колонки жанра/битрейта тоже убираются,
+     сетка перестраивается — название не сжимается в ноль. */
+  .pult-group-edit__columnhead,
+  .pult-group-edit__row {
+    grid-template-columns: 34px minmax(0, 1fr) 44px 38px;
+  }
+
+  .pult-group-edit__cell--genre,
+  .pult-group-edit__col--genre,
+  .pult-group-edit__cell--bitrate,
+  .pult-group-edit__col--bitrate {
     display: none;
   }
 

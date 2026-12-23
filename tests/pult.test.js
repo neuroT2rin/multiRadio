@@ -89,6 +89,7 @@ global.Audio = function () {};
   "js/config/backgrounds.js",
   "js/core/storage.js",
   "js/core/state.js",
+  "js/core/lifecycle.js",
   // T10: единый механизм переноса панелей (нужен поведенческим тестам B03/B05).
   "js/ui/shared/dom-host.js",
 ].forEach((file) => require(path.join(root, file)));
@@ -1301,9 +1302,13 @@ test("B02: список всех станций, клик по строке = ч
     "двойной клик по строке не должен запускать станцию");
   assert.ok(!groupEditJs.includes("MR.audio"),
     "редактор группы не должен обращаться к плееру напрямую");
-  // Чек-бокс — первый столбец слева (порядок аргументов dom.el: td с чек-боксом первый).
-  assert.ok(/dom\.el\("tr"[\s\S]{0,400}dom\.el\("td",\s*\{\s*class:\s*"pult-td pult-group-edit__cell pult-col--check"\s*\},\s*check\)/.test(groupEditJs),
+  // Чек-бокс — первый столбец слева; разметка своя (div-grid, не .pult-table).
+  assert.ok(/dom\.el\("div"[\s\S]{0,500}dom\.el\("span",\s*\{\s*class:\s*"pult-group-edit__cell pult-group-edit__cell--check"\s*\},\s*check\)/.test(groupEditJs),
     "чек-бокс должен идти первым столбцом строки");
+  assert.ok(!groupEditJs.includes('class: "pult-table'),
+    "редактор не должен использовать .pult-table");
+  assert.ok(!groupEditJs.includes('class: "pult-row'),
+    "редактор не должен использовать .pult-row");
   // Звёзды и меню строки — как в таблице.
   assert.ok(groupEditJs.includes("data-pult-favorite"));
   assert.ok(groupEditJs.includes("data-pult-row-menu"));
@@ -1359,7 +1364,7 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
     ".pult-group-edit__container",
     ".pult-btn--danger",
     ".pult-group.is-editing .pult-group__main",
-    ".pult-col--check",
+    ".pult-group-edit__cell--check",
   ].forEach(function (needle) {
     assert.ok(pultCss.includes(needle), "css/layouts/console.css: нет " + needle);
   });
@@ -3290,6 +3295,8 @@ test("T10: dispose возвращает все узлы, перенесённы�
 
   const fakeDocument = {
     body: null,
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
     addEventListener(type, handler) {
       (docListeners[type] = docListeners[type] || []).push(handler);
     },
@@ -3454,19 +3461,19 @@ test("T10: dispose возвращает все узлы, перенесённы�
 
     const rowC = built.root.querySelector('[data-station-id="' + stationC.id + '"]');
     assert.ok(rowC, "нет строки третьей станции");
-    assert.strictEqual(rowC.getAttribute("aria-checked"), "false");
+    assert.strictEqual(rowC.getAttribute("aria-selected"), "false");
 
     // Клик по строке = toggle чек-бокса (не play!).
     fire(rowC, "click");
     const checkC = built.root.querySelector('[data-pult-ge-check="' + stationC.id + '"]');
     assert.strictEqual(checkC.checked, true, "чек-бокс не включился");
-    assert.strictEqual(rowC.getAttribute("aria-checked"), "true");
+    assert.strictEqual(rowC.getAttribute("aria-selected"), "true");
     assert.ok(rowC.classList.contains("is-checked"));
 
     // Повторный клик — снимает.
     fire(rowC, "click");
     assert.strictEqual(checkC.checked, false);
-    assert.strictEqual(rowC.getAttribute("aria-checked"), "false");
+    assert.strictEqual(rowC.getAttribute("aria-selected"), "false");
 
     // Enter с клавиатуры — то же переключение.
     fire(rowC, "keydown", { key: "Enter" });
@@ -3475,6 +3482,63 @@ test("T10: dispose возвращает все узлы, перенесённы�
     assert.strictEqual(checkC.checked, false);
 
     groupEdit.close();
+  });
+
+  test("B08: библиотека выделяет редактируемую группу и снимает выделение", () => {
+    store.resetAll();
+    const stationA = store.state.stations[0];
+    const created = store.addGroup({ name: "B08-группа", stationIds: [stationA.id] });
+    assert.ok(created.ok, "группа не создана");
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+    const built = groupEdit.buildDom(created.group.id, {});
+    assert.ok(built && built.root, "buildDom не вернул root");
+
+    // Левая библиотека: строка группы должна получить .is-editing и
+    // aria-current="true" сразу при открытии редактора (B08), не дожидаясь
+    // следующего полного рендера.
+    const libRoot = new FakeNode("div");
+    const sidebar = new FakeNode("aside");
+    sidebar.setAttribute("id", "pult-sidebar");
+    const groupsHost = new FakeNode("div");
+    groupsHost.setAttribute("id", "pult-groups");
+    libRoot.appendChild(sidebar);
+    sidebar.appendChild(groupsHost);
+
+    delete require.cache[require.resolve(path.join(root, "js/ui/pult/library.js"))];
+    require(path.join(root, "js/ui/pult/library.js"));
+    const library = MR.pult.library;
+    library.init({
+      root: libRoot,
+      store: store,
+      utils: MR.utils,
+      icons: null,
+      state: { category: "all", groupId: null },
+      actions: { selectCategory: function () {}, selectGroup: function () {} },
+    });
+
+    const main = groupsHost.querySelector('[data-pult-group="' + created.group.id + '"]');
+    assert.ok(main, "строка группы не построена");
+    const row = main.parentNode;
+    // FakeNode не парсит className в classList: для точечного refreshActive
+    // продублируем классы строки, как их видит браузер.
+    row.classList.add("pult-group");
+    main.classList.add("pult-group__main");
+    // FakeNode не парсит className в classList — проверяем строку класса,
+    // как её получает браузер; aria-current проверяем отдельно.
+    assert.ok(row.className.split(" ").indexOf("is-editing") !== -1,
+      "редактируемая группа не подсвечена в библиотеке");
+    assert.strictEqual(main.getAttribute("aria-current"), "true",
+      "у редактируемой группы нет aria-current");
+
+    // После закрытия редактора выделение снимается.
+    groupEdit.close();
+    library.refreshActive();
+    assert.strictEqual(row.classList.contains("is-editing"), false,
+      "выделение не снято после закрытия редактора");
+    assert.strictEqual(main.getAttribute("aria-current"), null,
+      "aria-current не снят после закрытия редактора");
   });
 
   test("№21: клик по строке в редакторе группы не запускает прослушивание", () => {
@@ -3536,7 +3600,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
       // Клик по строке — toggle чек-бокса.
       fire(rowC, "click");
       assert.strictEqual(checkC.checked, true, "клик по строке должен включить чек-бокс");
-      assert.strictEqual(rowC.getAttribute("aria-checked"), "true");
+      assert.strictEqual(rowC.getAttribute("aria-selected"), "true");
 
       // И НЕ вызывать playStation/toggle.
       assert.strictEqual(audioCalls.length, 0,
@@ -3558,7 +3622,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
         "клик по чек-боксу не должен запускать звук: " + JSON.stringify(audioCalls));
       checkC.checked = !checkC.checked; // нативный toggle браузера
       fire(checkC, "change");
-      assert.strictEqual(rowC.getAttribute("aria-checked"), String(checkC.checked),
+      assert.strictEqual(rowC.getAttribute("aria-selected"), String(checkC.checked),
         "событие change должно синхронизировать состояние строки");
       assert.strictEqual(audioCalls.length, 0,
         "change чек-бокса не должен запускать звук: " + JSON.stringify(audioCalls));
@@ -3813,12 +3877,14 @@ test("T10: dispose возвращает все узлы, перенесённы�
       assert.ok(layers.length > 0, "слой #pult-panel-layer не построен");
       const layer = layers[layers.length - 1];
       assert.strictEqual(layer.hidden, false, "слой должен быть видимым");
+      assert.strictEqual(layer.classList.contains("pult-layer--wide"), true,
+        "слой редактора группы должен быть полноширинным (B08)");
 
       // Контент редактора — в теле слоя: та же шапка «Назад», чек-боксы,
       // футер; у новой группы нет «Удалить группу».
       const layerBody = layer.querySelector("#pult-layer-body");
       assert.ok(layerBody, "нет тела слоя");
-      assert.ok(layerBody.querySelector("#pult-ge-table"),
+      assert.ok(layerBody.querySelector("#pult-ge-list"),
         "контент редактора не смонтирован в слой");
       assert.strictEqual(layer.querySelector("#pult-layer-title").textContent,
         "Новая группа", "заголовок слоя не про создание");

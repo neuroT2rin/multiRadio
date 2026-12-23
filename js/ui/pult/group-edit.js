@@ -53,8 +53,8 @@
   let baseline = null;
   /** true — открыт через панельный слой (b03), false — модалка-фолбэк. */
   let panelMode = false;
-  let offs = [];
-  let keydownHandler = null;
+  /** T01: подписки/слушатели/таймеры режима живут одной областью. */
+  let scope = null;
   let openToken = 0;
 
   function noop() {}
@@ -172,6 +172,11 @@
     };
   }
 
+  /**
+   * Строка списка — своя разметка «Пульта» (B08), не таблица «Все станции»:
+   * div-grid с тем же набором колонок, но БЕЗ play-индикатора и классов
+   * основной таблицы. Слева от названия — чек-бокс состава группы.
+   */
   function createRow(station, checked) {
     const columns = visibleColumns();
     const health = healthInfo(station);
@@ -187,17 +192,21 @@
     });
     check.checked = Boolean(checked);
 
-    const row = dom.el("tr", {
-      class: "pult-row pult-group-edit__row" + (checked ? " is-checked" : ""),
+    const row = dom.el("div", {
+      class: "pult-group-edit__row" + (checked ? " is-checked" : ""),
       dataset: { stationId: station.id },
-      attrs: { tabindex: "0", role: "checkbox", "aria-checked": String(Boolean(checked)) },
+      attrs: {
+        tabindex: "0",
+        role: "option",
+        "aria-selected": String(Boolean(checked)),
+      },
     },
-      dom.el("td", { class: "pult-td pult-group-edit__cell pult-col--check" }, check),
-      dom.el("td", { class: "pult-td pult-col--name" },
-        dom.el("span", { class: "pult-row__namebox" },
-          dom.el("span", { class: "pult-row__name", text: name }),
+      dom.el("span", { class: "pult-group-edit__cell pult-group-edit__cell--check" }, check),
+      dom.el("span", { class: "pult-group-edit__cell pult-group-edit__cell--name" },
+        dom.el("span", { class: "pult-group-edit__namebox" },
+          dom.el("span", { class: "pult-group-edit__name", text: name }),
           dom.el("span", {
-            class: "pult-row__health",
+            class: "pult-group-edit__health",
             dataset: { health: health.state },
             attrs: { title: health.title, "aria-label": health.title, role: "img" },
           })
@@ -206,21 +215,24 @@
     );
 
     if (columns.genre) {
-      row.appendChild(dom.el("td", { class: "pult-td pult-col--genre", text: station.genre || "—" }));
+      row.appendChild(dom.el("span", {
+        class: "pult-group-edit__cell pult-group-edit__cell--genre",
+        text: station.genre || "—",
+      }));
     }
     if (columns.bitrate) {
-      row.appendChild(dom.el("td", {
-        class: "pult-td pult-col--bitrate",
+      row.appendChild(dom.el("span", {
+        class: "pult-group-edit__cell pult-group-edit__cell--bitrate",
         text: bitrate ? bitrate + " kbps" : "—",
       }));
     }
 
     // Звезда и меню строки работают как обычно: клики по ним — свои кнопки,
     // обработчик списка такие клики пропускает (toggle чек-бокса не мешает).
-    row.appendChild(dom.el("td", { class: "pult-td pult-col--favorite" },
+    row.appendChild(dom.el("span", { class: "pult-group-edit__cell pult-group-edit__cell--favorite" },
       dom.el("button", {
         type: "button",
-        class: "pult-row__star" + (favorite ? " is-favorite" : ""),
+        class: "pult-group-edit__star" + (favorite ? " is-favorite" : ""),
         dataset: { pultFavorite: station.id },
         attrs: {
           "aria-pressed": String(favorite),
@@ -233,10 +245,10 @@
         attrs: { "aria-hidden": "true" },
       }))
     ));
-    row.appendChild(dom.el("td", { class: "pult-td pult-col--actions" },
+    row.appendChild(dom.el("span", { class: "pult-group-edit__cell pult-group-edit__cell--actions" },
       dom.el("button", {
         type: "button",
-        class: "pult-row__more",
+        class: "pult-group-edit__more",
         dataset: { pultRowMenu: station.id },
         attrs: {
           "aria-haspopup": "menu",
@@ -252,29 +264,37 @@
 
   function createHeadRow() {
     const columns = visibleColumns();
-    const row = dom.el("tr", { role: "row" });
-    row.appendChild(dom.el("th", {
-      class: "pult-th pult-group-edit__head pult-col--check",
-      attrs: { scope: "col", "aria-label": "В группе" },
+    const row = dom.el("div", {
+      class: "pult-group-edit__columnhead",
+      attrs: { "aria-hidden": "true" },
+    });
+    row.appendChild(dom.el("span", {
+      class: "pult-group-edit__col pult-group-edit__col--check",
+      attrs: { "aria-label": "В группе" },
     }, dom.el("span", { class: "pult-group-edit__headmark" })));
-    row.appendChild(dom.el("th", {
-      class: "pult-th pult-col--name",
-      attrs: { scope: "col", "aria-label": "Название" },
-    }, dom.el("span", { class: "pult-th__label", text: "Название" })));
+    row.appendChild(dom.el("span", {
+      class: "pult-group-edit__col pult-group-edit__col--name",
+      attrs: { "aria-label": "Название" },
+    }, dom.el("span", { class: "pult-group-edit__label", text: "Название" })));
     if (columns.genre) {
-      row.appendChild(dom.el("th", {
-        class: "pult-th pult-col--genre",
-        attrs: { scope: "col", "aria-label": "Жанр" },
-      }, dom.el("span", { class: "pult-th__label", text: "Жанр" })));
+      row.appendChild(dom.el("span", {
+        class: "pult-group-edit__col pult-group-edit__col--genre",
+        attrs: { "aria-label": "Жанр" },
+      }, dom.el("span", { class: "pult-group-edit__label", text: "Жанр" })));
     }
     if (columns.bitrate) {
-      row.appendChild(dom.el("th", {
-        class: "pult-th pult-col--bitrate",
-        attrs: { scope: "col", "aria-label": "Битрейт" },
-      }, dom.el("span", { class: "pult-th__label", text: "Битрейт" })));
+      row.appendChild(dom.el("span", {
+        class: "pult-group-edit__col pult-group-edit__col--bitrate",
+        attrs: { "aria-label": "Битрейт" },
+      }, dom.el("span", { class: "pult-group-edit__label", text: "Битрейт" })));
     }
-    row.appendChild(dom.el("th", { class: "pult-th pult-col--favorite", attrs: { scope: "col", "aria-label": "Избранное" } }));
-    row.appendChild(dom.el("th", { class: "pult-th pult-col--actions", attrs: { scope: "col" } }));
+    row.appendChild(dom.el("span", {
+      class: "pult-group-edit__col pult-group-edit__col--favorite",
+      attrs: { "aria-label": "Избранное" },
+    }));
+    row.appendChild(dom.el("span", {
+      class: "pult-group-edit__col pult-group-edit__col--actions",
+    }));
     return row;
   }
 
@@ -389,7 +409,7 @@
     const row = input.closest("[data-station-id]");
     if (!row) return;
     row.classList.toggle("is-checked", Boolean(input.checked));
-    row.setAttribute("aria-checked", String(Boolean(input.checked)));
+    row.setAttribute("aria-selected", String(Boolean(input.checked)));
   }
 
   function onListClick(event) {
@@ -546,7 +566,7 @@
 
   function bindStoreEvents() {
     const token = openToken;
-    offs.push(ctx.store.on("groups", function () {
+    scope.store("groups", function () {
       if (token !== openToken || !root) return;
       const group = editingGroup();
       if (editingGroupId && !group) {
@@ -564,9 +584,9 @@
       }
       buildHeader();
       updateFooterMeta();
-    }));
+    });
     ["stations", "health"].forEach(function (name) {
-      offs.push(ctx.store.on(name, function () {
+      scope.store(name, function () {
         if (token !== openToken || !root) return;
         const current = collectInput();
         buildTable();
@@ -583,7 +603,7 @@
           });
         }
         updateFooterMeta();
-      }));
+      });
     });
   }
 
@@ -592,7 +612,12 @@
   /* ------------------------------------------------------------------------ */
 
   function buildContent() {
-    const node = dom.el("div", { class: "pult-group-edit" });
+    const columns = visibleColumns();
+    const node = dom.el("div", {
+      class: "pult-group-edit" +
+        (columns.genre ? "" : " pult-group-edit--no-genre") +
+        (columns.bitrate ? "" : " pult-group-edit--no-bitrate"),
+    });
 
     const header = dom.el("header", { class: "pult-group-edit__header" },
       dom.el("div", { class: "pult-group-edit__head" },
@@ -620,11 +645,17 @@
       })
     );
 
-    const tableWrap = dom.el("div", { class: "pult-tablewrap pult-group-edit__tablewrap" },
-      dom.el("table", { class: "pult-table pult-group-edit__table", id: "pult-ge-table" },
-        dom.el("thead", { id: "pult-ge-thead" }),
-        dom.el("tbody", { id: "pult-ge-body" })
-      ),
+    const tableWrap = dom.el("div", { class: "pult-group-edit__tablewrap", id: "pult-ge-list" },
+      dom.el("div", { id: "pult-ge-thead" }),
+      dom.el("div", {
+        class: "pult-group-edit__list",
+        id: "pult-ge-body",
+        attrs: {
+          role: "listbox",
+          "aria-multiselectable": "true",
+          "aria-label": "Станции группы",
+        },
+      }),
       dom.el("div", { class: "pult-empty pult-group-edit__empty", id: "pult-ge-empty", hidden: true },
         dom.el("span", { class: "pult-empty__icon pult-icon", "data-pult-icon": "library", attrs: { "aria-hidden": "true" } }),
         dom.el("p", { class: "pult-empty__title", text: "Станций пока нет" }),
@@ -730,8 +761,8 @@
     const opts = options || {};
     editingGroupId = groupId || null;
     openToken += 1;
-    offs.forEach(function (off) { if (typeof off === "function") off(); });
-    offs = [];
+    if (scope) scope.dispose();
+    scope = MR.lifecycle.createScope("pult.group-edit");
 
     const node = buildContent();
     root = node;
@@ -791,8 +822,10 @@
     if (!root || !ctx) return;
     const wasPanelMode = panelMode;
     openToken += 1;
-    offs.forEach(function (off) { if (typeof off === "function") off(); });
-    offs = [];
+    if (scope) {
+      scope.dispose();
+      scope = null;
+    }
 
     // Гасим состояние ДО закрытия хоста: панельный слой/модалка зовут
     // onClose → requestClose, и уже закрытый редактор не должен ни о чём
@@ -801,11 +834,6 @@
     panelMode = false;
     editingGroupId = null;
     baseline = null;
-
-    if (keydownHandler && typeof document.removeEventListener === "function") {
-      document.removeEventListener("keydown", keydownHandler);
-      keydownHandler = null;
-    }
 
     restoreToolbar();
 
@@ -839,6 +867,12 @@
   function notifyClosed() {
     if (ctx && ctx.actions && typeof ctx.actions.onGroupEditorClose === "function") {
       try { ctx.actions.onGroupEditorClose(); } catch (error) { /* noop */ }
+    }
+  }
+
+  function notifyOpened() {
+    if (ctx && ctx.actions && typeof ctx.actions.onGroupEditorOpen === "function") {
+      try { ctx.actions.onGroupEditorOpen(); } catch (error) { /* noop */ }
     }
   }
 
@@ -881,6 +915,9 @@
       if (!built) return false;
       const opened = Pult.panels.open({
         id: "group-edit",
+        // B08: форма использует всю ширину рабочей области, а не общую
+        // ширину летающих панелей (№13); остальные панели не меняются.
+        wide: true,
         title: group ? "Редактирование группы" : "Новая группа",
         subtitle: group ? "Состав и имя группы" : "Назовите группу и выберите станции",
         mount: function (body) {
@@ -893,13 +930,16 @@
       });
       if (opened) {
         panelMode = true;
+        notifyOpened();
         return true;
       }
       // Слой не открылся: гасим черновик (подписки/точку отсчёта) и
       // уходим в модалку-фолбэк — редактор не должен «висеть» невидимым.
       openToken += 1;
-      offs.forEach(function (off) { if (typeof off === "function") off(); });
-      offs = [];
+      if (scope) {
+        scope.dispose();
+        scope = null;
+      }
       root = null;
       editingGroupId = null;
       baseline = null;
@@ -977,16 +1017,16 @@
       });
     };
 
-    keydownHandler = onDocumentKeydown;
-    document.addEventListener("keydown", keydownHandler);
+    scope.on(document, "keydown", onDocumentKeydown);
 
     MR.modal.open(modal, {
       initialFocus: nameField,
       onClose: handleModalClose,
     });
+    notifyOpened();
 
     if (nameField) {
-      global.setTimeout(function () {
+      scope.timeout(function () {
         if (!root) return;
         try { nameField.focus({ preventScroll: true }); } catch (error) { nameField.focus(); }
         if (typeof nameField.select === "function") nameField.select();

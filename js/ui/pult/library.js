@@ -68,6 +68,7 @@
     }, dom.el("span", { class: "pult-icon", "data-pult-icon": "edit", attrs: { "aria-hidden": "true" } }));
 
     if (isActive) select.setAttribute("aria-current", "page");
+    else if (isEditing) select.setAttribute("aria-current", "true");
 
     return dom.el("div", {
       class: "pult-group" +
@@ -80,6 +81,12 @@
   function applyCategoryActive() {
     if (!ctx) return;
     const layerOpen = contentLayerOpen();
+    // B08: редактируемая группа заметна и при открытом слое — это не
+    // выбранная категория, а состояние «сейчас правится».
+    const editor = Pult.groupEdit;
+    const editingGroupId = layerOpen && editor && typeof editor.editingGroupId === "function"
+      ? editor.editingGroupId()
+      : null;
     const categoryButtons = dom.$$("[data-pult-category]", ctx.root);
     Array.prototype.forEach.call(categoryButtons, function (button) {
       const category = button.getAttribute("data-pult-category");
@@ -91,8 +98,14 @@
       const groupNodes = groupsHost ? groupsHost.querySelectorAll(".pult-group") : [];
       Array.prototype.forEach.call(groupNodes, function (node) {
         const main = node.querySelector(".pult-group__main");
+        const groupId = main ? main.getAttribute("data-pult-group") : null;
+        const isEditing = Boolean(editingGroupId && groupId === editingGroupId);
         node.classList.toggle("is-active", false);
-        if (main) main.removeAttribute("aria-current");
+        node.classList.toggle("is-editing", isEditing);
+        if (main) {
+          if (isEditing) main.setAttribute("aria-current", "true");
+          else main.removeAttribute("aria-current");
+        }
       });
       return;
     }
@@ -103,9 +116,13 @@
         const main = node.querySelector(".pult-group__main");
         const groupId = main ? main.getAttribute("data-pult-group") : null;
         const active = ctx.state.category === "group" && groupId === ctx.state.groupId;
+        const isEditing = Boolean(editor && typeof editor.isOpen === "function" &&
+          editor.isOpen(groupId));
         node.classList.toggle("is-active", active);
+        node.classList.toggle("is-editing", isEditing);
         if (main) {
           if (active) main.setAttribute("aria-current", "page");
+          else if (isEditing) main.setAttribute("aria-current", "true");
           else main.removeAttribute("aria-current");
         }
       }

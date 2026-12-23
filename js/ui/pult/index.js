@@ -386,6 +386,13 @@
         openPanel: openPanel,
         closeSidebar: function (restoreFocus) { return Pult.sidebar.close(restoreFocus); },
         menuClosed: flushDeferredTableRender,
+        onGroupEditorOpen: function () {
+          // B08: редактируемая группа выделяется в левой библиотеке сразу,
+          // не дожидаясь следующего полного рендера.
+          if (active && Pult.library && typeof Pult.library.refreshActive === "function") {
+            Pult.library.refreshActive();
+          }
+        },
         onGroupEditorClose: function () { if (active) renderZones(ALL_ZONES); }, }, };
     if (Pult.panels) Pult.panels.init(ctx);
     if (Pult.sidebar) Pult.sidebar.init(ctx);
