@@ -51,8 +51,10 @@
   let editingGroupId = null;
   /** Снимок начального состояния для проверки «грязности». */
   let baseline = null;
-  /** true — открыт через панельный слой (b03), false — модалка-фолбэк. */
-  let panelMode = false;
+  /** true — редактор смонтирован в плавающую панель #pult-panel-modal. */
+  let modalMode = false;
+  /** Элемент, с которого открыли панель: возвращаем на него фокус. */
+  let opener = null;
   /** T01: подписки/слушатели/таймеры режима живут одной областью. */
   let scope = null;
   let openToken = 0;
@@ -820,43 +822,38 @@
   /** Тихий выход из режима: без вопросов, DOM возвращается на место. */
   function close() {
     if (!root || !ctx) return;
-    const wasPanelMode = panelMode;
+    const wasModalMode = modalMode;
     openToken += 1;
     if (scope) {
       scope.dispose();
       scope = null;
     }
 
-    // Гасим состояние ДО закрытия хоста: панельный слой/модалка зовут
-    // onClose → requestClose, и уже закрытый редактор не должен ни о чём
-    // спрашивать (№22). Это же делает повторный вход/выход чистым.
+    // Гасим состояние ДО закрытия хоста: модалка зовёт onClose → requestClose,
+    // и уже закрытый редактор не должен ни о чём спрашивать (№22).
     root = null;
-    panelMode = false;
+    modalMode = false;
     editingGroupId = null;
     baseline = null;
 
-    restoreToolbar();
-
-    if (wasPanelMode) {
-      // Панельный слой (b03) закрывает свою панель сам.
-      if (Pult.panels && typeof Pult.panels.close === "function") {
-        try { Pult.panels.close(); } catch (error) { /* noop */ }
-      }
-    } else if (container) {
-      const modal = dom.$("#pult-panel-modal", ctx.root);
-      // T10: domHost возвращает контейнер на якорь, затем чистим содержимое.
+    if (wasModalMode) {
       if (MR.domHost && MR.domHost.isMounted("group-edit")) {
         MR.domHost.unmount("group-edit");
-      } else if (container.parentNode) {
-        container.parentNode.removeChild(container);
       }
-      container.hidden = true;
-      container.textContent = "";
+      if (container) {
+        container.hidden = true;
+        container.textContent = "";
+        container = null;
+      }
       resetMenuZ();
-      if (modal && MR.modal && typeof MR.modal.isOpen === "function" && MR.modal.isOpen(modal)) {
-        MR.modal.close(modal, { reason: "pult-group-edit" });
+      const modal = dom.$("#pult-panel-modal", ctx.root);
+      if (modal) {
+        modal.classList.remove("pult-group-edit-modal");
+        if (MR.modal && typeof MR.modal.isOpen === "function" && MR.modal.isOpen(modal)) {
+          MR.modal.close(modal, { reason: "pult-group-edit" });
+        }
       }
-      container = null;
+      restoreOpener();
       notifyClosed();
       return;
     }
@@ -876,6 +873,22 @@
     }
   }
 
+  /** Возврат фокуса на кнопку/пункт, с которого открыли плавающую панель. */
+  function restoreOpener() {
+    const target = opener;
+    opener = null;
+    if (!target || typeof target.focus !== "function") return;
+    const doc = global.document;
+    if (doc && doc.documentElement && typeof doc.documentElement.contains === "function" &&
+        !doc.documentElement.contains(target)) return;
+    try { target.focus({ preventScroll: true }); } catch (error) { /* noop */ }
+  }
+
+  /** Открыто ли всплывающее меню «Пульта» (ему Esc принадлежит первым). */
+  function menuIsOpen() {
+    return Boolean(Pult.menus && typeof Pult.menus.isOpen === "function" && Pult.menus.isOpen());
+  }
+
   /** Меню строки должно быть над модалкой-фолбэком (z-index модалок 500+). */
   function raiseMenuZ() {
     if (!ctx || !ctx.root) return;
@@ -891,12 +904,9 @@
 
   /**
    * Открывает редактор группы: null — СОЗДАНИЕ (№20), как и редактирование —
-   * контентным слоем «Пульта» (b03, Pult.panels.open, id "group-edit"),
-   * тем же кодом и с той же шапкой «Назад»: ширина контента общая у
-   * летающих панелей (.pult-layer__body → var(--pult-layer-width), №13).
-   * Слой недоступен (контроллер не активен/не инициализирован) — модалка
-   * #pult-panel-modal с переносом контейнера: редактор не должен «висеть»
-   * невидимым, открытие всегда видимое.
+   * одной плавающей панелью-модалкой #pult-panel-modal поверх затемнённого
+   * основного экрана. Контент редактора (B08: своя разметка со всеми
+   * станциями и чек-боксами) переносится только через MR.domHost.
    */
   function open(groupId) {
     if (!ctx || !ctx.root) return false;
@@ -907,34 +917,48 @@
     }
 
     if (root) close();
+    opener = global.document && global.document.activeElement ? global.document.activeElement : null;
 
-    // Панельный слой (b03/№20): контентный слой поверх #pult-main —
-    // один и тот же путь для редактирования и создания.
-    if (Pult.panels && typeof Pult.panels.open === "function") {
-      const built = buildDom(groupId, {});
-      if (!built) return false;
-      const opened = Pult.panels.open({
-        id: "group-edit",
-        // B08: форма использует всю ширину рабочей области, а не общую
-        // ширину летающих панелей (№13); остальные панели не меняются.
-        wide: true,
-        title: group ? "Редактирование группы" : "Новая группа",
-        subtitle: group ? "Состав и имя группы" : "Назовите группу и выберите станции",
-        mount: function (body) {
-          if (body && built.root) body.appendChild(built.root);
-        },
-        onClose: function () {
-          if (!root) return;
-          requestClose("panel").catch(noop);
-        },
-      });
-      if (opened) {
-        panelMode = true;
-        notifyOpened();
-        return true;
-      }
-      // Слой не открылся: гасим черновик (подписки/точку отсчёта) и
-      // уходим в модалку-фолбэк — редактор не должен «висеть» невидимым.
+    const modal = dom.$("#pult-panel-modal", ctx.root);
+    if (!modal || !MR.modal) return false;
+    const body = dom.$("#pult-panel-body", modal);
+    const title = dom.$("#pult-panel-title", modal);
+    const subtitle = dom.$("#pult-panel-subtitle", modal);
+    const actions = dom.$("#pult-panel-actions", modal);
+    if (!body || !MR.domHost) return false;
+
+    // Переключение панелей: контентный слой и уже открытая плавающая панель
+    // закрываются и возвращают узлы на место.
+    if (Pult.panels && typeof Pult.panels.isOpen === "function" && Pult.panels.isOpen()) {
+      Pult.panels.close(false);
+    }
+    if (typeof Pult.closePanelModal === "function") {
+      Pult.closePanelModal();
+    } else if (MR.modal.isOpen(modal)) {
+      MR.modal.close(modal, { reason: "switch-panel" });
+    }
+
+    const built = buildDom(groupId, {});
+    if (!built) return false;
+
+    container = dom.el("div", {
+      class: "pult-group-edit__container pult-group-edit__container--floating",
+    });
+    container.appendChild(built.root);
+    body.textContent = "";
+    if (title) title.textContent = group ? "Редактирование группы" : "Новая группа";
+    if (subtitle) subtitle.textContent = group
+      ? "Отметьте станции — они войдут в группу"
+      : "Назовите группу и выберите станции";
+    if (actions) actions.hidden = true;
+
+    const handle = MR.domHost.mount({
+      id: "group-edit",
+      nodeOrFactory: container,
+      host: body,
+      className: "pult-group-edit__host",
+    });
+    if (!handle) {
       openToken += 1;
       if (scope) {
         scope.dispose();
@@ -943,52 +967,12 @@
       root = null;
       editingGroupId = null;
       baseline = null;
+      container.textContent = "";
+      container = null;
+      return false;
     }
-
-    // Fallback: контейнер в #pult-main + модалка #pult-panel-modal.
-    const main = dom.$("#pult-main", ctx.root);
-    const modal = dom.$("#pult-panel-modal", ctx.root);
-    if (!main || !modal || !MR.modal) return false;
-
-    container = dom.$("#pult-ge-container", main);
-    if (!container) {
-      container = dom.el("div", { class: "pult-group-edit__container", id: "pult-ge-container" });
-      const tablewrap = dom.$("#pult-tablewrap", main);
-      if (tablewrap && tablewrap.parentNode) {
-        tablewrap.parentNode.insertBefore(container, tablewrap.nextSibling);
-      } else {
-        main.appendChild(container);
-      }
-    }
-    panelMode = false;
-
-    const built = buildDom(groupId, {});
-    if (!built) return false;
-    container.textContent = "";
-    container.hidden = false;
-    container.appendChild(built.root);
-
-    saveToolbarState();
-    applyToolbarHidden(true);
-
-    const body = dom.$("#pult-panel-body", modal);
-    const title = dom.$("#pult-panel-title", modal);
-    const subtitle = dom.$("#pult-panel-subtitle", modal);
-    const actions = dom.$("#pult-panel-actions", modal);
-
-    if (title) title.textContent = group ? "Редактирование группы" : "Новая группа";
-    if (subtitle) subtitle.textContent = group
-      ? "Отметьте станции — они войдут в группу"
-      : "Назовите группу и выберите станции";
-    if (actions) actions.hidden = true;
-    if (body && MR.domHost) {
-      MR.domHost.mount({
-        id: "group-edit",
-        nodeOrFactory: container,
-        host: body,
-      });
-    }
-
+    modalMode = true;
+    modal.classList.add("pult-group-edit-modal");
     raiseMenuZ();
 
     const nameField = dom.$("#pult-ge-name", root);
@@ -997,6 +981,7 @@
       MR.modal.open(modal, {
         initialFocus: dom.$("#pult-ge-name", root) || nameField,
         onClose: handleModalClose,
+        canCloseOnEscape: function () { return !menuIsOpen(); },
       });
     };
     const handleModalClose = function () {
@@ -1017,11 +1002,10 @@
       });
     };
 
-    scope.on(document, "keydown", onDocumentKeydown);
-
     MR.modal.open(modal, {
       initialFocus: nameField,
       onClose: handleModalClose,
+      canCloseOnEscape: function () { return !menuIsOpen(); },
     });
     notifyOpened();
 

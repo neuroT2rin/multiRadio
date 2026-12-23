@@ -437,7 +437,7 @@
     searchSeq += 1;
     uiSnapshot = null;
     active = false; }
-  function isOverlayOpen() { return Boolean(Pult.panels.isOpen() || Pult.sidebar.isOpen() || (Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen())); }
+  function isOverlayOpen() { return Boolean((Pult.groupEdit && typeof Pult.groupEdit.isOpen === "function" && Pult.groupEdit.isOpen()) || Pult.panels.isOpen() || Pult.sidebar.isOpen() || (Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen())); }
   Pult.init = init;
   Pult.dispose = dispose;
   Pult.activate = activate;
@@ -448,4 +448,6 @@
   Pult.selectCategory = selectCategory;
   Pult.focusSearch = focusSearch;
   Pult.isOverlayOpen = isOverlayOpen;
+  /** Закрывает плавающую панель (эквалайзер/записи) и возвращает её узел. */
+  Pult.closePanelModal = closePanelModal;
   })(window);

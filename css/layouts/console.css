@@ -2683,10 +2683,22 @@ html[data-layout="console"] .health-progress {
 .pult-btn--danger { color: var(--pult-danger); border-color: color-mix(in srgb, var(--pult-danger) 45%, transparent); background: transparent; }
 .pult-btn--danger:hover { color: var(--pult-accent-ink); background: var(--pult-danger); border-color: var(--pult-danger); }
 
-/* Контейнер редактора в #pult-main (фолбэк без панельного слоя). */
-.pult-group-edit__container { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-.pult-group-edit__container[hidden] { display: none; }
+/* Контейнер редактора в плавающей панели #pult-panel-modal (B02/№20, B08/B15). */
+.pult-group-edit__container { display: none; }
+.pult-group-edit__container--floating { display: block; }
 .pult-group-edit__container > .pult-group-edit { display: flex; }
+
+/* Широкая плавающая панель редактора групп (B08+B15): все станции и колонки
+   помещаются на всю ширину рабочей области, как в B08. */
+#pult-panel-modal.pult-group-edit-modal .modal__panel {
+  width: min(96vw, 1216px);
+  max-width: min(96vw, 1216px);
+}
+
+/* Плавающая панель: список скроллится внутри, футер остаётся на месте. */
+.pult-panel__body .pult-group-edit {
+  max-height: min(72vh, 680px);
+}
 
 /* Группа в библиотеке во время редактирования (B02/B08). */
 .pult-group.is-editing .pult-group__main { color: var(--pult-text); background: var(--pult-accent-soft); box-shadow: inset 2px 0 0 var(--pult-accent); }

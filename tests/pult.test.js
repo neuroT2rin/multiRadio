@@ -1255,8 +1255,12 @@ test("B02: контракт модуля MR.pult.groupEdit (IIFE, open/close/isO
   ].forEach(function (needle) {
     assert.ok(groupEditJs.includes(needle), "group-edit.js: нет " + needle);
   });
-  // Панельный слой (b03) — контракт сборки контента без обращения к его API.
-  assert.ok(groupEditJs.includes("Pult.panels.open"));
+  // Плавающая панель «Пульта» — тот же хост, что у эквалайзера/записей.
+  assert.ok(groupEditJs.includes("#pult-panel-modal"), "нет хоста #pult-panel-modal");
+  assert.ok(groupEditJs.includes("Pult.closePanelModal"), "панель не переключается");
+  assert.ok(groupEditJs.includes("MR.domHost.mount"), "контент не переносится через domHost");
+  assert.ok(!groupEditJs.includes("Pult.panels.open"),
+    "создание/правка группы не должны открываться контентным слоем");
   assert.ok(/function buildDom\([\s\S]*?return \{[\s\S]*?root: node/.test(groupEditJs),
     "buildDom не возвращает { root }");
   assert.ok(groupEditJs.includes('id: "group-edit"'), "нет id панели group-edit");
@@ -1314,11 +1318,11 @@ test("B02: список всех станций, клик по строке = ч
   assert.ok(groupEditJs.includes("data-pult-row-menu"));
   assert.ok(groupEditJs.includes("ctx.actions.toggleFavorite"));
   assert.ok(groupEditJs.includes("ctx.actions.openRowMenu"));
-  // Esc и «Отмена» — через requestClose с подтверждением при изменениях.
-  assert.ok(groupEditJs.includes('event.key !== "Escape"'));
+  // Esc и «Отмена» — модалка/requestClose с подтверждением при изменениях.
+  assert.ok(groupEditJs.includes("MR.modal.open"), "редактор не открывает модалку");
   assert.ok(groupEditJs.includes("Закрыть редактор группы?"));
-  // Поиск тулбара скрывается.
-  assert.ok(groupEditJs.includes("applyToolbarHidden(true)"));
+  // Основной экран не прячется контентным слоем: фон затемняет модалка.
+  assert.ok(!groupEditJs.includes("pult-main--layered"), "редактор не должен включать слой");
 });
 
 test("B02: контроллер и библиотека связывают редактор с представлением", () => {
@@ -1362,6 +1366,8 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
     ".pult-group-edit__row",
     ".pult-group-edit__row.is-checked",
     ".pult-group-edit__container",
+    ".pult-group-edit__container--floating",
+    ".pult-panel__body .pult-group-edit",
     ".pult-btn--danger",
     ".pult-group.is-editing .pult-group__main",
     ".pult-group-edit__cell--check",
@@ -3789,18 +3795,17 @@ test("T10: dispose возвращает все узлы, перенесённы�
   });
 
   /* ------------------------------------------------------------------------
-     №20: создание группы открывается тем же контентным слоем, что
-     редактирование — плавающей панелью с шириной летающих панелей (№13).
-     Проверяем реальный маршрут: open(null) → Pult.panels.open
-     (id "group-edit") на контроллере с FakeNode-DOM: слой построен,
-     таблица скрыта (.pult-main--layered), после «Отмена» слой закрыт.
+     №20: создание группы открывается ТОЙ ЖЕ плавающей панелью-модалкой
+     #pult-panel-modal, что и редактирование (как эквалайзер/записи), а не
+     контентным слоем. Проверяем реальный маршрут open(null) → модалка:
+     заголовок, тело, «Создать», «Отмена», успешное создание; основной
+     экран не прячется (.pult-main--layered не появляется).
      Изолированный модуль (delete require.cache) не трогает синглтон B02:
      его асинхронные продолжения после await продолжают жить.
      ------------------------------------------------------------------------ */
 
-  test("№20: создание группы открывается контентным слоем, как редактирование", function () {
-    // Окружение контроллера: слоевой путь живой (ensureLayerNodes строит
-    // #pult-panel-layer в #pult-main). Перезагружаем контроллер на свой DOM.
+  test("№20: создание группы открывается плавающей панелью, как редактирование", function () {
+    // Окружение контроллера: настоящая разметка модалки в FakeNode-DOM.
     const pultRoot = new FakeNode("div");
     pultRoot.setAttribute("id", "pult-root");
     const menu = new FakeNode("div");
@@ -3816,6 +3821,24 @@ test("T10: dispose возвращает все узлы, перенесённы�
     const status = new FakeNode("footer");
     status.setAttribute("id", "pult-status");
     pultRoot.appendChild(status);
+
+    const panelModal = new FakeNode("div");
+    panelModal.setAttribute("id", "pult-panel-modal");
+    panelModal.setAttribute("class", "modal pult-modal");
+    panelModal.hidden = true;
+    const panelBody = new FakeNode("div");
+    panelBody.setAttribute("id", "pult-panel-body");
+    const panelTitle = new FakeNode("h2");
+    panelTitle.setAttribute("id", "pult-panel-title");
+    const panelSubtitle = new FakeNode("p");
+    panelSubtitle.setAttribute("id", "pult-panel-subtitle");
+    const panelActions = new FakeNode("div");
+    panelActions.setAttribute("id", "pult-panel-actions");
+    panelModal.appendChild(panelTitle);
+    panelModal.appendChild(panelSubtitle);
+    panelModal.appendChild(panelActions);
+    panelModal.appendChild(panelBody);
+    pultRoot.appendChild(panelModal);
 
     const docBody = new FakeNode("body");
     docBody.appendChild(pultRoot);
@@ -3871,84 +3894,65 @@ test("T10: dispose возвращает все узлы, перенесённы�
       store.state.groups.forEach(function () { return null; });
       const ownGroupsBefore = store.state.groups.length;
 
-      // Создание (groupId = null) — тот же слой "group-edit", что у правки.
+      // Создание (groupId = null) — та же плавающая панель, что у правки.
       assert.strictEqual(isolatedGroupEdit.open(null), true, "open(null) должен открываться");
-      assert.strictEqual(pult.panels.isOpen("group-edit"), true,
-        "создание группы не открыло контентный слой group-edit");
-
-      // Таблица скрыта, панель-слой построена и не спрятана.
-      assert.strictEqual(main.classList.contains("pult-main--layered"), true,
-        "таблица не скрыта классом .pult-main--layered");
-      const layers = main.querySelectorAll("#pult-panel-layer");
-      assert.ok(layers.length > 0, "слой #pult-panel-layer не построен");
-      const layer = layers[layers.length - 1];
-      assert.strictEqual(layer.hidden, false, "слой должен быть видимым");
-      assert.strictEqual(layer.classList.contains("pult-layer--wide"), true,
-        "слой редактора группы должен быть полноширинным (B08)");
-
-      // Контент редактора — в теле слоя: та же шапка «Назад», чек-боксы,
-      // футер; у новой группы нет «Удалить группу».
-      const layerBody = layer.querySelector("#pult-layer-body");
-      assert.ok(layerBody, "нет тела слоя");
-      assert.ok(layerBody.querySelector("#pult-ge-list"),
-        "контент редактора не смонтирован в слой");
-      assert.strictEqual(layer.querySelector("#pult-layer-title").textContent,
-        "Новая группа", "заголовок слоя не про создание");
-      assert.strictEqual(layerBody.querySelector("#pult-ge-title").textContent,
+      assert.strictEqual(MR.modal.isOpen(panelModal), true,
+        "создание группы не открыло плавающую панель #pult-panel-modal");
+      assert.strictEqual(panelTitle.textContent, "Новая группа",
+        "заголовок панели не про создание");
+      assert.strictEqual(panelBody.querySelector("#pult-ge-title").textContent,
         "Новая группа");
-      const save = layerBody.querySelector("#pult-ge-save");
-      assert.strictEqual(save.textContent, "Создать", "кнопка сохранения не «Создать»");
-      assert.strictEqual(layerBody.querySelector("#pult-ge-delete").hidden, true,
+      assert.strictEqual(panelModal.classList.contains("pult-group-edit-modal"), true,
+        "панель редактора группы должна быть широкой (B08+B15)");
+      assert.ok(panelBody.querySelector("#pult-ge-list"),
+        "контент редактора не смонтирован в тело панели");
+      assert.strictEqual(panelBody.querySelector("#pult-ge-save").textContent, "Создать",
+        "кнопка сохранения не «Создать»");
+      assert.strictEqual(panelBody.querySelector("#pult-ge-delete").hidden, true,
         "у новой группы не должно быть «Удалить группу»");
-      const back = layer.querySelector("button");
-      assert.ok(back, "нет кнопки «Назад» в шапке слоя");
-      assert.strictEqual(back.hidden, false, "«Назад» должна быть видимой");
+      assert.strictEqual(MR.domHost.isMounted("group-edit"), true,
+        "контейнер не перенесён через domHost");
 
-      // Модалка-фолбэк не открыта: путь — именно слой.
-      assert.strictEqual(Boolean(main.querySelector("#pult-ge-container")), false,
-        "контейнер inline-режима не должен создаваться в слоевом пути");
+      // Контентный слой не используется: таблица остаётся на месте.
+      assert.strictEqual(main.classList.contains("pult-main--layered"), false,
+        "основной экран не должен уходить в контентный слой");
+      assert.strictEqual(main.querySelectorAll("#pult-panel-layer").length, 0,
+        "контентный слой не должен создаваться");
 
       // Группа в сторе не появилась до «Создать».
       assert.strictEqual(store.state.groups.length, ownGroupsBefore,
         "группа не должна создаться до сохранения");
 
-      // «Отмена» (без правок): подтверждение не спрашивается, close()
-      // синхронен — слой закрыт, состояние чистое.
-      fire(layerBody.querySelector("#pult-ge-cancel"), "click");
-      assert.strictEqual(pult.panels.isOpen("group-edit"), false,
-        "слой group-edit не закрыт после «Отмена»");
-      assert.strictEqual(main.classList.contains("pult-main--layered"), false,
-        "класс .pult-main--layered не снят после «Отмена»");
+      // «Отмена» (без правок): панель закрыта, тело очищено, состояние чистое.
+      fire(panelBody.querySelector("#pult-ge-cancel"), "click");
+      assert.strictEqual(MR.modal.isOpen(panelModal), false,
+        "панель не закрыта после «Отмена»");
       assert.strictEqual(isolatedGroupEdit.isOpen(), false, "редактор не закрылся после «Отмена»");
+      assert.strictEqual(panelBody.children.length, 0, "тело панели не очищено");
       assert.strictEqual(store.state.groups.length, ownGroupsBefore,
         "группа не должна создаться при отмене");
 
-      // FakeNode не эмулирует снятие контента при закрытии слоя (в реальном
-      // DOM closePanelLayer очищает .pult-layer__body через textContent=""):
-      // повторяем это вручную, чтобы повторное открытие было единственным.
-      layerBody.children.length = 0;
-
-      // Пустое имя — валидация стора, слой остаётся открытым (№22/№20).
+      // Пустое имя — валидация стора, панель остаётся открытой (№22/№20).
       assert.strictEqual(isolatedGroupEdit.open(null), true, "повторное открытие для валидации");
-      assert.strictEqual(pult.panels.isOpen("group-edit"), true, "слой не переоткрылся");
-      fire(layerBody.querySelector("#pult-ge-save"), "click");
-      const errorBox = layerBody.querySelector("#pult-ge-error");
+      assert.strictEqual(MR.modal.isOpen(panelModal), true, "панель не переоткрылась");
+      fire(panelBody.querySelector("#pult-ge-save"), "click");
+      const errorBox = panelBody.querySelector("#pult-ge-error");
       assert.strictEqual(errorBox.hidden, false, "пустое имя не показало ошибку");
       assert.strictEqual(store.state.groups.length, ownGroupsBefore,
         "«Сохранить» с пустым именем не должен создавать группу");
-      assert.strictEqual(pult.panels.isOpen("group-edit"), true,
-        "слой не должен закрываться при ошибке валидации");
+      assert.strictEqual(MR.modal.isOpen(panelModal), true,
+        "панель не должна закрываться при ошибке валидации");
 
-      // Успешное создание из слоя: группа в сторе, слой закрыт.
-      const nameField = layerBody.querySelector("#pult-ge-name");
+      // Успешное создание из панели: группа в сторе, панель закрыта.
+      const nameField = panelBody.querySelector("#pult-ge-name");
       nameField.value = "№20-группа";
-      fire(layerBody.querySelector("#pult-ge-save"), "click");
+      fire(panelBody.querySelector("#pult-ge-save"), "click");
       assert.strictEqual(store.state.groups.length, ownGroupsBefore + 1,
-        "группа не создана из слоя");
+        "группа не создана из панели");
       const created20 = store.state.groups[store.state.groups.length - 1];
       assert.strictEqual(created20.name, "№20-группа");
-      assert.strictEqual(pult.panels.isOpen("group-edit"), false,
-        "слой не закрыт после успешного создания");
+      assert.strictEqual(MR.modal.isOpen(panelModal), false,
+        "панель не закрыта после успешного создания");
       assert.strictEqual(isolatedGroupEdit.isOpen(), false, "редактор не закрылся после создания");
 
       isolatedGroupEdit.close();

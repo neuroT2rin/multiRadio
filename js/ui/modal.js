@@ -95,6 +95,11 @@
       if (openStack[openStack.length - 1] !== modal) return;
 
       if (event.key === "Escape") {
+        // Верхний слой мог уже обработать Esc (например, меню строки «Пульта»):
+        // не закрываем окно дважды.
+        if (event.defaultPrevented) return;
+        // Окно может уступить Esc более приоритетному всплывающему слою.
+        if (typeof opts.canCloseOnEscape === "function" && !opts.canCloseOnEscape(event)) return;
         event.preventDefault();
         close(modal, { reason: "escape" });
         return;

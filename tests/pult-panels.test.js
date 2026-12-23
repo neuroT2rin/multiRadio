@@ -78,13 +78,25 @@ function boot() {
 
 let passed = 0;
 const failures = [];
+const pending = [];
 
 function test(name, fn) {
+  let result;
   try {
-    fn();
+    result = fn();
   } catch (error) {
     failures.push({ name: name, error: error });
     console.log("  ✗ " + name + " — " + error.message);
+    return;
+  }
+  if (result && typeof result.then === "function") {
+    pending.push(result.then(
+      function () { passed += 1; console.log("  ✓ " + name); },
+      function (error) {
+        failures.push({ name: name, error: error });
+        console.log("  ✗ " + name + " — " + error.message);
+      }
+    ));
     return;
   }
   passed += 1;
@@ -440,6 +452,128 @@ test("B14: переход в категорию и perfMode закрывают �
   assert.strictEqual(modal.hidden, true, "perfMode не закрыл модалку info");
   assert.strictEqual(card.parentNode, home, "#info-card не вернулся после perfMode");
   MR.store.setPerfMode(false);
+test("B02/№20: создание группы — плавающая панель #pult-panel-modal, не слой", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const modal = doc.querySelector("#pult-panel-modal");
+  const body = doc.querySelector("#pult-panel-body");
+  const main = doc.querySelector("#pult-main");
+  const groupsBefore = MR.store.state.groups.length;
+
+  assert.strictEqual(MR.pult.groupEdit.open(null), true, "open(null) не открылся");
+  assert.strictEqual(modal.hidden, false, "плавающая панель скрыта");
+  assert.strictEqual(MR.modal.isOpen(modal), true, "панель не зарегистрирована в MR.modal");
+  assert.ok(modal.querySelector(".modal__backdrop"), "нет затемнённого фона у панели");
+  assert.strictEqual(doc.querySelector("#pult-panel-title").textContent, "Новая группа");
+  assert.strictEqual(body.querySelector("#pult-ge-title").textContent, "Новая группа");
+  assert.strictEqual(body.querySelector("#pult-ge-save").textContent, "Создать",
+    "кнопка сохранения не «Создать»");
+  assert.strictEqual(body.querySelector("#pult-ge-delete").hidden, true,
+    "у создания не должно быть «Удалить группу»");
+  assert.ok(body.querySelector("#pult-ge-list"), "таблица станций не смонтирована в панель");
+  assert.strictEqual(MR.domHost.isMounted("group-edit"), true, "контейнер не перенесён через domHost");
+  assert.strictEqual(main.classList.contains("pult-main--layered"), false,
+    "основной экран не должен уходить в контентный слой");
+  assert.strictEqual(doc.querySelector("#pult-panel-layer"), null, "создан лишний контентный слой");
+  assert.strictEqual(MR.store.state.groups.length, groupsBefore, "группа создана до «Создать»");
+
+  // «Отмена» без правок закрывает панель синхронно и чистит тело.
+  body.querySelector("#pult-ge-cancel").dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), false, "панель не закрыта после «Отмена»");
+  assert.strictEqual(modal.hidden, true, "модалка осталась видимой");
+  assert.strictEqual(body.children.length, 0, "тело панели не очищено");
+  assert.strictEqual(MR.pult.groupEdit.isOpen(), false, "редактор не закрылся");
+  assert.strictEqual(MR.store.state.groups.length, groupsBefore, "группа создана при отмене");
+
+  // Повторное открытие: единственная таблица, затем успешное создание.
+  assert.strictEqual(MR.pult.groupEdit.open(null), true, "повторное открытие не удалось");
+  assert.strictEqual(body.querySelectorAll("#pult-ge-list").length, 1,
+    "повторное открытие продублировало контент");
+  body.querySelector("#pult-ge-name").value = "B15-группа";
+  body.querySelector("#pult-ge-save").dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.store.state.groups.length, groupsBefore + 1, "группа не создана");
+  assert.strictEqual(MR.store.state.groups[MR.store.state.groups.length - 1].name, "B15-группа");
+  assert.strictEqual(MR.modal.isOpen(modal), false, "панель не закрыта после создания");
+  assert.strictEqual(body.children.length, 0, "тело панели не очищено после создания");
+});
+
+test("B02/№20: редактирование в той же панели; эквалайзер и редактор не дублируются", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const modal = doc.querySelector("#pult-panel-modal");
+  const body = doc.querySelector("#pult-panel-body");
+  const created = MR.store.addGroup({ name: "B15-правка", stationIds: [] });
+  assert.ok(created.ok, "предусловие: группа не создана");
+
+  assert.strictEqual(MR.pult.groupEdit.open(created.group.id), true);
+  assert.strictEqual(doc.querySelector("#pult-panel-title").textContent, "Редактирование группы");
+  assert.strictEqual(body.querySelector("#pult-ge-save").textContent, "Сохранить");
+  assert.strictEqual(body.querySelector("#pult-ge-delete").hidden, false,
+    "у существующей группы должна быть «Удалить группу»");
+  body.querySelector("#pult-ge-cancel").dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), false);
+
+  // Эквалайзер занимает ту же панель…
+  doc.querySelector('#pult-sidebar [data-pult-open="equalizer"]').dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), true, "эквалайзер не открылся в панели");
+  assert.ok(body.querySelector("#panel-equalizer"), "эквалайзер не смонтирован");
+
+  // …а создание группы замещает его, возвращая узел эквалайзера на место.
+  assert.strictEqual(MR.pult.groupEdit.open(null), true);
+  assert.strictEqual(body.querySelector("#panel-equalizer"), null,
+    "эквалайзер остался в панели рядом с редактором");
+  assert.strictEqual(body.querySelectorAll("#pult-ge-list").length, 1);
+  assert.ok(doc.querySelector("#panel-equalizer"), "узел эквалайзера не возвращён на место");
+  body.querySelector("#pult-ge-cancel").dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), false);
+});
+
+test("B02/№20: Esc при открытом меню строки закрывает только меню, не редактор", async function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const modal = doc.querySelector("#pult-panel-modal");
+  const body = doc.querySelector("#pult-panel-body");
+  const confirm = doc.querySelector("#modal-confirm");
+
+  assert.strictEqual(MR.pult.groupEdit.open(null), true);
+  const rowMenu = body.querySelector("[data-pult-row-menu]");
+  assert.ok(rowMenu, "в редакторе нет кнопки меню строки ⋯");
+
+  // Чистая форма: Esc закрывает меню, редактор остаётся открытым.
+  rowMenu.dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.pult.menus.isOpen(), true, "меню строки не открылось");
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(MR.pult.menus.isOpen(), false, "Esc не закрыл меню строки");
+  assert.strictEqual(MR.modal.isOpen(modal), true, "Esc закрыл панель вместо меню");
+  assert.strictEqual(MR.pult.groupEdit.isOpen(), true, "редактор закрылся вместе с меню");
+  assert.strictEqual(MR.modal.isOpen(confirm), false, "появилось подтверждение при чистой форме");
+
+  // Несохранённые правки: первый Esc — только меню, второй — панель/подтверждение.
+  const name = body.querySelector("#pult-ge-name");
+  name.value = "B15-Esc";
+  name.dispatchEvent({ type: "input" });
+  rowMenu.dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.pult.menus.isOpen(), true, "меню строки не открылось повторно");
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(MR.pult.menus.isOpen(), false, "Esc не закрыл меню при правках");
+  assert.strictEqual(MR.modal.isOpen(modal), true, "Esc закрыл панель вместо меню при правках");
+  assert.strictEqual(MR.pult.groupEdit.isOpen(), true, "редактор с правками закрылся вместе с меню");
+  assert.strictEqual(MR.modal.isOpen(confirm), false, "подтверждение открылось на первом Esc");
+
+  // Второй Esc (меню закрыто) — подтверждение, «Продолжить» возвращает панель.
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(MR.modal.isOpen(confirm), true, "второй Esc не открыл подтверждение");
+  assert.strictEqual(MR.pult.groupEdit.isOpen(), true, "редактор пропал до решения");
+  confirm.querySelector("#confirm-cancel").dispatchEvent({ type: "click" });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.strictEqual(MR.modal.isOpen(modal), true, "«Продолжить редактирование» не вернуло панель");
+  assert.strictEqual(MR.modal.isOpen(confirm), false);
+  assert.strictEqual(body.querySelector("#pult-ge-name").value, "B15-Esc",
+    "введённые данные потерялись после отмены подтверждения");
 });
 
 test("T11 sidebar: toggle открывает и закрывает drawer", function () {
@@ -535,11 +669,13 @@ test("T11 Esc-приоритет: сначала закрывается слой
   assert.strictEqual(MR.pult.sidebar.isOpen(), false, "второй Esc не закрыл сайдбар");
 });
 
-console.log("\nИтог: " + passed + "/" + (passed + failures.length) + " проверок ok.");
-if (failures.length) {
-  console.log("\nПадения:");
-  failures.forEach(function (item) {
-    console.log("  ✗ " + item.name + " — " + (item.error && item.error.stack || item.error));
-  });
-}
-process.exitCode = failures.length ? 1 : 0;
+Promise.all(pending).then(function () {
+  console.log("\nИтог: " + passed + "/" + (passed + failures.length) + " проверок ok.");
+  if (failures.length) {
+    console.log("\nПадения:");
+    failures.forEach(function (item) {
+      console.log("  ✗ " + item.name + " — " + (item.error && item.error.stack || item.error));
+    });
+  }
+  process.exitCode = failures.length ? 1 : 0;
+});

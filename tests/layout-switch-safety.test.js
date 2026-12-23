@@ -49,6 +49,7 @@ const MODULES = [
   "js/ui/toast.js",
   "js/ui/modal.js",
   "js/ui/commands.js",
+  "js/ui/shared/dom-host.js",
   "js/ui/views.js",
   "js/ui/station-form.js",
   "js/ui/settings.js",
