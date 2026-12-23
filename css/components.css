@@ -321,7 +321,10 @@
   inset: 0;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  /* B19: форма тумблера — капсула в обеих компоновках. В «Пульте» общий
+     --radius-pill внутри .modal сброшен до 2px, поэтому трек не должен
+     зависеть от него: иначе скругление пропадает. */
+  border-radius: 999px;
   transition: background 0.2s, border-color 0.2s;
 }
 

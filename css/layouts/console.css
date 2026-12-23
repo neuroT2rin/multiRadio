@@ -1848,6 +1848,9 @@ html[data-layout="console"] .toast-region {
   --surface: var(--pult-popover);
   --surface-2: var(--pult-hover);
   --surface-3: var(--pult-active);
+  /* B19: плоские радиусы «Пульта» не должны задевать тумблеры:
+     .switch__track в components.css имеет собственную капсулу 999px
+     и не зависит от этого --radius-pill. */
   --radius-pill: 2px;
   --radius-sm: 2px;
   --radius-md: 2px;

@@ -618,6 +618,53 @@ test("B13: активный сегмент сильнее .btn «Пульта» 
   });
 });
 
+/* --- B19 (общие настройки): тумблеры — капсулы и в «Пульте» --- */
+
+test("B19-settings: .switch__track — капсула без зависимости от --radius-pill", () => {
+  const block = extractBaseBlock(componentsCss, ".switch__track");
+  assert.notStrictEqual(block, null, "нет базового правила .switch__track");
+  const lines = declarations(block.body);
+  const radius = findLine(lines, "border-radius:");
+  assert.ok(radius, "у .switch__track нет border-radius");
+  assert.ok(!radius.includes("var("),
+    "радиус трека снова берётся из переменной (в «Пультах» --radius-pill = 2px): " + radius);
+  const raw = radius.replace("border-radius:", "").replace(";", "").trim();
+  const px = /^([\d.]+)px$/.exec(raw);
+  const isPill = raw === "50%" || (px && Number(px[1]) >= 12);
+  assert.ok(isPill, "трек должен быть капсулой высотой 24px (радиус ≥ 12px): " + raw);
+});
+
+test("B19-settings: консольная модалка не переопределяет скругление трека", () => {
+  const consoleCss = fs.readFileSync(
+    path.join(__dirname, "..", "css", "layouts", "console.css"), "utf8");
+  assert.ok(consoleCss.includes("--radius-pill: 2px"),
+    "ожидаемый плоский токен «Пульта» пропал из .modal");
+  const consoleCode = consoleCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.ok(!consoleCode.includes("switch__track"),
+    "console.css снова трогает .switch__track — проверьте скругление тумблеров");
+});
+
+test("B19-settings: включённое состояние и фокус тумблера читаемы", () => {
+  const checked = extractBlock(componentsCss, ".switch input:checked + .switch__track");
+  assert.notStrictEqual(checked, null, "нет правила включённого трека");
+  const checkedLines = declarations(checked.body);
+  assert.ok(findLine(checkedLines, "background: var(--accent)"),
+    "включённый трек не красится акцентом");
+  assert.ok(findLine(checkedLines, "border-color: var(--accent)"),
+    "нет акцентной кромки включённого трека");
+  const knob = extractBlock(componentsCss, ".switch input:checked + .switch__track .switch__knob");
+  assert.notStrictEqual(knob, null, "нет правила включённого бегунка");
+  const knobLines = declarations(knob.body);
+  assert.ok(findLine(knobLines, "background: var(--accent-ink)"),
+    "бегунок не контрастен акцентному треку");
+  assert.ok(findLine(knobLines, "translateX(18px)"),
+    "бегунок не переезжает во включённое положение");
+  const focus = extractBlock(componentsCss, ".switch input:focus-visible + .switch__track");
+  assert.notStrictEqual(focus, null, "нет видимой обводки фокуса тумблера");
+  assert.ok(findLine(declarations(focus.body), "outline:"),
+    "фокус тумблера без outline");
+});
+
 /* --- T08: объём CSS «Пульта» после удаления дубля --- */
 
 test("T08: css/layouts/console.css меньше 3850 строк", () => {
