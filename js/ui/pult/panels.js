@@ -121,6 +121,9 @@
     nodes.layer.setAttribute("aria-label", spec.title || "Панель");
     // B07/B09: полноширинный слой. Остальные панели сохраняют эталон №13.
     nodes.layer.classList.toggle("pult-panel-layer--wide", spec.wide === true);
+    // B09: контентные слои, которым нужна вся ширина #pult-main (поиск
+    // станций), снимают общее ограничение --pult-layer-width = 912px.
+    nodes.body.classList.toggle("pult-layer__body--wide", Boolean(spec.wide));
 
     // B04: открытая панель подсвечивает свою кнопку в библиотеке
     // (data-pult-open с тем же id) — как выделенная категория.
@@ -201,6 +204,7 @@
 
     // №19: слой закрыт — категория/группа библиотеки снова активны.
     refreshLibraryTabs();
+    if (nodes && nodes.body) nodes.body.classList.remove("pult-layer__body--wide");
 
     // B07/B08/B09: полноширинный режим живёт ровно столько, сколько открыт слой.
     if (nodes) {

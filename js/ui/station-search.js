@@ -1266,6 +1266,9 @@
         id: "search",
         title: "Поиск станций",
         subtitle: "Каталоги интернет-радио",
+        // B09: поиск занимает всю ширину #pult-main, а не «плавающую»
+        // колонку 912px, как редактор группы или «Источники и сеть».
+        wide: true,
         mount: function (body) {
           if (!MR.domHost || !body) return;
           MR.domHost.mount({

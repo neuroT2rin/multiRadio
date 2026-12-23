@@ -3232,121 +3232,426 @@ html[data-layout="console"] .health-progress {
   }
 }
 
-/* B10: поиск станций по каталогам в контентном слое. Панель .modal__panel
-   переносится из модалки: снимаем модальную геометрию (ширина/высота/тень/
-   рамку/анимацию), заголовок дублирует шапку слоя — прячем; прокрутку
-   результатов держит .pult-layer__body, а не собственный max-height
-   .search-results. Меню групп остаётся absolute относительно панели.
-   №24: селекторы с префиксом html[data-layout="console"] специфичнее
-   модального ограничения html[data-layout="console"] .modal__panel--search
-   (мин(94vw, 760px)) — панель раскладывается на всю ширину слоя, а не
-   «застревает» на модальных 760px. */
-html[data-layout="console"] .pult-layer__body .pult-search-panel {
+/* B09/B10: поиск станций по каталогам в контентном слое.
+
+   Панель .modal__panel переносится из модалки, поэтому мало снять модальную
+   геометрию: внутренности (карточки, фильтры, тулбар, меню групп) в
+   components.css оформлены паттернами «Карточек» — 12px-радиусы, синие
+   градиенты и свечение health-точек. Здесь они перекрашиваются токенами и
+   паттернами «Пульта»: плоские поверхности, линия --pult-line, радиус 2px,
+   компактная типографика 10–12px, акцент только у главного действия.
+
+   B09: сам слой поиска открывается с wide: true и снимает общее
+   ограничение --pult-layer-width = 912px — панель занимает всю ширину
+   #pult-main (на 1440px это 1216px; контент внутри отступов панели —
+   1188px), а не узкую колонку слева.
+
+   №24: корень слоя — .pult-layer__body--wide .pult-embedded-panel
+   .pult-search-panel (0,3,0) — специфичнее модального ограничения
+   html[data-layout="console"] .modal__panel--search (0,2,1), поэтому
+   панель раскладывается на всю ширину слоя, а не «застревает» на 760px.
+   Префикс компоновки здесь не нужен: селектор существует только внутри
+   #pult-panel-layer (T09: число префиксных правил не растёт). */
+
+.pult-main .pult-layer__body.pult-layer__body--wide {
+  width: 100%;
+  max-width: none;
+  /* Контентные отступы даёт сама панель поиска (.modal__body): корень
+     .pult-search-panel при этом занимает ровно всю ширину #pult-main. */
+  padding: 0;
+}
+
+.pult-layer__body--wide .pult-embedded-panel.pult-search-panel {
   width: 100%;
   max-height: none;
+  /* !important — наследие общего правила .pult-embedded-panel (T09), где
+     padding задан с !important для модалки; в слое поиска отступы даёт
+     .modal__body, поэтому у корня панели padding не нужен. */
   padding: 0 !important;
+  overflow: visible;
+  color: var(--pult-text);
   background: transparent;
   border: 0;
+  border-radius: 0;
   box-shadow: none;
   animation: none;
 }
 
-html[data-layout="console"] .pult-layer__body .pult-search-panel .modal__header {
+.pult-layer__body .pult-search-panel .modal__header {
   display: none;
 }
 
-html[data-layout="console"] .pult-layer__body .pult-search-panel .modal__body {
+.pult-layer__body .pult-search-panel .modal__body {
   max-height: none;
   padding: 12px 14px 14px;
   overflow: visible;
 }
 
+/* Фильтры — один ряд «Пульта»: компактные поля 28px с подписями-капсами,
+   запрос шире селектов. Ширина ряда — вся область слоя. */
+.pult-layer__body .pult-search-panel .search-filters {
+  grid-template-columns: minmax(220px, 2.4fr) minmax(130px, 1fr) minmax(150px, 1fr) minmax(120px, 1fr);
+  gap: 8px 10px;
+}
+
+.pult-layer__body .pult-search-panel .search-filters__query {
+  grid-column: auto;
+}
+
+.pult-layer__body .pult-search-panel .search-filters .field {
+  gap: 4px;
+}
+
+.pult-layer__body .pult-search-panel .search-filters .field__label {
+  color: var(--pult-text-dim);
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.pult-layer__body .pult-search-panel .search-filters .input {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  background: var(--pult-input);
+  border-radius: 2px;
+}
+
+.pult-layer__body .pult-search-panel .search-filters select.input {
+  padding-right: 26px;
+}
+
+/* Тулбар — тонкая строка над результатами, как .pult-main__head. */
+.pult-layer__body .pult-search-panel .search-toolbar {
+  gap: 8px;
+  margin: 10px 0 8px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--pult-line-soft);
+}
+
+.pult-layer__body .pult-search-panel .search-count {
+  color: var(--pult-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pult-layer__body .pult-search-panel .search-status {
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+}
+
+/* Тумблер вида — сегментированный контрол «Пульта» (.pult-segmented). */
+.pult-layer__body .pult-search-panel .view-switch {
+  display: inline-flex;
+  overflow: hidden;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+}
+
+.pult-layer__body .pult-search-panel .view-switch__btn {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  color: var(--pult-text-muted);
+  font-size: 12px;
+  line-height: 1;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--pult-line-soft);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.pult-layer__body .pult-search-panel .view-switch__btn:first-child {
+  border-left: 0;
+}
+
+.pult-layer__body .pult-search-panel .view-switch__btn:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-layer__body .pult-search-panel .view-switch__btn[aria-pressed="true"] {
+  color: var(--pult-accent-ink);
+  background: var(--pult-accent);
+}
+
+.pult-layer__body .pult-search-panel .search-clear {
+  color: var(--pult-text-muted);
+  border: 1px solid var(--pult-line);
+}
+
+.pult-layer__body .pult-search-panel .search-clear:hover {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-layer__body .pult-search-panel .search-error {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  color: var(--pult-warning);
+  font-size: 11px;
+  line-height: 1.45;
+  background: var(--pult-hover);
+  border: 1px solid var(--pult-line);
+  border-left: 2px solid var(--pult-warning);
+  border-radius: 2px;
+}
+
 /* №15: базовая панель модалки держит постоянную высоту (height: 48vh),
    во встроенном слое «Пульта» прокрутку держит тело слоя — сбрасываем
    и height, и max-height, чтобы результаты заполняли слой целиком. */
-html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results {
+.pult-layer__body .pult-search-panel .search-results {
   height: auto;
   max-height: none;
   padding-right: 0;
   overflow: visible;
+  gap: 4px;
 }
 
-/* №24: эргономика фильтров на всю ширину слоя — все четыре поля (запрос,
-   страна, жанр, язык) встают в один ряд, запрос вдвое шире селектов, а не
-   сжимаются в колонку; узкие экраны складываются media-блоками ниже. */
-html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters {
-  grid-template-columns: minmax(220px, 2.4fr) minmax(130px, 1fr) minmax(150px, 1fr) minmax(120px, 1fr);
+/* Результаты — плоские строки-карточки «Пульта»: линия вместо карточной
+   рамки, 2px вместо 12px, без полупрозрачных «Карточных» заливок. */
+.pult-layer__body .pult-search-panel .search-card {
+  gap: 10px;
+  padding: 8px 10px;
+  background: transparent;
+  border-color: var(--pult-line-soft);
+  border-radius: 2px;
 }
 
-html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters__query {
-  grid-column: auto;
-}
-
-/* №24: плитки — число карточек в ряду считает сам CSS по ширине контейнера
-   (auto-fill + minmax), фиксированного числа колонок нет. В слое «Пульта»
-   плитка компактнее модальной (240px против 300px) — широкая панель
-   используется плотнее. */
-html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results--grid {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-}
-
-/* №15: заглушка пустого состояния в слое «Пульта» тоже без фиксированной
-   высоты модалки — сжимается по контенту. */
-.pult-layer__body .pult-search-panel .search-empty,
-.pult-layer__body .pult-search-panel #search-empty {
-  height: auto;
-  justify-content: flex-start;
-}
-
-/* Тумблер вида и тулбар поиска — в тонкую строку «Пульта». */
-html[data-layout="console"] .pult-layer__body .pult-search-panel .search-toolbar {
-  margin: 10px 0 8px;
-}
-
-/* Карточки и меню групп под нейтральные поверхности «Пульта» (обе темы). */
-html[data-layout="console"] .pult-layer__body .pult-search-panel .search-card {
+.pult-layer__body .pult-search-panel .search-card:hover {
   background: var(--pult-hover);
   border-color: var(--pult-line);
 }
 
-html[data-layout="console"] .pult-layer__body .pult-search-panel .search-card:hover {
-  background: var(--pult-active);
-  border-color: var(--pult-line);
+.pult-layer__body .pult-search-panel .search-card__name {
+  color: var(--pult-text);
+  font-size: 12px;
+  font-weight: 600;
 }
 
-html[data-layout="console"] .pult-layer__body .pult-search-panel .search-add-menu {
+.pult-layer__body .pult-search-panel .search-card__meta,
+.pult-layer__body .pult-search-panel .search-card__extra {
+  color: var(--pult-text-dim);
+  font-size: 10.5px;
+}
+
+/* Провайдеры — не круглые синие чипы «Карточек», а плоские метки «Пульта». */
+.pult-layer__body .pult-search-panel .search-card__badges {
+  gap: 4px;
+}
+
+.pult-layer__body .pult-search-panel .search-card__badges .station-row__group {
+  padding: 0 5px;
+  color: var(--pult-text-muted);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background: transparent;
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+}
+
+/* Health-точка — как .pult-row__health: 6px, без свечения, цвета «Пульта». */
+.pult-layer__body .pult-search-panel .health-dot {
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  background: var(--pult-text-dim);
+  box-shadow: none;
+}
+
+.pult-layer__body .pult-search-panel .health-dot[data-health="online"] {
+  background: var(--pult-success);
+}
+
+.pult-layer__body .pult-search-panel .health-dot[data-health="fallback"] {
+  background: var(--pult-warning);
+}
+
+.pult-layer__body .pult-search-panel .health-dot[data-health="offline"] {
+  background: var(--pult-danger);
+}
+
+/* ▶-предпрослушивание — компактная круглая кнопка транспорта «Пульта». */
+.pult-layer__body .pult-search-panel .search-card__preview {
+  width: 26px;
+  height: 26px;
+  color: var(--pult-text-muted);
+  font-size: 11px;
+  border-radius: 50%;
+}
+
+.pult-layer__body .pult-search-panel .search-card__preview:hover,
+.pult-layer__body .pult-search-panel .search-card__preview[aria-pressed="true"] {
+  color: var(--pult-accent);
+  background: var(--pult-accent-soft);
+}
+
+/* «Добавить» + меню групп — плоская пара кнопок «Пульта» без карточных
+   градиентов, свечения и полукруглых краёв. */
+.pult-layer__body .pult-search-panel .search-card__add {
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 10.5px;
+  border-radius: 2px 0 0 2px;
+}
+
+.pult-layer__body .pult-search-panel .search-card__add.is-added,
+.pult-layer__body .pult-search-panel .search-card__add:disabled {
+  color: var(--pult-text-muted);
+  background: transparent;
+  border-color: var(--pult-line);
+  opacity: 0.8;
+}
+
+.pult-layer__body .pult-search-panel .search-card__add-toggle {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--pult-accent-ink);
+  font-size: 10px;
+  line-height: 1;
+  background: var(--pult-accent);
+  border: 1px solid var(--pult-accent);
+  border-radius: 0 2px 2px 0;
+  box-shadow: none;
+}
+
+.pult-layer__body .pult-search-panel .search-card__add-toggle:hover,
+.pult-layer__body .pult-search-panel .search-card__add-toggle[aria-expanded="true"] {
+  background: var(--pult-accent);
+  filter: brightness(1.05);
+}
+
+/* Меню групп — поповер «Пульта» (.pult-menu): плоская поверхность, 2px. */
+.pult-layer__body .pult-search-panel .search-add-menu {
+  padding: 4px;
   background: var(--pult-popover);
-  border-color: var(--pult-line);
+  border: 1px solid var(--pult-line);
+  border-radius: 2px;
+  box-shadow: var(--menu-shadow);
 }
 
-/* №24: узкие экраны — фильтры складываются (≤760px: запрос на всю строку,
-   остальные попарно; ≤430px: одна колонка), плитки мельчают до одной
-   колонки — считаются всё той же формулой auto-fill. */
+.pult-layer__body .pult-search-panel .search-add-menu__item {
+  padding: 6px 8px;
+  font-size: 11px;
+  border-radius: 2px;
+}
+
+.pult-layer__body .pult-search-panel .search-add-menu__item:hover,
+.pult-layer__body .pult-search-panel .search-add-menu__item:focus-visible {
+  color: var(--pult-text);
+  background: var(--pult-hover);
+}
+
+.pult-layer__body .pult-search-panel .search-add-menu__item.is-current {
+  color: var(--pult-accent);
+}
+
+.pult-layer__body .pult-search-panel .search-add-menu__item--create,
+.pult-layer__body .pult-search-panel .search-add-menu__check {
+  color: var(--pult-accent);
+}
+
+.pult-layer__body .pult-search-panel .search-add-menu__sep {
+  background: var(--pult-line-soft);
+}
+
+/* Заглушки и скелетоны — по контенту, без модальной высоты 48vh. */
+.pult-layer__body .pult-search-panel .search-empty,
+.pult-layer__body .pult-search-panel #search-empty {
+  height: auto;
+  justify-content: flex-start;
+  align-items: flex-start;
+  padding: 20px 12px;
+  text-align: left;
+  border-color: var(--pult-line-soft);
+  border-radius: 2px;
+}
+
+.pult-layer__body .pult-search-panel .search-empty .empty-state__title {
+  color: var(--pult-text);
+  font-size: 12.5px;
+}
+
+.pult-layer__body .pult-search-panel .search-empty .empty-state__text {
+  color: var(--pult-text-dim);
+  font-size: 11px;
+}
+
+.pult-layer__body .pult-search-panel .search-card--skeleton {
+  min-height: 52px;
+}
+
+.pult-layer__body .pult-search-panel .search-skeleton__line {
+  background: var(--pult-hover);
+  border-radius: 2px;
+}
+
+.pult-layer__body .pult-search-panel .search-skeleton__line::after {
+  background: linear-gradient(90deg, transparent, var(--pult-line-soft), transparent);
+}
+
+/* Плитки: число колонок считает CSS по ширине контейнера (auto-fill +
+   minmax), фиксированного repeat(N, …) нет. Широкая панель «Пульта»
+   используется плотнее модальной — плитка 240px вместо 300px. */
+.pult-layer__body .pult-search-panel .search-results--grid {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 6px;
+}
+
+.pult-layer__body .pult-search-panel .search-results--grid .search-card {
+  gap: 8px;
+  padding: 9px 10px;
+}
+
+/* №24/B09: узкие экраны — фильтры складываются (≤760px: запрос на всю
+   строку, остальные попарно; ≤430px: одна колонка), плитки мельчают до
+   одной колонки. Горизонтального скролла нет. */
 @media (max-width: 760px) {
-  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters {
+  .pult-layer__body .pult-search-panel .search-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters__query {
+  .pult-layer__body .pult-search-panel .search-filters__query {
     grid-column: 1 / -1;
   }
 
-  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results--grid {
+  .pult-layer__body .pult-search-panel .search-results--grid {
     grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   }
 }
 
 @media (max-width: 430px) {
-  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters {
+  .pult-layer__body .pult-search-panel .modal__body {
+    padding: 10px 10px 12px;
+  }
+
+  .pult-layer__body .pult-search-panel .search-filters {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-filters__query {
+  .pult-layer__body .pult-search-panel .search-filters__query {
     grid-column: auto;
   }
 
-  html[data-layout="console"] .pult-layer__body .pult-search-panel .search-results--grid {
+  .pult-layer__body .pult-search-panel .search-results--grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pult-layer__body .pult-search-panel .search-card {
+    flex-wrap: wrap;
+  }
+
+  .pult-layer__body .pult-search-panel .search-card__side {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 

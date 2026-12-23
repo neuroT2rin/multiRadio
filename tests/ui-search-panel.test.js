@@ -7,9 +7,11 @@
  * Проверяется текст CSS без браузера:
  *  1. Панель поиска в контентном слое «Пульта» (.pult-layer__body
  *     .pult-search-panel) заполняет всю ширину слоя: width: 100%, без
- *     max-height (прокрутку держит .pult-layer__body).
- *  2. Селекторы слоя префиксованы html[data-layout="console"] — они
- *     специфичнее модального ограничения
+ *     max-height (прокрутку держит .pult-layer__body). B09: сам слой
+ *     открывается wide:true и снимает общее ограничение 912px — панель
+ *     занимает всю ширину #pult-main.
+ *  2. Корень слоя (3 класса, без префикса компоновки — T09: число
+ *     префиксных правил не растёт) специфичнее модального ограничения
  *     html[data-layout="console"] .modal__panel--search { width: min(94vw, 760px) },
  *     иначе панель «застревает» на модальных 760px (баг №24).
  *  3. Фильтры (запрос/страна/жанр/язык) в слое раскладываются в один ряд
@@ -23,6 +25,10 @@
  *     с grid-раскладкой остаются.
  *  6. JS-контракт B10 жив: station-search.js по-прежнему переносит
  *     .modal__panel в слой (класс pult-search-panel, id "search").
+ *  7. B09: внутренности панели оформлены «Пультом», а не «Карточками»:
+ *     плоские 2px-радиусы, нейтральные карточки без карточной заливки,
+ *     health-точка без свечения, кнопка меню групп без синего градиента,
+ *     поповер групп на поверхности --pult-popover.
  */
 "use strict";
 
@@ -68,8 +74,12 @@ function findLine(lines, probe) {
   return lines.find((line) => line.includes(probe));
 }
 
-/* Слой «Пульта» со специфичным префиксом html[data-layout="console"]. */
-const LAYER_PANEL = "html[data-layout=\"console\"] .pult-layer__body .pult-search-panel";
+/* B09: слой «Пульта» без префикса компоновки — он и так существует только
+   в контентном слое #pult-panel-layer (#pult-root скрыт вне console).
+   Корень панели — 3 класса: этого хватает, чтобы перебить модальное
+   ограничение .modal__panel--search (0,2,1) и снять карточные стили. */
+const LAYER_SCOPE = ".pult-layer__body .pult-search-panel";
+const LAYER_PANEL = ".pult-layer__body--wide .pult-embedded-panel.pult-search-panel";
 
 let passed = 0;
 const failures = [];
@@ -104,12 +114,23 @@ test("панель поиска в слое без модального max-heig
     "прокрутку должен держать .pult-layer__body, а не сама панель");
 });
 
+test("B09: слой поиска wide снимает общее ограничение 912px", () => {
+  const block = extractBlock(pultCss, ".pult-main .pult-layer__body.pult-layer__body--wide");
+  assert.notStrictEqual(block, null, "нет правила .pult-layer__body--wide");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "max-width: none"),
+    "широкий слой не снимает ограничение --pult-layer-width (912px)");
+  assert.ok(findLine(lines, "width: 100%"),
+    "широкий слой не растягивается на ширину #pult-main");
+});
+
 test("селекторы слоя специфичнее модального ограничения 760px", () => {
   /* Модальное правило: html[data-layout="console"] .modal__panel--search
-     (специфичность 0,2,1). Слой обязан перебивать его — без префикса
-     html[data-layout="console"] селектор слоя (0,2,0) проигрывает каскадом. */
+     (специфичность 0,2,1). Корень слоя — .pult-layer__body--wide
+     .pult-embedded-panel.pult-search-panel (0,3,0) — перебивает его, хотя
+     и не несёт префикса компоновки (T09: число префиксных правил не растёт). */
   assert.ok(pultCss.includes(LAYER_PANEL + " {"),
-    "правило слоя не префиксовано html[data-layout=\"console\"]");
+    "нет корневого правила .pult-search-panel в широком слое");
   /* Само модальное ограничение остаётся (фолбэк-модалка поиска в «Пульте»). */
   const modalRule = extractBlock(pultCss, "html[data-layout=\"console\"] .modal__panel--search");
   assert.notStrictEqual(modalRule, null, "нет модального правила ширины поиска");
@@ -124,12 +145,12 @@ test("селекторы слоя специфичнее модального о
 });
 
 test("шапка перенесённой панели скрыта, body без ограничения", () => {
-  const header = extractBlock(pultCss, LAYER_PANEL + " .modal__header");
+  const header = extractBlock(pultCss, LAYER_SCOPE + " .modal__header");
   assert.notStrictEqual(header, null, "нет правила скрытия .modal__header в слое");
   const headerLines = declarations(header.body);
   assert.ok(findLine(headerLines, "display: none"),
     "заголовок дублирует шапку слоя — должен быть скрыт");
-  const body = extractBlock(pultCss, LAYER_PANEL + " .modal__body");
+  const body = extractBlock(pultCss, LAYER_SCOPE + " .modal__body");
   assert.notStrictEqual(body, null, "нет правила .modal__body в слое");
   const bodyLines = declarations(body.body);
   assert.ok(findLine(bodyLines, "max-height: none"),
@@ -137,7 +158,7 @@ test("шапка перенесённой панели скрыта, body без
 });
 
 test("результаты в слое не скроллятся сами (прокрутка — у слоя)", () => {
-  const block = extractBlock(pultCss, LAYER_PANEL + " .search-results");
+  const block = extractBlock(pultCss, LAYER_SCOPE + " .search-results");
   assert.notStrictEqual(block, null, "нет правила .search-results в слое");
   const lines = declarations(block.body);
   assert.ok(findLine(lines, "max-height: none"),
@@ -149,7 +170,7 @@ test("результаты в слое не скроллятся сами (пр�
 /* --- 2: эргономика фильтров --- */
 
 test("фильтры в слое — пропорциональная раскладка из 4 колонок", () => {
-  const block = extractBlock(pultCss, LAYER_PANEL + " .search-filters");
+  const block = extractBlock(pultCss, LAYER_SCOPE + " .search-filters");
   assert.notStrictEqual(block, null, "нет правила .search-filters в слое");
   const lines = declarations(block.body);
   const columns = findLine(lines, "grid-template-columns:");
@@ -164,13 +185,13 @@ test("фильтры в слое — пропорциональная раскл
   assert.ok(frCount >= 3, "селекты без 1fr: " + columns);
 });
 
-test("фильтры в сле складываются на узких экранах (≤760px и ≤430px)", () => {
+test("фильтры в слое складываются на узких экранах (≤760px и ≤430px)", () => {
   [760, 430].forEach((width) => {
     const mediaStart = pultCss.indexOf("@media (max-width: " + width + "px)");
     assert.ok(mediaStart !== -1, "нет media-блока " + width + "px");
     /* Ищем правило фильтров внутри блока. */
     const scoped = pultCss.slice(mediaStart);
-    const rule = extractBlock(scoped, LAYER_PANEL + " .search-filters");
+    const rule = extractBlock(scoped, LAYER_SCOPE + " .search-filters");
     assert.notStrictEqual(rule, null, "нет правила фильтров в media " + width + "px");
   });
 });
@@ -178,7 +199,7 @@ test("фильтры в сле складываются на узких экра
 /* --- 3: динамические плитки --- */
 
 test("плитки в слое — auto-fill + minmax (динамический подсчёт колонок)", () => {
-  const block = extractBlock(pultCss, LAYER_PANEL + " .search-results--grid");
+  const block = extractBlock(pultCss, LAYER_SCOPE + " .search-results--grid");
   assert.notStrictEqual(block, null, "нет правила .search-results--grid в слое");
   const lines = declarations(block.body);
   const columns = findLine(lines, "grid-template-columns:");
@@ -225,6 +246,52 @@ test("ни в одном правиле плиток нет фиксирован
   });
 });
 
+/* --- 4: B09 — оформление «Пульта», а не «Карточек» --- */
+
+test("B09: строки-карточки поиска — плоские 2px, без карточной заливки", () => {
+  const block = extractBlock(pultCss, LAYER_SCOPE + " .search-card");
+  assert.notStrictEqual(block, null, "нет правила карточек в слое");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "border-radius: 2px"),
+    "карточка поиска осталась с радиусом «Карточек» (12px)");
+  assert.ok(findLine(lines, "background: transparent"),
+    "карточка поиска осталась с заливкой «Карточек»");
+});
+
+test("B09: health-точка поиска — без свечения, как .pult-row__health", () => {
+  const block = extractBlock(pultCss, LAYER_SCOPE + " .health-dot");
+  assert.notStrictEqual(block, null, "нет правила health-точки в слое");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "box-shadow: none"),
+    "health-точка сохранила карточное свечение");
+  assert.ok(findLine(lines, "width: 6px"), "health-точка не компактная (6px)");
+});
+
+test("B09: меню групп — плоский поповер «Пульта», без синего градиента", () => {
+  const toggle = extractBlock(pultCss, LAYER_SCOPE + " .search-card__add-toggle");
+  assert.notStrictEqual(toggle, null, "нет правила кнопки меню групп в слое");
+  const toggleLines = declarations(toggle.body);
+  assert.ok(findLine(toggleLines, "background: var(--pult-accent)"),
+    "кнопка меню групп не перекрашена акцентом «Пульта»");
+  assert.ok(findLine(toggleLines, "box-shadow: none"),
+    "у кнопки меню групп осталось карточное свечение");
+  const menu = extractBlock(pultCss, LAYER_SCOPE + " .search-add-menu");
+  assert.notStrictEqual(menu, null, "нет правила меню групп в слое");
+  const menuLines = declarations(menu.body);
+  assert.ok(findLine(menuLines, "background: var(--pult-popover)"),
+    "меню групп не на поверхности «Пульта»");
+  assert.ok(findLine(menuLines, "border-radius: 2px"),
+    "у меню групп остался карточный радиус");
+});
+
+test("B09: тумблер вида — сегментированный контрол «Пульта»", () => {
+  const block = extractBlock(pultCss, LAYER_SCOPE + " .view-switch__btn[aria-pressed=\"true\"]");
+  assert.notStrictEqual(block, null, "нет правила активной кнопки вида");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "background: var(--pult-accent)"),
+    "активный вид не использует акцент «Пульта»");
+});
+
 /* --- 4: модалка «Карточек» не тронута --- */
 
 test("модалка поиска «Карточек» сохранила прежнюю геометрию", () => {
@@ -260,6 +327,8 @@ test("station-search.js по-прежнему открывает поиск сл
     "слой поиска больше не открывается с id \"search\"");
   assert.ok(stationSearchJs.includes("function openPanelLayer"),
     "нет функции переноса панели в слой");
+  assert.ok(/wide:\s*true/.test(stationSearchJs),
+    "слой поиска не запрашивает wide:true — панель останется колонкой 912px");
 });
 
 /* --- 6: корневая причина №24 — баланс скобок CSS --- */

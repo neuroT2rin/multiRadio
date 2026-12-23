@@ -149,6 +149,32 @@ test("T11 panels: открытие/закрытие слоя, mount(body, action
   assert.strictEqual(panels.close(), false, "повторное закрытие должно быть false");
 });
 
+test("B09 panels: wide:true снимает ограничение ширины тела слоя", function () {
+  const app = boot();
+  const doc = app.doc;
+  const panels = app.MR.pult.panels;
+  const body = () => doc.querySelector("#pult-layer-body");
+
+  panels.open({ id: "b09-wide", wide: true, mount: function () {} });
+  assert.ok(body().classList.contains("pult-layer__body--wide"),
+    "широкий слой не получил .pult-layer__body--wide");
+
+  panels.close();
+  assert.strictEqual(body().classList.contains("pult-layer__body--wide"), false,
+    "класс широкого слоя остался после закрытия");
+
+  panels.open({ id: "b09-normal", mount: function () {} });
+  assert.strictEqual(body().classList.contains("pult-layer__body--wide"), false,
+    "обычный слой получил класс широкого");
+
+  // Смена слоя wide → обычный не оставляет ограничение снятым.
+  panels.open({ id: "b09-wide-2", wide: true, mount: function () {} });
+  panels.open({ id: "b09-normal-2", mount: function () {} });
+  assert.strictEqual(body().classList.contains("pult-layer__body--wide"), false,
+    "при смене слоя wide-класс не снят");
+  panels.close();
+});
+
 test("T11 panels: open идемпотентен по id — mount не повторяется", function () {
   const app = boot();
   const doc = app.doc;
