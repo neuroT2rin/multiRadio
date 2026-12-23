@@ -57,6 +57,8 @@ store.init();
 /* Заглушки окружения, с которым общается модуль. */
 const calls = [];
 let modalOpen = false;
+let fakeHeader = null;
+let fakeNavGroup = null;
 
 MR.audio = {
   next: () => calls.push("next"),
@@ -86,6 +88,7 @@ MR.dom = {
   $: (selector) => {
     if (selector === "#modal-shortcuts") return {};
     if (selector === "#stations-search") return searchInput;
+    if (selector === "#app-header") return fakeHeader;
     return null;
   },
 };
@@ -109,6 +112,12 @@ function test(name, fn) {
 function resetCalls() {
   calls.length = 0;
   modalOpen = false;
+}
+
+function resetOverlays() {
+  fakeHeader = null;
+  fakeNavGroup = null;
+  document.querySelector = () => null;
 }
 
 function keyEvent(code, extra) {
@@ -361,6 +370,117 @@ test("B16: в справке «Горячие клавиши» у палитры
   );
   // Разметка строки не должна зависеть от компоновки: подсказка одна на обе.
   assert.strictEqual(/cards-only|pult-only/.test(row), false);
+});
+
+test("B17: в «Пульте» Backquote работает с фокусом на строке/кнопке и не боится скрытой шапки", () => {
+  store.resetAll();
+  resetCalls();
+  resetOverlays();
+  shortcuts.init();
+  const handler = documentListeners.keydown[0];
+
+  // Фокус на строке таблицы и на кнопке — не поле ввода, палитра открывается.
+  const row = keyEvent("Backquote", { key: "ё", target: { tagName: "TR" } });
+  handler(row);
+  assert.strictEqual(row.defaultPrevented, true);
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  resetCalls();
+  const button = keyEvent("Backquote", { key: "`", target: { tagName: "BUTTON" } });
+  handler(button);
+  assert.strictEqual(button.defaultPrevented, true);
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  // B17: скрытая (оставшаяся от «Карточек») шапка с is-nav-open не блокирует.
+  fakeHeader = {
+    hidden: false,
+    classList: { contains: (name) => name === "is-nav-open" },
+    getClientRects: () => [],
+  };
+  resetCalls();
+  const hiddenHeader = keyEvent("Backquote", { key: "ё" });
+  handler(hiddenHeader);
+  assert.strictEqual(hiddenHeader.defaultPrevented, true);
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  // Реально открытая шапка (мобильная шторка) по-прежнему блокирует.
+  fakeHeader.getClientRects = () => [{}];
+  resetCalls();
+  const visibleHeader = keyEvent("Backquote", { key: "ё" });
+  handler(visibleHeader);
+  assert.strictEqual(visibleHeader.defaultPrevented, false);
+  assert.deepStrictEqual(calls, []);
+
+  // То же для меню-группы: скрытая — не оверлей, видимая — оверлей.
+  fakeHeader = null;
+  fakeNavGroup = { hidden: false, getClientRects: () => [] };
+  document.querySelector = (selector) => (selector === ".nav-group.is-open" ? fakeNavGroup : null);
+  resetCalls();
+  const hiddenGroup = keyEvent("Backquote", { key: "ё" });
+  handler(hiddenGroup);
+  assert.strictEqual(hiddenGroup.defaultPrevented, true);
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  fakeNavGroup.getClientRects = () => [{}];
+  resetCalls();
+  const visibleGroup = keyEvent("Backquote", { key: "ё" });
+  handler(visibleGroup);
+  assert.strictEqual(visibleGroup.defaultPrevented, false);
+  assert.deepStrictEqual(calls, []);
+
+  resetOverlays();
+  shortcuts.dispose();
+});
+
+test("B17: видимый слой/меню «Пульта» блокирует палитру, скрытый флаг — нет", () => {
+  store.resetAll();
+  resetCalls();
+  resetOverlays();
+  shortcuts.init();
+  const handler = documentListeners.keydown[0];
+  const previousLayouts = MR.layouts;
+  let overlayVisible = true;
+  MR.layouts = {
+    route: (method) => (method === "isOverlayOpen" ? overlayVisible : false),
+  };
+
+  const blocked = keyEvent("Backquote", { key: "ё" });
+  handler(blocked);
+  assert.strictEqual(blocked.defaultPrevented, false);
+  assert.deepStrictEqual(calls, []);
+
+  overlayVisible = false;
+  resetCalls();
+  const allowed = keyEvent("Backquote", { key: "ё" });
+  handler(allowed);
+  assert.strictEqual(allowed.defaultPrevented, true);
+  assert.deepStrictEqual(calls, ["cmd:ui:command-palette"]);
+
+  MR.layouts = previousLayouts;
+  shortcuts.dispose();
+});
+
+test("B17: палитра узнаёт клавишу по event.key, если event.code пуст", () => {
+  store.resetAll();
+  resetCalls();
+  shortcuts.init();
+  const handler = documentListeners.keydown[0];
+
+  ["`", "ё", "Ё"].forEach((key) => {
+    resetCalls();
+    const event = keyEvent("", { key: key });
+    handler(event);
+    assert.strictEqual(event.defaultPrevented, true, "key=" + key);
+    assert.deepStrictEqual(calls, ["cmd:ui:command-palette"], "key=" + key);
+  });
+
+  // Shift/Ctrl и в этой ветке не открывают палитру.
+  assert.strictEqual(shortcuts.match(keyEvent("", { key: "Ё", shiftKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("", { key: "ё", ctrlKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("", { key: "ё", altKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("", { key: "ё", metaKey: true })), null);
+
+  shortcuts.dispose();
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

@@ -45,16 +45,24 @@
    * перехватывается: это «текстовые» варианты клавиши. Гейты
    * isTypingTarget()/isOverlayOpen() применяются в onKeydown.
    */
+  function isPaletteKey(event) {
+    if (!event) return false;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+    // Физическая клавиша — основной признак (раскладка не важна).
+    if (event.code === "Backquote") return true;
+    // B17: страховка для сред, где event.code пуст/недоступен (удалённый
+    // рабочий стол, экранные клавиатуры, старые движки): та же клавиша
+    // узнаётся по символу. Shift/модификаторы уже отсечены выше, Ё с
+    // CapsLock (key «Ё» при shiftKey:false) тоже считается этой клавишей.
+    return event.key === "`" || event.key === "ё" || event.key === "Ё";
+  }
+
   function matchShortcut(event) {
     if (!event) return null;
 
     // Палитра: Backquote без модификаторов (Ё часто вводят в текст —
     // поля ввода гейтятся ниже, поэтому палитру не открываем и с Shift).
-    if (event.code === "Backquote" &&
-        !event.ctrlKey && !event.metaKey && !event.altKey &&
-        !event.shiftKey) {
-      return "palette";
-    }
+    if (isPaletteKey(event)) return "palette";
 
     if (event.ctrlKey || event.metaKey || event.altKey) return null;
 
@@ -75,6 +83,21 @@
     return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
   }
 
+  /**
+   * B17: видим ли узел. Скрытые (в т.ч. оставшиеся от прежней компоновки)
+   * оверлеи не должны блокировать глобальные клавиши: после перехода в
+   * «Пульт» шапка/меню «Карточек» скрыты CSS, но их классы is-open/
+   * is-nav-open могут ещё висеть в DOM. Без проверки видимости такой
+   * «фантомный» оверлей навсегда съедал Backquote.
+   */
+  function isVisible(node) {
+    if (!node || node.hidden) return false;
+    if (typeof node.getClientRects === "function") {
+      return node.getClientRects().length > 0;
+    }
+    return true;
+  }
+
   function isOverlayOpen() {
     if (MR.modal && MR.modal.hasOpen) return true;
     if (MR.layouts && typeof MR.layouts.route === "function" &&
@@ -83,8 +106,8 @@
     if (!dom) return false;
 
     const header = dom.$("#app-header");
-    if (header && header.classList.contains("is-nav-open")) return true;
-    return Boolean(document.querySelector(".nav-group.is-open"));
+    if (header && header.classList.contains("is-nav-open") && isVisible(header)) return true;
+    return isVisible(document.querySelector(".nav-group.is-open"));
   }
 
   function toggleFavorite() {

@@ -437,7 +437,27 @@
     searchSeq += 1;
     uiSnapshot = null;
     active = false; }
-  function isOverlayOpen() { return Boolean((Pult.groupEdit && typeof Pult.groupEdit.isOpen === "function" && Pult.groupEdit.isOpen()) || Pult.panels.isOpen() || Pult.sidebar.isOpen() || (Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen())); }
+  /**
+   * B17: оверлеем считается только то, что реально видно. Флаги слоя/меню/
+   * сайдбара могут на мгновение пережить закрытие (или остаться от прежней
+   * компоновки), и тогда скрытый узел навсегда блокировал глобальные
+   * клавиши, в том числе Backquote в «Пульте».
+   */
+  function nodeVisible(node) {
+    if (!node || node.hidden) return false;
+    if (typeof node.getClientRects === "function") return node.getClientRects().length > 0;
+    return true;
+  }
+  function isOverlayOpen() {
+    if (Pult.groupEdit && typeof Pult.groupEdit.isOpen === "function" &&
+        Pult.groupEdit.isOpen()) return true;
+    if (Pult.panels.isOpen() &&
+        nodeVisible(dom.$("#pult-panel-layer", root))) return true;
+    if (Pult.sidebar && Pult.sidebar.isOpen() && root &&
+        root.classList.contains("pult--sidebar-open")) return true;
+    return Boolean(Pult.menus && typeof Pult.menus.isOpen === "function" &&
+      Pult.menus.isOpen() && nodeVisible(dom.$("#pult-menu", root)));
+  }
   Pult.init = init;
   Pult.dispose = dispose;
   Pult.activate = activate;
