@@ -1,5 +1,5 @@
 /**
- * ui/pult/group-edit.js — редактор группы «Пульта» в контентном слое (B02/№20).
+ * ui/pult/group-edit.js — редактор группы «Пульта» в плавающей панели (B02/№20/B15).
  *
  * Редактор группы (и редактирование, и СОЗДАНИЕ — open(null)): шапка с полем
  * имени и списком ВСЕХ станций коллекции — у каждой строки слева чек-бокс
@@ -9,13 +9,11 @@
  * скрыта). Звёзды и меню строки работают как обычно. Плеер снизу не
  * перекрывается.
  *
- * Контракт интеграции с панельным слоем (b03): модуль НЕ завязан на его API.
- * Панельный слой вызывает buildDom(groupId, { onDone }) и вставляет root
- * в свой контейнер; open() — и с groupId, и с null (№20) — использует слой
- * (Pult.panels.open, id "group-edit"): тот же «Назад», та же ширина
- * летающих панелей (.pult-layer__body → var(--pult-layer-width), №13).
- * Слой недоступен — модалка #pult-panel-modal (перенос контейнера), чтобы
- * фича работала и без контроллера представления.
+ * Контракт интеграции: buildDom(groupId, { onDone }) строит содержимое;
+ * open() — и с groupId, и с null (№20) — открывает плавающую панель
+ * #pult-panel-modal (широкую для списка всех станций), контент переносится
+ * через MR.domHost (id "group-edit"), Esc/фон/крестик закрывают её через
+ * MR.modal с подтверждением при несохранённых правках.
  *
  * Сохранение состава — store.updateGroup(id, { name, stationIds }) полным
  * списком выбранных id: ручной порядок участников сохраняет стор (§13, D7).
@@ -53,6 +51,8 @@
   let baseline = null;
   /** true — редактор смонтирован в плавающую панель #pult-panel-modal. */
   let modalMode = false;
+  /** Реальный узел панели, открытой для этого редактора. */
+  let modalNode = null;
   /** Элемент, с которого открыли панель: возвращаем на него фокус. */
   let opener = null;
   /** T01: подписки/слушатели/таймеры режима живут одной областью. */
@@ -846,9 +846,12 @@
         container = null;
       }
       resetMenuZ();
-      const modal = dom.$("#pult-panel-modal", ctx.root);
+      const modal = modalNode || dom.$("#pult-panel-modal", ctx.root);
+      modalNode = null;
       if (modal) {
-        modal.classList.remove("pult-group-edit-modal");
+        if (modal.classList && typeof modal.classList.remove === "function") {
+          modal.classList.remove("pult-group-edit-modal");
+        }
         if (MR.modal && typeof MR.modal.isOpen === "function" && MR.modal.isOpen(modal)) {
           MR.modal.close(modal, { reason: "pult-group-edit" });
         }
@@ -972,6 +975,7 @@
       return false;
     }
     modalMode = true;
+    modalNode = modal;
     modal.classList.add("pult-group-edit-modal");
     raiseMenuZ();
 

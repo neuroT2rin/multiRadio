@@ -3243,7 +3243,13 @@ test("T10: dispose возвращает все узлы, перенесённы�
       this.parentNode = null;
       this.classList = new ClassList();
       this.attrs = {};
-      this.style = {};
+      // B15: modal.js использует style.zIndex и style.removeProperty — как браузер.
+      this.style = {
+        zIndex: "",
+        setProperty: function (name, value) { this[name] = String(value); },
+        removeProperty: function (name) { delete this[name]; },
+        getPropertyValue: function (name) { return this[name] || ""; },
+      };
       this.disabled = false;
       this.hidden = false;
       this.inert = false;

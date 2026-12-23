@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.17.20** · обновлено: 2026-12-23 (архитектура компоновок
+> Версия проекта: **3.17.21** · обновлено: 2026-12-23 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -102,7 +102,7 @@ owner-литералы `"cards"`/`"console"` закреплены контрак
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 73/73, тесты 90/90, browser-smoke 134/134.
+Актуальный baseline: синтаксис 73/73, тесты 90/90, browser-smoke 136/136.
 
 **Версия:** минор — релиз, патч — исправление; обновляются 6 мест (см. §1 выше);
 история — в `CHANGELOG.md`.
@@ -2870,7 +2870,7 @@ searchPreview, pultDefault, pultLayout, pultSort, pultSearch, pultFavorite, pult
 pultRowEdit, pultPanelToggle, pultSettings, pultPanels, pultBackground,
 pultBackgroundRestored, pultSearchFocus, pultPalette, pultPaletteEqualizer,
 pultPaletteSettings, pultBack, pultAudio, pultMobile, pultZoom) без `false`.
-Полный прогон smoke: 134 проверки (счётчик в выводе).
+Полный прогон smoke: 136 проверок (счётчик в выводе).
 
 **Фоны (CDP):**
 ```bash

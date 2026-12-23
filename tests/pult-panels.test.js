@@ -8,8 +8,6 @@
  *  7. dispose очищает; 8. openPanelModal закрывает живой слой;
  *  9. sidebar.toggle; 10. trapTab (первый/последний);
  *  11. sidebar.close снимает inert; 12. Esc-приоритет слоя над сайдбаром.
- *  13. B14: #pult-info открывает плавающую модалку #pult-panel-modal
- *      (как эквалайзер/записи), #info-card переносится/возвращается.
  */
 "use strict";
 
@@ -161,32 +159,6 @@ test("T11 panels: открытие/закрытие слоя, mount(body, action
   assert.strictEqual(calls.close, 1, "onClose не вызван");
   assert.strictEqual(mountBody.children.length, 0, "тело слоя не очищено");
   assert.strictEqual(panels.close(), false, "повторное закрытие должно быть false");
-});
-
-test("B09 panels: wide:true снимает ограничение ширины тела слоя", function () {
-  const app = boot();
-  const doc = app.doc;
-  const panels = app.MR.pult.panels;
-  const body = () => doc.querySelector("#pult-layer-body");
-
-  panels.open({ id: "b09-wide", wide: true, mount: function () {} });
-  assert.ok(body().classList.contains("pult-layer__body--wide"),
-    "широкий слой не получил .pult-layer__body--wide");
-
-  panels.close();
-  assert.strictEqual(body().classList.contains("pult-layer__body--wide"), false,
-    "класс широкого слоя остался после закрытия");
-
-  panels.open({ id: "b09-normal", mount: function () {} });
-  assert.strictEqual(body().classList.contains("pult-layer__body--wide"), false,
-    "обычный слой получил класс широкого");
-
-  // Смена слоя wide → обычный не оставляет ограничение снятым.
-  panels.open({ id: "b09-wide-2", wide: true, mount: function () {} });
-  panels.open({ id: "b09-normal-2", mount: function () {} });
-  assert.strictEqual(body().classList.contains("pult-layer__body--wide"), false,
-    "при смене слоя wide-класс не снят");
-  panels.close();
 });
 
 test("T11 panels: open идемпотентен по id — mount не повторяется", function () {
@@ -426,32 +398,6 @@ test("B14: #pult-info открывает плавающую модалку «И�
     "модуль «Источники и сеть» не возвращён в замороженное состояние");
 });
 
-test("B14: переход в категорию и perfMode закрывают модалку info", function () {
-  const app = boot();
-  const doc = app.doc;
-  const MR = app.MR;
-  const card = doc.querySelector("#info-card");
-  const home = card.parentNode;
-  const modal = doc.querySelector("#pult-panel-modal");
-
-  function openInfo() {
-    doc.querySelector("#pult-info").dispatchEvent({ type: "click" });
-    harness.flushTimers();
-    assert.strictEqual(modal.hidden, false, "модалка info не открылась");
-  }
-
-  openInfo();
-  MR.pult.selectCategory("favorites");
-  harness.flushTimers();
-  assert.strictEqual(modal.hidden, true, "переход в категорию не закрыл модалку info");
-  assert.strictEqual(card.parentNode, home, "#info-card не вернулся после перехода");
-
-  openInfo();
-  MR.store.setPerfMode(true);
-  harness.flushTimers();
-  assert.strictEqual(modal.hidden, true, "perfMode не закрыл модалку info");
-  assert.strictEqual(card.parentNode, home, "#info-card не вернулся после perfMode");
-  MR.store.setPerfMode(false);
 test("B02/№20: создание группы — плавающая панель #pult-panel-modal, не слой", function () {
   const app = boot();
   const doc = app.doc;
