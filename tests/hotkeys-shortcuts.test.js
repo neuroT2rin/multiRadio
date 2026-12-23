@@ -94,6 +94,9 @@ MR.stationsUI = {
     hotkeyMenu = null;
     return true;
   },
+  isHotkeyMenuOpen() {
+    return Boolean(hotkeyMenu);
+  },
 };
 
 const shortcuts = MR.shortcuts;
@@ -232,6 +235,28 @@ test("клавиатурный обработчик: цифры вне поле�
   hotkeyMenu = "groove-salad";
   handler(keyEvent("Digit7"));
   assert.deepStrictEqual(calls, ["assign:groove-salad:7"]);
+
+  // Меню назначения открывается из редактора станции (модалка): цифра
+  // обязана закрепиться за станцией и поверх открытого окна.
+  resetCalls();
+  modalOpen = true;
+  hotkeyMenu = "groove-salad";
+  const formDigitEvent = keyEvent("Digit7");
+  handler(formDigitEvent);
+  assert.strictEqual(formDigitEvent.defaultPrevented, true, "цифра обработана, а не ушла модалке");
+  assert.deepStrictEqual(calls, ["assign:groove-salad:7"]);
+  modalOpen = false;
+
+  // Но без меню та же цифра при открытой модалке по-прежнему гейтится
+  // (станция не включается из-под окна редактора).
+  resetCalls();
+  store.setStationHotkey("5", "fip");
+  modalOpen = true;
+  const gatedEvent = keyEvent("Digit5");
+  handler(gatedEvent);
+  assert.strictEqual(gatedEvent.defaultPrevented, false, "без меню цифра не перехватывается");
+  assert.deepStrictEqual(calls, []);
+  modalOpen = false;
 
   // Esc при открытом меню назначения перехватывается.
   resetCalls();

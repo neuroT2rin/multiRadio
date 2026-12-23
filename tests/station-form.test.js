@@ -277,6 +277,7 @@ const summary = el("p", { id: "station-form-error", hidden: true });
 const submitButton = el("button", { id: "station-submit", type: "submit", text: "Добавить" });
 const deleteButton = el("button", { id: "station-delete", type: "button", text: "Удалить", hidden: true });
 const shareButton = el("button", { id: "station-share", type: "button", text: "Ссылка", hidden: true });
+const hotkeyButton = el("button", { id: "station-hotkey", type: "button", text: "⌗ Радиокнопка", hidden: true });
 const addSourceButton = el("button", { id: "st-add-source", type: "button", text: "+ Добавить источник" });
 const repairButton = el("button", { id: "st-repair", type: "button", text: "Найти потоки", hidden: true });
 
@@ -295,6 +296,7 @@ const repairButton = el("button", { id: "st-repair", type: "button", text: "На
   summary,
   deleteButton,
   shareButton,
+  hotkeyButton,
   submitButton,
 ].forEach((node) => form.appendChild(node));
 modal.appendChild(title);
@@ -576,6 +578,27 @@ async function test(name, fn) {
     row.querySelector(".source-row__remove").click();
     assert.strictEqual(probeCalls[0].signal.aborted, true, "удаление строки отменяет пробу");
     assert.strictEqual(sourcesList.querySelectorAll(".source-row").length, 1);
+  });
+
+  await test("кнопка ⌗ «Радиокнопка» в форме: видна в правке, скрыта при добавлении, показывает цифру", async () => {
+    // Правка существующей станции: кнопка видна и несёт data-station-id.
+    openForm();
+    assert.strictEqual(hotkeyButton.hidden, false, "в режиме правки кнопка ⌗ видна");
+    assert.strictEqual(hotkeyButton.dataset.stationId, "fip", "кнопка привязана к станции");
+    assert.strictEqual(hotkeyButton.textContent, "⌗ Радиокнопка", "без назначения — нейтральная подпись");
+
+    // Назначение цифры меняет подпись без переоткрытия формы.
+    store.setStationHotkey("4", "fip");
+    assert.strictEqual(hotkeyButton.textContent, "⌗ Радиокнопка 4", "назначенная цифра видна на кнопке");
+
+    // Снятие цифры возвращает нейтральную подпись.
+    store.setStationHotkey("4", null);
+    assert.strictEqual(hotkeyButton.textContent, "⌗ Радиокнопка", "после снятия цифры подпись нейтральная");
+
+    // Новая станция: назначать нечего — кнопка скрыта.
+    MR.stationForm.open({ mode: "add" });
+    assert.strictEqual(hotkeyButton.hidden, true, "в режиме добавления кнопка ⌗ скрыта");
+    assert.ok(!hotkeyButton.dataset.stationId, "в режиме добавления кнопка без станции");
   });
 
   console.log("\n" + passed + " passed, " + failures.length + " failed\n");

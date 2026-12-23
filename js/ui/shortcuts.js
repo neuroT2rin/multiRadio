@@ -275,6 +275,22 @@
       return;
     }
 
+    // Открытое меню назначения (F15) — единственный случай, когда цифра
+    // работает поверх оверлеев: меню запускается из редактора станции
+    // (модалка #modal-station), и цифра 1–9 обязана закрепиться за
+    // станцией, а не гейтиться isOverlayOpen. Окрытые поля ввода формы
+    // не трогаем — там цифры печатают текст.
+    if (DIGIT_CODES[event.code] && !event.shiftKey && !event.repeat &&
+        !isTypingTarget(event.target) &&
+        MR.stationsUI &&
+        typeof MR.stationsUI.isHotkeyMenuOpen === "function" &&
+        MR.stationsUI.isHotkeyMenuOpen() &&
+        typeof MR.stationsUI.handleHotkeyDigit === "function" &&
+        MR.stationsUI.handleHotkeyDigit(DIGIT_CODES[event.code])) {
+      event.preventDefault();
+      return;
+    }
+
     const action = matchShortcut(event);
     if (!action) return;
 

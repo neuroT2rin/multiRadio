@@ -42,10 +42,12 @@
   let hotkeyMenuStationId = null;
 
   /**
-   * Меню строки «Радиокнопка 1–9»: кнопка в списке команд строки.
-   * Открывается отдельной кнопкой (клавиша/цифра), цифры перечислены
-   * в подписи — пользователь выбирает конкретную цифру нажатием 1–9
-   * (Esc/повторный клик — закрыть без изменений).
+   * Меню «Радиокнопка 1–9»: подсказка-тост для назначения цифры.
+   * Открывается командой station:assign-hotkey — из редактора станции
+   * (кнопка #station-hotkey в #modal-station, режим правки) и из меню
+   * строки «⋯» в «Пульте»; цифры перечислены в подписи — пользователь
+   * выбирает конкретную цифру нажатием 1–9 (Esc/повторный вызов —
+   * закрыть без изменений).
    */
   function openHotkeyMenu(stationId) {
     const station = store.findStation(stationId);
@@ -110,9 +112,10 @@
   }
 
   /**
-   * Цифра при открытом меню строки — назначение станции; без меню —
+   * Цифра при открытом меню назначения — закрепление станции; без меню —
    * запуск назначенной станции (гейты как у глобальных горячих клавиш).
-   * Вызывается из ui/shortcuts.js до общих действий.
+   * Вызывается из ui/shortcuts.js до общих действий. Меню открывают
+   * кнопка ⌗ в редакторе станции и меню строки «⋯» в «Пульте».
    * @returns {boolean} true, если цифра обработана здесь.
    */
   function handleHotkeyDigit(digit) {
@@ -433,7 +436,6 @@
     const isFavorite = store.state.favorites.has(station.id);
     const group = store.getGroupOfStation(station.id);
     const health = healthInfo(station);
-    const hotkeyDigit = stationHotkeyDigit(station.id);
 
     const nameLine = dom.el("span", { class: "station-row__name" },
       dom.el("span", { text: station.name }),
@@ -484,31 +486,15 @@
       title: "Редактировать",
     }, "✎");
 
-    const shareButton = dom.el("button", {
-      class: "icon-btn icon-btn--sm share-btn",
-      type: "button",
-      "data-command": "station:share",
-      "data-station-id": station.id,
-      "aria-label": "Поделиться станцией " + station.name,
-      title: "Ссылка на станцию",
-    }, "🔗");
-
-    // Радиокнопка 1–9 (F15): назначение цифры станцией из строки списка.
-    // «⌗» — символ клавиши; при назначенной цифре показываем её рядом.
-    const hotkeyButton = dom.el("button", {
-      class: "icon-btn icon-btn--sm hotkey-btn",
-      type: "button",
-      "data-command": "station:assign-hotkey",
-      "data-station-id": station.id,
-      "aria-label": "Назначить цифру 1–9 для станции " + station.name,
-      title: hotkeyDigit
-        ? "Радиокнопка " + hotkeyDigit + " — изменить назначение"
-        : "Назначить радиокнопку 1–9",
-    }, hotkeyDigit ? "⌗" + hotkeyDigit : "⌗");
-
-    // Бейдж цифры радиокнопки удалён (B18, follow-up): цифра назначенной
-    // станции уже видна на кнопке ⌗ («⌗N»), отдельная надпись в строке
-    // её дублировала.
+    // Ссылка (🔗) и радиокнопка (⌗) перенесены с плашки станции в редактор
+    // (js/ui/station-form.js, #modal-station) по требованию владельца:
+    // «Ссылка» — кнопка #station-share в подвале формы, радиокнопка 1–9 —
+    // кнопка #station-hotkey там же (только в режиме правки существующей
+    // станции). В строке списка остаются ★, ✎ и точка здоровья. В «Пульте»
+    // эти действия по-прежнему доступны в меню строки «⋯» (pult/menus.js).
+    // Меню назначения цифры (openHotkeyMenu/handleHotkeyDigit/
+    // handleHotkeyEscape) остаётся здесь: его открывает команда
+    // station:assign-hotkey, которую дергает и «Пульт», и редактор станции.
 
     const row = dom.el("li", {
       class: "station-row" + (isActive ? " is-active" : ""),
@@ -516,9 +502,7 @@
     }, main, dom.el("div", { class: "station-row__actions" },
       healthDot,
       favoriteButton,
-      editButton,
-      shareButton,
-      hotkeyButton
+      editButton
     ));
     return row;
   }

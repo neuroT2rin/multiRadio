@@ -23,6 +23,10 @@
  *      follow-up): цифра назначенной станции уже видна на кнопке ⌗
  *      («⌗N»), отдельная надпись в строке дублировала её. Проверяем,
  *      что ни JS, ни CSS больше не создают/не стилизуют бейдж.
+ *      3.17.35: кнопка ⌗ и 🔗 «Ссылка» перенесены из плашки станции
+ *      в редактор станции (#modal-station, кнопки #station-hotkey и
+ *      #station-share) — проверяем, что в строке списка их больше нет
+ *      (только ★, ✎ и точка здоровья), а форма несёт обе кнопки.
  *  B06. Меню «Вид» (компоновка «Карточки»): нижний ряд
  *      `.view-section--row` — две плитки-переключателя «Минималистичный
  *      режим» и «Плавающий мини-плеер». В строковом flex-ряду подписи
@@ -360,13 +364,28 @@ test("B5: бейджа .station-row__hotkey больше нет в stations.js",
     "в createRow осталась переменная бейджа");
 });
 
-test("B5: цифра назначенной станции видна на кнопке ⌗", () => {
+test("B5: цифра назначенной станции видна на кнопке ⌗ (в редакторе станции)", () => {
+  const stationForm = fs.readFileSync(path.join(__dirname, "..", "js", "ui", "station-form.js"), "utf8");
+  /* 3.17.35: кнопка ⌗ перенесена из строки списка в форму редактирования —
+     «⌗ Радиокнопка N» при назначенной цифре, «⌗ Радиокнопка» без неё. */
+  assert.ok(stationForm.includes('"⌗ Радиокнопка " + digit'),
+    "кнопка ⌗ в форме не показывает назначенную цифру");
+  assert.ok(stationForm.includes("hotkeyButton"),
+    "кнопка ⌗ не попадает в форму станции");
+  const htmlHasButton = html.indexOf('id="station-hotkey"') !== -1;
+  assert.ok(htmlHasButton, "в #modal-station нет кнопки #station-hotkey");
+});
+
+test("B5 (3.17.35): в строке списка нет 🔗 и ⌗ — только ★, ✎ и здоровье", () => {
   const stations = fs.readFileSync(path.join(__dirname, "..", "js", "ui", "stations.js"), "utf8");
-  /* Кнопка ⌗ показывает «⌗N» при назначенной цифре, «⌗» — без неё. */
-  assert.ok(stations.includes('"⌗" + hotkeyDigit'),
-    "кнопка ⌗ не показывает назначенную цифру");
-  assert.ok(stations.includes("hotkeyButton"),
-    "кнопка ⌗ не попадает в строку");
+  assert.ok(!stations.includes("share-btn"),
+    "в строке списка осталась кнопка 🔗 (.share-btn)");
+  assert.ok(!stations.includes("hotkey-btn"),
+    "в строке списка осталась кнопка ⌗ (.hotkey-btn)");
+  assert.ok(!stations.includes('"station:share"'),
+    "в stations.js осталась кнопка station:share из строки");
+  assert.ok(stations.includes('"station:assign-hotkey"'),
+    "команда station:assign-hotkey нужна меню строки «Пульта» и редактору");
 });
 
 test("B5: grid-вид не ломает строку (действия остаются flex)", () => {

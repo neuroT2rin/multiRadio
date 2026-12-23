@@ -25,6 +25,7 @@
   let submitButton = null;
   let deleteButton = null;
   let shareButton = null;
+  let hotkeyButton = null;
   let groupSelect = null;
   let summary = null;
   let sourcesList = null;
@@ -90,7 +91,39 @@
     }
   }
 
-  /** В минималистичном режиме проверка не запускается, кнопка скрыта. */
+  /**
+   * Радиокнопки 1–9 (F15): цифра, назначенная редактируемой станции,
+   * или null. Карта хранится «цифра → id станции», поэтому ищем по значению.
+   */
+  function stationHotkeyDigit(stationId) {
+    if (!stationId || !store.getStationHotkeys) return null;
+    const hotkeys = store.getStationHotkeys();
+    const digits = Object.keys(hotkeys);
+    for (let i = 0; i < digits.length; i += 1) {
+      if (hotkeys[digits[i]] === stationId) return digits[i];
+    }
+    return null;
+  }
+
+  /**
+   * Кнопка ⌗ в редакторе станции: показывает назначенную цифру
+   * («⌗ Радиокнопка 4») или нейтральную подписку без назначения.
+   * Вызывается при открытии формы и на каждое событие `ui` (назначение
+   * цифры меняет ui.stationHotkeys, в том числе когда меню назначения
+   * открыто прямо из этой формы).
+   */
+  function updateHotkeyButton() {
+    if (!hotkeyButton || !editingId) return;
+    const digit = stationHotkeyDigit(editingId);
+    hotkeyButton.textContent = digit ? "⌗ Радиокнопка " + digit : "⌗ Радиокнопка";
+    hotkeyButton.title = digit
+      ? "Цифра " + digit + " закреплена — нажмите, чтобы изменить или снять (Esc)"
+      : "Назначить цифру 1–9: нажмите ⌗, затем цифру";
+    hotkeyButton.setAttribute("aria-label",
+      digit ? "Радиокнопка " + digit + " — изменить назначение" : "Назначить радиокнопку 1–9");
+  }
+
+  /** Минималистичный режим: проверки источников скрыты. */
   function applyPerfMode() {
     if (!sourcesList) return;
     const perf = isPerfMode();
@@ -473,6 +506,14 @@
       if (station) shareButton.dataset.stationId = station.id;
       else delete shareButton.dataset.stationId;
     }
+    if (hotkeyButton) {
+      // Радиокнопка 1–9 имеет смысл только для существующей станции:
+      // у новой ещё нет id — назначать цифру нечему.
+      hotkeyButton.hidden = !station;
+      if (station) hotkeyButton.dataset.stationId = station.id;
+      else delete hotkeyButton.dataset.stationId;
+      updateHotkeyButton();
+    }
     if (repairButton) {
       // Корректировка по каталогам имеет смысл только для существующей станции.
       repairButton.hidden = !station;
@@ -641,6 +682,7 @@
     submitButton = dom.$("#station-submit");
     deleteButton = dom.$("#station-delete");
     shareButton = dom.$("#station-share");
+    hotkeyButton = dom.$("#station-hotkey");
     groupSelect = dom.$("#st-group");
     summary = dom.$("#station-form-error");
     sourcesList = dom.$("#st-sources");
@@ -652,6 +694,9 @@
 
     // Кнопки проверки скрываются и перестают работать в минималистичном режиме.
     store.on("ui", applyPerfMode);
+    // Назначение радиокнопки (F15) можно запустить из этой же формы —
+    // подпись кнопки ⌗ обязана видеть новую цифру без переоткрытия.
+    store.on("ui", updateHotkeyButton);
 
     form.addEventListener("submit", handleSubmit);
     deleteButton.addEventListener("click", handleDelete);

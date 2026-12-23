@@ -578,7 +578,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v3.17.34</span>
+        <span id="footer-version" class="footer-version">v3.17.35</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -658,6 +658,7 @@
         <div class="form__actions">
           <button class="btn btn-danger btn-ghost" type="button" id="station-delete" hidden>Удалить станцию</button>
           <button class="btn btn-outline" type="button" id="station-share" data-command="station:share" hidden>🔗 Ссылка</button>
+          <button class="btn btn-outline" type="button" id="station-hotkey" data-command="station:assign-hotkey" hidden>⌗ Радиокнопка</button>
           <span class="form__spacer"></span>
           <button class="btn btn-ghost" type="button" data-close-modal>Отмена</button>
           <button class="btn btn-primary" type="submit" id="station-submit">Добавить</button>
@@ -944,7 +945,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-          <div><dt>Версия</dt><dd id="settings-version">3.17.34</dd></div>
+          <div><dt>Версия</dt><dd id="settings-version">3.17.35</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>

@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.17.34** · обновлено: 2026-12-23 (архитектура компоновок
+> Версия проекта: **3.17.35** · обновлено: 2026-12-23 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -297,7 +297,9 @@ MultiRadio — одностраничное интернет-радио **без
   проверяет только URL этой строки и показывает результат в `.source-row__probe`
   (`aria-live`), не меняя черновик; в `perfMode` скрыта.
 - Передача станции/группы/фона ссылкой `#share=…`/`?share=…`/`#bg=…` и генерация
-  ссылки из формы, а также кнопкой 🔗 в строке списка станций (`station:share`).
+  ссылки из формы (кнопка «Ссылка» в редакторе станции и в форме группы; 3.17.35:
+  🔗 из плашки списка удалена — по требованию владельца действие живёт
+  только в редактировании станции и в меню строки «⋯» «Пульта»).
   Битая или неподдерживаемая ссылка показывает тост; `clearLocation()` убирает
   только `share`/`bg`/`bgname` из query и hash, сохраняя остальные параметры.
   Совпадение станции по имени (без учёта регистра) или любому общему URL не
@@ -346,10 +348,12 @@ MultiRadio — одностраничное интернет-радио **без
   окно подсказки «Горячие клавиши» (там же `V`, `Esc`, стрелки и
   `Home`/`End`, а также `Ctrl/⌘`+`↑`/`↓` — перестановка строки списка).
   **Радиокнопки 1–9** (F15): цифра включает назначенную станцию; назначение —
-  кнопка ⌗ в строке списка (цифра закрепляется за станцией, повторное
-  назначение перезаписывает слот, тост называет прежнее имя; Esc снимает
-  номер), вызов — цифрой или пунктом `«N · Имя»` в командной палитре.
-  Номер виден только у назначенных станций (цифра на кнопке ⌗ «⌗N»,
+  кнопка ⌗ «Радиокнопка» в форме редактирования станции (3.17.35: перенесена
+  из плашки списка; в «Пульте» — пункт меню строки `⋯`), цифра закрепляется
+  за станцией, повторное назначение перезаписывает слот, тост называет
+  прежнее имя; Esc снимает номер), вызов — цифрой или пунктом `«N · Имя»`
+  в командной палитре.
+  Назначенная цифра видна на самой кнопке формы («⌗ Радиокнопка N»,
   отдельного бейджа/надписи нет — B18), назначения
   переживают reload и не зависят от порядка списка.
   В полях ввода, при открытом окне или меню клавиши не срабатывают.
@@ -598,7 +602,7 @@ wallpaper → panels → nav-view → repair → reorder → layouts/console →
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки (fixed-полоса внизу экрана, B1), `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space`; строка «Исполнитель — Трек» (`#station-track`, F1) по событию `nowplaying` — только для той же станции, пустая скрывается | `init`, `render` |
-| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; кнопка 🔗 «Ссылка» в строке (`station:share`); радиокнопки 1–9 (F15): кнопка ⌗ (`station:assign-hotkey`, показывает «⌗N» у назначенной — единственный индикатор, отдельного бейджа нет; B18), `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T05: набор строк сообщается как `setObservableStations(map, "cards")` — литерал «cards» закреплён контрактом T05, поэтому stations.js исключён из общей статической A3-проверки T13 (у него проверяются только `MR.pult.`/`dataset.layout`, владелец — `tests/health-observability.test.js`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются; №15: стабилизация вертикали при вводе в поиск — `captureSearchAnchor`/`restoreSearchAnchor` (возврат scrollY по положению тулбара после перерисовки; без геометрии тихо выключается); B02: пока кнопка мыши/палец нажаты в списке, перерисовка откладывается (`pointerPressed`/`pressRenderPending`, `attachPointerDeferral`/`detachPointerDeferral`) — иначе браузер не присылает `click` и ✎ `station:edit` не открывает редактор | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
+| `js/ui/stations.js` | Списки станций/избранного, поиск, фильтры («Только рабочие»), вид «список/плитка», точки здоровья, перетаскивание порядка, drop станции на карточку группы; 3.17.35: кнопки 🔗 и ⌗ из строки удалены (перенесены в форму редактирования станции, см. `station-form.js`), в строке остаются ★, ✎ и точка здоровья; радиокнопки 1–9 (F15): `station:assign-hotkey` (меню назначения цифры 1–9 — открывают кнопка ⌗ в редакторе станции и меню строки «⋯» «Пульта»), `handleHotkeyDigit`/`handleHotkeyEscape` для shortcuts; IntersectionObserver видимости строк для планировщика H1 (`noteStationVisible/Hidden` в `MR.health`, disconnect устаревших наблюдений в render, cleanup в `dispose`); T05: набор строк сообщается как `setObservableStations(map, "cards")` — литерал «cards» закреплён контрактом T05, поэтому stations.js исключён из общей статической A3-проверки T13 (у него проверяются только `MR.pult.`/`dataset.layout`, владелец — `tests/health-observability.test.js`); T1: сохранение фокуса при перерисовке — по id+command (`restoreFocus`, `focus({preventScroll: true})`), при исчезновении строки — соседняя; поле/модалка не перехватываются; №15: стабилизация вертикали при вводе в поиск — `captureSearchAnchor`/`restoreSearchAnchor` (возврат scrollY по положению тулбара после перерисовки; без геометрии тихо выключается); B02: пока кнопка мыши/палец нажаты в списке, перерисовка откладывается (`pointerPressed`/`pressRenderPending`, `attachPointerDeferral`/`detachPointerDeferral`) — иначе браузер не присылает `click` и ✎ `station:edit` не открывает редактор | `init`, `render`, `dispose`, `handleHotkeyDigit`, `handleHotkeyEscape`, `isHotkeyMenuOpen` |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп; T1: сохранение фокуса при перерисовке — по `data-group-id`+command, соседняя карточка при исчезновении | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
@@ -610,7 +614,7 @@ wallpaper → panels → nav-view → repair → reorder → layouts/console →
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант; отдельная переменная `--wallpaper-accent` (палитра обоев как есть) питает свотч «Из фона» в настройках «Пульта», не завися от выбранного акцента (B14) | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия; при заполненной станции (maxSources) — режим замены: секция `.repair-old` строится JS, выбор строки — радиокнопки `.repair-old__input` (сломанный по health предвыбран), замена — через `MR.stationForm.replaceSource` (черновик) | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы; №18: при compat-режиме и звучащей станции, для которой EQ потенциально доступен (compat не включён авто-фолбэком по CORS именно для неё — `MR.audio.autoCompatStationId`), слушатель `playback` (status `playing`) показывает info-тост «Для этой станции доступен эквалайзер» с кнопкой «Включить поддержку» → `store.setCompatMode(false)` (путь B21), audio.js пересобирает граф и перезапускает станцию тем же источником; один тост на станцию (`eqOfferStationId`), в `perfMode` не показывается; `dispose()` снимает подписку | `init`, `dispose`, `tick(analysis)`, `update` |
-| `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки» и «Ссылка»; `replaceSource(index, {url, bitrate})` меняет ровно одну строку черновика без перестановки остальных (F11, режим замены «Найти потоки») | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)`, `replaceSource(index, source)` |
+| `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки», «Ссылка» и «⌗ Радиокнопка» (3.17.35: `#station-hotkey` — назначение цифры 1–9 для существующей станции, только режим правки, показывает назначенную цифру, подпись обновляется по событию `ui`); `replaceSource(index, {url, bitrate})` меняет ровно одну строку черновика без перестановки остальных (F11, режим замены «Найти потоки») | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)`, `replaceSource(index, source)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп | `init`, `dispose`, `openPanel` |
 | `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), компоновка (`#setting-layout` → `store.setLayout`), визуализация потока «Карточек» (`#setting-mini-mode` → `setMiniMode`, B13), прозрачность, минималистичный режим, compat, буфер, автопроверка, export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); `settings:open` идёт через `MR.layouts.route("openSettings")`, старое окно — только по `settings:open-legacy`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии | `init`, `open` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
@@ -998,9 +1002,9 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 |---|---|
 | `view:stations`, `view:favorites`, `view:equalizer`, `view:recordings` | `ui/views.js` (`MR.layouts.route("openView", view)`; активный адаптер ведёт в категории библиотеки/панели «Пульта» или в вкладки «Карточек») |
 | `station:add` | `ui/station-form.js` |
-| `station:edit`, `station:play`, `station:favorite`, `station:assign-hotkey`, `filter:working`, `filter:recent`, `recent:clear`, `stations:view` | `ui/stations.js` (`station:assign-hotkey` — кнопка ⌗ в строке: меню назначения цифры 1–9, F15) |
+| `station:edit`, `station:play`, `station:favorite`, `station:assign-hotkey`, `filter:working`, `filter:recent`, `recent:clear`, `stations:view` | `ui/stations.js` (`station:assign-hotkey` — меню назначения цифры 1–9: кнопка ⌗ в форме редактирования станции и меню строки «⋯» «Пульта», F15; 3.17.35: кнопки в строке списка удалены) |
 | `station:repair` | `ui/station-repair.js` (кнопка `#st-repair` в форме станции) |
-| `station:share` | `services/share.js` (кнопка в форме станции и 🔗 в строке списка) |
+| `station:share` | `services/share.js` (кнопка «🔗 Ссылка» в форме редактирования станции; 3.17.35: 🔗 в строке списка удалена; в «Пульте» — пункт меню строки «⋯») |
 | `group:create`, `group:edit`, `group:delete`, `group:filter`, `group:clear-filter`, `group:remove-station`, `group:toggle` | `ui/groups.js` |
 | `group:share` | `ui/groups.js` (через `MR.share`) |
 | `background:select`, `background:clear`, `background:add-url`, `background:remove` | `ui/settings.js` |
@@ -1349,7 +1353,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 | Карточки | `.card`, `.content-grid`, `.content-main`, `.content-side`, `.section-head`, `.section-title` |
 | Кнопки | `.btn`, `.btn-primary`, `.btn-outline`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.icon-btn`, `.icon-btn--sm` |
 | Тайм-машина | `.timemachine` (ползунок, `--clipping` — режим фрагмента), `.timemachine-live`, `.timemachine-lag`, `.timemachine-export`, `.timemachine-clip[aria-pressed]`, `.timemachine-clip-layer` (слой выбора поверх шкалы), `.timemachine-clip-range` (подсветка диапазона), `.timemachine-clip-handle--start/--end` (ручки), `.timemachine-clip-label` (подпись «Фрагмент: −1:20 … −0:45 (35 с)») |
-| Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `.hotkey-btn` (кнопка ⌗ — `station:assign-hotkey`, показывает «⌗N» у назначенной; отдельного бейджа `.station-row__hotkey` больше нет — B18), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
+| Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `#station-hotkey` (кнопка ⌗ «Радиокнопка N» — `station:assign-hotkey`, живёт в форме редактирования станции `#modal-station`; 3.17.35: классы `.hotkey-btn`/`.share-btn` и бейдж `.station-row__hotkey` из строки списка удалены — B18), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
 | EQ | `.eq-controls`, `.eq-band`, `.eq-band__slider`, `.eq-meter__fill`, `.eq-preamp-row` (P0: `__label/__slider/__value`, горизонтальная строка над полосами, не в `.eq-controls`), `.eq-preset[aria-pressed]`, `.eq-head__actions`, `.eq-save-row`, `.eq-preset-wrap`, `.eq-preset--custom`, `.eq-preset__remove` |
 | Группы | `.group-card`, `.is-filtered`, `.is-expanded`, `.group-card__head/__toggle/__chev/__stations/__actions`, `.group-station`, `.groups-search`, `.groups-list.is-scrollable` |
 | Модалки | `.modal`, `.modal__backdrop/__panel/__header/__body/__footer` |
@@ -1934,7 +1938,7 @@ VPN точно определить нельзя — не обещать это�
 | Наблюдаемость видимых строк (T05) | `services/health.js` (`setObservableOwner`/`getObservableOwner`/`setObservableStations`), `ui/stations.js`, `ui/layouts/manager.js` (назначает владельца до `activate`) | те же | `tests/health-observability.test.js` (8), `tests/health-queue.test.js`, `tests/ui-fixes.test.js` |
 | Горячие клавиши и окно подсказки | `ui/shortcuts.js`, `index.html` (`#modal-shortcuts`, меню «Данные»), `css/components.css` | те же + `main.js` | `tests/shortcuts.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/shortcuts-smoke.js` (`ok: true`), `?`/`F1`, `N`/`P`/`M`/`R`/`F`/`S`, `−`/`=`, `Ё`/`` ` `` (Backquote, №28), поля ввода/модалки, `Esc`, цифры 1–9 |
 | Командная палитра | `ui/command-palette.js`, `ui/shortcuts.js`, `index.html` (`#modal-palette`, меню «Данные»), `css/palette.css` | те же + `main.js`, `ui/modal.js` | `tests/palette.test.js`, `tests/hotkeys-palette.test.js`, `tests/palette-smoke.js` (`ok: true`), `tests/shortcuts.test.js`, `Ё`/`` ` `` (Backquote), фильтр, стрелки/Enter/Esc, клик, perfMode, 390/1440 |
-| Радиокнопки станций 1–9 (F15) | `state.js` (`stationHotkeys`, `setStationHotkey`, `getStationHotkeys`), `ui/shortcuts.js` (`runHotkeyDigit`), `ui/command-palette.js`, `ui/stations.js` (кнопка ⌗ «⌗N») | те же | `tests/hotkeys-store.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/hotkeys-palette.test.js`, `tests/hotkey-assign-toast.test.js`, назначение/замена/удаление, reload, perfMode |
+| Радиокнопки станций 1–9 (F15) | `state.js` (`stationHotkeys`, `setStationHotkey`, `getStationHotkeys`), `ui/shortcuts.js` (`runHotkeyDigit`), `ui/command-palette.js`, `ui/stations.js` (меню назначения), `ui/station-form.js` (кнопка ⌗ «Радиокнопка N», 3.17.35) | те же | `tests/hotkeys-store.test.js`, `tests/hotkeys-shortcuts.test.js`, `tests/hotkeys-palette.test.js`, `tests/hotkey-assign-toast.test.js`, `tests/station-form.test.js`, назначение/замена/удаление, reload, perfMode |
 | Новая кнопка/действие | `ui/commands.js` + модуль-владелец | `index.html`, `init()` модуля | `commands.has(name)`, клик |
 | Список станций, поиск, фильтры, избранное | `ui/stations.js`, `store.getVisibleStations` | `ui/stations.js` | список/empty state/фильтр |
 | Недавние станции | `state.js` (`recent`, `markStationPlayed`, `clearRecent`, `getRecentStations`, `getVisibleStations`), `ui/stations.js`, `config/app.js` (`limits.recent`), `index.html` (чипы) | те же | `tests/recent.test.js`, `tests/recent-smoke.js` (`ok: true`), reload, perfMode, 390px |
@@ -2486,7 +2490,7 @@ VPN точно определить нельзя — не обещать это�
   палец нажаты внутри `#stations-list`/`#favorites-list`, `stations.js`
   откладывает перерисовку (`pointerPressed`/`pressRenderPending`): если
   заменить строку между `pointerdown` и `pointerup`, браузер **не присылает
-  `click` вовсе** — ✎ (`station:edit`), ★, 🔗 и ⌗ «не срабатывают». Особенно
+  `click` вовсе** — ✎ (`station:edit`) и ★ «не срабатывают». Особенно
   заметно во время проверки источников: `health` перерисовывает список каждые
   220 мс. Отложенный рендер выполняется после `pointerup` (страховка — 10 с,
   если `pointerup` потерялся; слушатели снимаются в `setActive(false)`/
@@ -2559,8 +2563,11 @@ VPN точно определить нельзя — не обещать это�
   `#stations-search`; в минималистичном режиме показывает тост, потому что
   поиск скрыт. **Радиокнопки 1–9 (F15)**: `Digit1..Digit9`/`Numpad1..9` без
   Shift дают действие `station-N`; при открытом меню назначения (кнопка ⌗
-  в строке, `station:assign-hotkey`) цифра закрепляется за станцией через
-  `MR.stationsUI.handleHotkeyDigit()`, Esc снимает закреплённую цифру
+  в форме редактирования станции или пункт меню строки «⋯» «Пульта»,
+  `station:assign-hotkey`) цифра закрепляется за станцией через
+  `MR.stationsUI.handleHotkeyDigit()` — и поверх открытой модалки редактора
+  (цифра в меню назначения обрабатывается до `isOverlayOpen`, но не в полях
+  ввода), Esc снимает закреплённую цифру
   (`handleHotkeyEscape()` — вызывается в `onKeydown` до `matchShortcut`,
   потому что Esc не имеет собственного действия в карте). Запуск:
   `MR.shortcuts.runHotkeyDigit(digit)` → `MR.audio.playStation`; в `perfMode`
@@ -2879,8 +2886,10 @@ node tests/browser-smoke.js "file:///.../index.html" "<ws-endpoint>" tests/scree
 `buffering`), бейдж отставания у LIVE, панель статистики, поиск станций
 (каталоги, фильтры, добавление, меню групп, ▶-предпрослушивание на
 `.search-card__preview`: один общий Audio, клик включает/останавливает —
-конструктор Audio в тесте подменяется стабом, без сети), кнопка 🔗 в строке
-станции (клик по `.share-btn` открывает `#modal-share` со ссылкой),
+конструктор Audio в тесте подменяется стабом, без сети), кнопки 🔗 «Ссылка»
+и ⌗ «Радиокнопка» в редакторе станции (3.17.35: в строке списка их нет;
+клик по `#station-share` открывает `#modal-share` со ссылкой, клик по
+`#station-hotkey` + цифра закрепляет радиокнопку поверх открытой модалки),
 вкладку «Записи» (сохранение, переименование, seek, скачивание, удаление,
 кнопка скорости `.record-card__speed` циклит 0.75×→1×→1.25×→1.5×→2×),
 переключение компоновки через `#setting-layout` (меню/библиотека/таблица/

@@ -7,7 +7,9 @@
  *  2. ▶-предпрослушивание в поиске: один Audio на модалку, клик включает/останавливает
  *     (results.searchPreview) — результат зависит от каталогов, поэтому при пустом
  *     поиске запись не ловим (found=false), сам прогон не считаем проваленным;
- *  3. кнопка 🔗 в строке станции: клик вызывает station:share и открывает #modal-share
+ *  3. кнопки 🔗 «Ссылка» и ⌗ «Радиокнопка» в редакторе станции (3.17.35:
+ *     в строке списка их нет): клик по #station-share открывает #modal-share,
+ *     клик по #station-hotkey + цифра закрепляет радиокнопку
  *     (results.stationRowShare);
  *  4. двойной клик по полосе EQ сбрасывает её в 0 дБ и показывает тост
  *     (results.eqBandReset);
@@ -2652,32 +2654,43 @@ async function main() {
     };
   })()`);
 
-  // Кнопка 🔗 в строке станции: клик по .share-btn с data-command="station:share"
-  // открывает #modal-share с готовой ссылкой на станцию (буфер обмена не нужен).
-  // Диспетчер клика зовёт handler из замыкания commands.js, поэтому проверяем
-  // связку атрибутов кнопки, регистрацию команды и видимый эффект — модалку.
-  // Берём станцию только с http(s)-источниками: первой строкой может оказаться
-  // станция с WAV data-URL из проверки локального звука, а share-валидатор
-  // такие ссылки в payload не пропускает (и модалка не откроется).
+  // 3.17.35: 🔗 «Ссылка» и ⌗ «Радиокнопка» перенесены из плашки станции
+  // в редактор станции. Проверяем: в строке списка этих кнопок больше нет;
+  // редактор (mode edit) открывает обе кнопки — «Ссылка» показывает
+  // #modal-share с готовой ссылкой, ⌗ запускает меню назначения цифры
+  // (клик → клавиша 1–9 закрепляет слот поверх открытой модалки), в
+  // режиме добавления кнопки скрыты (у новой станции нет id).
   results.stationRowShare = await evaluate(`(() => {
     const station = MR.store.state.stations.find((item) =>
       item.sources.length && item.sources.every((source) => MR.utils.isHttpUrl(source.url)));
     const row = station
       ? document.querySelector('#stations-list .station-row[data-station-id="' + station.id + '"]')
       : null;
-    if (!row) return { found: false };
-    const button = row.querySelector('.share-btn');
-    const command = button.getAttribute('data-command');
-    const stationId = button.getAttribute('data-station-id');
-    button.click();
+    const rowButtons = row
+      ? Array.from(row.querySelectorAll('button')).map((node) => node.getAttribute('data-command') || '')
+      : [];
+    if (!station) return { found: false };
+
+    // Редактор: кнопка «Ссылка» открывает #modal-share (буфер обмена не нужен).
+    MR.stationForm.open({ mode: 'edit', stationId: station.id });
+    const shareButton = document.querySelector('#station-share');
+    const hotkeyButton = document.querySelector('#station-hotkey');
+    const shareVisible = Boolean(shareButton) && !shareButton.hidden;
+    const hotkeyVisible = Boolean(hotkeyButton) && !hotkeyButton.hidden;
+    const shareStationId = shareButton ? shareButton.getAttribute('data-station-id') : '';
+    if (shareButton) shareButton.click();
     const input = document.querySelector('#share-link');
     const modalOpen = !document.querySelector('#modal-share').hidden;
     const link = modalOpen ? (input.value || '') : '';
     const result = {
       found: true,
-      command: command,
-      stationId: stationId,
+      rowHasShare: rowButtons.indexOf('station:share') !== -1,
+      rowHasHotkey: rowButtons.indexOf('station:assign-hotkey') !== -1,
       commandRegistered: MR.commands.has('station:share'),
+      hotkeyCommandRegistered: MR.commands.has('station:assign-hotkey'),
+      shareVisible: shareVisible,
+      hotkeyVisible: hotkeyVisible,
+      shareStationId: shareStationId,
       modalOpen: modalOpen,
       title: modalOpen ? document.querySelector('#share-title').textContent : '',
       hasShare: link.indexOf('#share=') !== -1,
@@ -2686,8 +2699,34 @@ async function main() {
       addHidden: modalOpen ? document.querySelector('#share-add').hidden : null,
     };
     if (modalOpen) document.querySelector('#share-cancel').click();
+
+    // ⌗ в редакторе: клик открывает меню назначения (тост-подсказка),
+    // клавиша 6 закрепляет слот за станцией поверх открытой модалки.
+    if (hotkeyButton) {
+      MR.store.setStationHotkey('6', null);
+      hotkeyButton.click();
+      const menuOpen = MR.stationsUI.isHotkeyMenuOpen();
+      document.dispatchEvent(new KeyboardEvent('keydown', {
+        code: 'Digit6', key: '6', bubbles: true,
+      }));
+      const assigned = MR.store.getStationHotkeys()['6'] === station.id;
+      const menuClosed = !MR.stationsUI.isHotkeyMenuOpen();
+      result.hotkeyMenuOpen = menuOpen;
+      result.hotkeyAssigned = assigned;
+      result.hotkeyMenuClosed = menuClosed;
+      MR.store.setStationHotkey('6', null);
+    }
+
+    // В режиме добавления кнопки скрыты: назначать цифру нечему.
+    MR.stationForm.open({ mode: 'add' });
+    const addShare = document.querySelector('#station-share');
+    const addHotkey = document.querySelector('#station-hotkey');
+    result.addShareHidden = addShare ? addShare.hidden : null;
+    result.addHotkeyHidden = addHotkey ? addHotkey.hidden : null;
+    MR.modal.close('#modal-station');
     return result;
   })()`);
+  await sleep(200);
 
   // B02: ✎ в карточке станции открывает редактор даже тогда, когда во время
   // нажатия стор присылает событие (★/health) и список мог бы перерисоваться.
@@ -3096,14 +3135,26 @@ async function main() {
         step.label === step.rate + "×" &&
         step.aria === "Скорость воспроизведения: " + step.label),
     stationRowShare:
+      // 3.17.35: «Ссылка» и «Радиокнопка» живут в редакторе станции,
+      // а не в плашке списка; меню назначения цифры открывается прямо
+      // из формы (клик ⌗ → цифра закрепляет слот поверх модалки).
       results.stationRowShare && results.stationRowShare.found === true &&
-      results.stationRowShare.command === "station:share" &&
+      results.stationRowShare.rowHasShare === false &&
+      results.stationRowShare.rowHasHotkey === false &&
       results.stationRowShare.commandRegistered === true &&
+      results.stationRowShare.hotkeyCommandRegistered === true &&
+      results.stationRowShare.shareVisible === true &&
+      results.stationRowShare.hotkeyVisible === true &&
       results.stationRowShare.modalOpen === true &&
       results.stationRowShare.hasShare === true &&
       results.stationRowShare.linkRowVisible === true &&
       results.stationRowShare.copyVisible === true &&
-      results.stationRowShare.addHidden === true,
+      results.stationRowShare.addHidden === true &&
+      results.stationRowShare.hotkeyMenuOpen === true &&
+      results.stationRowShare.hotkeyAssigned === true &&
+      results.stationRowShare.hotkeyMenuClosed === true &&
+      results.stationRowShare.addShareHidden === true &&
+      results.stationRowShare.addHotkeyHidden === true,
     stationRowEdit:
       results.stationRowEdit && results.stationRowEdit.found === true &&
       results.stationRowEdit.hitOk === true &&
