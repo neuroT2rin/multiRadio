@@ -8,6 +8,7 @@
 "use strict";
 
 const path = require("path");
+const fs = require("fs");
 const assert = require("assert");
 
 /* --- Минимальное окружение браузера --- */
@@ -341,6 +342,25 @@ test("№28: Ё/` (Backquote) открывает палитру; в поле в�
   assert.deepStrictEqual(calls, []);
 
   shortcuts.dispose();
+});
+
+test("B16: в справке «Горячие клавиши» у палитры нет фразы «Shift не нужен»", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.strictEqual(
+    /Shift\s+не\s+нужен/i.test(html),
+    false,
+    "в разметке не должно оставаться «Shift не нужен»"
+  );
+
+  const row = html.split("\n").find((line) => /командную палитру/i.test(line));
+  assert.ok(row, "строка про командную палитру в окне подсказки не найдена");
+  assert.strictEqual(/Shift/i.test(row), false, "в строке палитры не должно быть Shift");
+  assert.ok(
+    /по физической клавише Ё\/`/.test(row),
+    "строка палитры должна объяснять физическую клавишу Ё/`"
+  );
+  // Разметка строки не должна зависеть от компоновки: подсказка одна на обе.
+  assert.strictEqual(/cards-only|pult-only/.test(row), false);
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
