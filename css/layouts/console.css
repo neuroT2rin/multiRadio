@@ -2088,10 +2088,21 @@ html[data-layout="console"] .toast-region {
   padding: 0;
 }
 
+/* B25: единый двухколоночный каркас настроек — вкладки слева, контент справа.
+   Работает и в контентном слое, и в модалке-фолбэке; на телефоне (≤760px)
+   направление меняется на колонку. */
+.pult-settings {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-height: 100%;
+}
+
 .pult-settings__tabs {
   display: flex;
-  flex: 0 0 160px;
+  flex: 0 0 200px;
   flex-direction: column;
+  align-self: flex-start;
   padding: 12px 0;
   border-right: 1px solid var(--pult-line);
 }
@@ -2627,19 +2638,46 @@ html[data-layout="console"] .health-progress {
    переносится в .pult-layer__body; прокрутку держит слой, не модалка. */
 .pult-layer__body .pult-settings {
   display: flex;
+  align-items: stretch;
+  gap: 0;
   min-height: 100%;
 }
 .pult-layer__body .pult-settings__content {
   max-height: none;
 }
+
+/* B25: на десктопе вкладки — вертикальная колонка слева от контента.
+   Колонка «залипает» при прокрутке длинной вкладки (например, «Фон»),
+   ширина 200px попадает в диапазон 180–220px. */
 .pult-layer__body .pult-settings__tabs {
-    flex: 0 0 auto;
-    flex-direction: row;
-    padding: 0;
-    overflow-x: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--pult-line);
-  }
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  flex: 0 0 200px;
+  flex-direction: column;
+  max-height: min(100vh - 220px, 640px);
+  padding: 8px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--pult-main);
+  border-right: 1px solid var(--pult-line);
+  border-bottom: 0;
+}
+
+.pult-layer__body .pult-settings__tab {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 34px;
+  padding: 0 16px;
+  text-align: left;
+  border-left: 2px solid transparent;
+  border-bottom: 0;
+}
+
+.pult-layer__body .pult-settings__tab.is-active {
+  border-left-color: var(--pult-accent);
+  border-bottom-color: transparent;
+}
 
 /* --------------------------------------------------------------------------
    Редактирование группы в основной панели (B02/B08)
@@ -2735,32 +2773,6 @@ html[data-layout="console"] .health-progress {
 @media (max-width: 900px) {
   html[data-layout="console"] {
     --pult-player-offset: 132px;
-  }
-
-  /* B04: настройки в слое — вкладки горизонтальные, как в модалке. */
-  .pult-layer__body .pult-settings {
-    flex-direction: column;
-  }
-
-  .pult-layer__body .pult-settings__tabs {
-    flex: 0 0 auto;
-    flex-direction: row;
-    padding: 0;
-    overflow-x: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--pult-line);
-  }
-
-  .pult-layer__body .pult-settings__tab {
-    flex: 0 0 auto;
-    height: 36px;
-    padding: 0 12px;
-    border-bottom: 2px solid transparent;
-    border-left: 0;
-  }
-
-  .pult-layer__body .pult-settings__tab.is-active {
-    border-bottom-color: var(--pult-accent);
   }
 
   .pult-iconbtn.pult-topbar__mobile {
@@ -2946,7 +2958,7 @@ html[data-layout="console"] .health-progress {
   }
 
   .pult-settings__tabs {
-    flex: 0 0 130px;
+    flex: 0 0 180px;
   }
 
   .pult-settings__tab {
@@ -2963,6 +2975,50 @@ html[data-layout="console"] .health-progress {
   .pult-group-edit__field { flex: 1 1 auto; }
   .pult-group-edit__footer { padding: 6px 10px; }
   .pult-group-edit__meta { font-size: 10px; }
+}
+
+/* B25: ≤760px — вкладки снова горизонтальной полосой СВЕРХУ контента
+   (и в слое, и в модалке-фолбэке). Активная вкладка отмечается подложкой
+   и нижней акцентной линией; боковой полосы слева на телефоне нет. */
+@media (max-width: 760px) {
+  .pult-settings,
+  .pult-modal__settings {
+    flex-direction: column;
+  }
+
+  .pult-layer__body .pult-settings__tabs,
+  .pult-settings__tabs {
+    position: static;
+    align-self: stretch;
+    flex: 0 0 auto;
+    flex-direction: row;
+    max-height: none;
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: transparent;
+    border-right: 0;
+    border-bottom: 1px solid var(--pult-line);
+  }
+
+  .pult-layer__body .pult-settings__tab,
+  .pult-settings__tab {
+    flex: 0 0 auto;
+    width: auto;
+    height: 36px;
+    padding: 0 12px;
+    text-align: center;
+    border-top: 0;
+    border-right: 0;
+    border-bottom: 2px solid transparent;
+    border-left: 0;
+  }
+
+  .pult-layer__body .pult-settings__tab.is-active,
+  .pult-settings__tab.is-active {
+    border-bottom-color: var(--pult-accent);
+    border-left-color: transparent;
+  }
 }
 
 @media (max-width: 600px) {

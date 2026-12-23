@@ -337,13 +337,24 @@
     tabsHost.__pultTabsBound = true;
     tabsHost.addEventListener("keydown", function (event) {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" &&
+          event.key !== "ArrowUp" && event.key !== "ArrowDown" &&
           event.key !== "Home" && event.key !== "End") return;
       event.preventDefault();
       const tabs = TABS.map(function (tab) { return tab.id; });
-      let index = tabs.indexOf(activeTab);
-      if (event.key === "ArrowRight") index = (index + 1) % tabs.length;
-      else if (event.key === "ArrowLeft") index = (index - 1 + tabs.length) % tabs.length;
-      else if (event.key === "Home") index = 0;
+      // Считаем от вкладки в фокусе (а не только от активной): клик мышью
+      // переключает вкладку, но фокус может остаться на другой вкладке.
+      const focused = event.target && typeof event.target.getAttribute === "function"
+        ? event.target.getAttribute("data-pult-settings-tab")
+        : null;
+      let index = tabs.indexOf(focused || activeTab);
+      if (index < 0) index = 0;
+      // B25: на десктопе вкладки — вертикальная колонка, поэтому работают
+      // и стрелки вверх/вниз; горизонтальные вкладки телефона — влево/вправо.
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        index = (index + 1) % tabs.length;
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        index = (index - 1 + tabs.length) % tabs.length;
+      } else if (event.key === "Home") index = 0;
       else index = tabs.length - 1;
       setTab(tabs[index]);
       const next = tabsHost.querySelector('[data-pult-settings-tab="' + tabs[index] + '"]');

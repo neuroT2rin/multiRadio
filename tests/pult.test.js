@@ -4187,11 +4187,75 @@ test("B04 статика: isOverlayOpen учитывает слой с наст�
   // Слой настроек: контент .pult-settings в .pult-layer__body без max-height.
   assert.ok(pultCss.includes(".pult-layer__body .pult-settings"));
   assert.ok(pultCss.includes(".pult-layer__body .pult-settings__content"));
-  assert.ok(/@media \(max-width:\s*900px\)\s*\{[\s\S]*?\.pult-layer__body \.pult-settings__tabs/.test(pultCss),
-    "вкладки в слое не горизонтальны на ≤900px");
+  // B25: на десктопе вкладки — вертикальная колонка слева (см. отдельный тест).
+  assert.ok(/\.pult-layer__body \.pult-settings__tabs\s*\{[^}]*flex-direction:\s*column/.test(pultCss),
+    "вкладки в слое не вертикальны на десктопе (B25)");
+  assert.ok(pultCss.includes("@media (max-width: 760px)"),
+    "нет мобильного media-блока ≤760px (B25)");
   // Фолбэк-модалка осталась в разметке.
   assert.ok(index.includes('id="pult-settings-modal"'));
   assert.ok(index.includes('id="pult-settings-body"'));
+});
+
+test("B25: вкладки настроек — колонка слева на десктопе, полоса сверху на телефоне", () => {
+  /* Достаёт тело правила/медиа-блока по первому селектору/маркеру. */
+  function blockBody(text, probe) {
+    const at = text.indexOf(probe);
+    if (at === -1) return null;
+    const open = text.indexOf("{", at);
+    if (open === -1) return null;
+    let depth = 0;
+    for (let i = open; i < text.length; i += 1) {
+      if (text[i] === "{") depth += 1;
+      else if (text[i] === "}") {
+        depth -= 1;
+        if (depth === 0) return text.slice(open + 1, i);
+      }
+    }
+    return null;
+  }
+
+  // Десктоп: колонка слева, залипает при прокрутке, ширина 180–220px.
+  const desktopTabs = blockBody(pultCss, ".pult-layer__body .pult-settings__tabs {");
+  assert.ok(desktopTabs, "нет правила вкладок слоя настроек");
+  assert.ok(/flex-direction:\s*column/.test(desktopTabs),
+    "B25: на десктопе вкладки должны быть колонкой");
+  assert.ok(/position:\s*sticky/.test(desktopTabs),
+    "B25: колонка вкладок должна быть sticky");
+  const width = desktopTabs.match(/flex:\s*0 0 (\d+)px/);
+  assert.ok(width, "B25: не задана ширина колонки вкладок");
+  const px = Number(width[1]);
+  assert.ok(px >= 180 && px <= 220, "B25: ширина колонки " + px + "px вне 180–220px");
+  // Контент справа занимает остаток ширины, без своего max-height.
+  assert.ok(/\.pult-layer__body \.pult-settings\s*\{[^}]*align-items:\s*stretch/.test(pultCss),
+    "B25: контент не растянут на остаток ширины");
+
+  // Телефон: тот же компонент — горизонтальная полоса сверху, без боковой полосы.
+  const b25At = pultCss.indexOf("B25: ≤760px");
+  assert.notStrictEqual(b25At, -1, "B25: нет комментария мобильного блока");
+  const mobileAt = pultCss.indexOf("@media (max-width: 760px)", b25At);
+  assert.notStrictEqual(mobileAt, -1, "B25: нет @media (max-width: 760px)");
+  const mobileBlock = blockBody(pultCss.slice(mobileAt), "@media (max-width: 760px)");
+  assert.ok(mobileBlock, "B25: пустой мобильный блок");
+  assert.ok(/flex-direction:\s*row/.test(mobileBlock),
+    "B25: на телефоне вкладки должны идти строкой");
+  assert.ok(/position:\s*static/.test(mobileBlock),
+    "B25: на телефоне колонка не должна залипать");
+  assert.ok(/border-left:\s*0/.test(mobileBlock),
+    "B25: на телефоне у вкладки не должно быть боковой полосы");
+  assert.ok(/border-left-color:\s*transparent/.test(mobileBlock),
+    "B25: активная вкладка не должна красить левую границу");
+  assert.ok(/border-bottom-color:\s*var\(--pult-accent\)/.test(mobileBlock),
+    "B25: активная вкладка на телефоне не отмечена снизу");
+  // Старый индикатор-полоска слева на мобильном не возвращается.
+  assert.ok(!/border-left-color:\s*var\(--pult-accent\)/.test(mobileBlock),
+    "B25: на телефоне остался border-left-индикатор");
+
+  // Клавиатура: вертикальная колонка листается вверх/вниз, фокус — источник.
+  assert.ok(settingsJs.includes("ArrowUp") && settingsJs.includes("ArrowDown"),
+    "B25: клавиатура не поддерживает Up/Down для вертикальных вкладок");
+  assert.ok(/getAttribute\(\s*"data-pult-settings-tab"\s*\)/.test(settingsJs),
+    "B25: стрелки считаются не от вкладки в фокусе");
 });
 
 /* --------------------------------------------------------------------------
