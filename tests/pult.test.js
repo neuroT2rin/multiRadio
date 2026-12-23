@@ -951,6 +951,50 @@ test("№7: aurora — «дышащий туман»; старые ленты и
     "dispose не сбрасывает импульс бита");
 });
 
+test("B20: «Сияние» плавно затухает у левого/правого края полосы", () => {
+  // Fade-зона 10–20% ширины: меньше — обрыв всё ещё виден, больше — гаснет
+  // заметная часть полосы.
+  const fadeMatch = playerJs.match(/const MIST_EDGE_FADE = ([0-9.]+);/);
+  assert.ok(fadeMatch, "нет константы MIST_EDGE_FADE");
+  const fade = Number(fadeMatch[1]);
+  assert.ok(fade >= 0.1 && fade <= 0.2, "fade-зона вне 10–20% ширины: " + fade);
+  assert.ok(playerJs.includes("MIST_FADE_STEPS"), "нет шагов градиента-маски");
+  assert.ok(playerJs.includes("let mistFadeGrad = null;"), "нет кеша маски затухания");
+
+  const mist = (playerJs.split("Режим «aurora»")[1] || "").split("Режим «tunnel»")[0];
+  assert.ok(mist, "раздел aurora не найден");
+  // Чистый профиль затухания + сборка маски из него.
+  assert.ok(/function mistEdgeMask\(t\)/.test(mist), "нет профиля краевого затухания");
+  assert.ok(/function buildMistFadeMask\(\)[\s\S]*?createLinearGradient/.test(mist),
+    "маска не собирается как линейный градиент");
+  assert.ok(/function buildMistFadeMask\(\)[\s\S]*?MIST_EDGE_FADE/.test(mist),
+    "маска не использует fade-зону MIST_EDGE_FADE");
+  // Маска привязана к ширине и пересобирается в measureWave (resize), не в кадре.
+  assert.ok(/function measureWave\(force\)[\s\S]*?buildMistFadeMask\(\)/.test(playerJs),
+    "маска не пересобирается при resize");
+
+  // В кадре — только чтение кеша: гашение аддитивного тумана по X.
+  const body = (playerJs.split("function drawAuroraMode")[1] || "").split("function drawTunnelMode")[0];
+  assert.ok(/globalCompositeOperation = "destination-out"/.test(body),
+    "нет маски краевого затухания в кадре «Сияния»");
+  assert.ok(/c2d\.fillRect\(0, 0, waveWidth, waveHeight\)/.test(body),
+    "маска не покрывает полосу по всей ширине");
+  assert.ok(body.indexOf('destination-out') > body.indexOf("lighter"),
+    "маска нанесена до сложения тумана");
+  assert.ok(!/createLinearGradient|createRadialGradient/.test(body),
+    "градиент маски создаётся в кадре");
+  assert.ok(/function dispose\(\)[\s\S]*?mistFadeGrad = null/.test(playerJs),
+    "dispose не освобождает маску затухания");
+
+  // Остальные пять режимов не знают про маску — их рендер не изменился.
+  ["function drawWaveMode", "function drawRibbonMode", "function drawSparkleMode",
+    "function drawSpectrumMode", "function drawTunnelMode"].forEach((signature) => {
+    const part = (playerJs.split(signature)[1] || "").split("\n  function ")[0];
+    assert.ok(part, "нет отрисовщика " + signature);
+    assert.ok(!part.includes("mistFadeGrad"), "маска задела " + signature);
+  });
+});
+
 test("№5: удалённые режимы orbit/spiral/voice мигрируют к дефолту wave", () => {
   // Снимок с удалённым режимом при hydrate откатывается к "wave".
   const snapshot = store.serialize();
@@ -5148,6 +5192,34 @@ test("№10 поведение: dispose снимает колесо и подс�
   assert.strictEqual(store.state.volume, 0.55, "колесо сработало после dispose");
 
   store.setVolume(0.5);
+});
+
+test("B20 поведение: профиль краевого затухания «Сияния» гладкий и нулевой на кромках", () => {
+  const player = bootCheckPlayer();
+  assert.strictEqual(typeof player.mistEdgeMask, "function",
+    "нет числового профиля краевого затухания");
+  const mask = player.mistEdgeMask;
+
+  // На самых кромках свет стёрт полностью, в центральной зоне не трогаем.
+  assert.strictEqual(mask(0), 1, "левый край не погашен");
+  assert.strictEqual(mask(1), 1, "правый край не погашен");
+  assert.strictEqual(mask(0.5), 0, "центр полосы гасится");
+  assert.strictEqual(mask(0.25), 0, "затухание тянется дальше fade-зоны");
+
+  // Симметрия и монотонность к центру: никаких «ступенек» на краях.
+  let previous = mask(0);
+  for (let i = 1; i <= 50; i += 1) {
+    const t = i / 100;
+    assert.ok(Math.abs(mask(t) - mask(1 - t)) < 1e-12,
+      "профиль несимметричен при t=" + t);
+    assert.ok(mask(t) <= previous + 1e-12, "профиль не спадает к центру при t=" + t);
+    assert.ok(previous - mask(t) < 0.34, "скачок профиля на шаге 1% при t=" + t);
+    previous = mask(t);
+  }
+  assert.ok(mask(0.01) > 0.9, "затухание у самой кромки слишком резкое");
+  assert.ok(mask(0.15) > 0, "на границе fade-зоны профиль не обнулился");
+
+  player.dispose();
 });
 
 // Возврат чужого окружения: стаб-плеер B04/B05 и документ асинхронных тестов.

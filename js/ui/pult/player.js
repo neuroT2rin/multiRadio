@@ -91,6 +91,14 @@
   const MIST_DT_CAP = 0.08;
   /** Затухание упругого импульса бита (1/с): ~0.4 с «выдоха» плотности. */
   const MIST_PULSE_DECAY = 2.6;
+  /**
+   * B20: ширина краевого затухания «Сияния» — доля ширины полосы на каждую
+   * сторону (10–20%). Пятна у кромки canvas растворяются в фоне, а не
+   * обрываются вертикальной границей.
+   */
+  const MIST_EDGE_FADE = 0.16;
+  /** B20: шагов градиента-маски на каждую сторону (сборка вне кадра). */
+  const MIST_FADE_STEPS = 8;
   /** Общий «пустой» буфер: dispose отдаёт его вместо новых аллокаций. */
   const MIST_EMPTY_BUFFER = new Float32Array(0);
 
@@ -169,6 +177,8 @@
   let mistBlue = 255;
   /** Числовой ключ тона для кеша градиентов (без строк в кадре). */
   let mistColorKey = 0;
+  /** B20: кеш маски краевого затухания по X — градиент под текущую ширину. */
+  let mistFadeGrad = null;
 
   /** Разбор computed color «rgb(r,g,b)»/«rgba(…)»/«#rrggbb» — вне кадра. */
   const MIST_RGB_PREFIX = "rgb";
@@ -637,6 +647,9 @@
     resetWaveState();
     if (!c2d) return true;
     c2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // B20: маска краевого затухания «Сияния» привязана к ширине полосы —
+    // пересобираем здесь, вне кадра (в rAF читается только кеш).
+    buildMistFadeMask();
 
     const style = global.getComputedStyle(canvas);
     waveColor = style.color || "";
@@ -1128,6 +1141,9 @@
   /* Тон — акцент Пульта (waveColor → rgb в measureWave, вне кадра).         */
   /* Свечение аддитивное («lighter»), края пятен прозрачные — кромок виджета */
   /* не видно; размытых теней и линейных заливок нет.                       */
+  /* B20: поверх вуалей — единая маска краевого затухания (destination-out  */
+  /* по кешированному линейному градиенту): свет у левого/правого края       */
+  /* плавно сходит на нет за MIST_EDGE_FADE ширины, без «обрыва» на кромке. */
 
   /** Мягкое пятно с прозрачными краями: единичный градиент 0..1 из кеша. */
   function mistGradient(alphaStep) {
@@ -1158,6 +1174,48 @@
     c2d.fillStyle = gradient;
     c2d.fillRect(0, 0, 1, 1);
     c2d.restore();
+  }
+
+  /**
+   * B20: профиль краевого затухания по нормированной X (0..1).
+   * Возвращает силу стирания: 1 — у самого края (полностью прозрачно),
+   * 0 — в центральной зоне (не трогаем). Гладкий smoothstep от расстояния
+   * до ближайшего края: без излома на границе fade-зоны. Чистая функция —
+   * из неё собирается градиент-маска, её же проверяет регрессионный тест.
+   */
+  function mistEdgeMask(t) {
+    if (!(t > 0) || !(t < 1)) return 1;
+    const distance = Math.min(t, 1 - t);
+    if (distance >= MIST_EDGE_FADE) return 0;
+    const k = distance / MIST_EDGE_FADE;
+    return 1 - k * k * (3 - 2 * k);
+  }
+
+  /**
+   * B20: собирает кеш маски краевого затухания под текущую ширину полосы.
+   * Вызывается из measureWave (resize/старт), т.е. вне кадра: в drawAuroraMode
+   * только читается готовый градиент (§9, без createLinearGradient в rAF).
+   */
+  function buildMistFadeMask() {
+    if (!c2d || !waveWidth) {
+      mistFadeGrad = null;
+      return;
+    }
+    // Fade-зона не уже 4 px — на узкой полосе маска не вырождается в ноль.
+    const fade = Math.max(4, waveWidth * MIST_EDGE_FADE);
+    const span = Math.min(0.5, fade / waveWidth);
+    const gradient = c2d.createLinearGradient(0, 0, waveWidth, 0);
+    for (let i = 0; i <= MIST_FADE_STEPS; i += 1) {
+      const t = (i / MIST_FADE_STEPS) * span;
+      const color = "rgba(0,0,0," + mistEdgeMask(t).toFixed(3) + ")";
+      gradient.addColorStop(t, color);
+    }
+    for (let i = MIST_FADE_STEPS; i >= 0; i -= 1) {
+      const t = 1 - (i / MIST_FADE_STEPS) * span;
+      const color = "rgba(0,0,0," + mistEdgeMask(t).toFixed(3) + ")";
+      gradient.addColorStop(t, color);
+    }
+    mistFadeGrad = gradient;
   }
 
   function drawAuroraMode(analysis) {
@@ -1229,6 +1287,16 @@
         // дрейф не обрывается жёсткой кромкой canvas.
         fillMistSpot(gradient, x * waveWidth, y, spotW, spotH, alpha);
       }
+    }
+
+    // B20: маска краевого затухания. destination-out умножает альфу уже
+    // сложенного тумана на (1 − маска), поэтому у кромок canvas свет гаснет
+    // плавно и не «режется» вертикальной границей; центр не меняется.
+    if (mistFadeGrad) {
+      c2d.globalCompositeOperation = "destination-out";
+      c2d.globalAlpha = 1;
+      c2d.fillStyle = mistFadeGrad;
+      c2d.fillRect(0, 0, waveWidth, waveHeight);
     }
 
     c2d.restore();
@@ -1460,6 +1528,7 @@
     mistLevels = MIST_EMPTY_BUFFER;
     mistPulse = 0;
     mistLastAt = 0;
+    mistFadeGrad = null;
     if (mistGradCache) mistGradCache.clear();
     if (resizeObserver) {
       resizeObserver.disconnect();
@@ -1477,6 +1546,8 @@
     start: start,
     stop: stop,
     drawWave: drawWave,
+    // B20: чистый профиль краевого затухания — для регрессионного теста.
+    mistEdgeMask: mistEdgeMask,
     dispose: dispose,
   };
 })(window);
