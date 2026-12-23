@@ -28,7 +28,8 @@
  *  7. B09: внутренности панели оформлены «Пультом», а не «Карточками»:
  *     плоские 2px-радиусы, нейтральные карточки без карточной заливки,
  *     health-точка без свечения, кнопка меню групп без синего градиента,
- *     поповер групп на поверхности --pult-popover.
+ *     поповер групп залит цветом основного фона --pult-bg (фикс: плавающие
+ *     панели — один цвет, без градиентов).
  */
 "use strict";
 
@@ -278,8 +279,8 @@ test("B09: меню групп — плоский поповер «Пульта�
   const menu = extractBlock(pultCss, LAYER_SCOPE + " .search-add-menu");
   assert.notStrictEqual(menu, null, "нет правила меню групп в слое");
   const menuLines = declarations(menu.body);
-  assert.ok(findLine(menuLines, "background: var(--pult-popover)"),
-    "меню групп не на поверхности «Пульта»");
+  assert.ok(findLine(menuLines, "background: var(--pult-bg)"),
+    "меню групп не на цвете основного фона «Пульта» (--pult-bg)");
   assert.ok(findLine(menuLines, "border-radius: 2px"),
     "у меню групп остался карточный радиус");
 });

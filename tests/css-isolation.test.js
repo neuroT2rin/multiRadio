@@ -7,9 +7,12 @@
  *  1. Общие компоненты («Карточки») внутри «Пульта» больше не перекрашиваются
  *     поштучно: цвета/кромки/поверхности/радиусы приходят токенами с
  *     html[data-layout="console"]. Конкретно:
- *       • ни одно правило для .modal__panel не задаёт background/border/
- *         border-radius/box-shadow (их дают panels.css + токены уровней);
- *       • правил для .toast/.toast__text нет вовсе; .toast-region остаётся
+ *       • у .modal__panel нет border/border-radius/box-shadow (их дают
+ *         panels.css + токены уровней), а фон — фикса «один цвет, без
+ *         градиента»: сплошной var(--pult-bg) в console.css, который
+ *         перекрывает градиент panels.css (--sheet-bg-a == --sheet-bg-b);
+ *       • .toast — одно правило со сплошным var(--pult-bg) (тот же фикс:
+ *         тосты — плавающие панели); .toast-region остаётся
  *         только позиционированием, .toast__action — только радиус (размер);
  *       • у базовых .btn/.input/.search input нет color/border/border-color
  *         (их дают --text/--border); :focus-варианты не проверяются — акцент
@@ -141,30 +144,48 @@ console.log("\nT09: токенная изоляция CSS «Пульта» и у
 
 /* --- 1. Общие компоненты настраиваются токенами, а не поштучно --- */
 
-test("T09: .modal__panel — без background/border/border-radius/box-shadow", () => {
+test("T09: .modal__panel — фон сплошной (фикс «один цвет»), без border/radius/shadow", () => {
   const rules = layoutRules.filter(function (rule) {
     return classTokens(rule.selector).indexOf("modal__panel") !== -1;
   });
   assert.ok(rules.length > 0, "нет правила .modal__panel (размеры/анимация)");
   rules.forEach(function (rule) {
-    ["background", "border", "border-radius", "border-color",
+    /* Фикс владельца: градиент panels.css у плавающих панелей убран —
+       модалка Пульта обязана красить фон явно сплошным --pult-bg.
+       Кромку/радиус/тень по-прежнему дают --edge-strong/--sheet-*. */
+    ["border", "border-radius", "border-color",
       "box-shadow", "color"].forEach(function (prop) {
       assert.ok(!hasDeclaration(rule.body, prop),
         "." + rule.selector + " всё ещё задаёт " + prop +
         " — это должны давать токены/panels.css");
     });
+    if (hasDeclaration(rule.body, "background")) {
+      assert.ok(/background\s*:\s*var\(--pult-bg\)/.test(rule.body),
+        "." + rule.selector + ": фон модалки должен быть сплошным var(--pult-bg)");
+    }
   });
 });
 
-test("T09: .toast цветовых правил нет, .toast-region — только позиционирование", () => {
+test("T09: .toast — только сплошной фон; .toast-region — только позиционирование", () => {
   const toastRules = layoutRules.filter(function (rule) {
     const tokens = classTokens(rule.selector);
-    return tokens.indexOf("toast") !== -1 ||
+    return (tokens.indexOf("toast") !== -1 &&
+            tokens.indexOf("toast-region") === -1 &&
+            tokens.indexOf("toast__action") === -1) ||
       tokens.indexOf("toast__text") !== -1;
   });
-  assert.strictEqual(toastRules.length, 0,
-    "остались поштучные правила .toast*: " +
+  assert.strictEqual(toastRules.length, 1,
+    "ожидалось ровно одно правило .toast (сплошной фон), найдено: " +
     toastRules.map(function (r) { return r.selector; }).join(" | "));
+  if (toastRules.length === 1) {
+    assert.ok(/background\s*:\s*var\(--pult-bg\)/.test(toastRules[0].body),
+      ".toast: фон должен быть сплошным var(--pult-bg) (фикс «один цвет»)");
+    ["color", "border", "border-color", "border-radius", "box-shadow"]
+      .forEach(function (prop) {
+        assert.ok(!hasDeclaration(toastRules[0].body, prop),
+          ".toast снова красит " + prop + " — это должны давать токены");
+      });
+  }
 
   /* .toast__action — только размер (радиус): цвет/фон/кромку дают
      --accent/--accent-soft/--radius-pill на .toast-region. */
@@ -278,8 +299,9 @@ test("T09: число правил `html[data-layout=\"console\"] .` не рас
      добавляет префиксы @container (7) и .pult-embedded-panel (4), удаление
      поштучных перекрасок снимает 7, плюс правила, без которых «чужие»
      модификаторы теряли вид из-за специфичности. Реальный прогресс —
-     сокращение «красящих» правил: было 51, стало 41. Фиксируем оба числа
-     как регрессионный потолок (не подгоняем под «< 30»). */
+     сокращение «красящих» правил: было 51, стало 41. Фикс «плавающие
+     панели — один цвет» (3.17.31): +1 правило .toast и .modal__panel
+     становится красящим — потолки 107/43. */
   const count = layoutRules.length;
   const lineStarts = consoleCss.split(/\r?\n/).filter(function (line) {
     return line.indexOf(PREFIX + " .") === 0;
@@ -290,10 +312,10 @@ test("T09: число правил `html[data-layout=\"console\"] .` не рас
   }).length;
   console.log("    фактически: правил " + count + " (строк-селекторов " +
     lineStarts + "), из них красят чужие компоненты " + painted);
-  assert.ok(count <= 106,
-    "число префиксных правил выросло: " + count + " > 106 (факт T09)");
-  assert.ok(painted <= 41,
-    "число «красящих» правил выросло: " + painted + " > 41 (было 51 до T09)");
+  assert.ok(count <= 107,
+    "число префиксных правил выросло: " + count + " > 107 (факт T09 + фикс 3.17.31)");
+  assert.ok(painted <= 43,
+    "число «красящих» правил выросло: " + painted + " > 43 (было 51 до T09)");
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
