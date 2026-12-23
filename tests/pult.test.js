@@ -1332,12 +1332,15 @@ test("B02: сохранение через updateGroup полным списко
   assert.ok(groupEditJs.includes("aria-invalid"));
 });
 
-test("B02: список всех станций, клик по строке = чек-бокс, звёзды/меню работают", () => {
+test("B02/B27: список всех станций, клик по строке = чек-бокс, без ★/⋯", () => {
   // Все станции, не фильтрованные.
   assert.ok(groupEditJs.includes("store.state.stations.slice()"), "список не из всех state.stations");
   assert.ok(!groupEditJs.includes("getVisibleStations"), "не должен звать getVisibleStations");
   // Сортировка — общий порядок таблицы (ui.pult.sort).
   assert.ok(groupEditJs.includes("ctx.pultTable.sortStations"), "сортировка не через общий ui.pult.sort");
+  assert.ok(groupEditJs.includes("data-pult-ge-sort"), "нет кликабельных заголовков сортировки");
+  assert.ok(groupEditJs.includes("ctx.actions.sortBy"), "сортировка не идёт через общий sortBy");
+  assert.ok(groupEditJs.includes("aria-sort"), "нет индикатора направления сортировки");
   // Клик по строке — toggle чек-бокса, не play.
   assert.ok(groupEditJs.includes("function toggleStation"));
   assert.ok(groupEditJs.includes("closest(\"button, a, input, select, textarea\")"),
@@ -1357,16 +1360,35 @@ test("B02: список всех станций, клик по строке = ч
     "редактор не должен использовать .pult-table");
   assert.ok(!groupEditJs.includes('class: "pult-row'),
     "редактор не должен использовать .pult-row");
-  // Звёзды и меню строки — как в таблице.
-  assert.ok(groupEditJs.includes("data-pult-favorite"));
-  assert.ok(groupEditJs.includes("data-pult-row-menu"));
-  assert.ok(groupEditJs.includes("ctx.actions.toggleFavorite"));
-  assert.ok(groupEditJs.includes("ctx.actions.openRowMenu"));
+  // B27: в выборе состава ★ и ⋯ не нужны — колонок и обработчиков нет.
+  assert.ok(!groupEditJs.includes("data-pult-favorite"), "звезда осталась в строках редактора");
+  assert.ok(!groupEditJs.includes("data-pult-row-menu"), "меню строки осталось в редакторе");
+  assert.ok(!groupEditJs.includes("ctx.actions.toggleFavorite"));
+  assert.ok(!groupEditJs.includes("ctx.actions.openRowMenu"));
+  assert.ok(!groupEditJs.includes("pult-group-edit__star"), "CSS-класс звезды остался");
+  assert.ok(!groupEditJs.includes("pult-group-edit__more"), "CSS-класс меню строки остался");
   // Esc и «Отмена» — модалка/requestClose с подтверждением при изменениях.
   assert.ok(groupEditJs.includes("MR.modal.open"), "редактор не открывает модалку");
   assert.ok(groupEditJs.includes("Закрыть редактор группы?"));
   // Основной экран не прячется контентным слоем: фон затемняет модалка.
   assert.ok(!groupEditJs.includes("pult-main--layered"), "редактор не должен включать слой");
+  // B27: «Назад» в плавающей панели нет, крестик модалки остаётся.
+  assert.ok(!groupEditJs.includes("pult-layer__back"), "в редакторе не должно быть «Назад»");
+});
+
+test("B27: поиск по станциям, счётчик по полному составу, «Отмена» только в правке", () => {
+  // Поиск — тем же разбором ё→е, что и «Все станции».
+  assert.ok(groupEditJs.includes("parseSearchQuery"), "поиск не использует общий разбор запроса");
+  assert.ok(groupEditJs.includes("matchSearchQuery"), "поиск не использует общий матчер");
+  assert.ok(groupEditJs.includes('id: "pult-ge-search"'), "нет поля поиска");
+  assert.ok(groupEditJs.includes('id: "pult-ge-search-clear"'), "нет очистки поиска");
+  assert.ok(groupEditJs.includes("selectedIds"), "отмеченный состав не хранится отдельно от фильтра");
+  assert.ok(groupEditJs.includes("Отмечено "), "нет счётчика «Отмечено N из M»");
+  // «Отмена»: у создания скрыта, у редактирования видна.
+  assert.ok(/cancelButton\.hidden = !group/.test(groupEditJs),
+    "«Отмена» должна скрываться у новой группы");
+  // Пустой результат поиска отличается от пустой коллекции.
+  assert.ok(groupEditJs.includes("Ничего не найдено"), "нет сообщения пустого результата поиска");
 });
 
 test("B02: контроллер и библиотека связывают редактор с представлением", () => {
@@ -1404,6 +1426,11 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
     ".pult-group-edit__header",
     ".pult-group-edit__field",
     ".pult-group-edit__input",
+    ".pult-group-edit__search",
+    ".pult-group-edit__searchinput",
+    ".pult-group-edit__searchclear",
+    ".pult-group-edit__sortbtn",
+    ".pult-group-edit__sortarrow",
     ".pult-group-edit__footer",
     ".pult-group-edit__actions",
     ".pult-group-edit__check",
@@ -1426,6 +1453,15 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
   // Подсветка выбранной строки — через акцент (работает в обеих темах).
   assert.ok(pultCss.includes(".pult-group-edit__row.is-checked {\n  background: var(--pult-accent-soft);"));
   assert.ok(pultCss.includes("accent-color: var(--pult-accent)"));
+  // B27: в сетке редактора больше нет колонок ★/⋯ и их обработчиков.
+  assert.ok(!pultCss.includes(".pult-group-edit__cell--favorite"),
+    "CSS колонки ★ остался");
+  assert.ok(!pultCss.includes(".pult-group-edit__cell--actions"),
+    "CSS колонки ⋯ остался");
+  assert.ok(/\.pult-group-edit__columnhead,\s*\n\s*\.pult-group-edit__row \{ display: grid; grid-template-columns: 38px minmax\(0, 1fr\) minmax\(90px, 210px\) 96px;/.test(pultCss),
+    "сетка редактора должна быть чек-бокс + название + жанр + битрейт");
+  assert.ok(/\.pult-group-edit__columnhead,\s*\n\s*\.pult-group-edit__row \{\s*\n\s*grid-template-columns: 34px minmax\(0, 1fr\);/.test(pultCss),
+    "на ≤760px в сетке редактора остаются только чек-бокс и название");
 });
 
 /* --------------------------------------------------------------------------
@@ -3269,7 +3305,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
       this.inert = false;
       this.checked = false;
       this.value = "";
-      this.textContent = "";
+      this._text = "";
       this._listeners = {};
 
       // dataset ↔ data-атрибуты: utils.el пишет в dataset, селекторы читают
@@ -3286,6 +3322,19 @@ test("T10: dispose возвращает все узлы, перенесённы�
           return true;
         },
       });
+    }
+    // Как в браузере: textContent заменяет детей строкой (пересборка thead/
+    // tbody в buildTable опирается на это).
+    get textContent() {
+      if (this.children.length) {
+        return this.children.map(function (child) { return child.textContent; }).join("");
+      }
+      return this._text || "";
+    }
+    set textContent(value) {
+      this.children.forEach(function (child) { child.parentNode = null; });
+      this.children = [];
+      this._text = value == null ? "" : String(value);
     }
     appendChild(node) {
       if (!node) return node;
@@ -3382,6 +3431,11 @@ test("T10: dispose возвращает все узлы, перенесённы�
       if (index !== -1) list.splice(index, 1);
     },
     createElement(tag) { return new FakeNode(tag); },
+    createTextNode(text) {
+      const node = new FakeNode("#text");
+      node._text = String(text == null ? "" : text);
+      return node;
+    },
     createDocumentFragment() {
       const fragment = new FakeNode("#document-fragment");
       fragment.__isFragment = true;
@@ -3434,6 +3488,30 @@ test("T10: dispose возвращает все узлы, перенесённы�
   require(path.join(root, "js/ui/pult/group-edit.js"));
   const groupEdit = MR.pult.groupEdit;
 
+  // Заглушка общего порядка таблицы: те же ключи `ui.pult.sort`, что у
+  // настоящего table.js, — редактор только зовёт pultTable.sortStations.
+  const sortCollator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
+  function sortStationsStub(list) {
+    const prefs = store.state.ui.pult.sort;
+    const dir = prefs.dir === "desc" ? -1 : 1;
+    return list.slice().sort(function (a, b) {
+      let diff = 0;
+      if (prefs.key === "bitrate") {
+        const bitrateA = store.getStationBitrate(a) || 0;
+        const bitrateB = store.getStationBitrate(b) || 0;
+        if ((bitrateA === 0) !== (bitrateB === 0)) return bitrateA === 0 ? 1 : -1;
+        diff = (bitrateA - bitrateB) * dir;
+        if (diff !== 0) return diff;
+      } else {
+        const valueA = String(prefs.key === "genre" ? a.genre || "" : a.name || "");
+        const valueB = String(prefs.key === "genre" ? b.genre || "" : b.name || "");
+        diff = sortCollator.compare(valueA, valueB) * dir;
+        if (diff !== 0) return diff;
+      }
+      return sortCollator.compare(String(a.name || ""), String(b.name || ""));
+    });
+  }
+
   function buildContext() {
     const rootEl = new FakeNode("div");
     const sidebar = new FakeNode("aside");
@@ -3457,6 +3535,13 @@ test("T10: dispose возвращает все узлы, перенесённы�
     const actions = {
       toggleFavorite: () => {},
       openRowMenu: () => {},
+      // B27: кнопка сортировки идёт через общий `ui.pult.sort` контроллера.
+      sortBy: function (key) {
+        if (["name", "genre", "bitrate", "favorite"].indexOf(key) === -1) return;
+        const current = store.state.ui.pult.sort;
+        const dir = current.key === key ? (current.dir === "asc" ? "desc" : "asc") : "asc";
+        store.setPultPrefs({ sort: { key: key, dir: dir } });
+      },
       onGroupEditorClose: () => {},
       selectCategory: () => {},
       selectGroup: () => {},
@@ -3470,7 +3555,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
         utils: MR.utils,
         icons: null,
         state: { category: "all", groupId: null },
-        pultTable: null,
+        pultTable: { sortStations: sortStationsStub },
         actions: actions,
       },
       actions: actions,
@@ -3523,7 +3608,7 @@ test("T10: dispose возвращает все узлы, перенесённы�
     groupEdit.close();
   });
 
-  test("B02: клик по строке переключает чек-бокс; звёзды не мешают", () => {
+  test("B02: клик по строке переключает чек-бокс", () => {
     store.resetAll();
     const stationA = store.state.stations[0];
     const stationC = store.state.stations[2];
@@ -3788,6 +3873,150 @@ test("T10: dispose возвращает все узлы, перенесённы�
     groupEdit.close();
   });
 
+  /* ---- B27: сортировка, поиск и «Отмена» в редакторе группы ---- */
+
+  test("B27: сортировка по заголовкам колонок и ui.pult.sort", () => {
+    store.resetAll();
+    store.setPultPrefs({ sort: { key: "name", dir: "asc" } });
+    const stations = store.state.stations;
+    const created = store.addGroup({ name: "B27-сорт", stationIds: [stations[0].id] });
+    assert.ok(created.ok);
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+    const built = groupEdit.buildDom(created.group.id, {});
+    const rowOrder = function (node) {
+      return Array.prototype.map.call(node.querySelectorAll("[data-station-id]"), function (row) {
+        return row.getAttribute("data-station-id");
+      });
+    };
+    const expected = function () {
+      return sortStationsStub(store.state.stations).map(function (station) { return station.id; });
+    };
+
+    assert.strictEqual(built.root.querySelectorAll("[data-pult-ge-sort]").length, 3,
+      "должны быть сортируемые «Название», «Жанр», «Битрейт»");
+    assert.deepStrictEqual(rowOrder(built.root), expected(), "исходный порядок — по названию");
+    const colOf = function (key) {
+      return built.root.querySelector('[data-pult-ge-sort="' + key + '"]').parentNode;
+    };
+    assert.strictEqual(colOf("name").getAttribute("aria-sort"),
+      "ascending", "у активной колонки нет aria-sort");
+
+    // Клик по «Жанру» — общий ключ и порядок строк меняются.
+    fire(built.root.querySelector('[data-pult-ge-sort="genre"]'), "click");
+    assert.deepStrictEqual(store.state.ui.pult.sort, { key: "genre", dir: "asc" },
+      "клик по заголовку не переключил ui.pult.sort");
+    assert.deepStrictEqual(rowOrder(built.root), expected(), "строки не отсортированы по жанру");
+    assert.strictEqual(colOf("genre").getAttribute("aria-sort"), "ascending");
+    assert.strictEqual(colOf("name").getAttribute("aria-sort"), null,
+      "старая колонка должна потерять aria-sort");
+
+    // Повторный клик — направление вниз.
+    fire(built.root.querySelector('[data-pult-ge-sort="genre"]'), "click");
+    assert.deepStrictEqual(store.state.ui.pult.sort, { key: "genre", dir: "desc" });
+    assert.strictEqual(colOf("genre").getAttribute("aria-sort"), "descending");
+    assert.deepStrictEqual(rowOrder(built.root), expected(), "нисходящий порядок не применился");
+    const descOrder = rowOrder(built.root);
+
+    // Переоткрытие редактора: сортировка живёт в сторе и применяется сразу.
+    groupEdit.close();
+    const reopened = groupEdit.buildDom(created.group.id, {});
+    assert.deepStrictEqual(rowOrder(reopened.root), descOrder, "сортировка не пережила переоткрытие");
+    assert.strictEqual(
+      reopened.root.querySelector('[data-pult-ge-sort="genre"]').parentNode.getAttribute("aria-sort"),
+      "descending");
+
+    groupEdit.close();
+    store.setPultPrefs({ sort: { key: "name", dir: "asc" } });
+  });
+
+  test("B27: поиск фильтрует список и не сбрасывает отмеченный состав", () => {
+    store.resetAll();
+    const stations = store.state.stations;
+    const stationA = stations[0];
+    const stationB = stations[1];
+    const created = store.addGroup({ name: "B27-поиск", stationIds: [stationA.id] });
+    assert.ok(created.ok);
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+    const built = groupEdit.buildDom(created.group.id, {});
+    const root = built.root;
+    const search = root.querySelector("#pult-ge-search");
+    const clear = root.querySelector("#pult-ge-search-clear");
+    const meta = root.querySelector("#pult-ge-meta");
+    const visibleIds = function () {
+      return Array.prototype.map.call(root.querySelectorAll("[data-station-id]"), function (row) {
+        return row.getAttribute("data-station-id");
+      });
+    };
+
+    assert.ok(search, "нет поля поиска");
+    assert.strictEqual(clear.hidden, true, "очистка поиска видна на пустом запросе");
+
+    // Отмечаем вторую станцию и фильтруем по жанру первой.
+    fire(root.querySelector('[data-station-id="' + stationB.id + '"]'), "click");
+    assert.strictEqual(meta.textContent, "Отмечено 2 станции из " + stations.length);
+
+    search.value = String(stationA.genre || "").split("/")[0].trim();
+    fire(search, "input");
+    assert.strictEqual(clear.hidden, false, "очистка не появилась при запросе");
+    const filtered = visibleIds();
+    assert.ok(filtered.length > 0 && filtered.length < stations.length,
+      "поиск не сузил список: " + filtered.length);
+    assert.ok(filtered.indexOf(stationA.id) !== -1, "станция по жанру не найдена");
+    assert.strictEqual(meta.textContent, "Отмечено 2 станции из " + stations.length,
+      "счётчик должен считаться по полному составу, а не по выдаче");
+
+    // Отмеченная станция вне выдачи остаётся в составе.
+    search.value = "zzzz-нет-такой";
+    fire(search, "input");
+    assert.strictEqual(visibleIds().length, 0, "пустая выдача должна скрыть строки");
+    const empty = root.querySelector("#pult-ge-empty");
+    assert.strictEqual(empty.hidden, false, "нет сообщения пустой выдачи");
+    assert.strictEqual(root.querySelector("#pult-ge-empty-title").textContent, "Ничего не найдено");
+    assert.strictEqual(meta.textContent, "Отмечено 2 станции из " + stations.length);
+
+    // Очистка возвращает полный список; галочки на месте.
+    fire(clear, "click");
+    assert.strictEqual(search.value, "", "очистка не сбросила запрос");
+    assert.strictEqual(clear.hidden, true, "кнопка очистки не скрылась");
+    assert.deepStrictEqual(visibleIds(), sortStationsStub(store.state.stations).map(function (s) {
+      return s.id;
+    }), "после очистки список не полный");
+    assert.strictEqual(root.querySelector('[data-pult-ge-check="' + stationA.id + '"]').checked, true);
+    assert.strictEqual(root.querySelector('[data-pult-ge-check="' + stationB.id + '"]').checked, true);
+
+    // Состав сохраняется целиком, включая станции, скрытые поиском.
+    fire(root.querySelector("#pult-ge-save"), "click");
+    const saved = store.getGroup(created.group.id);
+    assert.ok(saved.stationIds.indexOf(stationA.id) !== -1);
+    assert.ok(saved.stationIds.indexOf(stationB.id) !== -1, "станция, скрытая поиском, потерялась");
+  });
+
+  test("B27: «Отмена» скрыта при создании и видна при редактировании", () => {
+    store.resetAll();
+    const stationA = store.state.stations[0];
+    const created = store.addGroup({ name: "B27-отмена", stationIds: [stationA.id] });
+    assert.ok(created.ok);
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+
+    const createForm = groupEdit.buildDom(null, {});
+    assert.strictEqual(createForm.root.querySelector("#pult-ge-cancel").hidden, true,
+      "у создания не должно быть «Отмены»");
+    assert.strictEqual(createForm.root.querySelector("#pult-ge-save").textContent, "Создать");
+    assert.strictEqual(createForm.root.querySelector("#pult-ge-delete").hidden, true);
+    groupEdit.close();
+
+    const editForm = groupEdit.buildDom(created.group.id, {});
+    assert.strictEqual(editForm.root.querySelector("#pult-ge-cancel").hidden, false,
+      "у редактирования «Отмена» должна остаться");
+    groupEdit.close();
+  });
+
   test("B02: «Отмена» и «Удалить группу» — подтверждения и выход из режима", async function () {
     // --- «Отмена» ---------------------------------------------------------
     store.resetAll();
@@ -3926,6 +4155,11 @@ test("T10: dispose возвращает все узлы, перенесённы�
       addEventListener: function () {},
       removeEventListener: function () {},
       createElement: function (tag) { return new FakeNode(tag); },
+      createTextNode: function (text) {
+        const node = new FakeNode("#text");
+        node._text = String(text == null ? "" : text);
+        return node;
+      },
       createDocumentFragment: function () {
         const fragment = new FakeNode("#document-fragment");
         fragment.__isFragment = true;
@@ -3987,11 +4221,16 @@ test("T10: dispose возвращает все узлы, перенесённы�
       assert.strictEqual(store.state.groups.length, ownGroupsBefore,
         "группа не должна создаться до сохранения");
 
-      // «Отмена» (без правок): панель закрыта, тело очищено, состояние чистое.
-      fire(panelBody.querySelector("#pult-ge-cancel"), "click");
+      // B27: у создания «Отмены» нет — панель закрывает Esc (без правок
+      // подтверждение не спрашивается), тело очищается, состояние чистое.
+      assert.strictEqual(panelBody.querySelector("#pult-ge-cancel").hidden, true,
+        "у создания не должно быть «Отмены»");
+      // B27: «Отмены» у создания нет — закрываем штатным путём (Esc/крестик
+      // в модалке ведут сюда же). Без правок подтверждение не спрашивается.
+      isolatedGroupEdit.close();
       assert.strictEqual(MR.modal.isOpen(panelModal), false,
-        "панель не закрыта после «Отмена»");
-      assert.strictEqual(isolatedGroupEdit.isOpen(), false, "редактор не закрылся после «Отмена»");
+        "панель не закрыта после Esc");
+      assert.strictEqual(isolatedGroupEdit.isOpen(), false, "редактор не закрылся после Esc");
       assert.strictEqual(panelBody.children.length, 0, "тело панели не очищено");
       assert.strictEqual(store.state.groups.length, ownGroupsBefore,
         "группа не должна создаться при отмене");

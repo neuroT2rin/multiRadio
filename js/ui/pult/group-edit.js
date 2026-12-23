@@ -2,12 +2,21 @@
  * ui/pult/group-edit.js — редактор группы «Пульта» в плавающей панели (B02/№20/B15).
  *
  * Редактор группы (и редактирование, и СОЗДАНИЕ — open(null)): шапка с полем
- * имени и списком ВСЕХ станций коллекции — у каждой строки слева чек-бокс
- * (отмечена = станция состоит в группе), клик по строке переключает чек-бокс
- * (НЕ запускает воспроизведение), внизу — панель управления: «Сохранить»
- * (в создании — «Создать»), «Отмена», «Удалить группу» (у новой группы
- * скрыта). Звёзды и меню строки работают как обычно. Плеер снизу не
- * перекрывается.
+ * имени, поиском по станциям и списком ВСЕХ станций коллекции — у каждой
+ * строки слева чек-бокс (отмечена = станция состоит в группе), клик по строке
+ * переключает чек-бокс (НЕ запускает воспроизведение), внизу — панель
+ * управления: «Сохранить» (в создании — «Создать»), «Удалить группу» (у новой
+ * группы скрыта). «Отмена» есть только в режиме редактирования (B27): у новой
+ * группы панель закрывают Esc/крестик/фон. Плеер снизу не перекрывается.
+ *
+ * B27: колонки «Название/Жанр/Битрейт» сортируются кликом по заголовку —
+ * порядок и направление те же, что у таблицы «Пульта» (`ui.pult.sort`),
+ * поэтому сортировка переживает перерисовку и переоткрытие. Поиск
+ * (`#pult-ge-search`) фильтрует список по названию/жанру общим разбором
+ * `utils.parseSearchQuery`/`matchSearchQuery` (ё→е) и НЕ меняет отмеченный
+ * состав: выбранные станции живут в `selectedIds`, а не только в видимых
+ * чек-боксах. Счётчик «Отмечено N станций из M» считается по полному составу.
+ * Звёзды и меню строки из выбора состава убраны — здесь они не нужны.
  *
  * Контракт интеграции: buildDom(groupId, { onDone }) строит содержимое;
  * open() — и с groupId, и с null (№20) — открывает плавающую панель
@@ -58,6 +67,14 @@
   /** T01: подписки/слушатели/таймеры режима живут одной областью. */
   let scope = null;
   let openToken = 0;
+  /** B27: отмеченные станции — независимо от поиска/фильтра списка. */
+  let selectedIds = new Set();
+  /** B27: запрос поиска по станциям редактора (не навигация «Пульта»). */
+  let searchQuery = "";
+  /** B27: ключ последней отрисовки списка (сортировка + колонки). */
+  let lastRenderToken = "";
+
+  const SORT_LABELS = { name: "названию", genre: "жанру", bitrate: "битрейту" };
 
   function noop() {}
 
@@ -71,12 +88,35 @@
 
   function collectInput() {
     if (!root) return { name: "", stationIds: [] };
-    const inputs = dom.$$("[data-pult-ge-check]", root);
-    const stationIds = inputs
-      .filter(function (input) { return input.checked; })
-      .map(function (input) { return input.getAttribute("data-pult-ge-check"); });
     const nameField = dom.$("#pult-ge-name", root);
-    return { name: nameField ? String(nameField.value || "") : "", stationIds: stationIds };
+    return {
+      name: nameField ? String(nameField.value || "") : "",
+      stationIds: selectedStationIds(),
+    };
+  }
+
+  /**
+   * B27: состав — из модели `selectedIds`, а не из видимых чек-боксов:
+   * поиск может скрыть строку, но отмеченная станция остаётся в группе.
+   * Порядок — как у списка редактора (общая сортировка `ui.pult.sort`), его
+   * использует стор для дописывания новых участников (D7).
+   */
+  function selectedStationIds() {
+    if (!ctx) return [];
+    return sortStations(ctx.store.state.stations.slice())
+      .filter(function (station) { return selectedIds.has(station.id); })
+      .map(function (station) { return station.id; });
+  }
+
+  /** Переносит состояние видимых чек-боксов в модель (скрытые не трогает). */
+  function syncSelectionFromDom() {
+    if (!root) return;
+    dom.$$("[data-pult-ge-check]", root).forEach(function (input) {
+      const id = input.getAttribute("data-pult-ge-check");
+      if (!id) return;
+      if (input.checked) selectedIds.add(id);
+      else selectedIds.delete(id);
+    });
   }
 
   /** Имя группы без лишних пробелов — так его хранит стор (cleanText). */
@@ -131,6 +171,35 @@
     return list.slice();
   }
 
+  /** B27: ключ отрисовки — сортировка и видимость колонок редактора. */
+  function renderToken() {
+    const prefs = ctx.store.state.ui.pult;
+    return prefs.sort.key + ":" + prefs.sort.dir +
+      ":" + (prefs.columns.genre === false ? "0" : "1") +
+      (prefs.columns.bitrate === false ? "0" : "1");
+  }
+
+  /** B27: поиск по названию/жанру тем же разбором, что «Все станции». */
+  function matchesSearch(station) {
+    if (!searchQuery) return true;
+    const utils = ctx.utils;
+    const terms = utils.parseSearchQuery(searchQuery);
+    if (!terms.length) return true;
+    return utils.matchSearchQuery([station.name || "", station.genre || ""], terms);
+  }
+
+  /** B27: индикатор направления на активной колонке + доступное имя кнопки. */
+  function sortTitle(key, active) {
+    const dir = ctx.store.state.ui.pult.sort.dir === "desc" ? "по убыванию" : "по возрастанию";
+    return "Сортировать по " + SORT_LABELS[key] + (active ? " (сейчас " + dir + ")" : "");
+  }
+
+  function sortAria(key) {
+    const sort = ctx.store.state.ui.pult.sort;
+    if (sort.key !== key) return null;
+    return sort.dir === "desc" ? "descending" : "ascending";
+  }
+
   function stationBitrate(station) {
     if (typeof ctx.store.getStationBitrate === "function") {
       return ctx.store.getStationBitrate(station);
@@ -183,7 +252,6 @@
     const columns = visibleColumns();
     const health = healthInfo(station);
     const bitrate = stationBitrate(station);
-    const favorite = ctx.store.state.favorites.has(station.id);
     const name = station.name || "Без названия";
 
     const check = dom.el("input", {
@@ -229,82 +297,63 @@
       }));
     }
 
-    // Звезда и меню строки работают как обычно: клики по ним — свои кнопки,
-    // обработчик списка такие клики пропускает (toggle чек-бокса не мешает).
-    row.appendChild(dom.el("span", { class: "pult-group-edit__cell pult-group-edit__cell--favorite" },
-      dom.el("button", {
-        type: "button",
-        class: "pult-group-edit__star" + (favorite ? " is-favorite" : ""),
-        dataset: { pultFavorite: station.id },
-        attrs: {
-          "aria-pressed": String(favorite),
-          "aria-label": favorite ? "Убрать из избранного" : "Добавить в избранное",
-          title: favorite ? "Убрать из избранного" : "В избранное",
-        },
-      }, dom.el("span", {
-        class: "pult-icon",
-        "data-pult-icon": favorite ? "starFill" : "star",
-        attrs: { "aria-hidden": "true" },
-      }))
-    ));
-    row.appendChild(dom.el("span", { class: "pult-group-edit__cell pult-group-edit__cell--actions" },
-      dom.el("button", {
-        type: "button",
-        class: "pult-group-edit__more",
-        dataset: { pultRowMenu: station.id },
-        attrs: {
-          "aria-haspopup": "menu",
-          "aria-expanded": "false",
-          "aria-label": "Действия со станцией " + name,
-          title: "Действия",
-        },
-      }, dom.el("span", { class: "pult-icon", "data-pult-icon": "more", attrs: { "aria-hidden": "true" } }))
-    ));
-
     return row;
+  }
+
+  /** B27: заголовок сортируемой колонки — кнопка с индикатором направления. */
+  function createSortCell(key, label) {
+    const active = ctx.store.state.ui.pult.sort.key === key;
+    const button = dom.el("button", {
+      type: "button",
+      class: "pult-group-edit__sortbtn" + (active ? " is-active" : ""),
+      dataset: { pultGeSort: key },
+      attrs: {
+        title: sortTitle(key, active),
+        "aria-label": "Сортировать по " + SORT_LABELS[key],
+      },
+    },
+      dom.el("span", { class: "pult-group-edit__sortlabel", text: label }),
+      dom.el("span", {
+        class: "pult-icon pult-group-edit__sortarrow" + (active ? " is-active" : ""),
+        "data-pult-icon": "chevronDown",
+        attrs: { "aria-hidden": "true" },
+      })
+    );
+
+    const col = dom.el("span", {
+      class: "pult-group-edit__col pult-group-edit__col--" + key,
+      attrs: { role: "columnheader" },
+    }, button);
+    const ariaSort = sortAria(key);
+    if (ariaSort) col.setAttribute("aria-sort", ariaSort);
+    return col;
   }
 
   function createHeadRow() {
     const columns = visibleColumns();
     const row = dom.el("div", {
       class: "pult-group-edit__columnhead",
-      attrs: { "aria-hidden": "true" },
+      attrs: { role: "row" },
     });
     row.appendChild(dom.el("span", {
       class: "pult-group-edit__col pult-group-edit__col--check",
-      attrs: { "aria-label": "В группе" },
+      attrs: { "aria-label": "В группе", role: "columnheader" },
     }, dom.el("span", { class: "pult-group-edit__headmark" })));
-    row.appendChild(dom.el("span", {
-      class: "pult-group-edit__col pult-group-edit__col--name",
-      attrs: { "aria-label": "Название" },
-    }, dom.el("span", { class: "pult-group-edit__label", text: "Название" })));
+    row.appendChild(createSortCell("name", "Название"));
     if (columns.genre) {
-      row.appendChild(dom.el("span", {
-        class: "pult-group-edit__col pult-group-edit__col--genre",
-        attrs: { "aria-label": "Жанр" },
-      }, dom.el("span", { class: "pult-group-edit__label", text: "Жанр" })));
+      row.appendChild(createSortCell("genre", "Жанр"));
     }
     if (columns.bitrate) {
-      row.appendChild(dom.el("span", {
-        class: "pult-group-edit__col pult-group-edit__col--bitrate",
-        attrs: { "aria-label": "Битрейт" },
-      }, dom.el("span", { class: "pult-group-edit__label", text: "Битрейт" })));
+      row.appendChild(createSortCell("bitrate", "Битрейт"));
     }
-    row.appendChild(dom.el("span", {
-      class: "pult-group-edit__col pult-group-edit__col--favorite",
-      attrs: { "aria-label": "Избранное" },
-    }));
-    row.appendChild(dom.el("span", {
-      class: "pult-group-edit__col pult-group-edit__col--actions",
-    }));
     return row;
   }
 
   function buildTable() {
     const store = ctx.store;
-    const group = editingGroup();
-    const selected = new Set(group ? group.stationIds : []);
-    const stations = sortStations(store.state.stations.slice());
+    const allStations = sortStations(store.state.stations.slice());
+    const stations = allStations.filter(matchesSearch);
+    lastRenderToken = renderToken();
 
     const thead = dom.$("#pult-ge-thead", root);
     const tbody = dom.$("#pult-ge-body", root);
@@ -313,20 +362,59 @@
 
     thead.textContent = "";
     thead.appendChild(createHeadRow());
+    if (ctx.icons && typeof ctx.icons.apply === "function") ctx.icons.apply(thead);
 
     tbody.textContent = "";
     if (!stations.length) {
-      if (empty) empty.hidden = false;
+      if (empty) {
+        const emptyTitle = dom.$("#pult-ge-empty-title", root);
+        const emptyText = dom.$("#pult-ge-empty-text", root);
+        if (!allStations.length) {
+          if (emptyTitle) emptyTitle.textContent = "Станций пока нет";
+          if (emptyText) emptyText.textContent = "Добавьте станции — они появятся в списке.";
+        } else {
+          if (emptyTitle) emptyTitle.textContent = "Ничего не найдено";
+          if (emptyText) emptyText.textContent = "Попробуйте изменить запрос или очистить поиск.";
+        }
+        empty.hidden = false;
+      }
       return;
     }
     if (empty) empty.hidden = true;
 
     const fragment = document.createDocumentFragment();
     stations.forEach(function (station) {
-      fragment.appendChild(createRow(station, selected.has(station.id)));
+      fragment.appendChild(createRow(station, selectedIds.has(station.id)));
     });
     tbody.appendChild(fragment);
     if (ctx.icons && typeof ctx.icons.apply === "function") ctx.icons.apply(tbody);
+  }
+
+  /**
+   * B27: пересборка списка без потери отмеченного состава, введённого имени
+   * и фокуса на кнопке сортировки.
+   */
+  function rebuildPreservingState(options) {
+    if (!root) return;
+    const opts = options || {};
+    const doc = global.document;
+    const active = doc && doc.activeElement ? doc.activeElement : null;
+    let focusSort = null;
+    if (opts.keepSortFocus && active && typeof active.closest === "function") {
+      const button = active.closest("[data-pult-ge-sort]");
+      if (button) focusSort = button.getAttribute("data-pult-ge-sort");
+    }
+
+    syncSelectionFromDom();
+    buildTable();
+    updateFooterMeta();
+
+    if (focusSort && root) {
+      const next = dom.$('[data-pult-ge-sort="' + focusSort + '"]', root);
+      if (next && typeof next.focus === "function") {
+        try { next.focus({ preventScroll: true }); } catch (error) { next.focus(); }
+      }
+    }
   }
 
   function buildHeader() {
@@ -336,6 +424,7 @@
     const nameField = dom.$("#pult-ge-name", root);
     const hint = dom.$("#pult-ge-hint", root);
     const deleteButton = dom.$("#pult-ge-delete", root);
+    const cancelButton = dom.$("#pult-ge-cancel", root);
     const saveButton = dom.$("#pult-ge-save", root);
 
     if (title) {
@@ -353,6 +442,8 @@
         : "Назовите группу и отметьте станции — они войдут в неё.";
     }
     if (deleteButton) deleteButton.hidden = !group;
+    // B27: у новой группы «Отмену» убрали — панель закрывают Esc/крестик/фон.
+    if (cancelButton) cancelButton.hidden = !group;
     if (saveButton) saveButton.textContent = group ? "Сохранить" : "Создать";
   }
 
@@ -360,12 +451,12 @@
     if (!root || !ctx) return;
     const meta = dom.$("#pult-ge-meta", root);
     const total = ctx.store.state.stations.length;
-    const selected = collectInput().stationIds.length;
+    const selected = selectedIds.size;
 
     if (meta) {
-      meta.textContent = editingGroupId
-        ? "Отмечено " + selected + " " + ctx.utils.pluralRu(selected, "station") + " из " + total
-        : total + " " + ctx.utils.pluralRu(total, "station") + " в коллекции";
+      // B27: счётчик — по ПОЛНОМУ составу, поиск на него не влияет.
+      meta.textContent = "Отмечено " + selected + " " +
+        ctx.utils.pluralRu(selected, "station") + " из " + total;
     }
   }
 
@@ -402,6 +493,8 @@
     const input = dom.$('[data-pult-ge-check="' + stationId + '"]', root);
     if (!input || input.disabled) return;
     input.checked = !input.checked;
+    if (input.checked) selectedIds.add(stationId);
+    else selectedIds.delete(stationId);
     syncRowState(input);
     updateFooterMeta();
   }
@@ -416,11 +509,8 @@
 
   function onListClick(event) {
     if (!event.target || !event.target.closest) return;
-    // Кнопки строки (★, ⋯) и сам чек-бокс работают по-своему.
+    // Кнопки/поля строки и сам чек-бокс работают по-своему.
     if (event.target.closest("button, a, input, select, textarea")) return;
-
-    const favorite = event.target.closest("[data-pult-favorite]");
-    if (favorite && root.contains(favorite)) return;
 
     const row = event.target.closest("[data-station-id]");
     if (row && root.contains(row)) {
@@ -443,8 +533,46 @@
   function onListChange(event) {
     const input = event.target;
     if (!input || !input.getAttribute || !input.getAttribute("data-pult-ge-check")) return;
+    const id = input.getAttribute("data-pult-ge-check");
+    if (input.checked) selectedIds.add(id);
+    else selectedIds.delete(id);
     syncRowState(input);
     updateFooterMeta();
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* B27: поиск по станциям                                                     */
+  /* ------------------------------------------------------------------------ */
+
+  function updateSearchClear() {
+    if (!root) return;
+    const clear = dom.$("#pult-ge-search-clear", root);
+    if (clear) clear.hidden = !searchQuery;
+  }
+
+  function setSearchQuery(value) {
+    const next = String(value == null ? "" : value);
+    if (next === searchQuery) return;
+    searchQuery = next;
+    updateSearchClear();
+    rebuildPreservingState();
+  }
+
+  /** Очистка поиска: список снова полный, отмеченный состав сохраняется. */
+  function clearSearchQuery(focusField) {
+    searchQuery = "";
+    if (root) {
+      const field = dom.$("#pult-ge-search", root);
+      if (field) field.value = "";
+    }
+    updateSearchClear();
+    rebuildPreservingState();
+    if (focusField && root) {
+      const field = dom.$("#pult-ge-search", root);
+      if (field && typeof field.focus === "function") {
+        try { field.focus({ preventScroll: true }); } catch (error) { field.focus(); }
+      }
+    }
   }
 
   function handleSave() {
@@ -464,6 +592,7 @@
     // Сохранение применено: сбрасываем «грязность» ДО закрытия, чтобы
     // подтверждение выхода после «Сохранить» не спрашивалось (№22).
     baseline = baselineFor(group);
+    selectedIds = new Set(group.stationIds);
     close();
     MR.toast.success(
       wasEditing
@@ -558,6 +687,11 @@
     if (MR.modal && MR.modal.hasOpen && MR.modal.hasOpen()) return;
     if (Pult.menus && Pult.menus.isOpen && Pult.menus.isOpen()) return;
     if (!root) return;
+    if (searchQuery) {
+      event.preventDefault();
+      clearSearchQuery(true);
+      return;
+    }
     event.preventDefault();
     requestClose("escape").catch(noop);
   }
@@ -581,7 +715,9 @@
         // меню строки): перечитываем чек-боксы из стора и принимаем его
         // состояние за новую точку отсчёта — внешние правки не делают
         // форму «грязной» (№22).
+        selectedIds = new Set(group ? group.stationIds : []);
         buildTable();
+        updateFooterMeta();
         baseline = baselineFor(group);
       }
       buildHeader();
@@ -590,12 +726,12 @@
     ["stations", "health"].forEach(function (name) {
       scope.store(name, function () {
         if (token !== openToken || !root) return;
-        const current = collectInput();
-        buildTable();
-        dom.$$("[data-pult-ge-check]", root).forEach(function (input) {
-          input.checked = current.stationIds.indexOf(input.getAttribute("data-pult-ge-check")) !== -1;
-          syncRowState(input);
+        syncSelectionFromDom();
+        selectedIds.forEach(function (id) {
+          if (!ctx.store.findStation(id)) selectedIds.delete(id);
         });
+        buildTable();
+        updateFooterMeta();
         // Удалённая извне станция исчезает и из группы в сторе — точка
         // отсчёта не должна её помнить, иначе выход спросит подтверждение
         // без реальных правок (№22).
@@ -604,8 +740,15 @@
             return ctx.store.findStation(sid);
           });
         }
-        updateFooterMeta();
       });
+    });
+    // B27: сортировка/колонки — общие `ui.pult.*`; пересобираем список только
+    // когда ключ отрисовки изменился (смена темы, панелей и т.п. не трогает
+    // введённое имя и не сбрасывает фокус).
+    scope.store("ui", function () {
+      if (token !== openToken || !root) return;
+      if (renderToken() === lastRenderToken) return;
+      rebuildPreservingState({ keepSortFocus: true });
     });
   }
 
@@ -639,6 +782,37 @@
           },
         })
       ),
+      // B27: поиск по станциям — как в «Все станции», но фильтрует только
+      // список редактора; на отмеченный состав не влияет.
+      dom.el("label", { class: "pult-group-edit__search" },
+        dom.el("span", {
+          class: "pult-icon pult-group-edit__search-icon",
+          "data-pult-icon": "search",
+          attrs: { "aria-hidden": "true" },
+        }),
+        dom.el("input", {
+          type: "search",
+          class: "pult-group-edit__searchinput",
+          id: "pult-ge-search",
+          attrs: {
+            placeholder: "Найти станцию",
+            autocomplete: "off",
+            spellcheck: "false",
+            "aria-label": "Поиск станций",
+          },
+        }),
+        dom.el("button", {
+          type: "button",
+          class: "pult-group-edit__searchclear",
+          id: "pult-ge-search-clear",
+          hidden: true,
+          attrs: { "aria-label": "Очистить поиск", title: "Очистить поиск" },
+        }, dom.el("span", {
+          class: "pult-icon",
+          "data-pult-icon": "close",
+          attrs: { "aria-hidden": "true" },
+        }))
+      ),
       dom.el("div", {
         class: "pult-group-edit__error",
         id: "pult-ge-error",
@@ -660,8 +834,8 @@
       }),
       dom.el("div", { class: "pult-empty pult-group-edit__empty", id: "pult-ge-empty", hidden: true },
         dom.el("span", { class: "pult-empty__icon pult-icon", "data-pult-icon": "library", attrs: { "aria-hidden": "true" } }),
-        dom.el("p", { class: "pult-empty__title", text: "Станций пока нет" }),
-        dom.el("p", { class: "pult-empty__text", text: "Добавьте станции — они появятся в списке." })
+        dom.el("p", { class: "pult-empty__title", id: "pult-ge-empty-title", text: "Станций пока нет" }),
+        dom.el("p", { class: "pult-empty__text", id: "pult-ge-empty-text", text: "Добавьте станции — они появятся в списке." })
       )
     );
 
@@ -707,6 +881,33 @@
       nameField.addEventListener("input", clearError);
     }
 
+    // B27: поиск фильтрует список, не трогая отмеченный состав.
+    const searchField = dom.$("#pult-ge-search", node);
+    if (searchField) {
+      searchField.addEventListener("input", function () {
+        setSearchQuery(searchField.value);
+      });
+    }
+    const searchClear = dom.$("#pult-ge-search-clear", node);
+    if (searchClear) {
+      searchClear.addEventListener("click", function () {
+        clearSearchQuery(true);
+      });
+    }
+
+    // B27: сортировка — клик по заголовку колонки (общий `ui.pult.sort`).
+    const thead = dom.$("#pult-ge-thead", node);
+    if (thead) {
+      thead.addEventListener("click", function (event) {
+        if (!event.target || !event.target.closest) return;
+        const button = event.target.closest("[data-pult-ge-sort]");
+        if (!button) return;
+        const key = button.getAttribute("data-pult-ge-sort");
+        if (!key || !ctx.actions || typeof ctx.actions.sortBy !== "function") return;
+        ctx.actions.sortBy(key);
+      });
+    }
+
     const tbody = dom.$("#pult-ge-body", node);
     if (tbody) {
       tbody.addEventListener("click", onListClick);
@@ -728,24 +929,6 @@
     if (deleteButton) deleteButton.addEventListener("click", function () {
       confirmDelete().catch(noop);
     });
-
-    // Звёзды и меню строки — как в таблице: через контекст «Пульта».
-    node.addEventListener("click", function (event) {
-      if (!event.target || !event.target.closest) return;
-      const favorite = event.target.closest("[data-pult-favorite]");
-      if (favorite && node.contains(favorite)) {
-        if (ctx.actions && typeof ctx.actions.toggleFavorite === "function") {
-          ctx.actions.toggleFavorite(favorite.getAttribute("data-pult-favorite"));
-        }
-        return;
-      }
-      const more = event.target.closest("[data-pult-row-menu]");
-      if (more && node.contains(more)) {
-        if (ctx.actions && typeof ctx.actions.openRowMenu === "function") {
-          ctx.actions.openRowMenu(more, more.getAttribute("data-pult-row-menu"));
-        }
-      }
-    });
   }
 
   /* ------------------------------------------------------------------------ */
@@ -762,6 +945,10 @@
     if (!ctx) return null;
     const opts = options || {};
     editingGroupId = groupId || null;
+    const group = editingGroup();
+    // B27: модель состава и поиска — своя у каждого открытия редактора.
+    selectedIds = new Set(group ? group.stationIds : []);
+    searchQuery = "";
     openToken += 1;
     if (scope) scope.dispose();
     scope = MR.lifecycle.createScope("pult.group-edit");
@@ -781,12 +968,8 @@
       onDone: typeof opts.onDone === "function" ? opts.onDone : null,
       refresh: function () {
         if (!root || root !== node) return;
-        const current = collectInput();
+        syncSelectionFromDom();
         buildTable();
-        dom.$$("[data-pult-ge-check]", root).forEach(function (input) {
-          input.checked = current.stationIds.indexOf(input.getAttribute("data-pult-ge-check")) !== -1;
-          syncRowState(input);
-        });
         buildHeader();
         updateFooterMeta();
       },
@@ -835,6 +1018,8 @@
     modalMode = false;
     editingGroupId = null;
     baseline = null;
+    selectedIds = new Set();
+    searchQuery = "";
 
     if (wasModalMode) {
       if (MR.domHost && MR.domHost.isMounted("group-edit")) {
@@ -890,6 +1075,19 @@
   /** Открыто ли всплывающее меню «Пульта» (ему Esc принадлежит первым). */
   function menuIsOpen() {
     return Boolean(Pult.menus && typeof Pult.menus.isOpen === "function" && Pult.menus.isOpen());
+  }
+
+  /**
+   * B27: Esc в редакторе. Меню строки закрывается первым; затем Esc очищает
+   * поиск (список снова полный), и только следующий закрывает панель.
+   */
+  function canCloseOnEscape() {
+    if (menuIsOpen()) return false;
+    if (searchQuery) {
+      clearSearchQuery(true);
+      return false;
+    }
+    return true;
   }
 
   /** Меню строки должно быть над модалкой-фолбэком (z-index модалок 500+). */
@@ -987,7 +1185,7 @@
       MR.modal.open(modal, {
         initialFocus: dom.$("#pult-ge-name", root) || nameField,
         onClose: handleModalClose,
-        canCloseOnEscape: function () { return !menuIsOpen(); },
+        canCloseOnEscape: canCloseOnEscape,
       });
     };
     const handleModalClose = function () {
@@ -1011,7 +1209,7 @@
     MR.modal.open(modal, {
       initialFocus: nameField,
       onClose: handleModalClose,
-      canCloseOnEscape: function () { return !menuIsOpen(); },
+      canCloseOnEscape: canCloseOnEscape,
     });
     notifyOpened();
 

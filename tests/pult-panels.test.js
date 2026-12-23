@@ -655,7 +655,118 @@ test("B02/№20: редактирование в той же панели; эк�
     "эквалайзер остался в панели рядом с редактором");
   assert.strictEqual(body.querySelectorAll("#pult-ge-list").length, 1);
   assert.ok(doc.querySelector("#panel-equalizer"), "узел эквалайзера не возвращён на место");
-  body.querySelector("#pult-ge-cancel").dispatchEvent({ type: "click" });
+  // B27: у создания «Отмены» нет — закрываем штатным API редактора.
+  MR.pult.groupEdit.close();
+  assert.strictEqual(MR.modal.isOpen(modal), false);
+});
+
+test("B27: сортировка, поиск и отсутствие ★/⋯ в редакторе группы", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const modal = doc.querySelector("#pult-panel-modal");
+  const body = doc.querySelector("#pult-panel-body");
+  const stations = MR.store.state.stations;
+  MR.store.setPultPrefs({ sort: { key: "name", dir: "asc" } });
+  const created = MR.store.addGroup({ name: "B27-панель", stationIds: [stations[0].id] });
+  assert.ok(created.ok, "предусловие: группа не создана");
+
+  assert.strictEqual(MR.pult.groupEdit.open(created.group.id), true);
+  const rowOrder = function () {
+    return Array.prototype.map.call(body.querySelectorAll("[data-station-id]"), function (row) {
+      return row.getAttribute("data-station-id");
+    });
+  };
+  const expectedOrder = function () {
+    return MR.pult.table.sortStations(MR.store.state.stations).map(function (station) {
+      return station.id;
+    });
+  };
+
+  // B27: ★ и ⋯ из строк редактора убраны; остались чек-бокс/название/жанр/битрейт.
+  assert.strictEqual(body.querySelectorAll("[data-pult-favorite]").length, 0,
+    "колонка ★ осталась в редакторе");
+  assert.strictEqual(body.querySelectorAll("[data-pult-row-menu]").length, 0,
+    "колонка ⋯ осталась в редакторе");
+  assert.strictEqual(body.querySelectorAll("[data-pult-ge-sort]").length, 3,
+    "ожидаются три сортируемых заголовка");
+  assert.strictEqual(body.querySelector("#pult-ge-cancel").hidden, false,
+    "у редактирования «Отмена» должна быть видна");
+  assert.strictEqual(modal.querySelector(".pult-layer__back"), null,
+    "в плавающей панели не должно быть «Назад»");
+  assert.ok(modal.querySelector(".modal__close"), "крестик модалки должен остаться");
+
+  // Сортировка по «Жанру» меняет порядок и живёт в ui.pult.sort.
+  const before = rowOrder();
+  body.querySelector('[data-pult-ge-sort="genre"]').dispatchEvent({ type: "click" });
+  assert.deepStrictEqual(MR.store.state.ui.pult.sort, { key: "genre", dir: "asc" },
+    "клик по «Жанру» не обновил ui.pult.sort");
+  assert.deepStrictEqual(rowOrder(), expectedOrder(), "порядок строк не отсортирован по жанру");
+  assert.notDeepStrictEqual(rowOrder(), before, "порядок строк не изменился");
+  assert.strictEqual(
+    body.querySelector(".pult-group-edit__col--genre").getAttribute("aria-sort"),
+    "ascending", "нет индикатора направления сортировки");
+  // Отмеченный состав не сбросился сортировкой.
+  assert.strictEqual(
+    body.querySelector('[data-pult-ge-check="' + stations[0].id + '"]').checked, true,
+    "сортировка сбросила отмеченный состав");
+
+  // Поиск фильтрует список, не сбрасывая галочки и счётчик полного состава.
+  const extra = stations.filter(function (station) {
+    return created.group.stationIds.indexOf(station.id) === -1;
+  })[0];
+  body.querySelector('[data-station-id="' + extra.id + '"]').dispatchEvent({ type: "click" });
+  const search = body.querySelector("#pult-ge-search");
+  const clear = body.querySelector("#pult-ge-search-clear");
+  assert.ok(search, "нет поля поиска в редакторе");
+  search.value = "рок";
+  search.dispatchEvent({ type: "input" });
+  const filtered = rowOrder();
+  assert.ok(filtered.length > 0 && filtered.length < stations.length,
+    "поиск не сузил список станций: " + filtered.length + " из " + stations.length);
+  assert.strictEqual(clear.hidden, false, "кнопка очистки поиска не показана");
+  assert.strictEqual(body.querySelector("#pult-ge-meta").textContent,
+    "Отмечено 2 станции из " + stations.length,
+    "счётчик должен считаться по полному составу");
+
+  // Очистка возвращает все строки, галочки на месте.
+  clear.dispatchEvent({ type: "click" });
+  assert.strictEqual(search.value, "", "очистка не сбросила запрос");
+  assert.strictEqual(rowOrder().length, stations.length, "после очистки список не полный");
+  assert.strictEqual(
+    body.querySelector('[data-pult-ge-check="' + extra.id + '"]').checked, true,
+    "станция, скрытая поиском, потеряла галочку");
+
+  // Esc при непустом поиске сначала очищает запрос — панель остаётся открытой.
+  search.value = "рок";
+  search.dispatchEvent({ type: "input" });
+  assert.strictEqual(clear.hidden, false, "поиск не активировался повторно");
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(search.value, "", "Esc должен очистить поиск");
+  assert.strictEqual(MR.modal.isOpen(modal), true,
+    "Esc при непустом поиске не должен закрывать панель");
+  assert.strictEqual(rowOrder().length, stations.length,
+    "после Esc-очистки поиска список должен быть полным");
+  assert.strictEqual(
+    body.querySelector('[data-pult-ge-check="' + extra.id + '"]').checked, true,
+    "Esc-очистка поиска сбросила отмеченный состав");
+
+  // Сохранение — полным составом, включая скрытую поиском станцию.
+  body.querySelector("#pult-ge-save").dispatchEvent({ type: "click" });
+  const saved = MR.store.getGroup(created.group.id);
+  assert.ok(saved, "группа исчезла после сохранения");
+  assert.strictEqual(saved.stationIds.length, 2, "сохранён не полный состав");
+  assert.ok(saved.stationIds.indexOf(extra.id) !== -1, "скрытая поиском станция не сохранилась");
+
+  // Создание: «Отмены» нет, «Назад» нет, крестик есть.
+  assert.strictEqual(MR.pult.groupEdit.open(null), true);
+  assert.strictEqual(body.querySelector("#pult-ge-cancel").hidden, true,
+    "у создания не должно быть «Отмены»");
+  assert.strictEqual(body.querySelector("#pult-ge-cancel").textContent, "Отмена");
+  assert.strictEqual(modal.querySelector(".pult-layer__back"), null,
+    "в создании не должно быть «Назад»");
+  assert.ok(modal.querySelector(".modal__close"), "крестик модалки должен остаться");
+  MR.pult.groupEdit.close();
   assert.strictEqual(MR.modal.isOpen(modal), false);
 });
 
@@ -668,11 +779,17 @@ test("B02/№20: Esc при открытом меню строки закрыв�
   const confirm = doc.querySelector("#modal-confirm");
 
   assert.strictEqual(MR.pult.groupEdit.open(null), true);
-  const rowMenu = body.querySelector("[data-pult-row-menu]");
-  assert.ok(rowMenu, "в редакторе нет кнопки меню строки ⋯");
+  // B27: колонки ⋯ в редакторе больше нет — меню строки могло остаться
+  // открытым от основной таблицы, поэтому привязываем его к временному якорю.
+  assert.strictEqual(body.querySelectorAll("[data-pult-row-menu]").length, 0,
+    "в редакторе не должно быть меню строки ⋯");
+  const stationId = MR.store.state.stations[0].id;
+  const rowMenu = doc.createElement("button");
+  rowMenu.setAttribute("data-pult-row-menu", stationId);
+  doc.body.appendChild(rowMenu);
 
   // Чистая форма: Esc закрывает меню, редактор остаётся открытым.
-  rowMenu.dispatchEvent({ type: "click" });
+  MR.pult.menus.openRow(rowMenu, stationId);
   assert.strictEqual(MR.pult.menus.isOpen(), true, "меню строки не открылось");
   doc.dispatchEvent({ type: "keydown", key: "Escape" });
   assert.strictEqual(MR.pult.menus.isOpen(), false, "Esc не закрыл меню строки");
@@ -684,7 +801,7 @@ test("B02/№20: Esc при открытом меню строки закрыв�
   const name = body.querySelector("#pult-ge-name");
   name.value = "B15-Esc";
   name.dispatchEvent({ type: "input" });
-  rowMenu.dispatchEvent({ type: "click" });
+  MR.pult.menus.openRow(rowMenu, stationId);
   assert.strictEqual(MR.pult.menus.isOpen(), true, "меню строки не открылось повторно");
   doc.dispatchEvent({ type: "keydown", key: "Escape" });
   assert.strictEqual(MR.pult.menus.isOpen(), false, "Esc не закрыл меню при правках");

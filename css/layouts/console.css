@@ -2692,28 +2692,44 @@ html[data-layout="console"] .health-progress {
 .pult-group-edit__field:focus-within { border-color: var(--pult-accent); }
 .pult-group-edit__input { width: 100%; height: 100%; padding: 0 9px; color: var(--pult-text); font-size: 12px; background: transparent; border: 0; outline: 0; }
 .pult-group-edit__input::placeholder { color: var(--pult-text-dim); }
+/* B27: поиск по станциям в редакторе группы — как .pult-search «Пульта». */
+.pult-group-edit__search { position: relative; display: flex; flex: 1 1 200px; align-items: center; min-width: 120px; height: 28px; background: var(--pult-input); border: 1px solid var(--pult-line); border-radius: 2px; }
+.pult-group-edit__search:focus-within { border-color: var(--pult-accent); }
+.pult-group-edit__search-icon { position: absolute; top: 50%; left: 8px; width: 13px; height: 13px; color: var(--pult-text-dim); transform: translateY(-50%); pointer-events: none; }
+.pult-group-edit__searchinput { width: 100%; height: 100%; padding: 0 26px 0 27px; color: var(--pult-text); font-size: 12px; background: transparent; border: 0; outline: 0; }
+.pult-group-edit__searchinput::placeholder { color: var(--pult-text-dim); }
+.pult-group-edit__searchclear { position: absolute; top: 50%; right: 2px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; color: var(--pult-text-dim); background: transparent; border: 0; border-radius: 50%; transform: translateY(-50%); cursor: pointer; }
+.pult-group-edit__searchclear:hover { color: var(--pult-text); background: var(--pult-hover); }
+.pult-group-edit__searchclear .pult-icon { width: 12px; height: 12px; }
 .pult-group-edit__error { flex: 1 1 100%; margin: 0; color: var(--pult-danger); font-size: 11px; line-height: 1.4; }
 
-/* Сетка списка: свои колонки, как у «Все станции», + чек-бокс слева. */
+/* Сетка списка: свои колонки, как у «Все станции», + чек-бокс слева.
+   B27: без ★ и ⋯ — в выборе состава они не нужны. */
 .pult-group-edit__tablewrap { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .pult-group-edit__columnhead,
-.pult-group-edit__row { display: grid; grid-template-columns: 38px minmax(0, 1fr) minmax(90px, 210px) 96px 48px 42px; align-items: center; }
+.pult-group-edit__row { display: grid; grid-template-columns: 38px minmax(0, 1fr) minmax(90px, 210px) 96px; align-items: center; }
 .pult-group-edit--no-genre .pult-group-edit__columnhead,
-.pult-group-edit--no-genre .pult-group-edit__row { grid-template-columns: 38px minmax(0, 1fr) 96px 48px 42px; }
+.pult-group-edit--no-genre .pult-group-edit__row { grid-template-columns: 38px minmax(0, 1fr) 96px; }
 .pult-group-edit--no-bitrate .pult-group-edit__columnhead,
-.pult-group-edit--no-bitrate .pult-group-edit__row { grid-template-columns: 38px minmax(0, 1fr) minmax(90px, 210px) 48px 42px; }
+.pult-group-edit--no-bitrate .pult-group-edit__row { grid-template-columns: 38px minmax(0, 1fr) minmax(90px, 210px); }
 .pult-group-edit--no-genre.pult-group-edit--no-bitrate .pult-group-edit__columnhead,
-.pult-group-edit--no-genre.pult-group-edit--no-bitrate .pult-group-edit__row { grid-template-columns: 38px minmax(0, 1fr) 48px 42px; }
+.pult-group-edit--no-genre.pult-group-edit--no-bitrate .pult-group-edit__row { grid-template-columns: 38px minmax(0, 1fr); }
 .pult-group-edit__columnhead { flex: 0 0 auto; min-height: 28px; padding: 0 4px; color: var(--pult-text-dim); font-size: 10px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; border-bottom: 1px solid var(--pult-line); }
 .pult-group-edit__list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .pult-group-edit__cell,
 .pult-group-edit__col { min-width: 0; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pult-group-edit__cell--check,
 .pult-group-edit__col--check { padding: 0; text-align: center; }
-.pult-group-edit__cell--favorite,
-.pult-group-edit__col--favorite,
-.pult-group-edit__cell--actions,
-.pult-group-edit__col--actions { padding: 0 2px; text-align: center; }
+.pult-group-edit__col--name,
+.pult-group-edit__col--genre,
+.pult-group-edit__col--bitrate { padding: 0; }
+.pult-group-edit__sortbtn { display: inline-flex; align-items: center; gap: 4px; width: 100%; height: 100%; min-height: 28px; padding: 0 8px; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; text-transform: inherit; white-space: nowrap; background: transparent; border: 0; cursor: pointer; }
+.pult-group-edit__sortbtn:hover,
+.pult-group-edit__sortbtn.is-active { color: var(--pult-text); }
+.pult-group-edit__sortbtn:focus-visible { outline: 1px solid var(--pult-accent); outline-offset: -1px; }
+.pult-group-edit__sortarrow { flex: 0 0 auto; width: 10px; height: 10px; margin-left: auto; opacity: 0.34; }
+.pult-group-edit__sortarrow.is-active { opacity: 0.9; }
+.pult-group-edit__col[aria-sort="ascending"] .pult-group-edit__sortarrow.is-active { transform: rotate(180deg); }
 .pult-group-edit__cell--name { display: flex; align-items: center; min-width: 0; }
 .pult-group-edit__namebox { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pult-group-edit__name { overflow: hidden; color: var(--pult-text); text-overflow: ellipsis; white-space: nowrap; }
@@ -2731,11 +2747,6 @@ html[data-layout="console"] .health-progress {
 .pult-group-edit__row.is-checked .pult-group-edit__name { color: var(--pult-text); font-weight: 600; }
 .pult-group-edit__row:focus-visible { outline: 1px solid var(--pult-accent); outline-offset: -1px; }
 .pult-group-edit__empty { flex: 1 1 auto; padding: 32px 20px; }
-.pult-group-edit__star,
-.pult-group-edit__more { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; color: var(--pult-text-dim); background: transparent; border: 0; border-radius: 2px; cursor: pointer; }
-.pult-group-edit__star:hover,
-.pult-group-edit__more:hover { color: var(--pult-text); background: var(--pult-hover); }
-.pult-group-edit__star.is-favorite { color: var(--pult-accent); }
 
 .pult-group-edit__footer { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 46px; padding: 7px 12px; border-top: 1px solid var(--pult-line); }
 .pult-group-edit__meta { flex: 1 1 auto; min-width: 0; color: var(--pult-text-dim); font-size: 11px; white-space: nowrap; }
@@ -2915,10 +2926,11 @@ html[data-layout="console"] .health-progress {
   }
 
   /* B08: в редакторе группы колонки жанра/битрейта тоже убираются,
-     сетка перестраивается — название не сжимается в ноль. */
+     сетка перестраивается — название не сжимается в ноль.
+     B27: после удаления ★/⋯ в сетке остаются только чек-бокс и название. */
   .pult-group-edit__columnhead,
   .pult-group-edit__row {
-    grid-template-columns: 34px minmax(0, 1fr) 44px 38px;
+    grid-template-columns: 34px minmax(0, 1fr);
   }
 
   .pult-group-edit__cell--genre,
@@ -2973,6 +2985,7 @@ html[data-layout="console"] .health-progress {
   /* B02: редактор группы — компактный вид */
   .pult-group-edit__header { padding: 8px 10px 6px; }
   .pult-group-edit__field { flex: 1 1 auto; }
+  .pult-group-edit__search { flex: 1 1 auto; }
   .pult-group-edit__footer { padding: 6px 10px; }
   .pult-group-edit__meta { font-size: 10px; }
 }
