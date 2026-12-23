@@ -305,7 +305,19 @@
       "playback:stop": function () { MR.audio.stop(); },
       "playback:next": function () { MR.audio.next(); },
       "playback:prev": function () { MR.audio.prev(); },
-      "playback:random": function () { MR.audio.random(); },
+      "playback:random": function () {
+        // B28: станцию выбирает MR.audio.random() из пула активной панели
+        // (пул не меняем). Здесь после смены — прокрутка списка к выбранной
+        // строке через маршрут активного представления; названия компоновок
+        // общему модулю неизвестны.
+        const before = store.state.playback.stationId;
+        MR.audio.random();
+        const stationId = store.state.playback.stationId;
+        if (!stationId || stationId === before) return;
+        if (MR.layouts && typeof MR.layouts.route === "function") {
+          MR.layouts.route("scrollToStation", stationId);
+        }
+      },
       "playback:mute": function () { store.toggleMute(); },
       "player:favorite": function () { toggleCurrentFavorite(); },
     });

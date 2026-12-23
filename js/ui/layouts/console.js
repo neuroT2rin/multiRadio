@@ -121,6 +121,16 @@
     return Boolean(pult.focusSearch());
   }
 
+  /**
+   * B28 («случайная станция»): прокрутка таблицы к строке станции —
+   * реализация в контроллере «Пульта» (Pult.scrollToStation).
+   */
+  function scrollToStation(stationId) {
+    const pult = MR.pult;
+    if (!pult || typeof pult.scrollToStation !== "function") return false;
+    return Boolean(pult.scrollToStation(stationId));
+  }
+
   function isOverlayOpen() {
     const pult = MR.pult;
     if (!pult || typeof pult.isOverlayOpen !== "function") return false;
@@ -178,6 +188,7 @@
     openView: openView,
     openSettings: openSettings,
     focusSearch: focusSearch,
+    scrollToStation: scrollToStation,
     isOverlayOpen: isOverlayOpen,
     drawStream: drawStream,
     openGroupEditor: openGroupEditor,

@@ -189,6 +189,75 @@
     return Boolean(MR.modal && MR.modal.hasOpen);
   }
 
+  /**
+   * B28 («случайная станция»): прокрутить список к строке выбранной станции.
+   *
+   * Случай А — вкладка списка открыта и строка видима: прокручиваем активную
+   * панель (#stations-list / #favorites-list). Случай Б — вкладка не списка
+   * (эквалайзер/записи) или строка скрыта фильтрами (поиск, «Только рабочие»,
+   * группа): открываем «Все станции» без фильтров и прокручиваем уже его.
+   *
+   * Прокрутка — один scrollIntoView({block:"nearest", inline:"nearest"}) в
+   * следующем кадре: render списка коалесится rAF'ом (ui/stations.js), к
+   * моменту скролла строки уже перестроены. Горизонталь не трогаем.
+   */
+  function scrollToStation(stationId) {
+    const doc = global.document;
+    if (!doc || !store || !stationId) return false;
+
+    if (findVisibleStationRow(doc, stationId)) {
+      nextFrame(function () {
+        scrollRowIntoView(findVisibleStationRow(doc, stationId));
+      });
+      return true;
+    }
+
+    // Случай Б: сброс фильтров к «Все станции» и открытие вкладки списка.
+    if (typeof store.setNav === "function") {
+      store.setNav({ scope: "all", groupId: null, query: "", workingOnly: false });
+    }
+    if (store.state.view !== "stations" && typeof store.setView === "function") {
+      store.setView("stations");
+    }
+    nextFrame(function () {
+      const list = doc.querySelector("#stations-list");
+      const row = list && list.querySelector
+        ? list.querySelector('.station-row[data-station-id="' + stationId + '"]')
+        : null;
+      scrollRowIntoView(row);
+    });
+    return true;
+  }
+
+  /** Строка станции в открытой (не скрытой) панели списка. */
+  function findVisibleStationRow(doc, stationId) {
+    if (!doc || !doc.querySelectorAll) return null;
+    const rows = doc.querySelectorAll('.station-row[data-station-id="' + stationId + '"]');
+    for (let i = 0; i < rows.length; i += 1) {
+      const panel = rows[i].closest ? rows[i].closest(".view-panel") : null;
+      if (!panel || !panel.hidden) return rows[i];
+    }
+    return null;
+  }
+
+  function scrollRowIntoView(row) {
+    if (!row || typeof row.scrollIntoView !== "function") return;
+    try {
+      row.scrollIntoView({ block: "nearest", inline: "nearest" });
+    } catch (error) {
+      // Старые браузеры без options — прокрутка по умолчанию.
+      try { row.scrollIntoView(); } catch (inner) { /* прокрутка не критична */ }
+    }
+  }
+
+  function nextFrame(fn) {
+    if (typeof global.requestAnimationFrame === "function") {
+      global.requestAnimationFrame(fn);
+    } else {
+      fn();
+    }
+  }
+
   /** В «Карточках» полосы потока «Пульта» нет. */
   function drawStream() {
     return false;
@@ -213,6 +282,7 @@
     openView: openView,
     openSettings: openSettings,
     focusSearch: focusSearch,
+    scrollToStation: scrollToStation,
     isOverlayOpen: isOverlayOpen,
     drawStream: drawStream,
     openPanel: openPanel,

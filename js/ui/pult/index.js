@@ -125,6 +125,54 @@
     search.focus();
     if (typeof search.select === "function") search.select(); }
   function showAllStations() { selectCategory("all"); }
+  /**
+   * B28 («случайная станция»): прокрутить таблицу к строке выбранной станции.
+   * Случай А — таблица открыта и строка в ней есть: один scrollIntoView
+   * ({block:"nearest", inline:"nearest"}) в следующем кадре (перерисовки зон
+   * отложены/коалесятся). Случай Б — открыта «страница» (настройки/статистика)
+   * или строка скрыта фильтрами (поиск, «Только рабочие», группа/категория):
+   * закрываем слой/библиотеку, сбрасываем навигацию к «Все станции» и
+   * прокручиваем уже его. Горизонталь не трогаем.
+   */
+  function scrollToStation(stationId) {
+    if (!active || !root || !stationId) return false;
+    const scope = nav().scope;
+    const row = !isPageScope(scope) ? findStationRow(stationId) : null;
+    if (row) {
+      scrollRowIntoView(row);
+      return true;
+    }
+    // Случай Б: уходим со «страницы» и открываем «Все станции» без фильтров.
+    if (isPageScope(scope)) {
+      if (Pult.panels && pageLayerOpen()) Pult.panels.close(true);
+      pageReturn = null;
+    }
+    if (Pult.sidebar && Pult.sidebar.isOpen()) Pult.sidebar.close(false);
+    if (Pult.panels && Pult.panels.isOpen() && !pageLayerOpen()) Pult.panels.close(false);
+    syncFilters({ scope: "all", groupId: null, query: "", workingOnly: false });
+    if (typeof global.requestAnimationFrame === "function") {
+      global.requestAnimationFrame(function () {
+        scrollRowIntoView(findStationRow(stationId));
+      });
+    } else {
+      scrollRowIntoView(findStationRow(stationId));
+    }
+    return true;
+  }
+  function findStationRow(stationId) {
+    const tbody = dom.$("#pult-stations", root);
+    if (!tbody || !tbody.querySelectorAll) return null;
+    const rows = tbody.querySelectorAll('[data-station-id="' + stationId + '"]');
+    return rows.length ? rows[0] : null;
+  }
+  function scrollRowIntoView(row) {
+    if (!row || typeof row.scrollIntoView !== "function") return;
+    try { row.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+    catch (error) {
+      // Старые браузеры без options — прокрутка по умолчанию.
+      try { row.scrollIntoView(); } catch (inner) { /* прокрутка не критична */ }
+    }
+  }
   function clearSearch() {
     searchSeq += 1;
     const search = dom.$("#pult-search", root);
@@ -665,6 +713,8 @@
   Pult.openView = openView;
   Pult.openSettings = openSettings;
   Pult.selectCategory = selectCategory;
+  /** B28: прокрутка таблицы к строке станции (маршрут layouts/console.js). */
+  Pult.scrollToStation = scrollToStation;
   Pult.focusSearch = focusSearch;
   Pult.isOverlayOpen = isOverlayOpen;
   /** B21: открыт ли слой «страницы» (настройки/статистика). */
