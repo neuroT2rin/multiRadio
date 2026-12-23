@@ -4126,6 +4126,60 @@ test("B04 статика: библиотека подсвечивает акти
     "библиотека не спрашивает слой у Pult.panels (№19)");
 });
 
+test("B26: подсветка строки группы — общая полоса с кнопкой ✎", () => {
+  const block = (pattern) => {
+    const match = pultCss.match(pattern);
+    return match ? match[0] : "";
+  };
+
+  // Hover/focus-within подсвечивают КОНТЕЙНЕР строки, а не только .pult-group__main.
+  const hover = block(/\.pult-group:hover,\s*\.pult-group:focus-within\s*\{[^}]*\}/);
+  assert.ok(hover, "нет общего правила hover/focus-within для .pult-group");
+  assert.ok(/background:\s*var\(--pult-hover\)/.test(hover),
+    "hover/focus-within не красят фон строки группы");
+  assert.ok(!/\.pult-group__main:hover\s*\{/.test(pultCss),
+    "подсветка hover всё ещё висит на .pult-group__main");
+
+  // Активная и редактируемая строки — тоже цельная полоса.
+  const active = block(/\.pult-group\.is-active\s*\{[^}]*\}/);
+  assert.ok(/background:\s*var\(--pult-active\)/.test(active),
+    ".is-active не красит контейнер строки");
+  const editing = block(/\.pult-group\.is-editing\s*\{[^}]*\}/);
+  assert.ok(/background:\s*var\(--pult-accent-soft\)/.test(editing),
+    ".is-editing не красит контейнер строки");
+  assert.ok(/box-shadow:\s*inset 2px 0 0 var\(--pult-accent\)/.test(editing),
+    ".is-editing потерял акцентную кромку на строке");
+  const activeMain = block(/\.pult-group\.is-active \.pult-group__main\s*\{[^}]*\}/);
+  assert.ok(!/background:/.test(activeMain),
+    "фон .is-active остался на части строки (.pult-group__main)");
+  const editingMain = block(/\.pult-group\.is-editing \.pult-group__main\s*\{[^}]*\}/);
+  assert.ok(!/background:/.test(editingMain),
+    "фон .is-editing остался на части строки (.pult-group__main)");
+
+  // Левая часть прозрачна и наследует радиус строки — фон идёт от контейнера.
+  const main = block(/^\.pult-group__main\s*\{[^}]*\}/m);
+  assert.ok(/background:\s*transparent/.test(main),
+    ".pult-group__main должен быть прозрачным (фон — у строки)");
+  assert.ok(/border-radius:\s*inherit/.test(main),
+    ".pult-group__main не наследует радиус строки");
+  assert.ok(/^\.pult-group\s*\{[^}]*border-radius:/m.test(pultCss),
+    "у контейнера .pult-group нет общего радиуса");
+
+  // Кнопка ✎ видна при hover/focus и не рисует отдельный круг поверх полосы.
+  const showEdit = block(/\.pult-group:hover \.pult-group__edit,\s*\.pult-group:focus-within \.pult-group__edit\s*\{[^}]*\}/);
+  assert.ok(/opacity:\s*1/.test(showEdit),
+    "кнопка ✎ не появляется при hover/focus-within");
+  assert.ok(/\.pult-group \.pult-group__edit:hover[^{]*\{[^}]*background:\s*transparent/.test(pultCss),
+    "кнопка ✎ рисует собственный фон поверх подсвеченной строки");
+  assert.ok(libraryJs.includes("pult-group__edit"),
+    "в библиотеке нет кнопки .pult-group__edit");
+  assert.ok(libraryJs.includes('"aria-label": "Редактировать группу "'),
+    "у кнопки ✎ потерян aria-label");
+  assert.ok(/class:\s*"pult-group"\s*\+/.test(libraryJs) &&
+    libraryJs.includes('" is-active"') && libraryJs.includes('" is-editing"'),
+    "состояния is-active/is-editing не ставятся на контейнер строки");
+});
+
 test("B04 статика: isOverlayOpen учитывает слой с настройками, CSS — слой", () => {
   // isOverlayOpen учитывает Pult.panels.isOpen() (T11) — слой настроек тоже.
   assert.ok(/isOverlayOpen[\s\S]{0,200}Pult\.panels\.isOpen\(\)/.test(pultIndexJs),

@@ -533,6 +533,9 @@ html[data-layout="console"] .bg-visualizer {
   display: flex;
   align-items: center;
   min-width: 0;
+  /* B26: подсветка живёт на всей строке (кнопка ✎ — её часть), а не только
+     на .pult-group__main. Радиус общий, чтобы полоса не выглядела обрезанной. */
+  border-radius: 2px;
 }
 
 .pult-group__main {
@@ -548,18 +551,26 @@ html[data-layout="console"] .bg-visualizer {
   text-align: left;
   background: transparent;
   border: 0;
-  border-radius: 0;
+  border-radius: inherit;
   cursor: pointer;
 }
 
-.pult-group__main:hover {
-  color: var(--pult-text);
+.pult-group:hover,
+.pult-group:focus-within {
   background: var(--pult-hover);
+}
+
+.pult-group:hover .pult-group__main,
+.pult-group:focus-within .pult-group__main {
+  color: var(--pult-text);
+}
+
+.pult-group.is-active {
+  background: var(--pult-active);
 }
 
 .pult-group.is-active .pult-group__main {
   color: var(--pult-text);
-  background: var(--pult-active);
 }
 
 .pult-group__icon {
@@ -587,6 +598,14 @@ html[data-layout="console"] .bg-visualizer {
   width: 22px;
   height: 22px;
   opacity: 0;
+  border-radius: 2px;
+}
+
+/* B26: на подсвеченной строке кнопка не рисует собственный круг — она часть
+   общей полосы, фон и радиус берутся у .pult-group. */
+.pult-group .pult-group__edit:hover,
+.pult-group .pult-group__edit:focus-visible {
+  background: transparent;
 }
 
 .pult-group:hover .pult-group__edit,
@@ -2704,7 +2723,8 @@ html[data-layout="console"] .health-progress {
 }
 
 /* Группа в библиотеке во время редактирования (B02/B08). */
-.pult-group.is-editing .pult-group__main { color: var(--pult-text); background: var(--pult-accent-soft); box-shadow: inset 2px 0 0 var(--pult-accent); }
+.pult-group.is-editing { background: var(--pult-accent-soft); box-shadow: inset 2px 0 0 var(--pult-accent); }
+.pult-group.is-editing .pult-group__main { color: var(--pult-text); }
 .pult-group.is-editing .pult-group__icon { color: var(--pult-accent); }
 .pult-group.is-editing .pult-group__edit { opacity: 1; }
 
