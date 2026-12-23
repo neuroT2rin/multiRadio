@@ -1330,6 +1330,17 @@ html[data-pult-player-color="accent"] .pult-player .pult-player__wave {
   color: var(--pult-player-accent-ink, var(--pult-accent-ink));
 }
 
+/* B04: «bg» — панели цветом основного фона (--pult-bg), не серой плёнкой B12; трек/обёртка волны — muted, canvas — акцент. */
+html[data-pult-player-color="bg"] .pult-player,
+html[data-pult-player-color="bg"] .pult-status {
+  background: var(--pult-bg);
+  border-top-color: var(--pult-line);
+}
+html[data-pult-player-color="bg"] .pult-player .pult-player__track,
+html[data-pult-player-color="bg"] .pult-player .pult-player__wave {
+  color: var(--pult-text-muted);
+}
+
 .pult-player__now {
   display: flex;
   align-items: center;

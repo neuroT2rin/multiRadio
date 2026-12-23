@@ -1095,6 +1095,41 @@ test("№2: CSS гейтит акцентные нижние панели по d
   assert.ok(playerBlock, "нет базового правила .pult-player");
 });
 
+test("B04: режим «bg» — нижние панели берут цвет основного фона", () => {
+  // Владелец: при «Цвет основного фона» плеер/статус должны быть цветом
+  // основного фона приложения, а не акцентной (серой) плёнкой. Источник
+  // цвета — тот же --pult-bg, которым красится body компоновки.
+  const bodyRule = pultCss.match(/html\[data-layout="console"\] body \{[\s\S]*?\n\}/);
+  assert.ok(bodyRule && /background:\s*var\(--pult-bg\)/.test(bodyRule[0]),
+    "body «Пульта» больше не красится в --pult-bg");
+
+  const bgPanels = pultCss.match(/html\[data-pult-player-color="bg"\] \.pult-player,\s*\nhtml\[data-pult-player-color="bg"\] \.pult-status \{[\s\S]*?\n\}/);
+  assert.ok(bgPanels, "нет bg-правила нижних панелей");
+  assert.ok(/background:\s*var\(--pult-bg\)/.test(bgPanels[0]),
+    "bg-панели не берут --pult-bg");
+  assert.ok(/border-top-color:\s*var\(--pult-line\)/.test(bgPanels[0]),
+    "bg-плеер сохранил акцентную кромку");
+  assert.ok(!/--pult-accent/.test(bgPanels[0]),
+    "bg-панели всё ещё ссылаются на акцент");
+
+  // Трек/волна на основном фоне — приглушённый текст, а не чернила акцента.
+  assert.ok(/html\[data-pult-player-color="bg"\] \.pult-player \.pult-player__track,\s*\nhtml\[data-pult-player-color="bg"\] \.pult-player \.pult-player__wave \{[\s\S]*?color:\s*var\(--pult-text-muted\)/.test(pultCss),
+    "bg-трек/волна не перекрашены в читаемый --pult-text-muted");
+
+  // Акцентный режим (дефолт) не изменился.
+  assert.ok(/html\[data-pult-player-color="accent"\] \.pult-player \{[\s\S]*?background:\s*var\(--pult-player-accent,/.test(pultCss),
+    "акцентный плеер потерял производный фон");
+
+  // Persist/hydrate: «bg» переживает сохранение и загрузку снимка.
+  store.setPultPrefs({ playerColor: "bg" });
+  store.saveNow();
+  const saved = JSON.parse(global.localStorage.getItem(config.storageKey));
+  assert.strictEqual(saved.ui.pult.playerColor, "bg");
+  store.hydrate(saved);
+  assert.strictEqual(store.state.ui.pult.playerColor, "bg");
+  store.setPultPrefs({ playerColor: "accent" });
+});
+
 test("B13+: общие настройки знают мини-визуализацию потока (ui.miniMode)", () => {
   // В разметке общих настроек появился селектор «Визуализация потока».
   assert.ok(index.includes('id="setting-mini-mode"'), "нет #setting-mini-mode в index.html");
