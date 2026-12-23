@@ -1884,20 +1884,24 @@ body.modal-open {
 }
 
 /* Степень периодической проверки станций (B22): сегменты выбора.
-   Активная кнопка — заливка акцентом (образец — периоды сводки статистики). */
+   Активная кнопка — заливка акцентом (образец — периоды сводки статистики).
+   B13: префикс .settings-segments поднимает специфичность выше переопределений
+   .btn из «Пульта» (html[data-layout="console"] .btn/.btn-outline/.btn:hover)
+   и светлой темы (html[data-theme="light"] .btn/.btn:hover) — иначе заливка
+   акцентом не применялась и акцентный текст оставался на прозрачном фоне. */
 .settings-segments {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.settings-segments__btn[aria-pressed="true"] {
+.settings-segments .settings-segments__btn[aria-pressed="true"] {
   color: var(--accent-ink, var(--text));
   background: var(--accent);
   border-color: var(--accent);
 }
 
-.settings-segments__btn[aria-pressed="true"]:hover {
+.settings-segments .settings-segments__btn[aria-pressed="true"]:hover {
   color: var(--accent-ink, var(--text));
   background: var(--accent);
   border-color: var(--accent);

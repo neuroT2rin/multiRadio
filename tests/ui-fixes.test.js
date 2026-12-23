@@ -547,6 +547,77 @@ test("B06: галочка в углу плитки, обе темы без пе�
   });
 });
 
+/* --- B13: активный сегмент «Степень проверки» --- */
+
+function selectorSpecificity(selector) {
+  let ids = 0;
+  let classes = 0;
+  let elements = 0;
+  let text = selector.trim();
+  text = text.replace(/::[\w-]+/g, () => { elements += 1; return " "; });
+  text = text.replace(/\[[^\]]+\]/g, () => { classes += 1; return " "; });
+  text = text.replace(/:[\w-]+(?:\([^)]*\))?/g, () => { classes += 1; return " "; });
+  text = text.replace(/#[\w-]+/g, () => { ids += 1; return " "; });
+  text = text.replace(/\.[\w-]+/g, () => { classes += 1; return " "; });
+  text = text.replace(/[>+~]/g, " ").replace(/\*/g, " ");
+  text.split(/\s+/).forEach((part) => {
+    if (/^[a-zA-Z][\w-]*$/.test(part)) elements += 1;
+  });
+  return [ids, classes, elements];
+}
+
+function specificityGreater(left, right) {
+  for (let i = 0; i < 3; i += 1) {
+    if (left[i] !== right[i]) return left[i] > right[i];
+  }
+  return false;
+}
+
+test("B13: активный сегмент степени проверки — акцент и контрастный текст", () => {
+  const selector = '.settings-segments .settings-segments__btn[aria-pressed="true"]';
+  const start = componentsCss.indexOf(selector);
+  assert.ok(start !== -1, "нет правила активного сегмента степени проверки");
+  const block = extractBlockAt(componentsCss, start);
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "background: var(--accent)"),
+    "нет background: var(--accent) — выделение сегмента не видно");
+  assert.ok(findLine(lines, "color: var(--accent-ink"),
+    "нет color: var(--accent-ink) — текст должен быть контрастен заливке");
+  assert.ok(findLine(lines, "border-color: var(--accent)"), "нет border-color: var(--accent)");
+});
+
+test("B13: hover активного сегмента не сбрасывает акцентную заливку", () => {
+  const selector = '.settings-segments .settings-segments__btn[aria-pressed="true"]:hover';
+  const start = componentsCss.indexOf(selector);
+  assert.ok(start !== -1, "нет hover-правила активного сегмента");
+  const block = extractBlockAt(componentsCss, start);
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "background: var(--accent)"),
+    "hover сбрасывает акцентную заливку активного сегмента");
+  assert.ok(findLine(lines, "color: var(--accent-ink"),
+    "hover меняет контрастный текст активного сегмента");
+});
+
+test("B13: активный сегмент сильнее .btn «Пульта» и светлой темы", () => {
+  const own = selectorSpecificity('.settings-segments .settings-segments__btn[aria-pressed="true"]');
+  const ownHover = selectorSpecificity('.settings-segments .settings-segments__btn[aria-pressed="true"]:hover');
+  [
+    'html[data-layout="console"] .btn',
+    'html[data-layout="console"] .btn-outline',
+    'html[data-theme="light"] .btn',
+  ].forEach((rival) => {
+    assert.ok(specificityGreater(own, selectorSpecificity(rival)),
+      "активный сегмент проигрывает " + rival);
+  });
+  [
+    'html[data-layout="console"] .btn:hover',
+    'html[data-theme="light"] .btn:hover',
+  ].forEach((rival) => {
+    assert.ok(specificityGreater(ownHover, selectorSpecificity(rival)),
+      "hover активного сегмента проигрывает " + rival);
+  });
+});
+
 /* --- T08: объём CSS «Пульта» после удаления дубля --- */
 
 test("T08: css/layouts/console.css меньше 3850 строк", () => {
