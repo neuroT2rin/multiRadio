@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.17.29** · обновлено: 2026-12-23 (архитектура компоновок
+> Версия проекта: **3.17.30** · обновлено: 2026-12-23 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -361,7 +361,10 @@ MultiRadio — одностраничное интернет-радио **без
   стрелки/`Home`/`End` выбирают строку, `Enter`/клик выполняют, `Esc` закрывает.
   В минималистичном режиме из станций остаются только видимые (избранные).
   Открытие идёт через `MR.modal` (focus trap и возврат фокуса), поэтому в полях
-  ввода и при уже открытом окне `Ё`/`` ` `` не срабатывает.
+  ввода и при уже открытом окне `Ё`/`` ` `` не срабатывает. Клавиша работает в
+  обеих компоновках; в «Пульте» «страницы» настроек/статистики (состояния
+  `state.nav.scope`) оверлеем не считаются — палитра открывается и поверх них,
+  тогда как контентные слои (поиск каталогов), меню и модалки её гейтят.
 - **Плавающий мини-плеер (Document PiP, U4)**: «Вид → Плавающий мини-плеер»
   и команда `ui:pip` (меню и палитра) открывают Document Picture-in-Picture
   окно 320×160 с пультом того же `MR.audio` — станция, жанр, ▶/пауза, ⏭
@@ -493,11 +496,11 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         focus-preserve.test.js · ui-fixes.test.js · timemachine-clip.test.js
         · ui-drawer-timer-align.test.js · search-utils.test.js
         canvas-quality.test.js · perf-drag.test.js · pip.test.js · pult.test.js
-        favicon.test.js · viz-focus.test.js
+        random-scroll.test.js · favicon.test.js · viz-focus.test.js
         lifecycle · nav-model · layout-baseline · layout-freeze · layout-routing
         · layout-switch · layout-switch-safety · layouts · panel-host
         · pult-panels · pult-render-zones · health-observability · css-isolation
-        · mock-layout · audio-continuity (всего 90 наборов)
+        · mock-layout · audio-continuity (всего 91 набор)
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
@@ -2735,9 +2738,11 @@ node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся 
 node tests/share.test.js        # 44 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 10 passed — плюс №28: Backquote → ui:command-palette,
                                  #   B01: пункт меню «⌘ Командная палитра» без «(Ё)»
-node tests/pult.test.js         # 113 passed — U3: ui.layout/ui.pult (default/serialize/
+node tests/pult.test.js         # 114 passed — U3: ui.layout/ui.pult (default/serialize/
                                   #   контракт разметки/команд/CSS «Пульта», маршрутизация
                                   #   палитры/разделов/настроек/поиска, модули-связки;
+                                   #   Ё/Backquote открывает палитру на «странице» настроек,
+                                   #   контентный слой гейтит (3.17.30);
                                   #   полоса потока: 6 режимов (B13+), №5-миграция
                                   #   удалённых orbit/spiral/voice → wave при hydrate;
                                   #   меню строки (T1–T6, отложенный рендер);

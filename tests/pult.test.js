@@ -5001,6 +5001,84 @@ test("B04 поведение: подсветка data-pult-open при откр�
 
 });
 
+test("Ё/Backquote открывает палитру в «Пульте» поверх «страницы» настроек; контентный слой гейтит", () => {
+  const pult = bootSettingsUI();
+  if (!envS.main.parentNode) envS.root.appendChild(envS.main);
+  // Тестовая среда накапливает фантомные слои от прежних boot'ов (каждый
+  // require panels.js получает свежий layerState, старый узел остаётся в
+  // #pult-main). Реальное приложение слоя не дублирует — убираем фантомы,
+  // чтобы dom.$("#pult-panel-layer") находил живой слой.
+  envS.main.querySelectorAll("#pult-panel-layer").forEach(function (node) {
+    if (node.parentNode) node.parentNode.removeChild(node);
+  });
+
+  // B02-блок ниже по файлу ждёт свой редактор группы в await-продолжении:
+  // подменяем на закрытый стаб и восстанавливаем в finally.
+  const savedGroupEdit = MR.pult.groupEdit;
+  MR.pult.groupEdit = { isOpen: function () { return false; }, close: function () {} };
+
+  // Реальный реестр компоновок + адаптер «Пульта» (route("isOverlayOpen")).
+  if (!MR.layouts || typeof MR.layouts.route !== "function" ||
+      typeof MR.layouts.activeId !== "function" || MR.layouts.activeId() !== "console") {
+    ["js/ui/layouts/manager.js", "js/ui/layouts/console.js"].forEach(function (file) {
+      delete require.cache[require.resolve(path.join(root, file))];
+      require(path.join(root, file));
+    });
+    MR.layouts.init();
+  }
+  assert.strictEqual(MR.layouts.activeId(), "console", "адаптер «Пульта» не активен");
+
+  // B21: слой «страницы» настроек — состояние state.nav, а не оверлей.
+  pult.openSettings();
+  assert.strictEqual(pult.panels.isOpen("settings"), true, "слой настроек не открыт");
+  assert.strictEqual(pult.isOverlayOpen(), false,
+    "«страница» настроек ошибочно считается оверлеем");
+
+  // Реальный shortcuts.js: чистая Backquote без модификаторов.
+  const paletteCalls = [];
+  const savedModal = MR.modal;
+  const savedCommands = MR.commands;
+  MR.modal = {
+    get hasOpen() { return false; },
+    open() {}, close() {}, isOpen() { return false; },
+  };
+  MR.commands = {
+    register() {}, registerMany() {},
+    run(name) { paletteCalls.push(name); return true; },
+  };
+  delete require.cache[require.resolve(path.join(root, "js/ui/shortcuts.js"))];
+  require(path.join(root, "js/ui/shortcuts.js"));
+  MR.shortcuts.init();
+
+  try {
+    const page = envS.fireDoc("keydown", { code: "Backquote", key: "ё" });
+    assert.strictEqual(page.defaultPrevented, true,
+      "Backquote не перехвачен на «странице» настроек");
+    assert.deepStrictEqual(paletteCalls, ["ui:command-palette"],
+      "Ё/Backquote не открыл палитру на «странице» настроек «Пульта»");
+
+    // Контентный слой (поиск каталогов) — оверлей: клавиша гейтится.
+    pult.panels.close();
+    assert.strictEqual(
+      pult.panels.open({ id: "search", title: "Поиск станций", mount() {} }), true,
+      "контентный слой не открылся");
+    assert.strictEqual(pult.isOverlayOpen(), true, "контентный слой не считается оверлеем");
+    paletteCalls.length = 0;
+    const gated = envS.fireDoc("keydown", { code: "Backquote", key: "ё" });
+    assert.strictEqual(gated.defaultPrevented, false,
+      "Backquote должен гейтиться контентным слоем");
+    assert.deepStrictEqual(paletteCalls, [], "палитра открылась поверх контентного слоя");
+
+    pult.panels.close();
+  } finally {
+    MR.shortcuts.dispose();
+    MR.modal = savedModal;
+    MR.commands = savedCommands;
+    MR.pult.groupEdit = savedGroupEdit;
+    if (pult.panels.isOpen()) pult.panels.close();
+  }
+});
+
 /* --- Прибрание после поведенческих тестов B04: контент настроек снимается,
        сервис статистики останавливается. MR.pult.dispose() здесь НЕ вызываем:
        он закрыл бы открытый редактор группы B02-теста (dispose зовёт

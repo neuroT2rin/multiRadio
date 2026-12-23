@@ -689,6 +689,8 @@
    * сайдбара могут на мгновение пережить закрытие (или остаться от прежней
    * компоновки), и тогда скрытый узел навсегда блокировал глобальные
    * клавиши, в том числе Backquote в «Пульте».
+   * B21: «страницы» (settings/stats) — состояние state.nav, не оверлей:
+   * Ё/Backquote открывает палитру и на них; контентные слои — оверлеи.
    */
   function nodeVisible(node) {
     if (!node || node.hidden) return false;
@@ -698,7 +700,7 @@
   function isOverlayOpen() {
     if (Pult.groupEdit && typeof Pult.groupEdit.isOpen === "function" &&
         Pult.groupEdit.isOpen()) return true;
-    if (Pult.panels.isOpen() &&
+    if (Pult.panels.isOpen() && !pageLayerOpen() &&
         nodeVisible(dom.$("#pult-panel-layer", root))) return true;
     if (Pult.sidebar && Pult.sidebar.isOpen() && root &&
         root.classList.contains("pult--sidebar-open")) return true;
