@@ -1,24 +1,24 @@
 /**
- * tests/viz-focus.test.js — фокус-режим зоны визуализации (№26) без браузера.
+ * tests/viz-focus.test.js — фокус-режим зоны визуализации (№26, B12) без браузера.
  * Запуск: node tests/viz-focus.test.js
  *
  * Проверяется (FakeNode-DOM, паттерн tests/pult.test.js):
  *  1. dblclick по виджету «Карточек» (.mini-visualizer) добавляет .is-focused;
  *  2. клик вне контура виджета снимает выделение;
- *  3. dblclick по виджету «Пульта» (#pult-wave-wrap) добавляет .is-focused
- *     и показывает контейнер кнопок .pult-wave__controls;
- *  4. кнопки «Пульта» реальны: смена режима волны пишет ui.pult.waveMode
- *     в стор (setPultPrefs), пауза — класс .pult-wave--paused;
- *  5. hint-таймер: подсказка «Двойной клик — управление» появляется по
- *     таймеру долгого наведения (заглушка часов), исчезает при уходе/клике;
+ *  3. dblclick по виджету «Пульта» (#pult-wave-wrap) добавляет .is-focused,
+ *     но НЕ создаёт кнопок .pult-wave__controls/.pult-wave__ctrl (B12:
+ *     владелец попросил убрать их из UI, механизм выделения сохранён);
+ *  4. публичный API выделения (setFocused/isFocused/clearFocus) работает;
+ *  5. hint-таймер: подсказка появляется по таймеру долгого наведения
+ *     (заглушка часов), исчезает при уходе/клике; у «Карточек» текст
+ *     «Двойной клик — управление», у «Пульта» — «Двойной клик — выделить»;
  *  6. CSS-контракт: player.css скрывает элементы тайм-машины вне фокуса,
- *     console.css содержит .pult-wave__controls и .viz-hint;
- *  7. drag-отмотка тайм-машины не конфликтует с dblclick: в clip-режиме
- *     pointerdown по шкале не переключает фокус-режим (dblclick по шкале —
- *     двойной клик по слайдеру, не по виджету: события идут, но фокус
- *     снимается кликом вне; отдельная проверка — двойной клик по ползунку
- *     не ломает clip-границы).
- *  8. dispose() снимает слушатели и удаляет контейнер кнопок.
+ *     console.css содержит акцентную рамку и .viz-hint, но не содержит
+ *     стилей кнопок/паузы;
+ *  7. drag-отмотка тайм-машины не конфликтует с dblclick;
+ *  8. dispose() снимает слушатели, подсказку и не оставляет контролов;
+ *  9. статические проверки: в index.html нет контейнера кнопок, player.js
+ *     не содержит гейта паузы, main.js подключает init/dispose.
  */
 "use strict";
 
@@ -366,15 +366,18 @@ function documentClick(target) {
    Тесты
    -------------------------------------------------------------------------- */
 
-test("init: находит оба виджета и создаёт контейнер кнопок «Пульта»", () => {
+test("init: находит виджеты и не создаёт кнопок «Пульта» (B12)", () => {
   vizFocus.init();
   assert.strictEqual(vizFocus.cardsWidget, cardsVisualizer, "виджет «Карточек» не найден");
   assert.strictEqual(vizFocus.pultWidget, pultWaveWrap, "виджет «Пульта» не найден");
-  assert.ok(vizFocus.pultControls, "контейнер кнопок не создан");
-  assert.ok(pultWaveWrap.querySelector(".pult-wave__controls"),
-    "контейнер кнопок не в разметке полосы");
-  assert.strictEqual(vizFocus.pultControls.wrap.hidden, true,
-    "вне фокуса контролы скрыты");
+  assert.strictEqual(pultWaveWrap.querySelector(".pult-wave__controls"), null,
+    "контейнер кнопок .pult-wave__controls создан");
+  assert.strictEqual(pultWaveWrap.querySelector(".pult-wave__ctrl"), null,
+    "кнопки .pult-wave__ctrl созданы");
+  assert.strictEqual(vizFocus.pultControls, undefined,
+    "публичное поле pultControls больше не должно существовать");
+  assert.strictEqual(pultWaveWrap.children.length, 1,
+    "init добавил лишние DOM-элементы в полосу «Пульта»");
 });
 
 test("dblclick по «Карточкам» добавляет .is-focused, повторный — снимает", () => {
@@ -405,56 +408,41 @@ test("клик вне контура виджета снимает выделе�
   documentClick(outsideNode);
 });
 
-test("dblclick по «Пульту»: .is-focused + показ контролов, клик вне — скрытие", () => {
+test("dblclick по «Пульту»: .is-focused без кнопок, клик вне — снятие", () => {
+  const before = pultWaveWrap.children.length;
   pultWaveWrap.dispatch("dblclick", {});
   assert.ok(pultWaveWrap.classList.contains("is-focused"), "полоса не выделена");
-  assert.strictEqual(vizFocus.pultControls.wrap.hidden, false,
-    "контролы не показаны в фокус-режиме");
-  assert.ok(vizFocus.pultControls.modeLabel.textContent,
-    "подпись режима пуста");
+  assert.strictEqual(pultWaveWrap.children.length, before,
+    "фокус-режим добавил DOM-элементы в полосу");
+  assert.strictEqual(pultWaveWrap.querySelector(".pult-wave__controls"), null,
+    "в фокус-режиме появился контейнер кнопок");
+  assert.strictEqual(pultWaveWrap.querySelector(".pult-wave__ctrl"), null,
+    "в фокус-режиме появились кнопки");
 
   documentClick(outsideNode);
+  assert.ok(!pultWaveWrap.classList.contains("is-focused"),
+    "клик вне не снял выделение с полосы");
+});
+
+test("публичный API выделения: setFocused/isFocused/clearFocus", () => {
+  vizFocus.setFocused(pultWaveWrap, true);
+  assert.strictEqual(vizFocus.isFocused(pultWaveWrap), true, "setFocused не включил фокус");
+  assert.ok(pultWaveWrap.classList.contains("is-focused"));
+
+  vizFocus.clearFocus();
+  assert.strictEqual(vizFocus.isFocused(pultWaveWrap), false, "clearFocus не снял фокус");
   assert.ok(!pultWaveWrap.classList.contains("is-focused"));
-  assert.strictEqual(vizFocus.pultControls.wrap.hidden, true,
-    "контролы не скрыты после клика вне");
+
+  // Фокус один на приложение: включение «Карточек» снимает «Пульт».
+  vizFocus.setFocused(pultWaveWrap, true);
+  vizFocus.setFocused(cardsVisualizer, true);
+  assert.strictEqual(vizFocus.isFocused(pultWaveWrap), false,
+    "фокус остался на «Пульте» одновременно с «Карточками»");
+  assert.strictEqual(vizFocus.isFocused(cardsVisualizer), true);
+  vizFocus.clearFocus();
 });
 
-test("кнопки «Пульта»: смена режима волны пишет ui.pult.waveMode в стор", () => {
-  const before = store.state.ui.pult.waveMode || "wave";
-  pultWaveWrap.dispatch("dblclick", {});
-  vizFocus.pultControls.modeBtn.dispatch("click", { target: vizFocus.pultControls.modeBtn });
-  const after = store.state.ui.pult.waveMode || "wave";
-  assert.notStrictEqual(after, before, "режим волны не сменился");
-  assert.ok((MR.config.pult.waveModes).indexOf(after) !== -1,
-    "новый режим не из конфига: " + after);
-
-  // Подпись обновилась (по подписке на ui).
-  assert.strictEqual(vizFocus.pultControls.modeLabel.textContent,
-    after === "ribbon" ? "Ленты" : after === "sparkle" ? "Искры" : after,
-    "подпись режима не обновилась: " + vizFocus.pultControls.modeLabel.textContent);
-
-  documentClick(outsideNode);
-});
-
-test("кнопки «Пульта»: пауза визуализации — класс .pult-wave--paused и aria-pressed", () => {
-  pultWaveWrap.dispatch("dblclick", {});
-  assert.ok(!vizFocus.isWavePaused(), "преусловие: без паузы");
-
-  vizFocus.pultControls.pauseBtn.dispatch("click", { target: vizFocus.pultControls.pauseBtn });
-  assert.ok(vizFocus.isWavePaused(), "пауза не включилась");
-  assert.strictEqual(
-    vizFocus.pultControls.pauseBtn.getAttribute("aria-pressed"), "true",
-    "aria-pressed паузы не обновился");
-
-  vizFocus.pultControls.pauseBtn.dispatch("click", { target: vizFocus.pultControls.pauseBtn });
-  assert.ok(!vizFocus.isWavePaused(), "пауза не выключилась повторным кликом");
-  assert.strictEqual(
-    vizFocus.pultControls.pauseBtn.getAttribute("aria-pressed"), "false");
-
-  documentClick(outsideNode);
-});
-
-test("Enter на виджете дублирует dblclick, Enter с вложенного контрола — нет", () => {
+test("Enter на виджете дублирует dblclick, Enter с вложенного элемента — нет", () => {
   pultWaveWrap.dispatch("keydown", { key: "Enter", target: pultWaveWrap });
   assert.ok(pultWaveWrap.classList.contains("is-focused"),
     "Enter не включил фокус-режим");
@@ -474,28 +462,39 @@ test("Enter на виджете дублирует dblclick, Enter с вложе
   documentClick(outsideNode);
 });
 
-test("hint: появляется по таймеру долгого наведения, гаснет при уходе и клике", () => {
-  // Долгое наведение: таймер взведён, подсказки ещё нет.
+test("hint: таймер, тексты обеих компоновок, гашение и скрытие в фокусе", () => {
+  // Долгое наведение на «Карточки»: таймер взведён, подсказки ещё нет.
   cardsVisualizer.dispatch("pointerenter", {});
   assert.ok(!vizFocus.isHintVisible(), "подсказка видна до истечения таймера");
 
   runTimers();
   assert.ok(vizFocus.isHintVisible(), "подсказка не появилась после 1 с наведения");
+  assert.strictEqual(cardsVisualizer.querySelector(".viz-hint").textContent,
+    "Двойной клик — управление",
+    "у «Карточек» фокус открывает тайм-машину — подсказка про управление");
 
   // Уход курсора гасит подсказку.
   cardsVisualizer.dispatch("pointerleave", {});
   assert.ok(!vizFocus.isHintVisible(), "pointerleave не скрыл подсказку");
 
+  // «Пульт»: кнопок нет, подсказка честно говорит про выделение.
+  pultWaveWrap.dispatch("pointerenter", {});
+  runTimers();
+  assert.ok(vizFocus.isHintVisible(), "подсказка «Пульта» не появилась");
+  assert.strictEqual(pultWaveWrap.querySelector(".viz-hint").textContent,
+    "Двойной клик — выделить", "у «Пульта» нет кнопок — подсказка про выделение");
+  pultWaveWrap.dispatch("pointerleave", {});
+
   // Повторное наведение + клик — тоже гасит.
-  cardsVisualizer.dispatch("pointerenter", {});
+  pultWaveWrap.dispatch("pointerenter", {});
   runTimers();
   assert.ok(vizFocus.isHintVisible());
-  cardsVisualizer.dispatch("pointerdown", {});
+  pultWaveWrap.dispatch("pointerdown", {});
   assert.ok(!vizFocus.isHintVisible(), "pointerdown не скрыл подсказку");
 
-  // В фокус-режиме подсказка не показывается: контролы уже видны.
-  cardsVisualizer.dispatch("dblclick", {});
-  cardsVisualizer.dispatch("pointerenter", {});
+  // В фокус-режиме подсказка не показывается: выделение уже включено.
+  pultWaveWrap.dispatch("dblclick", {});
+  pultWaveWrap.dispatch("pointerenter", {});
   runTimers();
   assert.ok(!vizFocus.isHintVisible(),
     "подсказка показалась в фокус-режиме");
@@ -520,15 +519,19 @@ test("drag-отмотка не конфликтует с dblclick: clip-режи
   documentClick(outsideNode);
 });
 
-test("dispose: снимает слушатели документа и удаляет контейнер кнопок", () => {
+test("dispose: снимает слушатели и подсказку, контролов не остаётся", () => {
   const before = (documentListeners.click || []).length;
   vizFocus.dispose();
   assert.strictEqual((documentListeners.click || []).length, before - 1,
     "слушатель document click не снят");
 
-  // Контейнер кнопок удалён из разметки «Пульта».
+  // Контейнера кнопок не было и нет (B12), подсказка удалена.
   assert.strictEqual(pultWaveWrap.querySelector(".pult-wave__controls"), null,
-    "контейнер кнопок не удалён при dispose");
+    "после dispose в полосе есть контейнер кнопок");
+  assert.strictEqual(pultWaveWrap.querySelector(".pult-wave__ctrl"), null,
+    "после dispose в полосе есть кнопки");
+  assert.strictEqual(pultWaveWrap.querySelector(".viz-hint"), null,
+    "после dispose подсказка осталась в разметке");
 
   // Клик вне больше ничего не делает (фокус уже снят, слушателя нет).
   cardsVisualizer.dispatch("dblclick", {});
@@ -542,7 +545,7 @@ test("dispose: снимает слушатели документа и удал�
    Статические проверки (разметка/CSS/подключение)
    -------------------------------------------------------------------------- */
 
-test("index.html: виджеты фокусируемы (tabindex), скрипт подключён до visualizer", () => {
+test("index.html: виджеты фокусируемы, кнопок полосы нет, скрипт подключён до visualizer", () => {
   const html = read("index.html");
   assert.ok(/class="mini-visualizer"[^>]*tabindex="0"/.test(html),
     "mini-visualizer без tabindex");
@@ -550,10 +553,33 @@ test("index.html: виджеты фокусируемы (tabindex), скрипт
     /tabindex="0"[^>]*id="pult-wave-wrap"/.test(html) ||
     /class="pult-player__wave"[^>]*tabindex="0"/.test(html),
     "pult-wave-wrap без tabindex");
+  assert.ok(html.indexOf("pult-wave__controls") === -1,
+    "в разметке остался контейнер кнопок .pult-wave__controls");
+  assert.ok(html.indexOf("pult-wave__ctrl") === -1,
+    "в разметке остались кнопки .pult-wave__ctrl");
   const scriptAt = html.indexOf('src="js/ui/viz-focus.js"');
   assert.ok(scriptAt !== -1, "viz-focus.js не подключён");
   const mainAt = html.indexOf('src="js/main.js"');
   assert.ok(scriptAt < mainAt, "viz-focus.js подключён после main.js");
+});
+
+test("js/ui/viz-focus.js: механизм выделения есть, кнопок/паузы нет", () => {
+  const source = read("js/ui/viz-focus.js");
+  assert.ok(source.indexOf("is-focused") !== -1, "нет класса .is-focused");
+  assert.ok(source.indexOf('addEventListener("click", onDocumentClick)') !== -1,
+    "нет снятия выделения кликом вне");
+  assert.ok(source.indexOf("dblclick") !== -1, "нет обработчика двойного клика");
+  assert.ok(source.indexOf("keydown") !== -1, "нет Enter-дублирования");
+  // В комментариях имя контейнера допустимо (объясняет, чего больше нет),
+  // поэтому проверяем именно создание DOM, а не любое упоминание строки.
+  assert.ok(source.indexOf('class: "pult-wave__controls"') === -1,
+    "модуль всё ещё создаёт контейнер кнопок");
+  assert.ok(source.indexOf('class: "pult-wave__ctrl') === -1,
+    "модуль всё ещё создаёт кнопки полосы");
+  assert.ok(source.indexOf("pult-wave--paused") === -1,
+    "модуль всё ещё управляет паузой визуализации");
+  assert.ok(source.indexOf("setPultPrefs") === -1,
+    "модуль всё ещё меняет режим волны");
 });
 
 test("css/player.css: вне фокуса элементы тайм-машины скрыты, .is-focused и .viz-hint есть", () => {
@@ -573,22 +599,24 @@ test("css/player.css: вне фокуса элементы тайм-машины
     "нет светлой пары подсказки");
 });
 
-test("css/layouts/console.css: контейнер кнопок, пауза и подсказка на акцентном фоне", () => {
+test("css/layouts/console.css: акцентная рамка и подсказка, без кнопок и паузы", () => {
   const css = read("css/layouts/console.css");
-  assert.ok(css.indexOf(".pult-wave__controls") !== -1,
-    "нет контейнера кнопок .pult-wave__controls");
-  assert.ok(css.indexOf(".pult-wave__ctrl") !== -1, "нет стилей кнопок");
-  assert.ok(css.indexOf(".pult-wave--paused") !== -1, "нет состояния паузы");
   assert.ok(css.indexOf(".pult-player__wave.is-focused") !== -1,
     "нет фокус-состояния полосы «Пульта»");
   assert.ok(css.indexOf(".pult-player__wave .viz-hint") !== -1,
     "нет подсказки для полосы «Пульта»");
+  assert.ok(css.indexOf(".pult-wave__controls") === -1,
+    "в CSS остался контейнер кнопок .pult-wave__controls");
+  assert.ok(css.indexOf(".pult-wave__ctrl") === -1, "в CSS остались стили кнопок");
+  assert.ok(css.indexOf(".pult-wave--paused") === -1, "в CSS осталось состояние паузы");
 });
 
-test("js/ui/pult/player.js: drawWave замораживает кадр при .pult-wave--paused", () => {
+test("js/ui/pult/player.js: drawWave без гейта паузы (кнопка удалена)", () => {
   const source = read("js/ui/pult/player.js");
-  assert.ok(source.indexOf("pult-wave--paused") !== -1,
-    "drawWave не знает про паузу визуализации");
+  assert.ok(source.indexOf("function drawWave(analysis)") !== -1,
+    "drawWave не найден");
+  assert.ok(source.indexOf("pult-wave--paused") === -1,
+    "drawWave всё ещё знает про удалённую паузу визуализации");
 });
 
 test("main.js: init/dispose viz-focus подключены", () => {
