@@ -114,6 +114,9 @@
     nodes.main.classList.add("pult-main--layered");
     nodes.layer.hidden = false;
     nodes.layer.setAttribute("aria-label", spec.title || "Панель");
+    // B07: полноширинный слой (статистика в «Пульте»). Остальные панели
+    // сохраняют эталон №13 (--pult-layer-width), поэтому режим — флаг слоя.
+    nodes.layer.classList.toggle("pult-panel-layer--wide", spec.wide === true);
 
     // B04: открытая панель подсвечивает свою кнопку в библиотеке
     // (data-pult-open с тем же id) — как выделенная категория.
@@ -195,6 +198,9 @@
     // №19: слой закрыт — категория/группа библиотеки снова активны.
     refreshLibraryTabs();
 
+    // B07: полноширинный режим живёт ровно столько, сколько открыт слой.
+    if (nodes) nodes.layer.classList.remove("pult-panel-layer--wide");
+
     if (typeof spec.onClose === "function") spec.onClose();
 
     if (restoreFocus !== false && layerState.source &&
@@ -220,6 +226,7 @@
       mount: typeof opts.mount === "function" ? opts.mount : null,
       onClose: typeof opts.onClose === "function" ? opts.onClose : null,
       closable: opts.closable !== false,
+      wide: opts.wide === true,
     });
   }
 

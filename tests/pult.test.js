@@ -2259,6 +2259,15 @@ test("B05 контракт: stats.js открывает слой статист�
   assert.ok(pultPanelsJs.includes("function updateOpenPanelHighlight"), "нет подсветки data-pult-open");
   assert.ok(pultPanelsJs.includes('[data-pult-open]'), "подсветка не ищет кнопки библиотеки");
   assert.ok(/updateOpenPanelHighlight\((?:true|false)\)/.test(pultPanelsJs), "слой не обновляет подсветку");
+  // B07: статистика в «Пульте» — на всю ширину контентного слоя. Режим
+  // включает stats.js флагом wide, panels.js вешает модификатор слоя, CSS
+  // снимает ограничение №13 (912px) только у этого слоя.
+  assert.ok(statsJs.includes("wide: true"),
+    "stats.js не просит полноширинный слой (B07)");
+  assert.ok(pultPanelsJs.includes("pult-panel-layer--wide"),
+    "panels.js не вешает модификатор полноширинного слоя (B07)");
+  assert.ok(/\.pult-panel-layer--wide\s+\.pult-layer__body,[\s\S]{0,220}?max-width:\s*none/.test(pultCss),
+    "CSS не снимает ограничение ширины у полноширинного слоя (B07)");
   // Кнопка статистики в библиотеке ведёт в слой (id совпадает со значением
   // data-pult-open — универсальный механизм B05).
   assert.ok(index.includes('data-pult-open="stats"'), "в библиотеке нет кнопки stats");
@@ -2478,6 +2487,8 @@ test("B05 поведение: stats:open открывает слой, стати
   const layer = layers[layers.length - 1];
   assert.strictEqual(layer.hidden, false);
   assert.strictEqual(envD.main.classList.contains("pult-main--layered"), true);
+  assert.strictEqual(layer.classList.contains("pult-panel-layer--wide"), true,
+    "B07: слой статистики не получил полноширинный модификатор");
 
   // Тело статистики физически перенесено в слой (canvas переносится вместе
   // с контейнером — ResizeObserver продолжает наблюдать его).
@@ -2499,6 +2510,8 @@ test("B05 поведение: stats:open открывает слой, стати
   assert.strictEqual(envD.statsPanel.classList.contains("pult-embedded-panel"), false);
   assert.strictEqual(pult.panels.isOpen("stats"), false);
   assert.strictEqual(envD.main.classList.contains("pult-main--layered"), false);
+  assert.strictEqual(layer.classList.contains("pult-panel-layer--wide"), false,
+    "B07: полноширинный модификатор не снят при закрытии");
 });
 
 test("B05 поведение: активная вкладка библиотеки data-pult-open=\"stats\" подсвечивается", () => {

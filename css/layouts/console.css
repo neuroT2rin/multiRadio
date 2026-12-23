@@ -1184,6 +1184,17 @@ html[data-layout="console"] .bg-visualizer {
   max-width: var(--pult-layer-width, 912px);
 }
 
+/* B07: статистика в «Пульте» — на всю ширину слоя. Модификатор wide
+   снимает ограничение №13 (912px); карту центрируем — она уже блока. */
+.pult-panel-layer--wide .pult-layer__body,
+.pult-panel-layer--wide .pult-layer__actions {
+  max-width: none;
+}
+
+.pult-panel-layer--wide .stats-heat__canvas {
+  margin-inline: auto;
+}
+
 .pult-layer__actions {
   display: flex;
   flex: 0 0 auto;
