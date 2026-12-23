@@ -513,6 +513,14 @@
       if (station) hotkeyButton.dataset.stationId = station.id;
       else delete hotkeyButton.dataset.stationId;
       updateHotkeyButton();
+      if (!station) {
+        // Сброс подписи из прошлой правки: updateHotkeyButton при пустом
+        // editingId выходит рано и оставил бы «⌗ Радиокнопка N» (кнопка
+        // скрыта, но текст не должен протекать в DOM).
+        hotkeyButton.textContent = "⌗ Радиокнопка";
+        hotkeyButton.removeAttribute("title");
+        hotkeyButton.removeAttribute("aria-label");
+      }
     }
     if (repairButton) {
       // Корректировка по каталогам имеет смысл только для существующей станции.

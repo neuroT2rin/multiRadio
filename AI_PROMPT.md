@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.17.35** · обновлено: 2026-12-23 (архитектура компоновок
+> Версия проекта: **3.17.36** · обновлено: 2026-12-24 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -594,7 +594,7 @@ wallpaper → panels → nav-view → repair → reorder → layouts/console →
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/shared/dom-host.js` | Перенос общего узла в чужой каркас (T07): ставит comment-якорь на место узла, возвращает `insertBefore` при размонтировании; один активный слот на хост, идемпотентность, сохранение/восстановление `hidden`, `className`, `aria-hidden`, возврат фокуса; никогда не бросает (`null` при ошибке) | `MR.domHost.mount({id, nodeOrFactory, host, className?, hidden?, focusReturn?}) → {id, restore(), isMounted()} \| null`, `unmount(id)`, `returnAll()`, `isMounted(id)`, `mountedId()` |
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
-| `js/ui/modal.js` | Модалки, focus trap, `confirm()` | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
+| `js/ui/modal.js` | Модалки, focus trap, `confirm()`; 3.17.36: Escape при открытом меню назначения радиокнопки уступает событие shortcuts.js (без preventDefault/close — слот снимает меню, повторный Esc закрывает окно) | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи»; T13: команды `view:*` сначала идут через `MR.layouts.route("openView", view)` (активный адаптер решает, куда вести: категории библиотеки «Пульта» или вкладки «Карточек»), fallback `store.setView` — для ранней загрузки | `init`, `apply`, `set(view)` |
 | `js/ui/layouts/manager.js` | Реестр компоновок (T03/T14): регистрация адаптеров, `apply()` по `ui.layout` (deactivate → activate), откат при ошибке активации, `data-layout` на `<html>` — только здесь, память навигации `ui.nav`, владелец набора видимых строк health до `activate()` | `MR.layouts.register/get/list/active/activeId/isActive/capabilities/route/init/apply/onChange/_reset`; `LayoutAdapter` — `id, label, capabilities, init, activate, deactivate, dispose?, openView?, openSettings?, focusSearch?, isOverlayOpen?, drawStream?` |
 | `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): не поднимает чужую подсистему (её инициализирует `main.js`), замораживает/размораживает модули через `setActive`, сохраняет/восстанавливает навигацию `cards` в `ui.nav`, обслуживает `view:*`/`settings:*`/поиск | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `setActive`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream` |
@@ -2569,7 +2569,12 @@ VPN точно определить нельзя — не обещать это�
   (цифра в меню назначения обрабатывается до `isOverlayOpen`, но не в полях
   ввода), Esc снимает закреплённую цифру
   (`handleHotkeyEscape()` — вызывается в `onKeydown` до `matchShortcut`,
-  потому что Esc не имеет собственного действия в карте). Запуск:
+  потому что Esc не имеет собственного действия в карте). **Esc старше
+  модалки** (3.17.36): `ui/modal.js` на Escape в capture-фазе при открытом
+  меню назначения (`MR.stationsUI.isHotkeyMenuOpen()`) не делает
+  preventDefault/close — событие доходит до shortcuts.js в bubble, где
+  снимается слот; повторный Esc (меню уже закрыто) закрывает модалку
+  как обычно. Запуск:
   `MR.shortcuts.runHotkeyDigit(digit)` → `MR.audio.playStation`; в `perfMode`
   назначенная станция обязана быть в видимом списке (избранное), иначе
   info-тост без звука; свободная цифра и «висячая» привязка — тоже info-тост.

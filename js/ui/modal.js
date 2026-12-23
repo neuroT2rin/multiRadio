@@ -98,6 +98,14 @@
         // Верхний слой мог уже обработать Esc (например, меню строки «Пульта»):
         // не закрываем окно дважды.
         if (event.defaultPrevented) return;
+        // 3.17.36: открытое меню назначения радиокнопки (F15) старше Esc
+        // модалки — меню запускается прямо из редактора станции, и первый
+        // Esc обязан снять цифру/закрыть меню (ui/shortcuts.js, bubble),
+        // а не закрыть окно. Пропускаем событие без preventDefault/close;
+        // повторный Esc (меню уже закрыто) закроет модалку как обычно.
+        if (MR.stationsUI &&
+            typeof MR.stationsUI.isHotkeyMenuOpen === "function" &&
+            MR.stationsUI.isHotkeyMenuOpen()) return;
         // Окно может уступить Esc более приоритетному всплывающему слою.
         if (typeof opts.canCloseOnEscape === "function" && !opts.canCloseOnEscape(event)) return;
         event.preventDefault();

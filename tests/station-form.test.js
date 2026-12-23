@@ -595,10 +595,18 @@ async function test(name, fn) {
     store.setStationHotkey("4", null);
     assert.strictEqual(hotkeyButton.textContent, "⌗ Радиокнопка", "после снятия цифры подпись нейтральная");
 
-    // Новая станция: назначать нечего — кнопка скрыта.
+    // Новая станция: назначать нечего — кнопка скрыта. Назначенная перед
+    // этим цифра не протекает в подпись скрытой кнопки (3.17.36): open(add)
+    // сбрасывает textContent/title/aria-label.
+    store.setStationHotkey("4", "fip");
     MR.stationForm.open({ mode: "add" });
     assert.strictEqual(hotkeyButton.hidden, true, "в режиме добавления кнопка ⌗ скрыта");
     assert.ok(!hotkeyButton.dataset.stationId, "в режиме добавления кнопка без станции");
+    assert.strictEqual(hotkeyButton.textContent, "⌗ Радиокнопка",
+      "в режиме добавления подпись сброшена к нейтральной");
+    assert.strictEqual(hotkeyButton.getAttribute("title"), null,
+      "в режиме добавления tooltip кнопки снят");
+    store.setStationHotkey("4", null);
   });
 
   console.log("\n" + passed + " passed, " + failures.length + " failed\n");
