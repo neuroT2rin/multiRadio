@@ -18,7 +18,13 @@
  *      строке в #stations-list;
  *   е) «Карточки», случай Б (вкладка «Эквалайзер»): список не открыт —
  *      сброс к «Все станции» и прокрутка;
- *   ж) MR.audio.random() не поменял станцию (пустой пул) — прокрутки нет.
+ *   ж) MR.audio.random() не поменял станцию (пустой пул) — прокрутки нет;
+ *   з) 3.17.33, дефект 1: прокрутка вверх докручивает контейнер под липкую
+ *      шапку thead (position:sticky) — строка не прячется под неё;
+ *   и) 3.17.33, дефект 2: открытый контентный слой (поиск каталогов) при
+ *      random закрывается, список «Все станции» показывается и прокручивается;
+ *   к) редактор группы при random закрывается через requestClose (стаб),
+ *      после закрытия список прокручивается.
  */
 "use strict";
 
@@ -140,9 +146,9 @@ function stubRandomPicks(app, stationId) {
 let passed = 0;
 const failures = [];
 
-function test(name, fn) {
+async function test(name, fn) {
   try {
-    fn();
+    await fn();
   } catch (error) {
     failures.push({ name: name, error: error });
     console.log("  ✗ " + name + " — " + error.message);
@@ -152,13 +158,23 @@ function test(name, fn) {
   console.log("  ✓ " + name);
 }
 
+/** Дождаться стока микротасков (Promise.then из requestClose и т.п.). */
+function drainMicrotasks(ticks) {
+  let promise = Promise.resolve();
+  for (let i = 0; i < (ticks || 8); i += 1) {
+    promise = promise.then(function () {});
+  }
+  return promise;
+}
+
+async function main() {
 console.log("\nB28: случайная станция прокручивает список");
 
 /* --------------------------------------------------------------------------
    а) «Пульт», случай А — таблица открыта, строка видима
    -------------------------------------------------------------------------- */
 
-test("а) Пульт: открытый список прокручивается к выбранной строке", function () {
+await test("а) Пульт: открытый список прокручивается к выбранной строке", async function () {
   const app = boot();
   const MR = app.MR;
   const station = MR.store.state.stations[2] || MR.store.state.stations[0];
@@ -187,7 +203,7 @@ test("а) Пульт: открытый список прокручивается
    б) «Пульт», случай Б — строка скрыта фильтром
    -------------------------------------------------------------------------- */
 
-test("б) Пульт: строка за фильтром — сброс к «Все станции» и прокрутка", function () {
+await test("б) Пульт: строка за фильтром — сброс к «Все станции» и прокрутка", async function () {
   const app = boot();
   const MR = app.MR;
   const doc = app.doc;
@@ -221,7 +237,7 @@ test("б) Пульт: строка за фильтром — сброс к «В�
    в) «Пульт», случай Б — открыта «страница» настроек
    -------------------------------------------------------------------------- */
 
-test("в) Пульт: страница настроек — выход в «Все станции» и прокрутка", function () {
+await test("в) Пульт: страница настроек — выход в «Все станции» и прокрутка", async function () {
   const app = boot();
   const MR = app.MR;
   MR.pult.openView("settings");
@@ -252,7 +268,7 @@ test("в) Пульт: страница настроек — выход в «Вс
    г) «Карточки», случай А — вкладка станций
    -------------------------------------------------------------------------- */
 
-test("г) Карточки: вкладка станций прокручивается к строке", function () {
+await test("г) Карточки: вкладка станций прокручивается к строке", async function () {
   const app = boot();
   const MR = app.MR;
   const doc = app.doc;
@@ -286,7 +302,7 @@ test("г) Карточки: вкладка станций прокручивае
    д) «Карточки», случай Б — вкладка «Избранные», станция не избранная
    -------------------------------------------------------------------------- */
 
-test("д) Карточки: избранное без станции — переход в «Все станции» и прокрутка", function () {
+await test("д) Карточки: избранное без станции — переход в «Все станции» и прокрутка", async function () {
   const app = boot();
   const MR = app.MR;
   const doc = app.doc;
@@ -326,7 +342,7 @@ test("д) Карточки: избранное без станции — пер�
    е) «Карточки», случай Б — вкладка «Эквалайзер»
    -------------------------------------------------------------------------- */
 
-test("е) Карточки: эквалайзер — открытие списка станций и прокрутка", function () {
+await test("е) Карточки: эквалайзер — открытие списка станций и прокрутка", async function () {
   const app = boot();
   const MR = app.MR;
   const doc = app.doc;
@@ -360,7 +376,7 @@ test("е) Карточки: эквалайзер — открытие списк
    ж) случай «random не выбрал станцию» — прокрутки нет
    -------------------------------------------------------------------------- */
 
-test("ж) пустой пул случайной станции — прокрутки нет", function () {
+await test("ж) пустой пул случайной станции — прокрутки нет", async function () {
   const app = boot();
   const MR = app.MR;
   const station = MR.store.state.stations[0];
@@ -383,6 +399,142 @@ test("ж) пустой пул случайной станции — прокру
     "навигация не должна сбрасываться без смены станции");
 });
 
+/* --------------------------------------------------------------------------
+   з) 3.17.33, дефект 1 — прокрутка вверх докручивает под липкую шапку
+   -------------------------------------------------------------------------- */
+
+await test("з) Пульт: прокрутка вверх докручивает под липкую шапку thead", async function () {
+  const app = boot();
+  const MR = app.MR;
+  const doc = app.doc;
+  const station = MR.store.state.stations[0];
+  stubRandomPicks(app, station.id);
+
+  const row = doc.querySelector('#pult-stations [data-station-id="' + station.id + '"]');
+  assert.ok(row, "предусловие: строка станции в таблице");
+  const wrap = row.closest(".pult-tablewrap");
+  assert.ok(wrap, "предусловие: контейнер .pult-tablewrap найден");
+  const th = wrap.querySelector(".pult-table thead th");
+  assert.ok(th, "предусловие: липкая шапка thead найдена");
+
+  // Эмулируем геометрию реального браузера после scrollIntoView
+  // (block:"nearest", прокрутка вверх): строка прижата к верху контейнера,
+  // шапка (высота 29) её перекрывает. Скрытую прокрутку заменяем spy'ом.
+  const rects = new Map();
+  rects.set(row, { top: 0, height: 34 });
+  rects.set(wrap, { top: 0, height: 400 });
+  rects.set(th, { top: 0, height: 29 });
+  const rectOf = function (node) { return rects.get(node) || { top: 0, height: 0 }; };
+  row.getBoundingClientRect = function () { return rectOf(row); };
+  wrap.getBoundingClientRect = function () { return rectOf(wrap); };
+  th.getBoundingClientRect = function () { return rectOf(th); };
+  wrap.scrollTop = 965; // «пользователь внизу списка», random выбрал первую
+
+  startScrollSpy();
+  try {
+    MR.commands.run("playback:random");
+    harness.flushTimers(30);
+  } finally {
+    stopScrollSpy();
+  }
+
+  assert.strictEqual(scrolled.length, 1, "ожидался один scrollIntoView");
+  // scrollIntoView (spy) не двигает scrollTop; коррекция под шапку:
+  // rowTop(0) − (wrapTop(0) + 29 + 4) = −33.
+  assert.strictEqual(wrap.scrollTop, 965 - 33,
+    "контейнер не докручен под липкую шапку: scrollTop=" + wrap.scrollTop);
+});
+
+/* --------------------------------------------------------------------------
+   и) 3.17.33, дефект 2 — контентный слой прячет таблицу
+   -------------------------------------------------------------------------- */
+
+await test("и) Пульт: контентный слой (поиск) закрывается, список прокручивается", async function () {
+  const app = boot();
+  const MR = app.MR;
+  const doc = app.doc;
+
+  // Контентный слой, как поиск каталогов (station-search.js → panels.open):
+  // #pult-main получает .pult-main--layered, таблица скрыта display:none.
+  const opened = MR.pult.panels.open({
+    id: "search",
+    title: "Поиск станций",
+    subtitle: "Каталоги интернет-радио",
+    wide: true,
+    mount: function () {},
+    onClose: function () {},
+  });
+  assert.strictEqual(opened, true, "предусловие: контентный слой открыт");
+  const main = doc.querySelector("#pult-main");
+  assert.strictEqual(main.classList.contains("pult-main--layered"), true,
+    "предусловие: таблица скрыта слоем (.pult-main--layered)");
+
+  const station = MR.store.state.stations[0];
+  stubRandomPicks(app, station.id);
+
+  startScrollSpy();
+  try {
+    MR.commands.run("playback:random");
+    harness.flushTimers(30);
+  } finally {
+    stopScrollSpy();
+  }
+
+  assert.strictEqual(MR.pult.panels.isOpen(), false,
+    "контентный слой не закрыт при random");
+  assert.strictEqual(main.classList.contains("pult-main--layered"), false,
+    "класс .pult-main--layered не снят");
+  assert.strictEqual(MR.store.getNav().scope, "all",
+    "навигация не в «Все станции»");
+  assert.strictEqual(scrolled.length, 1, "ожидался один scrollIntoView");
+  assert.strictEqual(scrolledStationId(), station.id, "прокрутка не к той строке");
+});
+
+/* --------------------------------------------------------------------------
+   к) редактор группы — закрытие через requestClose, затем прокрутка
+   -------------------------------------------------------------------------- */
+
+await test("к) Пульт: редактор группы закрывается через requestClose, список прокручивается", async function () {
+  const app = boot();
+  const MR = app.MR;
+
+  const station = MR.store.state.stations[0];
+  stubRandomPicks(app, station.id);
+
+  // Стаб редактора группы: открыт, requestClose закрывает синхронно-в-промисе.
+  let requestCloseCalls = 0;
+  const groupEdit = MR.pult.groupEdit;
+  const stub = {
+    isOpen: function () { return !stub.closed; },
+    requestClose: function (reason) {
+      requestCloseCalls += 1;
+      assert.strictEqual(reason, "navigate", "requestClose должен идти с reason 'navigate'");
+      return Promise.resolve().then(function () {
+        stub.closed = true;
+        return true; // штатный requestClose резолвится true, когда закрыл
+      });
+    },
+    closed: false,
+  };
+  MR.pult.groupEdit = stub;
+
+  startScrollSpy();
+  try {
+    MR.commands.run("playback:random");
+    await drainMicrotasks(); // Promise.then → повторный scrollToStation
+    harness.flushTimers(30);
+  } finally {
+    stopScrollSpy();
+    MR.pult.groupEdit = groupEdit;
+  }
+
+  assert.strictEqual(requestCloseCalls, 1,
+    "requestClose не вызван (вызовов: " + requestCloseCalls + ")");
+  assert.strictEqual(scrolled.length, 1, "ожидался один scrollIntoView");
+  assert.strictEqual(scrolledStationId(), station.id, "прокрутка не к той строке");
+  assert.strictEqual(MR.store.getNav().scope, "all", "навигация не в «Все станции»");
+});
+
 /* -------------------------------------------------------------------------- */
 
 console.log("\nИтог: " + passed + "/" + (passed + failures.length) + " проверок ok.");
@@ -393,3 +545,9 @@ if (failures.length) {
   });
 }
 process.exitCode = failures.length ? 1 : 0;
+}
+
+main().catch(function (error) {
+  console.error("RANDOM-SCROLL FAILED:", (error && (error.stack || error.message)) || error);
+  process.exitCode = 1;
+});

@@ -127,28 +127,62 @@
   function showAllStations() { selectCategory("all"); }
   /**
    * B28 («случайная станция»): прокрутить таблицу к строке выбранной станции.
-   * Случай А — таблица открыта и строка в ней есть: один scrollIntoView
-   * ({block:"nearest", inline:"nearest"}) в следующем кадре (перерисовки зон
-   * отложены/коалесятся). Случай Б — открыта «страница» (настройки/статистика)
-   * или строка скрыта фильтрами (поиск, «Только рабочие», группа/категория):
-   * закрываем слой/библиотеку, сбрасываем навигацию к «Все станции» и
-   * прокручиваем уже его. Горизонталь не трогаем.
+   * Случай А — таблица реально показана и строка в ней есть: один
+   * scrollIntoView ({block:"nearest", inline:"nearest"}) в следующем кадре
+   * (перерисовки зон отложены/коалесятся) с докруткой под липкую шапку thead.
+   * Случай Б — таблица скрыта («страница» настроек/статистики или контентный
+   * слой вроде поиска каталогов — оба дают .pult-main--layered), редактор
+   * группы перекрывает таблицу либо строка спрятана фильтрами (поиск,
+   * «Только рабочие», группа/категория): закрываем слой/библиотеку штатными
+   * API, сбрасываем навигацию к «Все станции» и прокручиваем уже его.
+   * Горизонталь не трогаем.
    */
   function scrollToStation(stationId) {
     if (!active || !root || !stationId) return false;
+
+    // Редактор группы — плавающая модалка поверх таблицы: закрываем штатным
+    // подтверждением (несохранённый состав не теряем), скролл продолжится
+    // после ответа пользователя.
+    if (Pult.groupEdit && typeof Pult.groupEdit.isOpen === "function" &&
+        Pult.groupEdit.isOpen()) {
+      const closing = Pult.groupEdit.requestClose("navigate");
+      if (closing && typeof closing.then === "function") {
+        closing.then(function (closed) {
+          if (closed) scrollToStation(stationId);
+        }, function (error) {
+          if (global.console && typeof global.console.warn === "function") {
+            global.console.warn("[MultiRadio] pult: groupEdit.requestClose:", error);
+          }
+        });
+      } else {
+        scrollToStation(stationId);
+      }
+      return true;
+    }
+
     const scope = nav().scope;
-    const row = !isPageScope(scope) ? findStationRow(stationId) : null;
+    // Таблицу реально прячут «страницы» (settings/stats) и контентные слои:
+    // оба ставят #pult-main класс .pult-main--layered → display:none у
+    // .pult-tablewrap, скролл невидимой строки уходит в никуда.
+    const layered = tableHiddenByLayer();
+    const row = !isPageScope(scope) && !layered ? findStationRow(stationId) : null;
     if (row) {
+      // Мобильная библиотека перекрывает таблицу — закрываем, чтобы
+      // прокрутка была видна (тот же паттерн, что у applyCategory).
+      if (Pult.sidebar && Pult.sidebar.isOpen()) Pult.sidebar.close(false);
       scrollRowIntoView(row);
       return true;
     }
-    // Случай Б: уходим со «страницы» и открываем «Все станции» без фильтров.
+    // Случай Б: уходим со «страницы»/контентного слоя и открываем
+    // «Все станции» без фильтров.
     if (isPageScope(scope)) {
       if (Pult.panels && pageLayerOpen()) Pult.panels.close(true);
       pageReturn = null;
+    } else if (layered && Pult.panels && typeof Pult.panels.isOpen === "function" &&
+        Pult.panels.isOpen()) {
+      Pult.panels.close(false);
     }
     if (Pult.sidebar && Pult.sidebar.isOpen()) Pult.sidebar.close(false);
-    if (Pult.panels && Pult.panels.isOpen() && !pageLayerOpen()) Pult.panels.close(false);
     syncFilters({ scope: "all", groupId: null, query: "", workingOnly: false });
     if (typeof global.requestAnimationFrame === "function") {
       global.requestAnimationFrame(function () {
@@ -165,6 +199,11 @@
     const rows = tbody.querySelectorAll('[data-station-id="' + stationId + '"]');
     return rows.length ? rows[0] : null;
   }
+  /** Таблица скрыта слоем: #pult-main в режиме .pult-main--layered. */
+  function tableHiddenByLayer() {
+    const main = dom.$("#pult-main", root);
+    return Boolean(main && main.classList && main.classList.contains("pult-main--layered"));
+  }
   function scrollRowIntoView(row) {
     if (!row || typeof row.scrollIntoView !== "function") return;
     try { row.scrollIntoView({ block: "nearest", inline: "nearest" }); }
@@ -172,6 +211,37 @@
       // Старые браузеры без options — прокрутка по умолчанию.
       try { row.scrollIntoView(); } catch (inner) { /* прокрутка не критична */ }
     }
+    adjustRowBelowStickyHeader(row);
+  }
+  /**
+   * 3.17.33, дефект 1: scrollIntoView({block:"nearest"}) при прокрутке вверх
+   * ставит строку вплотную к верху #pult-tablewrap — под липкую шапку thead
+   * (position:sticky, top:0). Докручиваем контейнер на высоту шапки + зазор,
+   * чтобы строка оставалась видна целиком. Прокрутка вниз не корректируется:
+   * там шапки нет.
+   */
+  function adjustRowBelowStickyHeader(row) {
+    const wrap = row && row.closest ? row.closest(".pult-tablewrap") : null;
+    if (!wrap || typeof row.getBoundingClientRect !== "function" ||
+        typeof wrap.getBoundingClientRect !== "function") return;
+    const headerHeight = stickyHeaderHeight(wrap);
+    if (!headerHeight) return;
+    const GAP = 4;
+    const rowTop = row.getBoundingClientRect().top;
+    const stickyBottom = wrap.getBoundingClientRect().top + headerHeight + GAP;
+    if (rowTop < stickyBottom) {
+      wrap.scrollTop += rowTop - stickyBottom;
+    }
+  }
+  /** Высота липкой шапки таблицы (0 — шапки нет или она не видна). */
+  function stickyHeaderHeight(wrap) {
+    const th = wrap && wrap.querySelector
+      ? wrap.querySelector(".pult-table thead th")
+      : null;
+    if (!th || typeof th.getBoundingClientRect !== "function") return 0;
+    const rect = th.getBoundingClientRect();
+    const height = rect ? Number(rect.height) : 0;
+    return Number.isFinite(height) && height > 0 ? height : 0;
   }
   function clearSearch() {
     searchSeq += 1;
