@@ -3691,7 +3691,15 @@ html[data-layout="console"] .health-progress {
    пропадают. В «Карточках» секция прежняя (модалка, деталь внизу).
    -------------------------------------------------------------------------- */
 
+/* B23: T09 ставит .pult-embedded-panel display:block, из-за чего у
+   панели статистики пропадал собственный flex-gap 16px: шапка сводки с
+   переключателем «7/30/всё время» прилипала к нижней полосе списка
+   жанров (0px зазора) и визуально наезжала на неё. Возвращаем колонку
+   с зазором именно панели статистики. */
 html[data-layout="console"] .pult-layer__body .stats-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   container-type: inline-size;
 }
 
@@ -3700,7 +3708,11 @@ html[data-layout="console"] .pult-layer__body .stats-panel {
      на всю ширину, заглушка «дней нет» — под картой. */
   html[data-layout="console"] .stats-heatmap {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 236px;
+    /* B22: колонка деталей дня — по содержимому, но не уже 320px и не
+       шире 420px: длинные подписи и значения («День до начала учёта
+       прослушивания.») укладываются в одну строку без рваных переносов,
+       а карта сохраняет достаточно места. */
+    grid-template-columns: minmax(0, 1fr) minmax(320px, max-content);
     grid-template-areas:
       "head head"
       "hint hint"
@@ -3736,5 +3748,8 @@ html[data-layout="console"] .pult-layer__body .stats-panel {
   html[data-layout="console"] .stats-heat__detail {
     grid-area: side;
     align-self: start;
+    width: max-content;
+    min-width: 320px;
+    max-width: 420px;
   }
 }

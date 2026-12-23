@@ -10,12 +10,18 @@
  *     меняют ширину области).
  *  2. При достаточной ширине (@container min-width: 800px) секция карты —
  *     grid из двух колонок: canvas слева (grid-area: map),
- *     #stats-heatmap-detail справа (grid-area: side, фиксированная
- *     колонка ~236px). Шапка/подсказка/легенда — на всю ширину.
+ *     #stats-heatmap-detail справа (grid-area: side, колонка по
+ *     содержимому: не уже 320px и не шире 420px, B22). Шапка/подсказка/
+ *     легенда — на всю ширину.
  *  3. Места нет (узкая панель) — фолбэк: базовая раскладка секции не
  *     меняется (flex-колонка из components.css), деталь остаётся в потоке
  *     ПОД картой (никакого position: fixed/absolute у .stats-heat__detail).
- *  4. Плашка «не выбрано» — состояние контейнера деталей, а не отдельный
+ *  4. B23/B24: панель статистики в «Пульте» — flex-колонка с зазором,
+ *     у сводки за период своя шапка и линия-разделитель, поэтому кнопки
+ *     «7/30/всё время» не прилипают к полосам жанров; в строках жанров
+ *     значение стоит сразу за названием, а не отдельной колонкой у
+ *     правого края.
+ *  5. Плашка «не выбрано» — состояние контейнера деталей, а не отдельный
  *     узел: stats.js рендерит подсказку в #stats-heatmap-detail, пока
  *     день не выбран и открыт слой «Пульта»; в «Карточках» поведение
  *     прежнее — детали прячутся целиком (hidden).
@@ -110,8 +116,10 @@ test("№16: @container (min-width: 800px) раскладывает секцию
   assert.ok(findLine(lines, "display: grid"), "секция не grid в широкой панели");
   const columns = findLine(lines, "grid-template-columns:");
   assert.ok(columns, "нет grid-template-columns");
-  assert.ok(columns.includes("236px"),
-    "колонка деталей должна быть фиксированной (~236px): " + columns);
+  assert.ok(columns.includes("minmax(320px, max-content)"),
+    "B22: колонка деталей — по содержимому, но не уже 320px: " + columns);
+  assert.ok(!columns.includes("236px"),
+    "B22: узкая фиксированная колонка 236px больше не используется: " + columns);
   assert.ok(columns.includes("minmax(0, 1fr)"),
     "карта должна забирать остаток ширины: " + columns);
 });
@@ -169,6 +177,84 @@ test("№16: деталь не вырвана из потока (без fixed/ab
   const pos = findLine(detailLines, "position:");
   assert.ok(!pos || (!pos.includes("fixed") && !pos.includes("absolute")),
     "правая колонка тоже не fixed/absolute: " + pos);
+});
+
+test("B22: детали дня — не уже 320px и не шире 420px (без рваных переносов)", () => {
+  const block = extractContainerBlock();
+  const detail = block.body.indexOf(".stats-heat__detail {");
+  assert.ok(detail !== -1, "в @container нет правила .stats-heat__detail");
+  const lines = declarations(extractBlockAt(block.body, detail).body);
+  assert.ok(findLine(lines, "width: max-content"),
+    "B22: ширина деталей должна следовать за содержимым");
+  assert.ok(findLine(lines, "min-width: 320px"),
+    "B22: детали не должны быть уже 320px");
+  assert.ok(findLine(lines, "max-width: 420px"),
+    "B22: детали не должны забирать всю ширину панели");
+});
+
+test("B22: строки деталей — пара «подпись — значение» в двух колонках", () => {
+  const row = extractBaseBlock(componentsCss, ".stats-heat__detail-row");
+  assert.notStrictEqual(row, null, "нет базового правила .stats-heat__detail-row");
+  const rowLines = declarations(row.body);
+  assert.ok(findLine(rowLines, "display: grid"),
+    "B22: строка деталей должна быть grid, а не flex-wrap");
+  assert.ok(findLine(rowLines, "grid-template-columns: max-content minmax(0, 1fr)"),
+    "B22: подпись — по содержимому, значение — остаток строки");
+
+  const value = extractBaseBlock(componentsCss, ".stats-heat__detail-value");
+  assert.notStrictEqual(value, null, "нет правила .stats-heat__detail-value");
+  const valueLines = declarations(value.body);
+  assert.ok(findLine(valueLines, "overflow-wrap: normal") &&
+    findLine(valueLines, "word-break: normal"),
+    "B22: фразы не должны ломаться посередине слова");
+});
+
+test("B23: панель статистики в «Пульте» — flex-колонка с зазором 16px", () => {
+  const probe = 'html[data-layout="console"] .pult-layer__body .stats-panel';
+  const start = pultCss.indexOf(probe);
+  assert.ok(start !== -1, "нет правила панели статистики в console.css");
+  const lines = declarations(extractBlockAt(pultCss, start).body);
+  assert.ok(findLine(lines, "display: flex"),
+    "B23: .pult-embedded-panel display:block ломал зазор секций панели");
+  assert.ok(findLine(lines, "flex-direction: column"),
+    "B23: секции панели должны идти колонкой");
+  assert.ok(findLine(lines, "gap: 16px"),
+    "B23: между жанрами и сводкой нужен зазор");
+});
+
+test("B23: сводка за период отделена от списка жанров линией и отступом", () => {
+  const summary = extractBaseBlock(componentsCss, ".stats-summary");
+  assert.notStrictEqual(summary, null, "нет базового правила .stats-summary");
+  const lines = declarations(summary.body);
+  assert.ok(findLine(lines, "padding-top: 12px"),
+    "B23: у сводки должен быть собственный верхний отступ");
+  assert.ok(findLine(lines, "border-top: 1px solid var(--border-soft)"),
+    "B23: сводка отделяется линией от блока жанров");
+
+  const head = extractBaseBlock(componentsCss, ".stats-summary__head");
+  assert.notStrictEqual(head, null, "нет правила .stats-summary__head");
+  assert.ok(findLine(declarations(head.body), "flex-wrap: wrap"),
+    "B23: шапка сводки переносит переключатель периода на свою строку");
+
+  const switchBlock = extractBaseBlock(componentsCss, ".stats-summary__switch");
+  assert.notStrictEqual(switchBlock, null, "нет правила .stats-summary__switch");
+  const switchLines = declarations(switchBlock.body);
+  assert.ok(findLine(switchLines, "flex-wrap: wrap"),
+    "B23: кнопки периода переносятся, а не наезжают на соседний блок");
+  assert.ok(findLine(switchLines, "margin-left: auto"),
+    "B23: переключатель прижат к правому краю своей шапки");
+});
+
+test("B24: в строках жанров значение стоит сразу за названием", () => {
+  const name = extractBaseBlock(componentsCss, ".stats-row--genre .stats-row__name");
+  assert.notStrictEqual(name, null, "нет правила .stats-row--genre .stats-row__name");
+  assert.ok(findLine(declarations(name.body), "flex: 0 1 auto"),
+    "B24: название не должно растягиваться и отрывать значение от себя");
+
+  const value = extractBaseBlock(componentsCss, ".stats-row--genre .stats-row__value");
+  assert.notStrictEqual(value, null, "нет правила .stats-row--genre .stats-row__value");
+  assert.ok(findLine(declarations(value.body), "flex: 0 0 auto"),
+    "B24: значение остаётся рядом с названием, полоса — под ними");
 });
 
 /* --- 4. Плашка «не выбрано» — состояние контейнера деталей --- */

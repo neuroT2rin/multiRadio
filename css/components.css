@@ -1452,6 +1452,7 @@ body.modal-open {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
@@ -1463,23 +1464,33 @@ body.modal-open {
   margin: 0;
   font-weight: 600;
   color: var(--text);
+  /* B22: заголовок дня переносится по словам, без висячего слова. */
+  text-wrap: pretty;
 }
 
+/* B22: строка деталей — пара «подпись — значение» в двух колонках:
+   значение начинается сразу после подписи и не уезжает на отдельную
+   строку из-за узкой колонки. Раньше flex-wrap отправлял значение на
+   новую строку, и длинная фраза рвалась на 2–3 строки. */
 .stats-heat__detail-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
   gap: 2px 8px;
   margin: 0;
   color: var(--text-muted);
 }
 
 .stats-heat__detail-label {
-  flex: none;
   color: var(--text-dim);
 }
 
 .stats-heat__detail-value {
   min-width: 0;
+  /* Перенос только по словам: фразы не ломаются посередине. */
+  overflow-wrap: normal;
+  word-break: normal;
+  text-wrap: pretty;
 }
 
 /* №16: плашка «день не выбран» в контейнере деталей. В «Пульте» колонка
@@ -1502,6 +1513,11 @@ body.modal-open {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  /* B23: сводка — отдельный блок со своей шапкой: линия и отступ
+     отделяют её от списка жанров, поэтому переключатель периода не
+     прилипает к нижним полосам списка ни на одной ширине. */
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
 }
 
 .stats-summary__head {
@@ -1520,6 +1536,7 @@ body.modal-open {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  margin-left: auto;
 }
 
 /* B3: активная кнопка периода получает настоящий фон (образец — view-switch
@@ -1603,6 +1620,19 @@ body.modal-open {
 
 .stats-summary__genres .stats-row {
   font-size: 0.76rem;
+}
+
+/* B24: в строках жанров значение стоит сразу за названием, а не у
+   правого края широкой панели. Иначе шесть серых значений выстраивались
+   отдельным столбцом далеко от названий и читались как дублирующая
+   колонка без названий и полос. Полоса по-прежнему на всю ширину и
+   относится к своей паре «название — значение». */
+.stats-row--genre .stats-row__name {
+  flex: 0 1 auto;
+}
+
+.stats-row--genre .stats-row__value {
+  flex: 0 0 auto;
 }
 
 .stats-summary__genres-empty {
@@ -2086,7 +2116,7 @@ body.modal-open {
 
   /* Тепловая карта: canvas считается от ширины панели, клетка ~7–14px. */
   .stats-heat__detail-row {
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
 

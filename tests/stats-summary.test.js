@@ -490,6 +490,33 @@ try {
     assert.strictEqual(nodes["#stats-summary-genres-empty"].hidden, true, "подпись-заглушка скрыта");
   });
 
+  test("B24: у каждого жанра название, значение и полоса — в одной строке", () => {
+    MR.stats.reset();
+    listen("fip", 3600, daysAgoMs(1));
+    listen("dfm", 1800, daysAgoMs(2));
+    fakeNow = TODAY;
+    MR.statsUI.setSummaryPeriod("all");
+
+    const rows = nodes["#stats-summary-genres"].children;
+    assert.ok(rows.length >= 2, "жанровые строки отрисованы: " + rows.length);
+    rows.forEach((row, index) => {
+      assert.ok(row.className.indexOf("stats-row--genre") !== -1,
+        "строка жанра #" + index + ": " + row.className);
+      assert.strictEqual(row.children.length, 3,
+        "строка жанра #" + index + " должна содержать название, значение и полосу");
+      assert.ok(row.children[0].className.indexOf("stats-row__name") !== -1,
+        "первым идёт название жанра");
+      assert.ok(row.children[1].className.indexOf("stats-row__value") !== -1,
+        "вторым — значение рядом с названием, а не отдельной колонкой");
+      assert.ok(row.children[2].className.indexOf("stats-bar") !== -1,
+        "третьей — полоса этого жанра");
+      assert.ok(row.children[0].textContent.trim().length > 0,
+        "у значения #" + index + " есть название");
+      assert.ok(row.children[1].textContent.trim().length > 0,
+        "у названия #" + index + " есть значение");
+    });
+  });
+
   test("DOM: без базы сравнения нет процента, с базой — есть", () => {
     MR.stats.reset();
     // История моложе 14 дней: первый день учёта (8 дней назад) попадает
