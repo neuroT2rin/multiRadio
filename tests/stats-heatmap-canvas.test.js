@@ -32,6 +32,8 @@ global.devicePixelRatio = 1;
 
 /* Счётчик вызовов методов контекста: проверяем, что рисование шло. */
 let ctxCalls = { fillRect: 0, fill: 0, stroke: 0, clearRect: 0, fillText: 0 };
+/* Обведённые пути: {lineWidth, strokeStyle, points} — для проверки границ. */
+let strokes = [];
 
 function makeCtx() {
   return {
@@ -43,16 +45,27 @@ function makeCtx() {
     textAlign: "left",
     textBaseline: "alphabetic",
     setTransform() {},
-    setLineDash() {},
-    beginPath() {},
-    moveTo() {},
-    lineTo() {},
-    quadraticCurveTo() {},
+    setLineDash(dash) { this._dash = dash; },
+    beginPath() { this._points = []; },
+    moveTo(x, y) { this._points.push([x, y]); },
+    lineTo(x, y) { this._points.push([x, y]); },
+    quadraticCurveTo(cx, cy, x, y) {
+      this._points.push([cx, cy]);
+      this._points.push([x, y]);
+    },
     closePath() {},
     clearRect() { ctxCalls.clearRect += 1; },
     fillRect() { ctxCalls.fillRect += 1; },
     fill() { ctxCalls.fill += 1; },
-    stroke() { ctxCalls.stroke += 1; },
+    stroke() {
+      ctxCalls.stroke += 1;
+      strokes.push({
+        lineWidth: this.lineWidth,
+        strokeStyle: this.strokeStyle,
+        dash: this._dash || [],
+        points: (this._points || []).slice(),
+      });
+    },
     fillText() { ctxCalls.fillText += 1; },
     createLinearGradient() {
       return { addColorStop() {} };
@@ -335,6 +348,89 @@ try {
     const before = ctxCalls.stroke;
     heat.render(model, {});
     assert.ok(ctxCalls.stroke > before, "off-дни обведены рамкой");
+  });
+
+  /**
+   * Внешние границы обведённого пути с учётом полутолщины линии:
+   * canvas обрезает всё, что выходит за width/height.
+   */
+  function strokeBounds(entry) {
+    const half = (Number(entry.lineWidth) || 1) / 2;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    entry.points.forEach(function (point) {
+      minX = Math.min(minX, point[0]);
+      minY = Math.min(minY, point[1]);
+      maxX = Math.max(maxX, point[0]);
+      maxY = Math.max(maxY, point[1]);
+    });
+    return {
+      minX: minX - half,
+      minY: minY - half,
+      maxX: maxX + half,
+      maxY: maxY + half,
+    };
+  }
+
+  test("рамки выделения/«сегодня» не выходят за canvas (нижний ряд, правый край, DPR≤2)", () => {
+    // Воскресенье 22 марта 2026 — последняя клетка нижнего ряда; выделение
+    // в правом нижнем углу сетки — худший случай для обрезки.
+    const today = new Date(2026, 2, 22).getTime();
+    const model = buildModel({}, today);
+    const lastCell = model.weeks[heat.WEEKS - 1].cells[heat.DAYS - 1];
+    const lastKey = lastCell.key;
+    // «Сегодня» (пунктир) и выделение (сплошная, lineWidth 2) — на этой клетке.
+    assert.strictEqual(model.todayKey, lastKey, "предусловие: сегодня — последняя клетка");
+
+    [336, 600, 900].forEach(function (available) {
+      [1, 2].forEach(function (ratio) {
+        wrapNode.clientWidth = available;
+        global.devicePixelRatio = ratio;
+        strokes.length = 0;
+        heat.render(model, { selected: lastKey });
+        const layout = heat.getLayout();
+        const tag = "ширина " + available + ", DPR " + ratio;
+
+        assert.strictEqual(canvasNode.width, Math.round(layout.width * ratio),
+          tag + ": canvas.width = layout.width * DPR");
+        assert.strictEqual(canvasNode.height, Math.round(layout.height * ratio),
+          tag + ": canvas.height = layout.height * DPR");
+
+        const selected = strokes.filter(function (entry) {
+          return entry.lineWidth === 2;
+        }).pop();
+        assert.ok(selected, tag + ": сплошная рамка выделения нарисована");
+        const bounds = strokeBounds(selected);
+        assert.ok(bounds.minX >= 0, tag + ": выделение не срезано слева (" +
+          bounds.minX.toFixed(2) + ")");
+        assert.ok(bounds.minY >= 0, tag + ": выделение не срезано сверху (" +
+          bounds.minY.toFixed(2) + ")");
+        assert.ok(bounds.maxX <= layout.width + 1e-6, tag +
+          ": выделение не срезано справа (" + bounds.maxX.toFixed(2) +
+          " > " + layout.width + ")");
+        assert.ok(bounds.maxY <= layout.height + 1e-6, tag +
+          ": выделение не срезано снизу (" + bounds.maxY.toFixed(2) +
+          " > " + layout.height + ")");
+
+        // Пунктир «сегодня» (lineWidth 1) на той же угловой клетке.
+        const todayRing = strokes.filter(function (entry) {
+          return entry.lineWidth === 1 && Array.isArray(entry.dash) && entry.dash.length > 0;
+        }).pop();
+        assert.ok(todayRing, tag + ": пунктирная рамка «сегодня» нарисована");
+        const todayBounds = strokeBounds(todayRing);
+        assert.ok(todayBounds.maxX <= layout.width + 1e-6, tag +
+          ": «сегодня» не срезано справа (" + todayBounds.maxX.toFixed(2) + ")");
+        assert.ok(todayBounds.maxY <= layout.height + 1e-6, tag +
+          ": «сегодня» не срезано снизу (" + todayBounds.maxY.toFixed(2) + ")");
+        assert.ok(todayBounds.minX >= 0 && todayBounds.minY >= 0, tag +
+          ": «сегодня» не срезано слева/сверху");
+      });
+    });
+
+    global.devicePixelRatio = 1;
+    wrapNode.clientWidth = 600;
   });
 
   console.log("\nS2 heatmap canvas: hit-test");

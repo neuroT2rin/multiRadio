@@ -49,8 +49,16 @@
    */
   const CELL_MIN = 3;
   const CELL_MAX = 14;
-  /** Запас справа под пунктирную рамку «сегодня»/выделения (выступает на 1.5px). */
-  const RIGHT_PAD = 2;
+  /**
+   * Запас справа и снизу под рамки выделения и «сегодня». Сплошная рамка
+   * выделения рисуется со смещением 2px от клетки и lineWidth 2 — её
+   * внешний край выступает на 3px (2 + половина толщины), пунктирная
+   * рамка «сегодня» — на 2px (1.5 + 0.5). Раньше запас был только справа
+   * (2px) и отсутствовал снизу: у клеток нижнего ряда (например, «8 ноября»)
+   * нижняя часть акцентной рамки срезалась краем canvas. Слева и сверху
+   * запас уже дают подписи (LEFT_LABEL/TOP_LABEL + LABEL_GAP).
+   */
+  const RING_PAD = 3;
   /** Минимальный зазор между подписями месяцев, px. */
   const MONTH_LABEL_GAP = 5;
   /** Радиус скругления клетки в долях клетки (3–4px при клетке 11–13px). */
@@ -174,8 +182,8 @@
       gridHeight: gridHeight,
       gridX: LEFT_LABEL + LABEL_GAP,
       gridY: TOP_LABEL + LABEL_GAP,
-      width: Math.ceil(LEFT_LABEL + LABEL_GAP + gridWidth + RIGHT_PAD),
-      height: Math.ceil(TOP_LABEL + LABEL_GAP + gridHeight),
+      width: Math.ceil(LEFT_LABEL + LABEL_GAP + gridWidth + RING_PAD),
+      height: Math.ceil(TOP_LABEL + LABEL_GAP + gridHeight + RING_PAD),
     };
   }
 
@@ -188,7 +196,7 @@
   function measure() {
     if (!canvas || !container) return false;
     const rect = container.getBoundingClientRect();
-    const available = Math.max(1, Math.round(rect.width)) - LEFT_LABEL - LABEL_GAP - RIGHT_PAD;
+    const available = Math.max(1, Math.round(rect.width)) - LEFT_LABEL - LABEL_GAP - RING_PAD;
     const nextLayout = computeLayout(available);
     const nextWidth = nextLayout.width;
     const nextHeight = nextLayout.height;
@@ -325,7 +333,7 @@
         if (measured && Number.isFinite(measured.width)) labelWidth = measured.width;
       }
       if (x < prevRight + MONTH_LABEL_GAP) return;
-      if (x + labelWidth > layout.width - RIGHT_PAD) return;
+      if (x + labelWidth > layout.width - RING_PAD) return;
       c.fillText(mark.label, x, TOP_LABEL - 4);
       prevRight = x + labelWidth;
     });
