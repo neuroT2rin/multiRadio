@@ -3234,6 +3234,11 @@ html[data-layout="console"] .health-progress {
   .pult-setting-row__control {
     align-self: flex-start;
   }
+
+  /* B05: кнопки EQ на узком экране — отдельной строкой шапки, иначе
+     .modal__panel получает горизонтальный скролл. */
+  #pult-panel-modal .modal__header { flex-wrap: wrap; }
+  #pult-panel-actions { order: 3; flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
 }
 
 @media (max-width: 420px) {

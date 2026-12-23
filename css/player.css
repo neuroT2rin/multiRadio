@@ -1419,9 +1419,15 @@ html[data-theme="light"] .mini-visualizer.is-focused {
 
 .eq-controls {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 10px 4px;
   justify-content: space-between;
   padding: 14px 10px 8px;
+  /* Ширина полосы — 42px: 10 полос + 9 зазоров + 20px padding = 476px,
+     это меньше внутренней ширины модалки «Пульта» (492px clientWidth).
+     Раньше min-width 46px давал 516px и горизонтальный скроллбар.
+     flex-wrap страхует узкие экраны: полосы переносятся рядами целиком,
+     ничего не обрезается. */
   overflow-x: auto;
   background: rgba(4, 8, 16, 0.3);
   border: 1px solid var(--border);
@@ -1471,11 +1477,11 @@ html[data-theme="light"] .mini-visualizer.is-focused {
 
 .eq-band {
   display: flex;
-  flex: 1 1 0;
+  flex: 1 1 42px;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  min-width: 46px;
+  min-width: 42px;
 }
 
 .eq-band__label {
@@ -1700,6 +1706,22 @@ html[data-theme="light"] .mini-visualizer.is-focused {
 
   #modal-rec-quota .modal__footer .btn {
     flex: 1 1 100%;
+  }
+}
+
+/* Узкие экраны: 10 полос в один ряд физически не помещаются — раскладываем
+   их сеткой 5×2. Все полосы, подписи, ползунки и метры остаются видимыми,
+   горизонтального скролла нет (flex-wrap выше страхует промежуточные
+   ширины, где в ряд влезает нецелое число полос). */
+@media (max-width: 600px) {
+  .eq-controls {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    row-gap: 10px;
+  }
+
+  .eq-controls .eq-band {
+    min-width: 0;
   }
 }
 
@@ -1990,4 +2012,3 @@ html[data-theme="light"] .volume-wheel-hint {
   border-color: var(--border);
   box-shadow: 0 6px 16px rgba(22, 40, 66, 0.14);
 }
-

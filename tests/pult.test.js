@@ -343,6 +343,44 @@ test("css: адаптив и круглые транспорт/индикато�
   assert.ok(pultCss.includes(".pult--perf .pult-sidebar"));
 });
 
+test("B05: эквалайзер в модалке «Пульта» без горизонтального скролла", () => {
+  const playerCss = read("css/player.css");
+  const controlsBlock = playerCss.match(/\.eq-controls\s*\{[\s\S]*?\n\}/);
+  assert.ok(controlsBlock, "нет правила .eq-controls");
+  assert.ok(/flex-wrap:\s*wrap/.test(controlsBlock[0]),
+    "B05: полосы должны переноситься, а не переполнять ряд");
+  assert.ok(!/overflow-x:\s*hidden/.test(controlsBlock[0]),
+    "B05: переполнение нельзя маскировать overflow-x: hidden");
+
+  const bandBlock = playerCss.match(/\.eq-band\s*\{[\s\S]*?\n\}/);
+  assert.ok(bandBlock, "нет правила .eq-band");
+  assert.ok(/min-width:\s*42px/.test(bandBlock[0]),
+    "B05: min-width полосы должен быть 42px (46px давал скролл в модалке 560px)");
+  assert.ok(/flex:\s*1 1 42px/.test(bandBlock[0]),
+    "B05: базовая ширина полосы — 42px");
+  assert.ok(!/min-width:\s*46px/.test(bandBlock[0]),
+    "B05: 46px не помещаются в модалку «Пульта»");
+
+  // Геометрия модалки (замер в Chrome на 1440×900): панель 560px,
+  // clientWidth .eq-controls = 492px (padding 10px + рамка 1px с каждой
+  // стороны), значит на 10 полос и 9 зазоров есть 470px.
+  const controlsInner = 492 - 2 * 10 - 2 * 1;
+  assert.strictEqual(controlsInner, 470);
+  assert.ok(10 * 42 + 9 * 4 <= controlsInner,
+    "B05: 10 полос по 42px + зазоры должны влезать в 470px");
+
+  // Узкие экраны — сетка 5×2 вместо горизонтальной прокрутки.
+  const narrow = playerCss.match(/@media \(max-width: 600px\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(narrow, "B05: нет media-блока ≤600px для полос");
+  assert.ok(/display:\s*grid/.test(narrow[0]));
+  assert.ok(/grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/.test(narrow[0]));
+
+  // Кнопки шапки EQ на узком экране уходят на свою строку — иначе
+  // .modal__panel тоже получал горизонтальный скролл.
+  assert.ok(/#pult-panel-modal \.modal__header\s*\{[^}]*flex-wrap:\s*wrap/.test(pultCss));
+  assert.ok(/#pult-panel-actions\s*\{[^}]*flex:\s*1 1 100%/.test(pultCss));
+});
+
 /* --------------------------------------------------------------------------
    4. Модули «Пульта»
    -------------------------------------------------------------------------- */
