@@ -933,6 +933,38 @@ async function main() {
   })()`);
   await sleep(200);
 
+  // B18: кнопка random в тулбаре «Пульта» берёт только строки таблицы
+  // (поиск/группа/избранное/«Только рабочие»), а не скрытые станции.
+  results.pultRandom = await evaluate(`(() => {
+    const store = MR.store;
+    const originalRandom = Math.random;
+    const button = document.querySelector('.pult-iconbtn[data-command="playback:random"]');
+    store.setFilters({ query: "jazz", favoritesOnly: false });
+    const visible = store.getVisibleStations().map((station) => station.id);
+    const current = visible[0] || null;
+    store.setPlayback({ stationId: current, status: "paused", isPlaying: false });
+    const pool = visible.length > 1 ? visible.filter((id) => id !== current) : visible;
+    const expected = pool[0] || null;
+    Math.random = () => 0;
+    try {
+      if (button) button.click();
+    } finally {
+      Math.random = originalRandom;
+    }
+    const picked = store.state.playback.stationId;
+    const result = {
+      button: Boolean(button),
+      visible: visible,
+      expected: expected,
+      picked: picked,
+    };
+    MR.audio.stop();
+    store.setFilters({ query: "" });
+    store.setPlayback({ stationId: null, status: "idle", isPlaying: false });
+    return result;
+  })()`);
+  await sleep(200);
+
   // Меню строки: правка, ссылка, радиокнопка, перенос в группу.
   results.pultRowMenu = await evaluate(`(() => {
     const store = MR.store;
@@ -2998,6 +3030,51 @@ async function main() {
   await evaluate(`MR.store.setLayout("cards")`);
   await sleep(250);
 
+  // B18: в «Карточках» случайная станция идёт по показанному списку ★ —
+  // это все избранные (даже если поиск сузил таблицу/основной список).
+  results.cardsRandom = await evaluate(`(() => {
+    const store = MR.store;
+    const originalRandom = Math.random;
+    store.clearFavorites();
+    store.setFilters({ query: "", favoritesOnly: false });
+    store.setView("stations");
+    const stations = store.state.stations;
+    const plain = stations.find((station) =>
+      !/jazz/i.test((station.name || "") + " " + (station.genre || "")));
+    const jazz = stations.find((station) =>
+      /jazz/i.test((station.name || "") + " " + (station.genre || "")));
+    if (plain) store.toggleFavorite(plain.id);
+    if (jazz) store.toggleFavorite(jazz.id);
+    const panel = Array.from(store.state.favorites)
+      .map((id) => store.findStation(id)).filter(Boolean).map((station) => station.id);
+    store.setFilters({ query: "jazz", favoritesOnly: true });
+    store.setView("favorites");
+    const visible = store.getVisibleStations().map((station) => station.id);
+    const button = document.querySelector('#app-header [data-command="playback:random"]');
+    store.setPlayback({ stationId: null, status: "idle", isPlaying: false });
+    Math.random = () => 0;
+    try {
+      if (button) button.click();
+    } finally {
+      Math.random = originalRandom;
+    }
+    const picked = store.state.playback.stationId;
+    const result = {
+      button: Boolean(button),
+      visible: visible,
+      panel: panel,
+      picked: picked,
+      expected: panel[0] || null,
+    };
+    MR.audio.stop();
+    store.clearFavorites();
+    store.setFilters({ query: "", favoritesOnly: false });
+    store.setView("stations");
+    store.setPlayback({ stationId: null, status: "idle", isPlaying: false });
+    return result;
+  })()`);
+  await sleep(200);
+
   // Сводка по новым проверкам: сбой одной фичи не должен молча пройти.
   // Поиск/фолбэк каталога — внешние факторы, поэтому запись ищем «best effort».
   results.newChecks = {
@@ -3103,6 +3180,17 @@ async function main() {
       results.pultFavorite.filters.groupId === null &&
       results.pultFavorite.rows > 0 &&
       results.pultFavorite.heading === "Избранные",
+    pultRandom:
+      results.pultRandom &&
+      results.pultRandom.button === true &&
+      results.pultRandom.visible.length > 1 &&
+      results.pultRandom.picked === results.pultRandom.expected,
+    cardsRandom:
+      results.cardsRandom &&
+      results.cardsRandom.button === true &&
+      results.cardsRandom.visible.length > 0 &&
+      results.cardsRandom.panel.length > results.cardsRandom.visible.length &&
+      results.cardsRandom.picked === results.cardsRandom.expected,
     pultRowMenu:
       results.pultRowMenu &&
       results.pultRowMenu.found === true &&

@@ -1003,6 +1003,42 @@ test("getPanelStations: избранные в разделе «Избранны�
   assert.deepStrictEqual(store.getPanelStations().map((s) => s.id), ["dfm"]);
 });
 
+test("getRandomPool: пул случайной станции = показанный список активной компоновки", () => {
+  reset();
+  store.setLayout("console");
+  store.toggleFavorite("fip");
+  store.toggleFavorite("groove-salad");
+  store.toggleFavorite("dfm");
+  store.setView("favorites");
+  store.setFilters({ favoritesOnly: true, query: "fip" });
+
+  // «Пульт»: таблица в «Избранных» показывает getVisibleStations с поиском,
+  // а не все ★ (getPanelStations).
+  assert.deepStrictEqual(store.getVisibleStations().map((s) => s.id), ["fip"]);
+  assert.deepStrictEqual(
+    store.getPanelStations().map((s) => s.id),
+    ["fip", "groove-salad", "dfm"]
+  );
+  assert.deepStrictEqual(store.getRandomPool().map((s) => s.id), ["fip"]);
+
+  // «Карточки»: в «Избранных» показан список всех ★ — пул совпадает с ним.
+  store.setLayout("cards");
+  assert.deepStrictEqual(
+    store.getRandomPool().map((s) => s.id),
+    ["fip", "groove-salad", "dfm"]
+  );
+
+  // Пустой видимый список — пустой пул без подмены всеми станциями.
+  store.setLayout("console");
+  store.setFilters({ query: "нет-такой-станции-xyz" });
+  assert.deepStrictEqual(store.getRandomPool(), []);
+
+  store.setLayout("cards");
+  store.setFilters({ query: "" });
+  store.clearFavorites();
+  assert.deepStrictEqual(store.getRandomPool(), []);
+});
+
 console.log("\nКачество (F2)");
 
 test("качество по умолчанию — «Лучшее», station.sources не меняется", () => {

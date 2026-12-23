@@ -768,6 +768,9 @@ async function test(name, fn) {
     Math.random = savedRandom;
 
     store.setView("favorites");
+    // «Пульт» включает раздел через nav → filters.favoritesOnly: таблица
+    // строится из getVisibleStations, а не из view.
+    store.setFilters({ favoritesOnly: true });
     // РџСѓСЃС‚РѕРµ РёР·Р±СЂР°РЅРЅРѕРµ: next/prev/random/Space РЅРµ РІРєР»СЋС‡Р°СЋС‚ СЃС‚Р°РЅС†РёРё РјРёРјРѕ РїР°РЅРµР»Рё.
     assert.strictEqual(store.getPanelStations().length, 0, "РёР·Р±СЂР°РЅРЅРѕРµ РїСѓСЃС‚Рѕ");
     const playsBefore = lastAudio() ? lastAudio().playCount : 0;
@@ -837,6 +840,63 @@ async function test(name, fn) {
     MR.audio.prev();
     assert.strictEqual(store.state.playback.stationId, null, "РїСѓСЃС‚РѕР№ РїРѕРёСЃРє РЅРµ РІРєР»СЋС‡Р°РµС‚ СЃС‚Р°РЅС†РёРё");
     MR.audio.stop();
+  });
+
+  await test("A4: random — только показанный список Пульта/Карточек, пусто → тост без звука", async () => {
+    store.resetAll();
+    global.navigator.onLine = true;
+    store.setLayout("console");
+    store.toggleFavorite("fip");
+    store.toggleFavorite("groove-salad");
+    store.toggleFavorite("dfm");
+    store.setView("favorites");
+    store.setFilters({ favoritesOnly: true });
+    store.setFilters({ query: "groove" });
+
+    // В «Пульте» таблица «Избранных» показывает видимый список с поиском,
+    // а не все ★ (getPanelStations). Random обязан идти по таблице.
+    assert.deepStrictEqual(store.getVisibleStations().map((s) => s.id), ["groove-salad"]);
+    assert.deepStrictEqual(
+      store.getPanelStations().map((s) => s.id),
+      ["fip", "groove-salad", "dfm"]
+    );
+    Math.random = () => 0;
+    try {
+      MR.audio.random();
+      assert.strictEqual(store.state.playback.stationId, "groove-salad",
+        "random «Пульта» берёт только строку из отфильтрованной таблицы");
+      MR.audio.stop();
+
+      // «Карточки»: в «Избранных» показан список всех ★ — пул совпадает с ним,
+      // текущая станция исключается.
+      store.setLayout("cards");
+      MR.audio.random();
+      assert.strictEqual(store.state.playback.stationId, "fip",
+        "random «Карточек» идёт по показанному списку ★ и не повторяет текущую");
+      MR.audio.stop();
+
+      // Пустой показанный список не подменяется всеми станциями.
+      store.setLayout("console");
+      store.setFilters({ query: "нет-такой-станции-xyz" });
+      const notices = [];
+      const off = store.on("notice", (notice) => notices.push(notice));
+      const playsBefore = lastAudio() ? lastAudio().playCount : 0;
+      try {
+        MR.audio.random();
+      } finally {
+        off();
+      }
+      assert.strictEqual(store.state.playback.status, "idle", "пустой список не запускает эфир");
+      assert.strictEqual(lastAudio().playCount, playsBefore, "play() не вызывался");
+      assert.ok(
+        notices.some((notice) => notice.level === "info" && /показанном списке/.test(notice.message)),
+        "пустой список даёт info-тост"
+      );
+    } finally {
+      Math.random = savedRandom;
+      store.setLayout("console");
+      MR.audio.stop();
+    }
   });
 
   await test("A1: РїСЂРµРІСЊСЋ РіР»СѓС€РёС‚ СЌС„РёСЂ, СЌС„РёСЂ РіР»СѓС€РёС‚ РїСЂРµРІСЊСЋ вЂ” СЃР»С‹С€РµРЅ РїРѕСЃР»РµРґРЅРёР№ РІС‹Р±РѕСЂ", async () => {

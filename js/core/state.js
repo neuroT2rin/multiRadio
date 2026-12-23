@@ -1546,6 +1546,23 @@
     return getVisibleStations();
   }
 
+  /**
+   * Пул случайной станции — ровно то, что пользователь видит на активной
+   * панели. В «Пульте» таблица всегда строится из `getVisibleStations()`
+   * (фильтры/поиск/группа/«Только рабочие»/«Недавние»/perfMode), даже в
+   * разделе «Избранные», поэтому общий `getPanelStations()` (в «Избранных» —
+   * все ★ без фильтров) брать нельзя. В «Карточках» активная панель — та,
+   * что описана `getPanelStations()`: в «Избранных» список показывает все ★,
+   * в остальных разделах — видимый список.
+   *
+   * Пустой массив означает «показывать нечего»: вызывающий не должен
+   * подменять его всеми станциями.
+   */
+  function getRandomPool() {
+    if (state.ui.layout === "console") return getVisibleStations();
+    return getPanelStations();
+  }
+
   /** Копия списка источников станции: [{url, bitrate}] в порядке ввода. */
   const getStationSources = function (station) {
     if (!station || !Array.isArray(station.sources)) return [];
@@ -3932,6 +3949,7 @@
     findBackground: findBackground,
     getVisibleStations: getVisibleStations,
     getPanelStations: getPanelStations,
+    getRandomPool: getRandomPool,
     isStationWorking: isStationWorking,
     getStationSources: getStationSources,
     getStationUrls: getStationUrls,
