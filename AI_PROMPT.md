@@ -628,7 +628,7 @@ wallpaper → panels → nav-view → repair → reorder → layouts/console →
 | `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; полоса потока рисуется в шести режимах (sparkle — частицы без свечения, №6: пул 96 объектов вне кадра, спавн на битах/уровне, idle-мерцание без спавна; aurora — «дышащий туман», №7: 3 вуали × 5 пятен, Float32Array-буферы, бас/mid×0.8/treble×0.65 кормят свою вуаль, бит — mistPulse с exp(-dt·2.6), в тишине порог 0.1+0.05·sin(t); радиальные градиенты в единичных координатах 0..1, кеш mistGradCache (24 шага альфы, ключ цвет·шаг, лимит 200), тон — parseMistColor из waveColor в measureWave; lighter, без shadowBlur/drawBaseline) `ui.pult.waveMode` (B13): базовые `wave`/`ribbon`/`sparkle` (те же имена, что у мини-визуализатора «Карточек») плюс `spectrum`/`aurora`/`tunnel`, переосмысленные под горизонтальную полосу в минималистичном стиле «Пульта» (адаптация математики mini.js: 72 точки, косинусная выборка, Catmull-Rom, ATTACK/RELEASE; буферы без аллокаций в кадре); режимы `orbit`/`spiral`/`voice` из полосы удалены (№5) и живут только в фоновой визуализации «Карточек»; без своего rAF; №26: `drawWave` замирает при классе `.pult-wave--paused` на `#pult-wave-wrap` (пауза визуализации из фокус-режима, звук не трогается) | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
 | `js/ui/pult/settings.js` | Собственные настройки «Пульта» (B04/B21): контент — единый узел `.pult-settings`, строится `buildDom(tab)` и переносится `mountInto(host, extraNode)` в панельный слой (`MR.pult.panels.open` id `"settings"`) или в модалку-фолбэк `#pult-settings-modal`; вкладки «Интерфейс/Панели/Таблица/Фон/Акцент» и контролы работают в обоих хостах, «Фон» переносит `#bg-gallery` (и при переключении вкладки); вкладка «Панели» — сегмент «Полоса потока» с шестью режимами `ui.pult.waveMode` (B13, №5: orbit/spiral/voice удалены); «Дополнительные настройки…» → `settings:open-legacy`. B21: слой настроек — состояние навигации `scope "settings"` (не разовая панель), «Назад» в шапке нет; открытие поверх него плавающих панелей не сбрасывает | `MR.pult.settings`: `init`, `buildDom(tab)`, `buildExtraButtonDom()`, `mountInto`, `unmount`, `selectTab`, `open(tab)` (фолбэк), `close`, `sync` |
 | `js/ui/pult/menus.js` | Верхние меню и меню строки: `app/view/playback/library/help/mobile`, подменю «Переместить в группу», фокус/стрелки/Esc/клик-вне, `aria-checked`; DOM только через `dom.el`/`textContent`, команды и стор | `MR.pult.menus`: `init`, `openTop`, `openRow`, `openMobile`, `closeAll`, `closeRow`, `isOpen`, `isRowOpen` |
-| `js/ui/pult/group-edit.js` | Редактор группы «Пульта» в контентном слое (B02/№20): и редактирование, и СОЗДАНИЕ (`open(null)`) идут одним путём — панельный слой `MR.pult.panels.open` (id `"group-edit"`: та же шапка «Назад», тот же список станций с чек-боксами, футер «Сохранить» (у новой — «Создать»)/«Отмена», у новой группы без «Удалить группу»; ширина контента — общая у летающих панелей `.pult-layer__body` → `var(--pult-layer-width)` №13 = 912px); слой недоступен — модалка `#pult-panel-modal` с переносом `#pult-ge-container`, не открылась и она — inline-контейнер в `#pult-main` (редактор всегда виден, никогда не «висит» невидимым: `open()` строит черновик ДО вызова слоя и гасит его при отказе); B21: поверх настроек/статистики редактор открывается плавающей модалкой и не сбрасывает их scope; сортировка — общий `ui.pult.sort`; Esc/«Отмена»/переход в категорию — выход с подтверждением ТОЛЬКО при реальных правках (№22: имя с учётом пробелов или состав как множество — `sameIdSet`; порядок строк — сортировка таблицы, правкой не считается; успешное «Сохранить» сбрасывает dirty — закрытие после него без вопросов; при создании baseline = пустое имя + пустой состав, «Сохранить» с пустым именем — валидация стора, ошибка в строке, слой остаётся открытым; внешние правки состава, например «Переместить в группу», обновляют точку отсчёта, пока форма чиста); сохранение — `store.updateGroup(id, {name, stationIds})`/`store.addGroup` полным списком (ручной порядок хранит стор, D7) | `MR.pult.groupEdit`: `init`, `dispose`, `open(groupId)`, `close()`, `isOpen(groupId?)`, `buildDom(groupId, {onDone})`, `requestClose(reason)` |
+| `js/ui/pult/group-edit.js` | Редактор группы «Пульта» (B02/B08/B15/B21/B27): и редактирование, и СОЗДАНИЕ (`open(null)`) открываются одной широкой плавающей панелью `#pult-panel-modal`; своя разметка со всеми станциями коллекции и чек-боксом слева от названия, поиск и сортировка по колонкам (общий `ui.pult.sort`), без звёзд/меню строки; у создания «Создать» без «Отмены», у правки «Сохранить/Отмена/Удалить группу»; контент монтируется через `MR.domHost` (id `"group-edit"`); B21: поверх настроек/статистики редактор открывается плавающей модалкой и не сбрасывает их scope; сортировка — общий `ui.pult.sort`; Esc/«Отмена»/переход в категорию — выход с подтверждением ТОЛЬКО при реальных правках (№22: имя с учётом пробелов или состав как множество — `sameIdSet`; порядок строк — сортировка таблицы, правкой не считается; успешное «Сохранить» сбрасывает dirty — закрытие после него без вопросов; при создании baseline = пустое имя + пустой состав, «Сохранить» с пустым именем — валидация стора, ошибка в строке, слой остаётся открытым; внешние правки состава, например «Переместить в группу», обновляют точку отсчёта, пока форма чиста); сохранение — `store.updateGroup(id, {name, stationIds})`/`store.addGroup` полным списком (ручной порядок хранит стор, D7) | `MR.pult.groupEdit`: `init`, `dispose`, `open(groupId)`, `close()`, `isOpen(groupId?)`, `buildDom(groupId, {onDone})`, `requestClose(reason)` |
 | `js/ui/pult/panels.js` | Контентный слой основной панели (T11): `openPanelLayer/closePanelLayer`, слой `#pult-panel-layer` в `#pult-main` (создаётся JS: `#pult-layer-title/subtitle/body/actions`), шапка «Назад» без крестика (№4), `.pult-main--layered`, подсветка `[data-pult-open]`, возврат фокуса и `MR.domHost.returnAll()` при закрытии. B21: слой страниц настроек/статистики открывается с `closable:false` — «Назад» скрыт, закрывают другая категория библиотеки или Esc | `MR.pult.panels`: `init`, `dispose`, `open`, `close`, `isOpen`, `ensureNodes`, `highlight`, `state` |
 | `js/ui/pult/sidebar.js` | Мобильная библиотека «Пульта» (T11): оверлей на ≤900 px, `inert`/focus trap на топбаре/`main`/плеере/статусе, scrim, Esc и выбор закрывают, фокус возвращается на `#pult-sidebar-toggle` | `MR.pult.sidebar`: `init`, `open`, `close`, `isOpen`, `toggle` |
 | `js/ui/pult/index.js` | Контроллер представления: `Pult.init/activate/deactivate/dispose`, навигация через `store.getNav/setNav` (категории ↔ `scope`/`groupId`/`query`), память `ui.nav.console` (обновляется на каждое изменение навигации — reload восстанавливает состояние), панели/модалки/слой, мобильная библиотека, отложенный рендер таблицы. B21: `syncPageLayer()` держит `scope settings/stats` ↔ слой, страницы не имеют «Назад» и закрываются другой категорией или Esc (`returnFromPage`), плавающие панели/редактор группы открываются поверх и не сбрасывают scope; `openStatsPage`/`openSettings` — точки входа. **`openView`/`openSettings`/`focusSearch`/`isOverlayOpen` остаются прямыми** (адаптер `console` вызывает их; делегирование в `MR.layouts.route` дало бы рекурсию). T17: переходный `MR.pultUI` удалён — активность спрашивай через `MR.layouts.isActive("console")`, панели — `Pult.panels.open/close/isOpen`, плеер — `Pult.player.drawWave`, боковую библиотеку — `Pult.sidebar` | `MR.pult`: `init`, `dispose`, `activate`, `deactivate`, `render`, `openView`, `openSettings`, `selectCategory`, `focusSearch`, `isOverlayOpen`, `isPageLayerOpen`; `MR.pult.panels`: `open`, `close`, `isOpen`; `MR.pult.sidebar`; `MR.pult.player.drawWave` |
@@ -1939,7 +1939,7 @@ VPN точно определить нельзя — не обещать это�
 | Конфликты двух вкладок (T2) | `core/state.js` (rev, `checkForeignWrite`, `resolveTabConflict`, `applyDiskData`, storage-событие), `core/storage.js` (`peek`), `ui/settings.js` (тосты «Перечитать»/«Скачать мою копию JSON») | те же | `tests/tab-conflict.test.js` (9 проверок: ревизии, merge настроек, конфликт данных, reload/keep/export — одна запись, подавление спама), `tests/storage.test.js`, `tests/backup.test.js`, `tests/store.test.js`; ручной чек: две вкладки браузера, A добавляет станцию, B меняет громкость → после перезагрузки B станция A жива |
 | Источники и битрейт станции | `state.js` (`normalizeStationSources`, `getPlaybackSources`, `validateStationInput`), `ui/station-form.js`, `services/audio.js` | те же + `config/stations.js`, `config/app.js` | тесты порядка/валидации, smoke формы |
 | Поля станции в хранилище | `state.js::normalizeStation`, `serialize`, `hydrate` | те же + `config/stations.js`, форма | тесты, reload |
-| Редактор группы в «Пульте» (B02/№20: создание = плавающая панель) | `js/ui/pult/group-edit.js`, `js/ui/pult/index.js` (связки, слой `openPanel` id `"group-edit"`), `js/ui/groups.js` (маршрутизатор `group:edit`/`group:create`), `js/ui/pult/library.js` (is-editing), `js/ui/pult/menus.js` (пункт «Создать группу…»), `css/layouts/console.css` (закрытая `@media (max-width: 900px)` — brace-баланс 0, №20-фикс) | те же | `tests/pult.test.js` (B02: статика + FakeNode-поведение; №20: `open(null)` → `isPanelOpen("group-edit")`, `.pult-main--layered`, «Отмена» закрывает слой, валидация пустого имени, успешное создание), все станции с чек-боксами, сохранение/отмена/удаление |
+| Редактор группы в «Пульте» (B02/№20/B15/B27) | `js/ui/pult/group-edit.js`, `js/ui/pult/index.js` (`Pult.groupEdit`, `closePanelModal`, `isPageLayerOpen`), `js/ui/groups.js` (маршрутизатор `group:edit`/`group:create`), `js/ui/pult/library.js` (is-editing), `js/ui/pult/menus.js` («Создать группу…»), `css/layouts/console.css` | те же | `tests/pult.test.js` (статика + FakeNode: сортировка, поиск без сброса состава, отсутствие ★/⋯ и «Отмены» в создании), `tests/pult-panels.test.js` (модалка, domHost, Esc-меню, создание/правка) |
 | Группы и фильтр группы | `state.js` (group actions), `ui/groups.js`, `ui/stations.js` | те же + modal в HTML | тесты, создание/фильтр, прокрутка/поиск |
 | Отмена удаления станции/группы | `state.js` (`createStationSnapshot`, `restoreStation`, `createGroupSnapshot`, `restoreGroup`), `ui/station-form.js`, `ui/groups.js`, `ui/toast.js` (action), `index.html` | те же + `components.css` (`.toast__action`) | `tests/undo.test.js`, `tests/undo-smoke.js` (`ok: true`), удалить → «Вернуть», конфликты id/имени/URL |
 | Плеер, play/pause, громкость | `ui/player.js`, `services/audio.js` | те же | клик, статус, звук, кнопка ★ и `player:favorite` |
@@ -2726,16 +2726,16 @@ smoke-скрипты ниже) запускаются отдельно.
 
 **Логика (обязательно при изменении store/config/сервисов):**
 ```bash
-node tests/store.test.js        # 57 passed
+node tests/store.test.js        # 58 passed
 node tests/autocheck.test.js    # 28 passed — A5 + H1: планировщик с управляемыми часами (200 станций, видимые 8, скрытые проверяются, повтор только видимых; №9: хвост доходит до первичной проверки, повторные не голодают)
 node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 11 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode), изоляция проб health и поиска
 node tests/health-queue.test.js # 11 passed — H1: планировщик (одна проба за раз с паузой, чередование, звучащий URL, perfMode/тумблер, паузы без всплеска, приоритет manual, A5, dispose)
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
-node tests/share.test.js        # 41 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
+node tests/share.test.js        # 44 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 10 passed — плюс №28: Backquote → ui:command-palette,
                                  #   B01: пункт меню «⌘ Командная палитра» без «(Ё)»
-node tests/pult.test.js         # 108 passed — U3: ui.layout/ui.pult (default/serialize/
+node tests/pult.test.js         # 113 passed — U3: ui.layout/ui.pult (default/serialize/
                                   #   контракт разметки/команд/CSS «Пульта», маршрутизация
                                   #   палитры/разделов/настроек/поиска, модули-связки;
                                   #   полоса потока: 6 режимов (B13+), №5-миграция
@@ -2749,7 +2749,7 @@ node tests/pult.test.js         # 108 passed — U3: ui.layout/ui.pult (default/
                                   #   (мутный → S/L в диапазонах, яркий клампится),
                                   #   гейт CSS по data-pult-player-color; B04: «bg» =
                                   #   --pult-bg, читаемые трек/волна
-node tests/pip.test.js           # 12 passed — U4: Document PiP (стаб requestWindow): скрытие
+node tests/pip.test.js           # 13 passed — U4: Document PiP (стаб requestWindow): скрытие
                                   #   пункта/тост без API, пульт 320×160, кнопки зовут те же
                                   #   методы, события стора обновляют PiP, закрытие чистит
                                   #   подписки, повторное открытие без дублей, dispose,
@@ -2787,8 +2787,8 @@ node tests/stats.test.js                # 14 passed — заморозка в pe
 node tests/stats-undo.test.js           # 4 passed — отмена удаления возвращает счётчик станции без удвоения, сброс стирает срез (D8)
 node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)
 node tests/stats-heatmap.test.js        # 16 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, Esc/стрелки, светлая пара
-node tests/stats-heatmap-canvas.test.js # 14 passed — S2 canvas: геометрия (клетка 7–14px, высота без скролла, DPR), модель → пиксели (уровни по секундам, off-рамки), hit-test (координаты → dateKey, зазоры), выбор/Esc/стрелки, resize, dispose
-node tests/stats-summary.test.js        # 14 passed — S3: сводка 7/30/всё (30+90 мин → 2 ч/2 дня/1 ч), база сравнения/без базы, охват, жанры только «всё время», клик по станции рейтинга
+node tests/stats-heatmap-canvas.test.js # 15 passed — S2 canvas: геометрия (клетка 7–14px, высота без скролла, DPR), модель → пиксели (уровни по секундам, off-рамки), hit-test (координаты → dateKey, зазоры), выбор/Esc/стрелки, resize, dispose
+node tests/stats-summary.test.js        # 15 passed — S3: сводка 7/30/всё (30+90 мин → 2 ч/2 дня/1 ч), база сравнения/без базы, охват, жанры только «всё время», клик по станции рейтинга
 node tests/timemachine.test.js          # 15/15 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
 node tests/t3-worklet.test.js           # 16/16 — T3: AudioWorklet-захват PCM (worklet-узел через Blob-URL,
                                         #   port.onmessage/transfer, fallback ScriptProcessor при SecurityError/
@@ -2801,10 +2801,10 @@ node tests/now-playing.test.js          # 13 passed — F1: трек тольк�
                                         #   ответ игнорируется (token), отмотка не
                                         #   обновляет, пауза/стоп/очистка dispose,
                                         #   сеть — только заглушки fetch
-node tests/shortcuts.test.js            # 7 passed — №28: Ё/` (Backquote) → палитра,
+node tests/shortcuts.test.js            # 11 passed — №28: Ё/` (Backquote) → палитра,
                                         #   поле ввода/модалка/Shift не открывают, Ctrl/⌘+K не работает
 node tests/recent.test.js               # 9 passed
-node tests/audio.test.js                # 21 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут; A1 арбитраж, A4 порядок панели
+node tests/audio.test.js                # 22 passed — плюс cancelPendingStart: connecting/error, поздний onPlaying и online, играющий эфир не тронут; A1 арбитраж, A4 порядок панели
 node tests/audio-watchdog.test.js       # 10 passed — B6: спуриозные waiting/stalled/error при живом currentTime не глушат эфир; настоящая тишина/ошибка, сторож и автоповтор работают
 node tests/playback-search-preview.test.js   # 5 passed — A3: превью переживает догрузку каталога и смену вида, другой URL гасит прежний звук, закрытие панели гасит
 node tests/playback-recorder-voice.test.js   # 8 passed — A10: смена станции завершает запись до звука B, резерв/пауза не делят; A11: поздние ответы голосового поиска не меняют звук
@@ -2832,9 +2832,9 @@ node tests/quality.test.js      # 15 passed — F2: 320/128/64 при лимит
 node tests/canvas-quality.test.js # 9 passed — P0: профиль качества canvas (2 / 1.5 / 1.25 DPR, 1 / 0.6 / 0.5 масштаб), согласованность MR.bg и MR.mini
 node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
-node tests/boot-t6.test.js              # 10 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
+node tests/boot-t6.test.js              # 11 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
 node tests/ui-drawer-inert.test.js      # 6 passed — inert/focus-trap drawer, fallback, возврат фокуса на #nav-toggle
-node tests/ui-fixes.test.js             # 12 passed — B1–B3 (CSS-контракт): fixed-полоса прогресса
+node tests/ui-fixes.test.js             # 41 passed — B1–B3 (CSS-контракт): fixed-полоса прогресса
                                         #   (z-index, pointer-events, safe-area, отсутствие height-анимации,
                                         #   разметка вне шапки с role=status), стабильная ячейка счётчика
                                         #   станций (min-width/высота/выравнивание), фон активной кнопки
@@ -2987,7 +2987,7 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 - [ ] Нет новых `innerHTML` с пользовательскими данными.
 - [ ] Нет `alert/confirm/prompt` и второго rAF/AudioContext
       (исключение — временный цикл перетаскивания, он живёт только во время жеста).
-- [ ] `node --check` пройден; `store` 48/48, `autocheck` 20/20 и остальные
+- [ ] `node --check` пройден; `store` 58/58, `autocheck` 28/28 и остальные
       специализированные тесты зелёные; для правок перетаскивания —
       `tests/drag-visual.js` (`ok: true`), для фонов —
       `tests/backgrounds.test.js` и `tests/background-smoke.js`.
@@ -3070,7 +3070,7 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 B2 — стабильная ячейка счётчика станций; B3 — фон активной кнопки периода
 статистики; B6 — гейт живости перед остановками в `services/audio.js`
 (§8, `tests/audio-watchdog.test.js`). Тесты контракта —
-`tests/ui-fixes.test.js` (12 проверок); для B6 —
+`tests/ui-fixes.test.js` (41 проверка); для B6 —
 `tests/audio-watchdog.test.js` (10 сценариев: спуриозные waiting/stalled/
 error при живой позиции, настоящая тишина/ошибка, возврат playing без
 события, пауза/таймер сна, connect-фаза).
