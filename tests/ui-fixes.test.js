@@ -23,6 +23,13 @@
  *      follow-up): цифра назначенной станции уже видна на кнопке ⌗
  *      («⌗N»), отдельная надпись в строке дублировала её. Проверяем,
  *      что ни JS, ни CSS больше не создают/не стилизуют бейдж.
+ *  B06. Меню «Вид» (компоновка «Карточки»): нижний ряд
+ *      `.view-section--row` — две плитки-переключателя «Минималистичный
+ *      режим» и «Плавающий мини-плеер». В строковом flex-ряду подписи
+ *      обрезались (слово «Минималистичный» шире оставшихся ~82 px).
+ *      Контракт: обе плитки — колонка «иконка над подписью», текст
+ *      занимает всю ширину плитки и переносится по словам, галочка
+ *      вынесена в угол absolute; фиксированных height/overflow/nowrap нет.
  *
  * Часть проверок B4/B5 идёт с DOM-заглушками (как в ui-drawer-inert):
  * header.js ставит/снимает `is-checking` на body и пишет версию;
@@ -37,11 +44,15 @@ const assert = require("assert");
 const layoutPath = path.join(__dirname, "..", "css", "layout.css");
 const playerPath = path.join(__dirname, "..", "css", "player.css");
 const componentsPath = path.join(__dirname, "..", "css", "components.css");
+const navViewPath = path.join(__dirname, "..", "css", "nav-view.css");
+const performancePath = path.join(__dirname, "..", "css", "performance.css");
 const htmlPath = path.join(__dirname, "..", "index.html");
 
 const layoutCss = fs.readFileSync(layoutPath, "utf8");
 const playerCss = fs.readFileSync(playerPath, "utf8");
 const componentsCss = fs.readFileSync(componentsPath, "utf8");
+const navViewCss = fs.readFileSync(navViewPath, "utf8");
+const performanceCss = fs.readFileSync(performancePath, "utf8");
 const html = fs.readFileSync(htmlPath, "utf8");
 
 /* --- Разбор CSS-текста (как в ui-drawer-css.test.js) --- */
@@ -461,6 +472,79 @@ test("B19: nav-view.css стилизует .view-pip-toggle", () => {
   const navViewCss = fs.readFileSync(path.join(__dirname, "..", "css", "nav-view.css"), "utf8");
   assert.ok(navViewCss.includes(".view-pip-toggle"),
     "нет стилей .view-pip-toggle в nav-view.css");
+});
+
+/* --- B06: тексты переключателей меню «Вид» не обрезаются --- */
+
+/* Правило с составным селектором (две плитки в одном блоке): ищем точное
+   начало и разбираем тело до парной скобки. */
+function extractRuleAt(text, selector) {
+  const start = text.indexOf(selector);
+  assert.notStrictEqual(start, -1, "нет правила " + selector);
+  return extractBlockAt(text, start);
+}
+
+test("B06: нижний ряд меню «Вид» — сетка 2 колонки в одну строку", () => {
+  const block = extractRuleAt(navViewCss, ".nav-menu--view .view-section--row {");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "display: grid"), "ряд должен быть grid-контейнером");
+  assert.ok(findLine(lines, "repeat(2, minmax(0, 1fr))"),
+    "ряд должен оставаться в 2 колонки (обе плитки в одной строке)");
+  assert.ok(findLine(lines, "align-items: stretch"),
+    "плитки должны выравниваться по высоте друг друга");
+});
+
+test("B06: плитки-переключатели — колонка «иконка над подписью», без обрезки", () => {
+  const block = extractRuleAt(navViewCss,
+    ".nav-menu--view .view-pip-toggle,\n.nav-menu--view .view-perf-toggle {");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "display: flex"), "плитки должны оставаться flex-кнопками");
+  assert.ok(findLine(lines, "flex-direction: column"),
+    "подпись должна получать всю ширину плитки (колонка, не строка)");
+  assert.ok(findLine(lines, "align-items: center"), "содержимое плитки по центру");
+  assert.ok(findLine(lines, "text-align: center"), "подпись по центру");
+  ["white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis",
+    "height:", "max-height:"].forEach((probe) => {
+    const found = lines.find((line) => line === probe ||
+      (probe.endsWith(":") && line.startsWith(probe)));
+    assert.ok(!found,
+      "плитка не должна обрезать текст/фиксировать высоту: " + probe);
+  });
+});
+
+test("B06: подпись занимает ширину плитки и переносится по словам", () => {
+  const block = extractRuleAt(navViewCss,
+    ".nav-menu--view .view-pip-toggle__text,\n.nav-menu--view .view-perf-toggle__text {");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "width: 100%"), "подпись не растянута на ширину плитки");
+  assert.ok(findLine(lines, "min-width: 0"), "нет min-width: 0 — слово не сожмётся");
+  assert.ok(findLine(lines, "overflow-wrap: break-word"),
+    "длинное слово должно переноситься, а не вылезать за плитку");
+  assert.ok(!findLine(lines, "white-space: nowrap"), "подпись не должна быть nowrap");
+});
+
+test("B06: галочка в углу плитки, обе темы без переопределений обрезки", () => {
+  const block = extractRuleAt(navViewCss,
+    ".nav-menu--view .view-pip-toggle__check,\n.nav-menu--view .view-perf-toggle__check {");
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "position: absolute"), "галочка должна быть вне потока");
+  assert.ok(findLine(lines, "top: 7px") && findLine(lines, "right: 7px"),
+    "галочка должна стоять в правом верхнем углу");
+  assert.ok(findLine(lines, "opacity: 1"),
+    "пустой бокс галочки должен быть виден у обеих плиток (симметрия)");
+  /* performance.css не должен возвращать светлой теме собственные цвета
+     и снова делать плитки разными. */
+  assert.ok(!performanceCss.includes('html[data-theme="light"] .view-perf-toggle'),
+    "performance.css переопределяет светлую тему .view-perf-toggle");
+  const perfBlock = extractBaseBlock(performanceCss, ".view-perf-toggle");
+  const perfLines = declarations(perfBlock.body);
+  ["white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis",
+    "height:", "max-height:"].forEach((probe) => {
+    const found = perfLines.find((line) => line === probe ||
+      (probe.endsWith(":") && line.startsWith(probe)));
+    assert.ok(!found,
+      "performance.css фиксирует/обрезает плитку: " + probe);
+  });
 });
 
 /* --- T08: объём CSS «Пульта» после удаления дубля --- */

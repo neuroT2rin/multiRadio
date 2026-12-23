@@ -176,21 +176,50 @@ html[data-theme="light"] .nav-menu--view {
 
 /* --- Плавающий мини-плеер и минимальный режим (U4, №29): две плитки ------
    в одном ряду секции .view-section--row (grid 2 колонки). Секция скрыта
-   [hidden] целиком без Document PiP API. */
+   [hidden] целиком без Document PiP API.
+   B06: подписи длиннее плитки, поэтому содержимое — колонка (иконка над
+   подписью), а «галочка» вынесена в угол absolute. В строковом flex-ряду
+   тексту оставалось ~82 px, слово «Минималистичный» (≈123 px) вылезало за
+   плитку и перекрывалось соседней/галочкой. Ширина колонки — 100% плитки,
+   перенос по словам; фиксированных height/max-height нет. */
 
 .nav-menu--view .view-section--row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+  align-items: stretch;
 }
 
 .nav-menu--view .view-pip-toggle,
 .nav-menu--view .view-perf-toggle {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
   margin-top: 0;
-  padding: 10px 12px;
+  padding: 9px 8px;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  text-align: center;
   background: var(--view-tile-bg);
   border: 1px solid var(--border-soft);
   border-radius: 12px;
+}
+
+.nav-menu--view .view-pip-toggle .nav-item__ico,
+.nav-menu--view .view-perf-toggle .nav-item__ico {
+  line-height: 1;
+}
+
+.nav-menu--view .view-pip-toggle__text,
+.nav-menu--view .view-perf-toggle__text {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
 .nav-menu--view .view-pip-toggle:hover,
@@ -212,17 +241,23 @@ html[data-theme="light"] .nav-menu--view {
 
 .nav-menu--view .view-pip-toggle__check,
 .nav-menu--view .view-perf-toggle__check {
+  position: absolute;
+  top: 7px;
+  right: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 18px;
   height: 18px;
-  margin-left: auto;
+  margin-left: 0;
   font-size: 0.68rem;
   color: transparent;
   background: transparent;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
+  /* Обе плитки показывают одинаковый пустой бокс; галочка проявляется
+     цветом при aria-checked="true". */
+  opacity: 1;
 }
 
 .nav-menu--view .view-pip-toggle[aria-checked="true"] .view-pip-toggle__check,

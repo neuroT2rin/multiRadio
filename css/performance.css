@@ -201,15 +201,6 @@ html[data-theme="light"] .perf-badge {
   color: var(--success);
 }
 
-html[data-theme="light"] .view-perf-toggle {
-  background: rgba(24, 42, 70, 0.05);
-}
-
-html[data-theme="light"] .view-perf-toggle[aria-checked="true"] {
-  background: rgba(11, 122, 82, 0.12);
-  border-color: rgba(11, 122, 82, 0.4);
-}
-
 /* --------------------------------------------------------------------------
    Меньше движения — меньше анимаций
    -------------------------------------------------------------------------- */
