@@ -10,8 +10,9 @@
  *     меняют ширину области).
  *  2. При достаточной ширине (@container min-width: 800px) секция карты —
  *     grid из двух колонок: canvas слева (grid-area: map),
- *     #stats-heatmap-detail справа (grid-area: side, колонка по
- *     содержимому: не уже 320px и не шире 420px, B22). Шапка/подсказка/
+ *     #stats-heatmap-detail справа (grid-area: side, колонка СТАБИЛЬНОЙ
+ *     ширины с фиксированными границами, BUG[5]: без max-content — иначе
+ *     смена дня меняет ширину колонки и геометрию карты). Шапка/подсказка/
  *     легенда — на всю ширину.
  *  3. Места нет (узкая панель) — фолбэк: базовая раскладка секции не
  *     меняется (flex-колонка из components.css), деталь остаётся в потоке
@@ -116,8 +117,14 @@ test("№16: @container (min-width: 800px) раскладывает секцию
   assert.ok(findLine(lines, "display: grid"), "секция не grid в широкой панели");
   const columns = findLine(lines, "grid-template-columns:");
   assert.ok(columns, "нет grid-template-columns");
-  assert.ok(columns.includes("minmax(320px, max-content)"),
-    "B22: колонка деталей — по содержимому, но не уже 320px: " + columns);
+  /* BUG[5]: колонка деталей — стабильная ширина с фиксированными
+     границами (одинаковыми min и max), НЕ max-content: контентно-зависимая
+     колонка «дышала» при смене дня и ездила карта слева. */
+  const detailTrack = /minmax\(\d+px,\s*\d+px\)/.exec(columns);
+  assert.ok(detailTrack,
+    "BUG[5]: колонка деталей должна иметь фиксированные границы minmax(a,b): " + columns);
+  assert.ok(!columns.includes("max-content"),
+    "BUG[5]: max-content в колонке деталей делает ширину контентно-зависимой: " + columns);
   assert.ok(!columns.includes("236px"),
     "B22: узкая фиксированная колонка 236px больше не используется: " + columns);
   assert.ok(columns.includes("minmax(0, 1fr)"),
@@ -179,17 +186,20 @@ test("№16: деталь не вырвана из потока (без fixed/ab
     "правая колонка тоже не fixed/absolute: " + pos);
 });
 
-test("B22: детали дня — не уже 320px и не шире 420px (без рваных переносов)", () => {
+test("BUG[5]: колонка деталей — стабильная ширина, не по содержимому", () => {
   const block = extractContainerBlock();
   const detail = block.body.indexOf(".stats-heat__detail {");
   assert.ok(detail !== -1, "в @container нет правила .stats-heat__detail");
   const lines = declarations(extractBlockAt(block.body, detail).body);
-  assert.ok(findLine(lines, "width: max-content"),
-    "B22: ширина деталей должна следовать за содержимым");
-  assert.ok(findLine(lines, "min-width: 320px"),
-    "B22: детали не должны быть уже 320px");
-  assert.ok(findLine(lines, "max-width: 420px"),
-    "B22: детали не должны забирать всю ширину панели");
+  /* BUG[5]: ширина следует за grid-колонкой (стабильные границы),
+     а не за содержимым: смена текста деталей не меняет ширину колонки,
+     карта не пересчитывает геометрию. */
+  assert.ok(findLine(lines, "width: 100%"),
+    "BUG[5]: деталь должна заполнять стабильную grid-колонку (width: 100%)");
+  ["max-content", "min-content", "fit-content"].forEach((keyword) => {
+    assert.ok(!lines.some((line) => line.includes(keyword)),
+      "BUG[5]: контентно-зависимая ширина (" + keyword + ") возвращает «дыхание» колонки");
+  });
 });
 
 test("B22: строки деталей — пара «подпись — значение» в двух колонках", () => {
