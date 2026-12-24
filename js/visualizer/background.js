@@ -303,6 +303,76 @@
   let dpr = 1;
   let mode = "spectrum";
 
+  /* ---------------- Светлая тема: контраст линий ---------------- */
+
+  /**
+   * Светлая тема ослабляет canvas-визуализацию: CSS-фильтр
+   * `invert(1) hue-rotate(180deg)` превращает яркие линии в тёмные, но при
+   * исходной полупрозрачности они почти растворяются на светлом фоне
+   * (BUG[9]). Поэтому в светлой теме линии рисуются плотнее: alpha
+   * умножается на LIGHT_ALPHA_BOOST (с потолком). Цветовые каналы не
+   * меняются — инверсия сама делает их тёмными и насыщенными.
+   * Признак читается вне кадра (MutationObserver на data-theme), смена
+   * темы сбрасывает кеши градиентов и перерисовывает кадр.
+   */
+  let lightTheme = false;
+  /** Множитель alpha линий в светлой теме. */
+  const LIGHT_ALPHA_BOOST = 2.5;
+  /** Потолок alpha после усиления: линии остаются полупрозрачными. */
+  const LIGHT_ALPHA_CAP = 0.95;
+  /** Прибавка насыщенности в светлой теме: инверсия выцветает без неё. */
+  const LIGHT_SATURATION_BOOST = 8;
+  let themeObserver = null;
+
+  /** Читает фактическую тему из data-theme (null → тёмная). */
+  function readThemeFlag() {
+    const doc = global.document;
+    const theme = doc && doc.documentElement
+      ? doc.documentElement.getAttribute("data-theme")
+      : null;
+    lightTheme = theme === "light";
+    return lightTheme;
+  }
+
+  /**
+   * Кеш градиентов привязан к цветам: после смены темы альфа-базис в
+   * стопах меняется, поэтому кеш сбрасываем явно, иначе до следующего
+   * resize кадры рисуются старыми (бледными) градиентами.
+   */
+  function onThemeChange() {
+    const wasLight = lightTheme;
+    readThemeFlag();
+    if (wasLight === lightTheme) return;
+    colorGradientCache.clear();
+    // Голосовые градиенты тоже зависят от альфы — пересоздадим при draw.
+    voiceGlow = null;
+    voiceStroke = null;
+    voiceGradWidth = 0;
+    voiceGradHeight = 0;
+    if (ctx && lastAnalysis) draw(lastAnalysis, 0, performance.now());
+  }
+
+  function watchTheme() {
+    unwatchTheme();
+    if (!global.document || typeof global.MutationObserver !== "function") {
+      readThemeFlag();
+      return;
+    }
+    themeObserver = new MutationObserver(onThemeChange);
+    themeObserver.observe(global.document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    readThemeFlag();
+  }
+
+  function unwatchTheme() {
+    if (themeObserver) {
+      themeObserver.disconnect();
+      themeObserver = null;
+    }
+  }
+
   let qualityScale = 1;
   let particles = [];
   let stars = [];
@@ -319,8 +389,29 @@
   let spiralBassAvg = 0;
   const spiralSparks = [];
 
+  /**
+   * Общая точка цвета всех режимов. В светлой теме alpha усиливается
+   * (LIGHT_ALPHA_BOOST, потолок LIGHT_ALPHA_CAP), а насыщенность
+   * подрастает на LIGHT_SATURATION_BOOST: CSS-фильтр инвертирует цвет
+   * и сохраняет alpha, без усиления тонкие линии на светлом фоне почти
+   * не видны, а инверсия выцветает до серого (BUG[9]). Тёмная тема
+   * рисует как раньше.
+   */
   function hsla(hue, saturation, lightness, alpha) {
-    return "hsla(" + hue + ", " + saturation + "%, " + lightness + "%, " + alpha + ")";
+    if (!lightTheme) {
+      return "hsla(" + hue + ", " + saturation + "%, " + lightness + "%, " + alpha + ")";
+    }
+    return hslaLight(hue, saturation, lightness, alpha);
+  }
+
+  /**
+   * Чистая часть `hsla` для светлой темы — экспортируется для теста
+   * (`tests/viz-light-theme.test.js`), как `qualityProfile`.
+   */
+  function hslaLight(hue, saturation, lightness, alpha) {
+    const nextAlpha = Math.min(LIGHT_ALPHA_CAP, alpha * LIGHT_ALPHA_BOOST);
+    const nextSaturation = Math.min(100, saturation + LIGHT_SATURATION_BOOST);
+    return "hsla(" + hue + ", " + nextSaturation + "%, " + lightness + "%, " + nextAlpha + ")";
   }
 
   function randomBetween(min, max) {
@@ -1746,6 +1837,7 @@
     buildOrbiters();
     buildVoice();
     buildSpiralSparks();
+    watchTheme();
     resize();
 
     resizeHandler = utils.debounce(resize, 160);
@@ -1753,6 +1845,7 @@
   }
 
   function dispose() {
+    unwatchTheme();
     if (resizeHandler) {
       global.removeEventListener("resize", resizeHandler);
       resizeHandler = null;
@@ -1769,6 +1862,7 @@
     setMode: setMode,
     onLayoutChanged: onLayoutChanged,
     qualityProfile: qualityProfile,
+    hslaLight: hslaLight,
     get mode() { return mode; },
   };
 })(window);

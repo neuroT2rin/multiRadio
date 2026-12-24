@@ -69,9 +69,12 @@ html[data-theme="light"] .bg-visualizer {
     radial-gradient(circle at 50% 42%, #f4f8fe 0%, #eaf1fa 46%, #e2eaf5 100%);
 }
 
-/* Инверсия превращает светящиеся линии в тёмные на светлом фоне. */
+/* Инверсия превращает светящиеся линии в тёмные на светлом фоне.
+   BUG[9]: при opacity 0.5 и полупрозрачных линиях контраст был почти
+   нулевым — линии рисуются плотнее в background.js (LIGHT_ALPHA_BOOST),
+   а opacity поднят с 0.5 до 0.85, чтобы инвертированные линии читались. */
 html[data-theme="light"] .bg-visualizer canvas {
-  opacity: 0.5;
+  opacity: 0.9;
   filter: invert(1) hue-rotate(180deg) saturate(0.9);
 }
 
