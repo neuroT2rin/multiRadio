@@ -182,22 +182,28 @@
   // берёт целевое значение как стартовое (без рывка от нуля).
   let tunnelEnergy = -1;
   let tunnelFogHue = -1;
-  // Максимум глубины колец прошлого кадра: все живые кольца приближаются
-  // (depth только убывает), поэтому глубина «выше прошлого максимума» бывает
-  // только у кольца, только что переродившегося в дальнем плане. Infinity —
-  // «спавнов нет» (первый кадр и пересборка буферов: birth уже рассеян).
-  let tunnelPrevMaxDepth = Infinity;
+  // Индекс слота, кольцо которого сейчас ближе всего к камере. Глубину колец
+  // не пересчитываем от camera % TUNNEL_SPACING (это давало скачок глубины
+  // +SPACING у ВСЕХ колец на каждом витке и, как следствие, скачок цвета):
+  // у кольца неизменная мировая worldZ, глубина = worldZ − tunnelCamera,
+  // а порядок обхода «ближнее → дальнее» задаёт этот циклический указатель.
+  let tunnelNearest = 0;
 
   /**
    * Точки колец и рёбер пересоздаются только при смене качества (узкий экран
    * /saveData/resize/смена режима экрана): в кадре координаты только
    * перезаписываются, без аллокаций. Количество колец и рёбер масштабируется
    * qualityScale, шаг сегментов кольца подбирается так, чтобы stride
-   * оставался целым. Каждое кольцо хранит фазу рождения birth (секунды от
-   * «спавна» в глубине): в кадре alpha проявляется от 0 до 1 за
-   * TUNNEL_BIRTH_SECONDS — новые кривые не возникают «скопом» за один кадр.
-   * Рёбра не имеют своей фазы: их видимость следует за кольцами (общие точки
-   * по ссылке).
+   * оставался целым.
+   *
+   * У каждого кольца неизменная мировая worldZ (назначается при
+   * создании/перерождении и больше не пересчитывается от camera % SPACING):
+   * глубина для отрисовки — worldZ − tunnelCamera (убывает, пока камера
+   * едет вперёд), цвет — функция от worldZ. Кольцо, ушедшее за ближнюю
+   * границу, получает worldZ += полный цикл (дальний план) и birth = 0.
+   * Фаза рождения birth — секунды от «спавна»: alpha/толщина растут 0 → 1
+   * за TUNNEL_BIRTH_SECONDS. Рёбра не имеют своей фазы: их точки — общие
+   * ссылки на точки колец в порядке «ближнее → дальнее» (см. tunnelNearest).
    */
   const tunnelRings = [];
   const tunnelRibs = [];
@@ -222,9 +228,8 @@
 
   function buildTunnelBuffers() {
     tunnelRingCount = tunnelRingTarget();
-    // Спавнов «из ниоткуда» ещё не было: у пересобранных колец birth
-    // рассеян по глубине, tunnelPrevMaxDepth не нужен до первого кадра.
-    tunnelPrevMaxDepth = Infinity;
+    // Порядок «ближнее → дальнее» — циклический обход от этого слота.
+    tunnelNearest = 0;
     // Рёбра: делитель кольца, stride ≥ 1; при полном качестве 48/16 = 3.
     tunnelRibCount = Math.max(4, Math.round(TUNNEL_RIBS * qualityScale));
     tunnelSegments = Math.max(
@@ -236,20 +241,20 @@
     tunnelRings.length = 0;
     tunnelRibs.length = 0;
 
-    // Фазы рождения рассеяны по глубине: пересборка буферов (смена качества
-    // или режима экрана) не устраивает залп появления сразу всех колец.
-    const birthSpread = TUNNEL_BIRTH_SECONDS * tunnelRingCount;
+    // Мировая z отсчитывается от текущей камеры, чтобы новая сцена сразу
+    // стояла «вокруг» неё. birth — отрицательный возраст, разнесённый по
+    // кольцам: после пересборки (resize/смена качества/viz-mode) кольца
+    // проявляются по очереди, а не залпом все одновременно.
     for (let order = 0; order < tunnelRingCount; order += 1) {
       const points = new Array(tunnelSegments);
       for (let i = 0; i < tunnelSegments; i += 1) {
         points[i] = { x: 0, y: 0 };
       }
       tunnelRings.push({
-        index: order,
         depth: 0,
-        z: 0,
+        worldZ: tunnelCamera + TUNNEL_NEAR + order * TUNNEL_SPACING,
         visible: true,
-        birth: birthSpread - order * TUNNEL_BIRTH_SECONDS,
+        birth: -(order / tunnelRingCount) * TUNNEL_BIRTH_SECONDS,
         points: points,
       });
     }
@@ -1041,12 +1046,18 @@
    * в центре. Скорость камеры плавно следует за темпом трека (BPM по
    * интервалам ударов) и его энергией; в паузе — медленный дрейф.
    *
-   * Плавность: яркость (tunnelEnergy) и цвет дымки (tunnelFogHue)
-   * сглаживаются экспоненциально по dt — палитры и уровень не меняют вид
-   * скачком; кольцо, переродившееся в дальнем плане, проявляется за
-   * TUNNEL_BIRTH_SECONDS (alpha/толщина от нуля). Плотность дальнего плана
+   * Плавность: у кольца неизменная мировая worldZ (назначается при создании
+   * и при перерождении в дальнем плане: worldZ += totalDepth); глубина для
+   * отрисовки — worldZ − tunnelCamera — только убывает. Цвет — функция от
+   * worldZ (слот палитры и периодичный по totalDepth градиент), поэтому hue
+   * колебается только вместе с плавной сменой палитры (mix), без скачков на
+   * витке камеры. Яркость (tunnelEnergy) и цвет дымки (tunnelFogHue)
+   * сглаживаются экспоненциально по dt. Кольцо, ушедшее за ближнюю границу,
+   * перерождается в дальнем плане с birth = 0 и проявляется за
+   * TUNNEL_BIRTH_SECONDS (alpha и толщина от нуля). Плотность дальнего плана
    * зависит от режима экрана: viz-mode — вся база колец, панели — доля
-   * TUNNEL_PANELS_DENSITY (пересборка буферов вне кадра).
+   * TUNNEL_PANELS_DENSITY (пересборка буферов вне кадра; birth-фазы
+   * разнесены отрицательным возрастом — без залпа появления).
    */
   function drawTunnel(analysis, now, hue, energy, idle) {
     const level = idle ? 0 : utils.clamp(analysis.level, 0, 1);
@@ -1103,6 +1114,22 @@
     tunnelSpeed += (targetSpeed - tunnelSpeed) * (1 - Math.exp(-dt * 3.4));
     tunnelCamera += dt * TUNNEL_BASE_SPEED * tunnelSpeed;
 
+    // Перерождение колец: worldZ у кольца постоянна, поэтому глубина
+    // (worldZ − tunnelCamera) только убывает. Кольцо, ушедшее за ближнюю
+    // границу, пересоздаётся за самым дальним: worldZ += полный цикл, birth=0.
+    // Никаких «переиндексаций» всех колец на витке камеры — цвет каждого
+    // кольца зависит только от его worldZ и не прыгает.
+    const tunnelCycle = tunnelRingCount * TUNNEL_SPACING;
+    let respawnGuard = tunnelRingCount;
+    while (respawnGuard > 0) {
+      const nearRing = tunnelRings[tunnelNearest];
+      if (nearRing.worldZ - tunnelCamera >= TUNNEL_NEAR) break;
+      nearRing.worldZ += tunnelCycle;
+      nearRing.birth = 0;
+      tunnelNearest = (tunnelNearest + 1) % tunnelRingCount;
+      respawnGuard -= 1;
+    }
+
     // Цвет: та же палитра, что и раньше; музыка меняет скорость перехода.
     const paletteSpeed = 0.08 + level * 0.55 + treble * 0.3 + beatFlash * 0.9;
     tunnelProgress += dt * paletteSpeed;
@@ -1142,29 +1169,23 @@
     }
 
     // Глубина туннеля определяется фактическим числом колец (qualityScale).
-    const totalDepth = tunnelRingCount * TUNNEL_SPACING;
-    const offset = tunnelCamera % TUNNEL_SPACING;
+    const totalDepth = tunnelCycle;
     const camX = tunnelPathX(tunnelCamera);
     const camY = tunnelPathY(tunnelCamera);
     const cx = width / 2;
     const cy = height * 0.5;
 
-    // Ближайшее кольцо — с минимальным (index * SPACING - offset) mod totalDepth;
-    // при offset > 0 это index 1, иначе 0. Дальше глубина только растёт.
-    const firstIndex = offset > 0 ? 1 : 0;
-
-    // 1) Точки всех колец (в порядке «ближнее → дальнее») и их bbox.
-    // Кольцо, чья глубина оказалась выше прошлокадрового максимума, только
-    // что «родилось» в дальнем плане — сбрасываем его фазу рождения, чтобы
-    // оно плавно проявилось (alpha 0 → 1), а не возникло за один кадр.
-    let maxDepth = 0;
+    // 1) Точки всех колец в порядке «ближнее → дальнее» (циклический обход от
+    // tunnelNearest) и их bbox. Глубина = worldZ − tunnelCamera: worldZ у
+    // кольца неизменна, поэтому глубина только убывает (никаких скачков +100
+    // у всех колец на витке камеры), а цвет — функция от worldZ — стабилен.
+    // birth стареет здесь же у всех колец (даже отсеянных bbox'ом), чтобы
+    // фаза рождения шла по времени независимо от видимости.
     for (let order = 0; order < tunnelRingCount; order += 1) {
-      const index = (firstIndex + order) % tunnelRingCount;
-      const ring = tunnelRings[order];
-      const depth = TUNNEL_NEAR +
-        ((index * TUNNEL_SPACING - offset + totalDepth) % totalDepth);
+      const ring = tunnelRings[(tunnelNearest + order) % tunnelRingCount];
+      const depth = ring.worldZ - tunnelCamera;
+      const z = ring.worldZ;
       const scale = TUNNEL_FOCAL / depth;
-      const z = tunnelCamera + depth;
       const ringX = cx + (tunnelPathX(z) - camX) * scale;
       const ringY = cy + (tunnelPathY(z) - camY) * scale;
       const radius = tunnelPathRadius(z) * scale;
@@ -1190,22 +1211,26 @@
         if (y > maxY) maxY = y;
       }
 
-      ring.index = index;
       ring.depth = depth;
-      // Мировая z-позиция кольца: постоянна, пока кольцо живо (камера
-      // приближается, z не меняется), и прыгает только при «перерождении»
-      // в дальнем плане — там birth=0 и кривая невидима. Цвет привязан к z,
-      // а не к слоту буфера: слот сдвигается на каждый виток камеры
-      // (TUNNEL_SPACING), и цвет по слоту прыгал бы палитрой раз в ~0.3–1 с.
-      ring.z = z;
-      if (depth > tunnelPrevMaxDepth) ring.birth = 0;
-      if (depth > maxDepth) maxDepth = depth;
+      if (ring.birth < TUNNEL_BIRTH_SECONDS) ring.birth += dt;
       ring.visible = maxX > -TUNNEL_CULL_MARGIN &&
         minX < width + TUNNEL_CULL_MARGIN &&
         maxY > -TUNNEL_CULL_MARGIN &&
         minY < height + TUNNEL_CULL_MARGIN;
     }
-    tunnelPrevMaxDepth = maxDepth;
+
+    // Рёбра — продольные кривые по точкам колец в порядке «ближнее → дальнее».
+    // После перерождения порядок слотов циклически сдвигается (tunnelNearest),
+    // поэтому ссылки на УЖЕ существующие точки пересобираем каждый кадр —
+    // без аллокаций (только присваивания в готовый массив).
+    for (let rib = 0; rib < tunnelRibCount; rib += 1) {
+      const ribPoints = tunnelRibs[rib];
+      const pointIndex = Math.min(tunnelSegments - 1, rib * tunnelRibStride);
+      for (let order = 0; order < tunnelRingCount; order += 1) {
+        ribPoints[order] =
+          tunnelRings[(tunnelNearest + order) % tunnelRingCount].points[pointIndex];
+      }
+    }
 
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
@@ -1243,39 +1268,53 @@
       ctx.stroke();
     }
 
-    // 3) Замкнутые органические стены туннеля.
-    for (let order = 0; order < tunnelRingCount; order += 1) {
-      const ring = tunnelRings[order];
+    // 3) Замкнутые органические стены туннеля. Обход — по слотам буфера
+    // (не по порядку глубины): у слота неизменный worldZ, поэтому цвет его
+    // кольца между кадрами непрерывен (порядок глубины задаётся отдельно
+    // через tunnelNearest для геометрии и рёбер).
+    for (let slot = 0; slot < tunnelRingCount; slot += 1) {
+      const ring = tunnelRings[slot];
       if (!ring.visible) continue;
 
       // Проявление при рождении: пока birth < TUNNEL_BIRTH_SECONDS, кривая
       // плавно наращивает альфу и толщину от нуля к рабочим значениям.
-      ring.birth += dt;
+      // (birth уже состарен в цикле геометрии — для всех колец.)
       const birth = ring.birth < TUNNEL_BIRTH_SECONDS
         ? smoothStep(utils.clamp(ring.birth / TUNNEL_BIRTH_SECONDS, 0, 1))
         : 1;
 
       const depth = ring.depth;
-      // Цвет по мировой позиции кольца: пока кольцо живо, z неизменна и
-      // кольцо непрерывно меняет цвет только вместе с палитрой (mix),
-      // без «телепортов» слота буфера на витке камеры.
-      const paletteIndex = ((Math.floor(ring.z / TUNNEL_SPACING) % paletteA.length) +
-        paletteA.length) % paletteA.length;
+      // Цвет — функция от мировой worldZ кольца (неизменна, пока кольцо
+      // живо). При перерождении worldZ += totalDepth = tunnelRingCount *
+      // TUNNEL_SPACING: floor(worldZ/SPACING) % tunnelRingCount возвращает тот
+      // же слот палитры, а градиент по глубине периодичен по totalDepth —
+      // hue непрерывен и на перерождении, без скачков на витке камеры.
+      const zSlot = Math.floor(ring.worldZ / TUNNEL_SPACING);
+      const paletteIndex = (((zSlot % tunnelRingCount) + tunnelRingCount) %
+        tunnelRingCount) % paletteA.length;
+      const depthFrac = (((ring.worldZ % totalDepth) + totalDepth) % totalDepth) / totalDepth;
       const ringHue = lerpHue(paletteA[paletteIndex], paletteB[paletteIndex], mix) +
-        (depth / totalDepth) * 34;
+        depthFrac * 34;
       const sizeFade = 1 - depth / (totalDepth + TUNNEL_NEAR);
       // Мягкая глубина: дальние кольца чуть прозрачнее, но никогда не гаснут.
       const depthShade = 0.55 + 0.45 * (1 - depth / totalDepth);
       const alpha = Math.min(1, (0.12 + smoothEnergy * 0.28) * depthShade) * birth;
 
+      // Толщина: пол-минимум применяем к рабочей толщине ДО умножения на
+      // birth, иначе у дальних колец (sizeFade≈0) пол 0.6/0.5 съедал
+      // анимацию появления — толщина не росла. Теперь lw = база * birth:
+      // при рождении 0 → растёт до рабочей.
+      const glowBase = Math.max(0.6, 4.2 * sizeFade);
+      const coreBase = Math.max(0.5, 1.1 * sizeFade + 0.35);
+
       ctx.beginPath();
       traceClosedSmooth(ring.points);
       ctx.strokeStyle = hsla(ringHue, 90, 64, alpha * 0.5);
-      ctx.lineWidth = Math.max(0.6, 4.2 * sizeFade * birth);
+      ctx.lineWidth = glowBase * birth;
       ctx.stroke();
 
       ctx.strokeStyle = hsla(ringHue, 96, 76, alpha);
-      ctx.lineWidth = Math.max(0.5, (1.1 * sizeFade + 0.35) * birth);
+      ctx.lineWidth = coreBase * birth;
       ctx.stroke();
     }
 

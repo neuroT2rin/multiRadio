@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.17.48** · обновлено: 2026-12-24 (архитектура компоновок
+> Версия проекта: **3.17.49** · обновлено: 2026-12-24 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -631,7 +631,7 @@ wallpaper → panels → nav-view → repair → reorder → layouts/console →
 | `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка по дате/размеру, счётчик найденного; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено») | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound` |
 | `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера; BUG[8] (3.17.38): `render()` (по событию `timemachine`) ставит/снимает класс `.is-buffer-live` на `.mini-visualizer` по `MR.timemachine.isBufferPlaying()` — LIVE видна вне фокус-режима №26 (CSS-правило в player.css), бейдж/кнопки/ползунок остаются скрытыми; режим выбора фрагмента (F3): кнопка `#timemachine-clip` (`timemachine:clip`) поднимает слой `#timemachine-clip-layer` с ручками начала/конца и подсветкой диапазона, границы — отступы от живого края (`clipStart` ≥ `clipEnd` + 1), тянуть/кликать по шкале (два клика)/стрелки/Esc; экспорт диапазона — `exportClip(clipEnd, duration)`, вытесненное начало → warning без скачивания, позиция прослушивания не меняется | `init`, `render`, `exportClip`, `dispose`, `toggleClipMode(force)`, `isClipMode`, `setClipBounds(start, end)`, `getClipBounds`, `clipStartDisplaced`, `exportClipRange` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима); адаптивное качество: DPR-лимит и число искр от профиля (`qualityProfile`) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
-| `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит; светлая тема (BUG[9]): `lightTheme` + усиление alpha ×2.5 (потолок 0.95) и насыщенности +8 в `hsla()`; 3.17.43 (BUG[7]): туннель — сглаженные по dt яркость (`tunnelEnergy`) и цвет дымки (`tunnelFogHue`), плавное проявление новых колец (`birth`-фаза, 0.65 с), плотность дальнего плана по режиму экрана (viz-mode — база `TUNNEL_RINGS` 44, панели — доля 0.7) | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `onLayoutChanged()`, `mode`, `onLayoutChanged()`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}`, `hslaLight(h, s, l, a)` |
+| `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит; светлая тема (BUG[9]): `lightTheme` + усиление alpha ×2.5 (потолок 0.95) и насыщенности +8 в `hsla()`; 3.17.43 (BUG[7]): туннель — сглаженные по dt яркость (`tunnelEnergy`) и цвет дымки (`tunnelFogHue`), плавное проявление новых колец (`birth`-фаза, 0.65 с), плотность дальнего плана по режиму экрана (viz-mode — база `TUNNEL_RINGS` 44, панели — доля 0.7); 3.17.47 (BUG[7]): у кольца неизменная `worldZ` (глубина = worldZ − camera, порядок — `tunnelNearest`), цвет и градиент — функция от worldZ (hue непрерывен), `lineWidth = base * birth` (пол до birth), birth при пересборке отрицательный разнесённый | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `onLayoutChanged()`, `mode`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}`, `hslaLight(h, s, l, a)` |
 | `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в минималистичном режиме; возможности берутся из `MR.layouts.capabilities()` (`backgroundVisualizer`/`fullscreenVisualizer`/`streamWave`), а кадр отдаётся `MR.layouts.route("drawStream", analysis)` — в «Пультах» это полоса `#pult-wave`; `bgEnabled`/`vizMode` не сбрасываются; 3.17.43: `setVizMode` после переключения `body.is-viz-mode` вызывает `MR.bg.onLayoutChanged()` — туннель пересобирает плотность дальнего плана под режим экрана | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
 | `js/ui/pult/icons.js` | Минималистичные SVG-иконки «Пульта» (`currentColor`, без эмодзи и внешних библиотек; для кнопки темы — `theme`/`moon`, при `auto` показывается фактическая тема), карта команд палитры (`COMMAND_ICONS`, `forCommand(id)`), заполнение `[data-pult-icon]` | `MR.pultIcons`: `create`, `apply`, `set`, `forCommand` |
 | `js/ui/pult/library.js` | Левая библиотека: категории, счётчики, группы, активные состояния, заголовок/мета; клики по `data-pult-category`/`data-pult-group` | `MR.pult.library`: `init`, `render` |
@@ -1751,22 +1751,36 @@ hue-rotate(180deg)`). Фильтр сохраняет alpha, поэтому фо
   `tunnel`: кольца и рёбра рисуются, пока их bbox пересекает canvas с запасом
   `TUNNEL_CULL_MARGIN`; раннего гашения по глубине нет. Скорость камеры
   сглаженно зависит от BPM (по `analysis.beat`) и громкости: быстрый темп —
-  быстрее, медленный/idle — плавный дрейф. Плавность (3.17.43, BUG[7]):
-  цвет кольца привязан к его мировой z-позиции (`ring.z`, константа, пока
-  кольцо живо) — НЕ к слоту кольцевого буфера: слот сдвигается на каждый
-  виток камеры (`TUNNEL_SPACING` пройденного пути), и цвет по слоту прыгал
-  палитрой раз в ~0.3–1 с. Яркость колец/рёбер и цвет дымки сглажены
-  экспоненциально по dt (`tunnelEnergy`: атака 0.12 с / спад 0.4 с;
-  `tunnelFogHue`: τ 0.45 с, переход по кругу) — кеш градиентов по
-  квантованным hue (шаг 10) продолжает работать. Кольцо, переродившееся в
-  дальнем плане, проявляется за `TUNNEL_BIRTH_SECONDS` (0.65 с, smoothstep:
-  alpha и толщина от нуля), а не возникает «поп-апом» за кадр; пересборка
-  буферов рассеивает birth-фазы по глубине — залпа появления после
-  resize/смены режима нет. Плотность дальнего плана зависит от режима
-  экрана: в viz-mode — полная база `TUNNEL_RINGS` (44) с учётом
-  `qualityScale`, при показанных панелях — доля `TUNNEL_PANELS_DENSITY`
-  (0.7); пересчёт при входе/выходе из viz-mode делает
-  `MR.bg.onLayoutChanged()` (вызывается из `setVizMode`, вне кадра).
+  быстрее, медленный/idle — плавный дрейф. Плавность (3.17.43 + 3.17.47,
+  BUG[7]): у кольца НЕИЗМЕННАЯ мировая `worldZ` (назначается при создании:
+  `tunnelCamera + TUNNEL_NEAR + order*TUNNEL_SPACING`, и при перерождении:
+  `worldZ += tunnelRingCount * TUNNEL_SPACING`). Глубина для отрисовки =
+  `worldZ − tunnelCamera` — только убывает (НЕ пересчитывать глубину от
+  `camera % TUNNEL_SPACING`: такой пересчёт даёт скачок +SPACING у всех
+  колец на витке камеры и скачок hue до 70–110°). Порядок «ближнее →
+  дальнее» задаёт циклический указатель `tunnelNearest`; ссылки рёбер на
+  точки колец пересобираются каждый кадр в готовый массив (без аллокаций).
+  Кольцо, ушедшее за ближнюю границу, перерождается за самым дальним с
+  `birth = 0`. Цвет — функция от worldZ: `paletteIndex = floor(worldZ /
+  TUNNEL_SPACING) % tunnelRingCount % paletteA.length`, градиент по
+  глубине периодичен по `totalDepth` — при перерождении слот палитры и
+  фаза градиента те же, hue непрерывен и на респавне. Яркость колец/рёбер
+  и цвет дымки сглажены экспоненциально по dt (`tunnelEnergy`: атака
+  0.12 с / спад 0.4 с; `tunnelFogHue`: τ 0.45 с, переход по кругу) — кеш
+  градиентов по квантованным hue (шаг 10) продолжает работать. Проявление:
+  кольцо с `birth < TUNNEL_BIRTH_SECONDS` (0.65 с, smoothstep) плавно
+  растит alpha и толщину; `lineWidth = base * birth`, где пол (`Math.max`)
+  применён к базе ДО умножения на birth (`glowBase = max(0.6, 4.2*sizeFade)`,
+  `coreBase = max(0.5, 1.1*sizeFade+0.35)`) — иначе у дальних колец
+  (sizeFade≈0) пол съедает анимацию. `birth` стареет в цикле геометрии у
+  всех колец (не только видимых). Пересборка буферов задаёт birth
+  отрицательным, разнесённым: `−(order/N)*TUNNEL_BIRTH_SECONDS` — после
+  resize/смены режима кольца проявляются по очереди, без залпа. Плотность
+  дальнего плана зависит от режима экрана: в viz-mode — полная база
+  `TUNNEL_RINGS` (44) с учётом `qualityScale`, при показанных панелях —
+  доля `TUNNEL_PANELS_DENSITY` (0.7); пересчёт при входе/выходе из
+  viz-mode делает `MR.bg.onLayoutChanged()` (вызывается из `setVizMode`,
+  вне кадра).
   `voice`: три речевые полосы 200–800 / 800–2000 / 2000–4500 Гц (из
   `analysis.spectrum`), сглаженные дуги + осциллограмма из `analysis.wave`;
   бас и `beat` не акцентируются, в тишине — «дыхание». Свой rAF не создавать.
@@ -2420,9 +2434,11 @@ VPN точно определить нельзя — не обещать это�
   Тосты: лимит считается по `.toast:not(.is-leaving)`, иначе бесконечный цикл.
 - `voice` и `tunnel` живут в `background.js`; не добавляй им свой rAF. Туннель
   не гасит кольца по глубине — только bbox-culling с запасом; скорость — от BPM
-  и энергии; цвет и появление колец — плавные (сглаженные `tunnelEnergy`/
-  `tunnelFogHue` по dt, birth-фаза 0.65 с у новых колец), плотность дальнего
-  плана — по режиму экрана (см. §9). `voice` акцентирует 200–4500 Гц, а не бас.
+  и энергии; цвет и появление колец — плавные: у кольца неизменная `worldZ`,
+  глубина = worldZ − camera (не от `camera % SPACING`), цвет — функция от
+  worldZ; сглаженные `tunnelEnergy`/`tunnelFogHue` по dt; birth-фаза 0.65 с
+  у новых колец (lineWidth = base * birth); плотность дальнего плана — по
+  режиму экрана (см. §9). `voice` акцентирует 200–4500 Гц, а не бас.
 - Статистика и поиск — модальные панели; в сайдбаре их нет. У вкладок теперь 4:
   `recordings` добавлен в `config.views` и `ui/views.js`.
 - Строки интерфейса — по-русски; не переводить тосты/ошибки на английский.
