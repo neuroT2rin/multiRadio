@@ -3432,11 +3432,12 @@ html[data-layout="console"] .health-progress {
   padding-right: 26px;
 }
 
-/* BUG[3]: кастомный дропдаун страны в контентном слое «Пульта» — те же
-   потолок 15 строк и прокрутка, что в модалке, но оформление «Пульта»:
-   плоская поверхность, 2px, шрифт полей слоя (11.5px). Высота строки
-   11.5px × 1.5 + 2×5px паддинга ≈ 27.3px → 15 строк ≈ 410px. */
-.pult-layer__body .pult-search-panel .search-country__trigger {
+/* BUG[3] + BUG[10]: кастомные дропдауны фильтров «Страна» и «Язык» в
+   контентном слое «Пульта» — те же потолок 15 строк и прокрутка, что в
+   модалке, но оформление «Пульта»: плоская поверхность, 2px, шрифт полей
+   слоя (11.5px). Высота строки 11.5px × 1.5 + 2×5px паддинга ≈ 27.3px
+   → 15 строк ≈ 410px. */
+.pult-layer__body .pult-search-panel .search-dropdown__trigger {
   height: 28px;
   padding: 0 26px 0 8px;
   font-size: 11.5px;
@@ -3445,12 +3446,12 @@ html[data-layout="console"] .health-progress {
   border-radius: 2px;
 }
 
-.pult-layer__body .pult-search-panel .search-country__arrow {
+.pult-layer__body .pult-search-panel .search-dropdown__arrow {
   color: var(--pult-text-dim);
   font-size: 10px;
 }
 
-.pult-layer__body .pult-search-panel .search-country__list {
+.pult-layer__body .pult-search-panel .search-dropdown__list {
   min-width: 190px;
   max-width: min(300px, calc(100vw - 48px));
   max-height: calc(15 * (11.5px * 1.5 + 10px));
@@ -3463,7 +3464,7 @@ html[data-layout="console"] .health-progress {
   box-shadow: var(--menu-shadow);
 }
 
-.pult-layer__body .pult-search-panel .search-country__option {
+.pult-layer__body .pult-search-panel .search-dropdown__option {
   padding: 5px 8px;
   font-size: 11px;
   font-weight: 500;
@@ -3472,18 +3473,18 @@ html[data-layout="console"] .health-progress {
   border-radius: 2px;
 }
 
-.pult-layer__body .pult-search-panel .search-country__option:hover,
-.pult-layer__body .pult-search-panel .search-country__option:focus-visible {
+.pult-layer__body .pult-search-panel .search-dropdown__option:hover,
+.pult-layer__body .pult-search-panel .search-dropdown__option:focus-visible {
   color: var(--pult-text);
   background: var(--pult-hover);
   box-shadow: none;
 }
 
-.pult-layer__body .pult-search-panel .search-country__option.is-selected {
+.pult-layer__body .pult-search-panel .search-dropdown__option.is-selected {
   color: var(--pult-accent);
 }
 
-.pult-layer__body .pult-search-panel .search-country__option.is-selected::before {
+.pult-layer__body .pult-search-panel .search-dropdown__option.is-selected::before {
   color: var(--pult-accent);
 }
 

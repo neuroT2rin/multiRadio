@@ -104,235 +104,290 @@
   }
 
   /* ------------------------------------------------------------------------
-     BUG[3]: кастомный дропдаун «Страна». Нативный popup <select> браузер
-     рисует сам (~24+ строки, без ограничений) — он упирается в край экрана.
-     Кнопка-триггер + список role=listbox с потолком max-height: calc(15 строк)
-     и внутренней прокруткой. Значение остаётся в скрытом нативном
-     #search-country: тот же контракт value/change, что и раньше —
-     collectFilters()/resetFilters() не меняются.
+     BUG[3] (страна) + BUG[10] (язык): кастомные дропдауны фильтров.
+     Нативный popup <select> браузер рисует сам (~24+ строки, без
+     ограничений) — он упирается в край экрана. Кнопка-триггер + список
+     role=listbox с потолком max-height: calc(15 строк) и внутренней
+     прокруткой. Значение остаётся в скрытом нативном select: тот же
+     контракт value/change, что и раньше — collectFilters()/resetFilters()
+     не меняются. Один экземпляр компонента на фильтр (страна, язык).
      ------------------------------------------------------------------------ */
 
-  /** Лимит видимых строк списка стран (требование владельца: до 15). */
-  const COUNTRY_LIST_VISIBLE = 15;
+  /**
+   * Экземпляр компонента-дропдауна над скрытым select.
+   * spec: { select, prefix, emptyLabel }
+   * prefix — префикс id: #<prefix>-trigger, #<prefix>-value, #<prefix>-list.
+   */
+  function createSearchDropdown(spec) {
+    const select = spec.select;
+    const prefix = spec.prefix;
+    const emptyLabel = spec.emptyLabel;
+    let trigger = null;
+    let valueLabel = null;
+    let list = null;
+    let open = false;
 
-  let countryTrigger = null;
-  let countryValueLabel = null;
-  let countryList = null;
-  let countryListOpen = false;
-
-  /** Пункты списка (button role=option), живущие в countryList. */
-  function countryOptionNodes() {
-    if (!countryList) return [];
-    return Array.prototype.slice.call(
-      countryList.querySelectorAll('[role="option"]'));
-  }
-
-  /** Отображаемое имя выбранной страны — из скрытого select, как источник истины. */
-  function countryValueName() {
-    if (!countrySelect) return "";
-    const code = countrySelect.value;
-    if (!code) return "Все страны";
-    return providersConfig.countryName(code) || code;
-  }
-
-  /** Синхронизирует подпись триггера и подсветку выбранного пункта. */
-  function syncCountryTrigger() {
-    if (countryValueLabel) countryValueLabel.textContent = countryValueName();
-    const code = countrySelect ? countrySelect.value : "";
-    countryOptionNodes().forEach(function (node) {
-      const selected = node.dataset.value === code;
-      node.setAttribute("aria-selected", String(selected));
-      node.classList.toggle("is-selected", selected);
-    });
-  }
-
-  /** Заполняет список пунктов по скрытому select (после populateSelects). */
-  function buildCountryList() {
-    if (!countryList || !countrySelect || countryList.dataset.ready) return;
-
-    const fragment = document.createDocumentFragment();
-    Array.prototype.slice.call(countrySelect.querySelectorAll("option")).forEach(function (option) {
-      fragment.appendChild(dom.el("button", {
-        class: "search-country__option",
-        type: "button",
-        role: "option",
-        tabindex: "-1",
-        dataset: { value: option.value },
-        text: option.textContent,
-      }));
-    });
-    countryList.appendChild(fragment);
-    countryList.dataset.ready = "true";
-  }
-
-  /** Прокрутка пункта в видимую часть списка (как родной select). */
-  function scrollCountryOptionIntoView(node) {
-    if (!node || !countryList || typeof node.offsetTop !== "number") return;
-    const top = node.offsetTop;
-    const bottom = top + node.offsetHeight;
-    if (top < countryList.scrollTop) {
-      countryList.scrollTop = top;
-    } else if (bottom > countryList.scrollTop + countryList.clientHeight) {
-      // +1px запас: дробные высоты строк оставляют хвост в 2–3px.
-      countryList.scrollTop = bottom - countryList.clientHeight + 1;
+    /** Пункты списка (button role=option), живущие в list. */
+    function optionNodes() {
+      if (!list) return [];
+      return Array.prototype.slice.call(list.querySelectorAll('[role="option"]'));
     }
-  }
 
-  function focusCountryOption(node) {
-    if (!node) return;
-    try { node.focus({ preventScroll: true }); } catch (error) { node.focus(); }
-    scrollCountryOptionIntoView(node);
-  }
+    /** Отображаемое имя выбранного — из скрытого select, как источник истины. */
+    function valueName() {
+      if (!select) return "";
+      const code = select.value;
+      if (!code) return emptyLabel;
+      const options = Array.prototype.slice.call(select.querySelectorAll("option"));
+      const match = options.find(function (option) { return option.value === code; });
+      return match ? match.textContent : code;
+    }
 
-  function openCountryList() {
-    if (!countryList || countryListOpen) return;
-    countryListOpen = true;
-    countryList.hidden = false;
-    if (countryTrigger) countryTrigger.setAttribute("aria-expanded", "true");
+    /** Синхронизирует подпись триггера и подсветку выбранного пункта. */
+    function sync() {
+      if (valueLabel) valueLabel.textContent = valueName();
+      const code = select ? select.value : "";
+      optionNodes().forEach(function (node) {
+        const selected = node.dataset.value === code;
+        node.setAttribute("aria-selected", String(selected));
+        node.classList.toggle("is-selected", selected);
+      });
+    }
 
-    const code = countrySelect ? countrySelect.value : "";
-    const items = countryOptionNodes();
-    const initial = items.find(function (node) { return node.dataset.value === code; }) ||
-      (items.length ? items[0] : null);
-    if (initial) focusCountryOption(initial);
-  }
+    /** Заполняет список пунктов по скрытому select (после populateSelects). */
+    function build() {
+      if (!list || !select || list.dataset.ready) return;
+      const fragment = document.createDocumentFragment();
+      Array.prototype.slice.call(select.querySelectorAll("option")).forEach(function (option) {
+        fragment.appendChild(dom.el("button", {
+          class: "search-dropdown__option",
+          type: "button",
+          role: "option",
+          tabindex: "-1",
+          dataset: { value: option.value },
+          text: option.textContent,
+        }));
+      });
+      list.appendChild(fragment);
+      list.dataset.ready = "true";
+    }
 
-  function closeCountryList(options) {
-    if (!countryList || !countryListOpen) return;
-    const opts = options || {};
-    countryListOpen = false;
-    countryList.hidden = true;
-    if (countryTrigger) {
-      countryTrigger.setAttribute("aria-expanded", "false");
-      if (opts.refocus) {
-        try { countryTrigger.focus({ preventScroll: true }); } catch (error) { countryTrigger.focus(); }
+    /** Прокрутка пункта в видимую часть списка (как родной select). */
+    function scrollOptionIntoView(node) {
+      if (!node || !list || typeof node.offsetTop !== "number") return;
+      const top = node.offsetTop;
+      const bottom = top + node.offsetHeight;
+      if (top < list.scrollTop) {
+        list.scrollTop = top;
+      } else if (bottom > list.scrollTop + list.clientHeight) {
+        // +1px запас: дробные высоты строк оставляют хвост в 2–3px.
+        list.scrollTop = bottom - list.clientHeight + 1;
       }
     }
-  }
 
-  /**
-   * Выбор страны: значение пишется в скрытый #search-country, слушатель
-   * change запускает поиск — тот же эффект, что у прежнего select.
-   */
-  function chooseCountry(code) {
-    if (!countrySelect || countrySelect.value === code) {
-      closeCountryList({ refocus: true });
-      return;
-    }
-    countrySelect.value = code;
-    syncCountryTrigger();
-    closeCountryList({ refocus: true });
-    countrySelect.dispatchEvent(new global.Event("change"));
-  }
-
-  function onCountryTriggerClick() {
-    if (countryListOpen) closeCountryList({ refocus: true });
-    else openCountryList();
-  }
-
-  function onCountryListClick(event) {
-    const target = event.target;
-    if (!(target instanceof global.Element)) return;
-    const option = typeof target.closest === "function"
-      ? target.closest('[role="option"]')
-      : null;
-    if (!option || !countryList.contains(option)) return;
-    event.preventDefault();
-    chooseCountry(option.dataset.value || "");
-  }
-
-  /** Клавиатура списка: ↑/↓/Home/End двигают фокус, Enter/Space выбирают. */
-  function onCountryListKeydown(event) {
-    if (!countryListOpen) return;
-    const keys = ["ArrowDown", "ArrowUp", "Home", "End", "Enter", " ", "Spacebar"];
-    if (keys.indexOf(event.key) === -1) return;
-
-    const items = countryOptionNodes();
-    if (!items.length) return;
-
-    event.preventDefault();
-    const current = items.indexOf(document.activeElement);
-    let next = current;
-
-    if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = items.length - 1;
-    else if (event.key === "ArrowDown") next = current < 0 ? 0 : (current + 1) % items.length;
-    else if (event.key === "ArrowUp") next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
-    else if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
-      const node = items[current >= 0 ? current : 0];
-      if (node) chooseCountry(node.dataset.value || "");
-      return;
+    function focusOption(node) {
+      if (!node) return;
+      try { node.focus({ preventScroll: true }); } catch (error) { node.focus(); }
+      scrollOptionIntoView(node);
     }
 
-    const node = items[next];
-    if (node) focusCountryOption(node);
-  }
+    function openList() {
+      if (!list || open) return;
+      // Одновременно открыт только один дропдаун: второй фильтр закрывает первый.
+      searchDropdowns.forEach(function (other) {
+        if (other !== api && other.isOpen()) other.close({ refocus: false });
+      });
+      open = true;
+      list.hidden = false;
+      if (trigger) trigger.setAttribute("aria-expanded", "true");
 
-  /** Esc на триггере/в списке закрывает список, не закрывая панель поиска. */
-  function onCountryKeydown(event) {
-    if (event.key !== "Escape") return;
-    if (!countryListOpen) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    closeCountryList({ refocus: true });
-  }
+      const code = select ? select.value : "";
+      const items = optionNodes();
+      const initial = items.find(function (node) { return node.dataset.value === code; }) ||
+        (items.length ? items[0] : null);
+      if (initial) focusOption(initial);
+    }
 
-  /** Клик вне закрывает список. */
-  function onCountryDocumentClick(event) {
-    if (!countryListOpen) return;
-    const target = event.target;
-    if (!(target instanceof global.Element)) return;
-    const box = countryTrigger && countryTrigger.parentNode
-      ? countryTrigger.parentNode
-      : null;
-    if (box && box.contains(target)) return;
-    closeCountryList({ refocus: false });
-  }
+    function close(options) {
+      if (!list || !open) return;
+      const opts = options || {};
+      open = false;
+      list.hidden = true;
+      if (trigger) {
+        trigger.setAttribute("aria-expanded", "false");
+        if (opts.refocus) {
+          try { trigger.focus({ preventScroll: true }); } catch (error) { trigger.focus(); }
+        }
+      }
+    }
 
-  /** Прокрутка панели и resize закрывают список (не липнет к полю). */
-  function onCountryViewportChange() {
-    if (countryListOpen) closeCountryList({ refocus: false });
-  }
+    /**
+     * Выбор пункта: значение пишется в скрытый select, слушатель change
+     * запускает поиск — тот же эффект, что у прежнего select.
+     */
+    function choose(code) {
+      if (!select || select.value === code) {
+        close({ refocus: true });
+        return;
+      }
+      select.value = code;
+      sync();
+      close({ refocus: true });
+      select.dispatchEvent(new global.Event("change"));
+    }
 
-  function onCountryPanelScroll(event) {
-    if (!countryListOpen) return;
-    if (countryList.contains(event.target)) return;
-    closeCountryList({ refocus: false });
-  }
+    function onTriggerClick() {
+      if (open) close({ refocus: true });
+      else openList();
+    }
 
-  /** Инициализация дропдауна (в init, после populateSelects). */
-  function setupCountryDropdown() {
-    countryTrigger = dom.$("#search-country-trigger", modal);
-    countryValueLabel = dom.$("#search-country-value", modal);
-    countryList = dom.$("#search-country-list", modal);
-    if (!countryTrigger || !countryList || !countrySelect) return;
+    function onListClick(event) {
+      const target = event.target;
+      if (!(target instanceof global.Element)) return;
+      const option = typeof target.closest === "function"
+        ? target.closest('[role="option"]')
+        : null;
+      if (!option || !list.contains(option)) return;
+      event.preventDefault();
+      choose(option.dataset.value || "");
+    }
 
-    buildCountryList();
-    syncCountryTrigger();
+    /** Клавиатура списка: ↑/↓/Home/End двигают фокус, Enter/Space выбирают. */
+    function onListKeydown(event) {
+      if (!open) return;
+      const keys = ["ArrowDown", "ArrowUp", "Home", "End", "Enter", " ", "Spacebar"];
+      if (keys.indexOf(event.key) === -1) return;
 
-    countryTrigger.addEventListener("click", onCountryTriggerClick);
-    countryTrigger.addEventListener("keydown", function (event) {
+      const items = optionNodes();
+      if (!items.length) return;
+
+      event.preventDefault();
+      const current = items.indexOf(document.activeElement);
+      let next = current;
+
+      if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = items.length - 1;
+      else if (event.key === "ArrowDown") next = current < 0 ? 0 : (current + 1) % items.length;
+      else if (event.key === "ArrowUp") next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+      else if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
+        const node = items[current >= 0 ? current : 0];
+        if (node) choose(node.dataset.value || "");
+        return;
+      }
+
+      const node = items[next];
+      if (node) focusOption(node);
+    }
+
+    function onTriggerKeydown(event) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp" ||
           event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        openCountryList();
-      } else if (event.key === "Escape" && countryListOpen) {
+        openList();
+      } else if (event.key === "Escape" && open) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        closeCountryList({ refocus: true });
+        close({ refocus: true });
       }
+    }
+
+    function setup() {
+      trigger = dom.$("#" + prefix + "-trigger", modal);
+      valueLabel = dom.$("#" + prefix + "-value", modal);
+      list = dom.$("#" + prefix + "-list", modal);
+      if (!trigger || !list || !select) return false;
+
+      build();
+      sync();
+
+      trigger.addEventListener("click", onTriggerClick);
+      trigger.addEventListener("keydown", onTriggerKeydown);
+      list.addEventListener("click", onListClick);
+      list.addEventListener("keydown", onListKeydown);
+      return true;
+    }
+
+    function teardown() {
+      close({ refocus: false });
+      trigger = null;
+      valueLabel = null;
+      list = null;
+    }
+
+    const api = {
+      setup: setup,
+      teardown: teardown,
+      sync: sync,
+      close: close,
+      isOpen: function () { return open; },
+      containsNode: function (node) { return Boolean(list && list.contains(node)); },
+      boxContains: function (node) {
+        const box = trigger && trigger.parentNode ? trigger.parentNode : null;
+        return Boolean(box && box.contains(node));
+      },
+    };
+    return api;
+  }
+
+  /** Экземпляры дропдаунов фильтров (страна, язык); создаются в init. */
+  let searchDropdowns = [];
+
+  function setupSearchDropdowns() {
+    searchDropdowns = [
+      createSearchDropdown({ select: countrySelect, prefix: "search-country", emptyLabel: "Все страны" }),
+      createSearchDropdown({ select: languageSelect, prefix: "search-language", emptyLabel: "Любой язык" }),
+    ];
+    searchDropdowns.forEach(function (dropdown) { dropdown.setup(); });
+  }
+
+  function syncSearchDropdowns() {
+    searchDropdowns.forEach(function (dropdown) { dropdown.sync(); });
+  }
+
+  function closeSearchDropdowns(refocus) {
+    searchDropdowns.forEach(function (dropdown) { dropdown.close({ refocus: Boolean(refocus) }); });
+  }
+
+  function teardownSearchDropdowns() {
+    searchDropdowns.forEach(function (dropdown) { dropdown.teardown(); });
+    searchDropdowns = [];
+  }
+
+  /** Esc закрывает открытый список, не закрывая панель поиска. */
+  function onSearchDropdownKeydown(event) {
+    if (event.key !== "Escape") return;
+    const openDropdown = searchDropdowns.find(function (dropdown) { return dropdown.isOpen(); });
+    if (!openDropdown) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openDropdown.close({ refocus: true });
+  }
+
+  /** Клик вне закрывает открытый список. */
+  function onSearchDropdownDocumentClick(event) {
+    const target = event.target;
+    if (!(target instanceof global.Element)) return;
+    searchDropdowns.forEach(function (dropdown) {
+      if (!dropdown.isOpen()) return;
+      if (dropdown.boxContains(target)) return;
+      dropdown.close({ refocus: false });
     });
-    countryList.addEventListener("click", onCountryListClick);
-    countryList.addEventListener("keydown", onCountryListKeydown);
   }
 
-  function teardownCountryDropdown() {
-    closeCountryList({ refocus: false });
-    countryTrigger = null;
-    countryValueLabel = null;
-    countryList = null;
+  /** Прокрутка панели и resize закрывают список (не липнет к полю). */
+  function onSearchDropdownViewportChange() {
+    searchDropdowns.forEach(function (dropdown) {
+      if (dropdown.isOpen()) dropdown.close({ refocus: false });
+    });
   }
 
+  function onSearchDropdownPanelScroll(event) {
+    searchDropdowns.forEach(function (dropdown) {
+      if (!dropdown.isOpen()) return;
+      if (dropdown.containsNode(event.target)) return;
+      dropdown.close({ refocus: false });
+    });
+  }
   function languageLabel(code) {
     const value = String(code || "").toLowerCase();
     if (!value) return "";
@@ -1446,7 +1501,7 @@
     state.seq += 1;
 
     closeGroupMenu({ refocus: false });
-    closeCountryList({ refocus: false });
+    closeSearchDropdowns(false);
     stopPreview();
 
     if (state.controller) state.controller.abort();
@@ -1605,8 +1660,8 @@
     if (genreInput) genreInput.value = "";
     if (countrySelect) countrySelect.value = "";
     if (languageSelect) languageSelect.value = "";
-    // BUG[3]: подпись триггера должна следовать за сброшенным значением.
-    syncCountryTrigger();
+    // BUG[3]/BUG[10]: подписи триггеров должны следовать за сброшенными значениями.
+    syncSearchDropdowns();
     runSearch();
     if (queryInput) queryInput.focus();
   }
@@ -1636,8 +1691,9 @@
 
     populateSelects();
 
-    // BUG[3]: кастомный дропдаун страны над скрытым нативным select.
-    setupCountryDropdown();
+    // BUG[3]/BUG[10]: кастомные дропдауны «Страна» и «Язык» над скрытыми
+    // нативными select.
+    setupSearchDropdowns();
 
     MR.commands.register("search:open", openPanel);
 
@@ -1692,14 +1748,14 @@
     documentOffs.push(dom.on(document, "keydown", onDocumentKeydown, true));
     documentOffs.push(dom.on(document, "click", onDocumentClick));
     documentOffs.push(dom.on(global, "resize", onViewportChange));
-    // BUG[3]: те же события для кастомного дропдауна страны.
-    documentOffs.push(dom.on(document, "keydown", onCountryKeydown, true));
-    documentOffs.push(dom.on(document, "click", onCountryDocumentClick));
-    documentOffs.push(dom.on(global, "resize", onCountryViewportChange));
+    // BUG[3]/BUG[10]: те же события для кастомных дропдаунов фильтров.
+    documentOffs.push(dom.on(document, "keydown", onSearchDropdownKeydown, true));
+    documentOffs.push(dom.on(document, "click", onSearchDropdownDocumentClick));
+    documentOffs.push(dom.on(global, "resize", onSearchDropdownViewportChange));
     // B10: capture на документе ловит прокрутку и модального .modal__body,
     // и .pult-layer__body слоя «Пульта» (scroll не всплывает).
     documentOffs.push(dom.on(document, "scroll", onPanelScroll, true));
-    documentOffs.push(dom.on(document, "scroll", onCountryPanelScroll, true));
+    documentOffs.push(dom.on(document, "scroll", onSearchDropdownPanelScroll, true));
 
     offStations = store.on("stations", syncAddedStates);
   }
@@ -1710,7 +1766,7 @@
       try { MR.layouts.route("closePanel"); } catch (error) { /* слой уже снят */ }
     }
     panelMode = false;
-    teardownCountryDropdown();
+    teardownSearchDropdowns();
     returnPanelToModal();
     cleanupSearch();
     if (offStations) offStations();

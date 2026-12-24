@@ -588,7 +588,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v3.17.50</span>
+        <span id="footer-version" class="footer-version">v3.17.51</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -955,7 +955,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-          <div><dt>Версия</dt><dd id="settings-version">3.17.50</dd></div>
+          <div><dt>Версия</dt><dd id="settings-version">3.17.51</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -1137,16 +1137,16 @@
                  role=listbox с max-height 15 строк и внутренней прокруткой.
                  Скрытый select #search-country остаётся носителем значения —
                  тот же контракт value/change, что и раньше. -->
-            <div class="search-country">
-              <button type="button" class="input input--compact search-country__trigger"
+            <div class="search-dropdown">
+              <button type="button" class="input input--compact search-dropdown__trigger"
                 id="search-country-trigger" aria-haspopup="listbox" aria-expanded="false"
                 aria-controls="search-country-list">
-                <span class="search-country__value" id="search-country-value">Все страны</span>
-                <span class="search-country__arrow" aria-hidden="true">▾</span>
+                <span class="search-dropdown__value" id="search-country-value">Все страны</span>
+                <span class="search-dropdown__arrow" aria-hidden="true">▾</span>
               </button>
-              <div class="search-country__list" id="search-country-list" role="listbox"
+              <div class="search-dropdown__list" id="search-country-list" role="listbox"
                 aria-label="Страна" hidden></div>
-              <select class="input input--compact search-country__native" id="search-country"
+              <select class="input input--compact search-dropdown__native" id="search-country"
                 tabindex="-1" aria-hidden="true" aria-label="Страна (скрытый носитель значения)"></select>
             </div>
           </div>
@@ -1155,8 +1155,24 @@
             <input class="input" type="text" id="search-genre" placeholder="ambient, jazz, rock…" autocomplete="off" />
           </div>
           <div class="field">
-            <label class="field__label" for="search-language">Язык</label>
-            <select class="input input--compact" id="search-language"></select>
+            <label class="field__label" for="search-language-trigger">Язык</label>
+            <!-- BUG[10]: тот же кастомный дропдаун, что у страны (BUG[3]) —
+                 нативный popup <select> раскрывается на ~24+ строки и не
+                 стилизуется. Кнопка-триггер + role=listbox с потолком
+                 15 строк и внутренней прокруткой; скрытый select
+                 #search-language остаётся носителем значения (value/change). -->
+            <div class="search-dropdown">
+              <button type="button" class="input input--compact search-dropdown__trigger"
+                id="search-language-trigger" aria-haspopup="listbox" aria-expanded="false"
+                aria-controls="search-language-list">
+                <span class="search-dropdown__value" id="search-language-value">Любой язык</span>
+                <span class="search-dropdown__arrow" aria-hidden="true">▾</span>
+              </button>
+              <div class="search-dropdown__list" id="search-language-list" role="listbox"
+                aria-label="Язык" hidden></div>
+              <select class="input input--compact search-dropdown__native" id="search-language"
+                tabindex="-1" aria-hidden="true" aria-label="Язык (скрытый носитель значения)"></select>
+            </div>
           </div>
         </div>
         <div class="search-toolbar">

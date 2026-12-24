@@ -2154,19 +2154,20 @@ body.modal-open {
   grid-column: span 2;
 }
 
-/* BUG[3]: кастомный дропдаун «Страна». Нативный popup <select> браузер
-   раскрывает на ~24+ строки и упирается в край экрана — его размер
-   не стилизуется. Триггер выглядит как прежний селект (.input), список
-   — role=listbox с потолком 15 видимых строк (15 × line-height) и
-   внутренней прокруткой. Селекторы от .search-filters — работают и в
-   модалке «Карточек», и в контентном слое «Пульта» (панель переносится
-   в .pult-layer__body), тема — тёмная база + светлая ниже. */
-.search-country {
+/* BUG[3] + BUG[10]: кастомные дропдауны фильтров «Страна» и «Язык».
+   Нативный popup <select> браузер раскрывает на ~24+ строки и упирается
+   в край экрана — его размер не стилизуется. Триггер выглядит как прежний
+   селект (.input), список — role=listbox с потолком 15 видимых строк
+   (15 × line-height) и внутренней прокруткой. Селекторы от .search-filters
+   — работают и в модалке «Карточек», и в контентном слое «Пульта» (панель
+   переносится в .pult-layer__body), тема — тёмная база + светлая ниже.
+   Один компонент на оба фильтра: классы .search-dropdown* общие. */
+.search-dropdown {
   position: relative;
   display: block;
 }
 
-.search-country__native {
+.search-dropdown__native {
   position: absolute;
   top: 0;
   left: 0;
@@ -2182,7 +2183,7 @@ body.modal-open {
   pointer-events: none;
 }
 
-.search-country__trigger {
+.search-dropdown__trigger {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2192,14 +2193,14 @@ body.modal-open {
   cursor: pointer;
 }
 
-.search-country__value {
+.search-dropdown__value {
   flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.search-country__arrow {
+.search-dropdown__arrow {
   flex: 0 0 auto;
   color: var(--text-dim);
   font-size: 0.72rem;
@@ -2207,11 +2208,11 @@ body.modal-open {
   transition: transform 0.15s;
 }
 
-.search-country__trigger[aria-expanded="true"] .search-country__arrow {
+.search-dropdown__trigger[aria-expanded="true"] .search-dropdown__arrow {
   transform: rotate(180deg);
 }
 
-.search-country__list {
+.search-dropdown__list {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -2237,7 +2238,7 @@ body.modal-open {
   box-shadow: var(--shadow-lg);
 }
 
-.search-country__option {
+.search-dropdown__option {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -2256,22 +2257,22 @@ body.modal-open {
   transition: background 0.14s, color 0.14s;
 }
 
-.search-country__option:hover,
-.search-country__option:focus-visible {
+.search-dropdown__option:hover,
+.search-dropdown__option:focus-visible {
   color: var(--text);
   background: var(--accent-soft);
   outline: none;
 }
 
-.search-country__option:focus-visible {
+.search-dropdown__option:focus-visible {
   box-shadow: 0 0 0 2px var(--accent);
 }
 
-.search-country__option.is-selected {
+.search-dropdown__option.is-selected {
   color: var(--accent);
 }
 
-.search-country__option.is-selected::before {
+.search-dropdown__option.is-selected::before {
   content: "✓";
   flex: 0 0 auto;
   width: 11px;
@@ -2900,22 +2901,22 @@ html[data-theme="light"] .search-add-menu__item--create {
   color: var(--accent);
 }
 
-/* BUG[3]: светлая тема — список стран на светлой поверхности. */
-html[data-theme="light"] .search-country__list {
+/* BUG[3] + BUG[10]: светлая тема — списки фильтров на светлой поверхности. */
+html[data-theme="light"] .search-dropdown__list {
   background: linear-gradient(180deg, #ffffff, #f3f7fd);
   border-color: var(--border-strong);
 }
 
-html[data-theme="light"] .search-country__option {
+html[data-theme="light"] .search-dropdown__option {
   color: var(--text);
 }
 
-html[data-theme="light"] .search-country__option:hover,
-html[data-theme="light"] .search-country__option:focus-visible {
+html[data-theme="light"] .search-dropdown__option:hover,
+html[data-theme="light"] .search-dropdown__option:focus-visible {
   background: rgba(20, 40, 70, 0.06);
 }
 
-html[data-theme="light"] .search-country__option.is-selected {
+html[data-theme="light"] .search-dropdown__option.is-selected {
   color: var(--accent);
 }
 
