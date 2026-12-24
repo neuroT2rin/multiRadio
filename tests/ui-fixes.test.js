@@ -34,6 +34,13 @@
  *      Контракт: обе плитки — колонка «иконка над подписью», текст
  *      занимает всю ширину плитки и переносится по словам, галочка
  *      вынесена в угол absolute; фиксированных height/overflow/nowrap нет.
+ *  B10. Сетка «Карточек» (`.stations-list--grid`): высота неявного ряда
+ *      была auto и зависела от самой высокой карточки ряда — названия и
+ *      меты разной длины переносились разным числом строк, и ряды
+ *      получались разновысокими (последний видимый ряд короче верхних).
+ *      Контракт: имя и мета стабилизированы двумя строками
+ *      (min-height + line-clamp 2), у всех карточек ряда одинаковая
+ *      высота контента; list-вид (.stations-list без --grid) не тронут.
  *
  * Часть проверок B4/B5 идёт с DOM-заглушками (как в ui-drawer-inert):
  * header.js ставит/снимает `is-checking` на body и пишет версию;
@@ -682,6 +689,59 @@ test("B19-settings: включённое состояние и фокус тум
   assert.notStrictEqual(focus, null, "нет видимой обводки фокуса тумблера");
   assert.ok(findLine(declarations(focus.body), "outline:"),
     "фокус тумблера без outline");
+});
+
+/* --- B10: равная высота рядов сетки «Карточек» --- */
+
+test("B10: имя в grid-виде — резерв двух строк и clamp 2", () => {
+  const block = extractRuleAt(playerCss,
+    ".stations-list--grid .station-row__name {");
+  const lines = declarations(block.body);
+  const min = findLine(lines, "min-height:");
+  assert.ok(min, "нет min-height у имени — строки разной длины дают разные карточки");
+  const em = /^min-height:\s*([\d.]+)em;?$/.exec(min);
+  assert.ok(em, "min-height должен быть в em (масштабируется со шрифтом): " + min);
+  assert.ok(Number(em[1]) >= 3, "резерв меньше двух строк (2 × 1.55 = 3.1em): " + min);
+  assert.ok(findLine(lines, "line-height:"), "нет фиксации line-height у имени");
+  /* Clamp на внутреннем span: группа (.station-row__group) не усекается. */
+  const span = extractRuleAt(playerCss,
+    ".stations-list--grid .station-row__name > span:not(.station-row__group) {");
+  const spanLines = declarations(span.body);
+  assert.ok(findLine(spanLines, "display: -webkit-box"),
+    "нет display: -webkit-box у span имени (clamp не работает)");
+  assert.ok(findLine(spanLines, "-webkit-line-clamp: 2"),
+    "нет -webkit-line-clamp: 2 — имя длиннее двух строк растягивает ряд");
+});
+
+test("B10: мета в grid-виде — те же две строки (box + clamp 2)", () => {
+  const block = extractRuleAt(playerCss,
+    ".stations-list--grid .station-row__meta {");
+  const lines = declarations(block.body);
+  /* Мета inline по умолчанию — min-height не действует без display. */
+  assert.ok(findLine(lines, "display: -webkit-box"),
+    "мета должна стать box-элементом (inline игнорирует min-height)");
+  const min = findLine(lines, "min-height:");
+  assert.ok(min, "нет min-height у меты");
+  const em = /^min-height:\s*([\d.]+)em;?$/.exec(min);
+  assert.ok(em && Number(em[1]) >= 3,
+    "резерв меты меньше двух строк (3.1em): " + min);
+  assert.ok(findLine(lines, "-webkit-line-clamp: 2"),
+    "нет -webkit-line-clamp: 2 у меты");
+  assert.ok(findLine(lines, "line-height:"), "нет фиксации line-height у меты");
+});
+
+test("B10: list-вид не наследует стабилизаторы grid-вида", () => {
+  /* Базовые правила .station-row__name/__meta (без префикса --grid)
+     остаются компактными строками: nowrap + ellipsis, без min-height. */
+  ["__name", "__meta"].forEach((part) => {
+    const block = extractBaseBlock(playerCss, ".station-row" + part);
+    assert.notStrictEqual(block, null, "нет базового правила .station-row" + part);
+    const lines = declarations(block.body);
+    assert.ok(!lines.some((line) => line.startsWith("min-height:")),
+      "list-вид не должен получать min-height: ." + part);
+    assert.ok(findLine(lines, "white-space: nowrap"),
+      "list-вид должен оставаться однострочным (nowrap): ." + part);
+  });
 });
 
 /* --- T08: объём CSS «Пульта» после удаления дубля --- */

@@ -851,10 +851,29 @@ html[data-theme="light"] .mini-visualizer.is-focused {
 
 .stations-list--grid .station-row__name {
   white-space: normal;
+  /* B10: резерв двух строк — у всех карточек одинаковая высота названия. */
+  line-height: 1.55;
+  min-height: 3.1em;
+}
+
+/* B10: длинное название усекается после двух строк с многоточием —
+   карточка не растягивает ряд выше стабилизатора. */
+.stations-list--grid .station-row__name > span:not(.station-row__group) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .stations-list--grid .station-row__meta {
   white-space: normal;
+  /* B10: та же стабилизация двух строк для меты (жанр · битрейт). */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.55;
+  min-height: 3.1em;
+  overflow: hidden;
 }
 
 .stations-list--grid .station-row__actions {
