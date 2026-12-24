@@ -52,12 +52,14 @@ html[data-layout="console"] {
      эталон 760px × 1.2 = 912px («чуть шире», +1/5). */
   --pult-layer-width: 912px;
 
-  /* BUG[13]: постоянное свечение на границе плеера (верхняя кромка к
-     списку). Отдельный токен: выключается значением none, не завязан на
-     hover строк поиска. Высота ореола ограничена 4px, свечение живёт
-     ВНУТРИ плеера (inset box-shadow) и не выходит на контент списка. */
+  /* BUG[13]: постоянное свечение на ВСЕЙ границе плеера — отдельный
+     параметр (настройка «Пульта», вкладка «Акцент», вкл/выкл). Ореол
+     охватывает периметр плеера мягким акцентным свечением (наружу ~12px,
+     кромка 2px), не зависит от hover строк поиска и гаснет при скрытом
+     плеере (гейт .pult--no-player) и при data-pult-player-edge-glow="off". */
   --pult-player-edge-glow:
-    inset 0 4px 0 -3px color-mix(in srgb, var(--pult-accent) 45%, transparent);
+    inset 0 2px 0 color-mix(in srgb, var(--pult-accent) 55%, transparent),
+    0 0 12px 1px color-mix(in srgb, var(--pult-accent) 38%, transparent);
 
   /* T09: токенная прослойка для ОБЩИХ компонентов («Карточек»). Раньше эти
      переопределения жили на .modal и действовали только в модалках; слои
@@ -1391,10 +1393,22 @@ html[data-layout="console"] .pult-panel__body #info-card .info-source.is-over-li
   padding: 0 18px;
   background: color-mix(in srgb, var(--pult-accent) 22%, var(--pult-bg));
   border-top: 1px solid color-mix(in srgb, var(--pult-accent) 55%, transparent);
-  /* BUG[13]: свечение верхней границы — постоянный параметр (токен
-     --pult-player-edge-glow), не hover и не строка поиска. Inset-тень
-     живёт внутри плеера: ореол ≤4px, наружу ничего не выходит. */
+  /* BUG[13]: свечение — постоянный параметр (токен --pult-player-edge-glow),
+     ореол по всему периметру. Не hover, не строка поиска; гаснет
+     настройкой (data-pult-player-edge-glow="off") и скрытым плеером. */
   box-shadow: var(--pult-player-edge-glow, none);
+}
+
+/* BUG[13]: настройка «Свечение границы плеера» выключена — ореола нет,
+   заливка №2/B04 не меняется (кромка border-top остаётся как была). */
+html[data-pult-player-edge-glow="off"] .pult-player {
+  box-shadow: none;
+}
+
+/* BUG[13]: скрытый плеер — свечение гаснет вместе с ним; статусная
+   нейтральная кромка .pult--no-player (v3.17.42) не перекрашивается. */
+.pult--no-player .pult-player {
+  box-shadow: none;
 }
 
 /* №2: акцентная заливка нижних панелей (плеер + строка состояния).

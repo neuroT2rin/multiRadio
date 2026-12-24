@@ -449,6 +449,13 @@
     if (!root || !html.classList || !html.dataset) return;
     const accentMode = store.state.ui.pult.playerColor !== "bg";
     if (html.dataset.pultPlayerColor !== (accentMode ? "accent" : "bg")) { html.dataset.pultPlayerColor = accentMode ? "accent" : "bg"; }
+    // BUG[13]: постоянное свечение границы плеера гейтится атрибутом
+    // data-pult-player-edge-glow (off). Плеер скрыт (pult--no-player) —
+    // свечение гаснет CSS-ом отдельно, атрибут не меняется.
+    const edgeGlowOff = store.state.ui.pult.playerEdgeGlow === false;
+    if (html.dataset.pultPlayerEdgeGlow !== (edgeGlowOff ? "off" : "on")) {
+      html.dataset.pultPlayerEdgeGlow = edgeGlowOff ? "off" : "on";
+    }
     if (!supportsVars) return;
     style.removeProperty("--pult-player-accent");
     style.removeProperty("--pult-player-accent-ink");

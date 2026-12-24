@@ -205,6 +205,13 @@
            * по config.pult.playerColors.
            */
           playerColor: "accent",
+          /**
+           * BUG[13] (3.17.54): постоянное свечение на границе плеера
+           * «Пульта» — вкл/выкл из настроек «Пульта» (вкладка «Акцент»,
+           * строка «Свечение границы плеера»). Дефолт — включено; свечение
+           * не зависит от hover и автоматически гаснет при скрытом плеере.
+           */
+          playerEdgeGlow: true,
         },
         /**
          * Качество и экономия трафика (F2): режим «Лучшее» (как раньше,
@@ -3250,6 +3257,8 @@
       // Цвет нижних панелей (№2): акцентная заливка (дефолт) или нейтральный
       // фон, как у статус-бара прежде. Мусор откатывается к "accent".
       playerColor: spec.playerColors.indexOf(source.playerColor) !== -1 ? source.playerColor : "accent",
+      // BUG[13]: постоянное свечение границы плеера — булев флаг, дефолт true.
+      playerEdgeGlow: source.playerEdgeGlow !== false,
     };
   }
 
@@ -3272,6 +3281,7 @@
       accent: source.accent !== undefined ? source.accent : current.accent,
       waveMode: source.waveMode !== undefined ? source.waveMode : current.waveMode,
       playerColor: source.playerColor !== undefined ? source.playerColor : current.playerColor,
+      playerEdgeGlow: source.playerEdgeGlow !== undefined ? source.playerEdgeGlow : current.playerEdgeGlow,
     };
     const next = normalizePultPrefs(merged);
     if (JSON.stringify(next) === JSON.stringify(current)) {

@@ -396,6 +396,7 @@ const pultSidebarJs = read("js/ui/pult/sidebar.js");
 const iconsJs = read("js/ui/pult/icons.js");
 const libraryJs = read("js/ui/pult/library.js");
 const groupEditJs = read("js/ui/pult/group-edit.js");
+const stateJs = read("js/core/state.js");
 
 test("таблица: сортировка, строковое меню, без перетаскивания", () => {
   assert.ok(tableJs.includes("function sortStations"));
@@ -693,12 +694,10 @@ test("fix «полоса между плеером и статусом»: на �
     "верхняя кромка плеера к таблице потеряна");
 });
 
-test("BUG[13]: свечение границы плеера — токен, постоянное и ограниченное", () => {
-  // Владелец: «вынести отдельным параметром на постоянку для плеера
-  // свечение на границе». Свечение верхней границы плеера — отдельный
-  // токен --pult-player-edge-glow на корне «Пульта», применяется как
-  // inset box-shadow внутри плеера (≤4px), НЕ зависит от :hover строк
-  // поиска и НЕ выходит за пределы плеера на контент списка.
+test("BUG[13]: свечение границы плеера — токен, настройка и гейты", () => {
+  // Владелец: свечение на ВСЕЙ границе плеера, отдельная настройка в
+  // настройках «Пульта» (вкл/выкл, дефолт вкл), постоянное (не hover),
+  // видно в любой вкладке и гаснет при скрытом плеере.
 
   // 1. Токен существует на html[data-layout="console"].
   const tokenMatch = pultCss.match(
@@ -706,23 +705,34 @@ test("BUG[13]: свечение границы плеера — токен, по
   );
   assert.ok(tokenMatch, "нет токена --pult-player-edge-glow в console.css");
 
-  // 2. Значение — inset-тень (живёт внутри плеера, не наружу) с
-  //    ограниченной высотой ореола: 4px максимум.
+  // 2. Значение — ореол по периметру: внутренняя кромка (inset) +
+  //    мягкий наружный ореол ограниченного радиуса (≤14px, не «широкая
+  //    полоса ~140px» из бага).
   const tokenValue = tokenMatch[1];
   assert.ok(/inset/.test(tokenValue),
-    "свечение границы должно быть inset-тенью (внутри плеера): " + tokenValue.trim());
-  const spreadMatch = tokenValue.match(/inset\s+0\s+(\d+)px\s+0\s+(-?\d+)px/);
-  assert.ok(spreadMatch, "не разобран размер inset-тени: " + tokenValue.trim());
-  assert.ok(parseInt(spreadMatch[1], 10) <= 4,
-    "высота ореола свечения > 4px: " + spreadMatch[1] + "px");
+    "нет внутренней кромки (inset) у свечения границы: " + tokenValue.trim());
+  const blurMatch = tokenValue.match(/0\s+0\s+(\d+)px\s+(\d+)px\s+color-mix/);
+  assert.ok(blurMatch, "не разобран наружный ореол свечения: " + tokenValue.trim());
+  assert.ok(parseInt(blurMatch[1], 10) <= 14 && parseInt(blurMatch[2], 10) <= 4,
+    "наружный ореол свечения слишком велик (blur " + blurMatch[1] + "px / spread " + blurMatch[2] + "px)");
 
-  // 3. Применяется к .pult-player постоянным правилом (не hover).
+  // 3. Применяется к .pult-player постоянным правилом (не hover) —
+  //    работает в любой вкладке (не привязан к панели поиска).
   const playerBlock = pultCss.match(/\.pult-player \{[\s\S]*?\n\}/);
   assert.ok(playerBlock, "нет правила .pult-player");
   assert.ok(/box-shadow:\s*var\(--pult-player-edge-glow,\s*none\)/.test(playerBlock[0]),
     ".pult-player не применяет токен свечения границы (с фолбэком none)");
 
-  // 4. Свечение не hover-зависимо: среди селекторов, где встречается
+  // 4. Настройка выключает свечение: гейт html[data-pult-player-edge-glow="off"]
+  //    снимает box-shadow у плеера (заливка №2/B04 не меняется).
+  assert.ok(/html\[data-pult-player-edge-glow="off"\] \.pult-player \{[^}]*box-shadow:\s*none/.test(pultCss),
+    "нет гейта data-pult-player-edge-glow=off для выключения свечения");
+
+  // 5. Скрытый плеер гасит свечение (не переносится на статус).
+  assert.ok(/\.pult--no-player \.pult-player \{[^}]*box-shadow:\s*none/.test(pultCss),
+    "нет гейта .pult--no-player для свечения (плеер скрыт — свечения нет)");
+
+  // 6. Свечение не hover-зависимо: среди селекторов, где встречается
   //    --pult-player-edge-glow, нет :hover.
   const ruleStarts = [];
   let searchPos = 0;
@@ -744,7 +754,7 @@ test("BUG[13]: свечение границы плеера — токен, по
       "свечение границы не должно зависеть от :hover: " + selector);
   });
 
-  // 5. Утечка из «Карточек» закрыта: у перенесённой панели поиска
+  // 7. Утечка из «Карточек» закрыта: у перенесённой панели поиска
   //    (модалки) в слое «Пульта» карточный backdrop-filter снят —
   //    именно он рисовал янтарное размытие над плеером при движении
   //    мыши по строкам (композит на hover).
@@ -756,6 +766,32 @@ test("BUG[13]: свечение границы плеера — токен, по
     "у панели поиска в слое остался карточный backdrop-filter (утечка BUG[13])");
   assert.ok(/-webkit-backdrop-filter:\s*none/.test(searchPanelBlock[0]),
     "нет -webkit-backdrop-filter: none у панели поиска в слое");
+});
+
+test("BUG[13]: настройка свечения границы плеера в настройках «Пульта»", () => {
+  // Настройка ui.pult.playerEdgeGlow (булев, дефолт true) живёт в сторе,
+  // ставится чекбоксом во вкладке «Акцент» и применяется атрибутом
+  // data-pult-player-edge-glow на <html> (off/on).
+
+  // 1. Стор: дефолт, нормализация и патч setPultPrefs.
+  assert.ok(stateJs.includes("playerEdgeGlow: true"),
+    "нет дефолта playerEdgeGlow: true в state.js");
+  assert.ok(/playerEdgeGlow:\s*source\.playerEdgeGlow !== false/.test(stateJs),
+    "normalizePultPrefs не валидирует playerEdgeGlow");
+  assert.ok(/playerEdgeGlow:\s*source\.playerEdgeGlow !== undefined \? source\.playerEdgeGlow : current\.playerEdgeGlow/.test(stateJs),
+    "setPultPrefs не мержит playerEdgeGlow");
+
+  // 2. Настройки «Пульта»: чекбокс во вкладке «Акцент».
+  assert.ok(settingsJs.includes("playerEdgeGlow"),
+    "в настройках «Пульта» нет контрола playerEdgeGlow");
+  assert.ok(settingsJs.includes("Свечение границы плеера"),
+    "нет строки «Свечение границы плеера» в настройках");
+  assert.ok(/controls\.playerEdgeGlow\.checked = ui\.pult\.playerEdgeGlow !== false/.test(settingsJs),
+    "sync() не обновляет чекбокс свечения");
+
+  // 3. Применение: атрибут data-pult-player-edge-glow на <html>.
+  assert.ok(/pultPlayerEdgeGlow/.test(pultIndexJs),
+    "pult/index.js не применяет атрибут свечения границы");
 });
 
 test("B14: выбор акцента не перекрашивает фон «Пульта»", () => {

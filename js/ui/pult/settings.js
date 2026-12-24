@@ -282,6 +282,20 @@
     ));
     controls.playerColor = Array.prototype.slice.call(playerColor.querySelectorAll("[data-value]"));
 
+    // BUG[13]: постоянное свечение на границе плеера — отдельная настройка
+    // (вкл/выкл). Живёт рядом с цветом плеера: свечение принадлежит плееру,
+    // цвет — акцент (орел строится из --pult-accent).
+    const edgeGlow = checkbox(
+      "Свечение границы плеера",
+      "Постоянное акцентное свечение по периметру плеера. Отключается вместе с плеером.",
+      ctx.store.state.ui.pult.playerEdgeGlow !== false,
+      function (checked) {
+        ctx.store.setPultPrefs({ playerEdgeGlow: checked });
+      }
+    );
+    section.appendChild(edgeGlow.wrapper);
+    controls.playerEdgeGlow = edgeGlow.input;
+
     return section;
   }
 
@@ -498,6 +512,9 @@
     (controls.playerColor || []).forEach(function (button) {
       button.setAttribute("aria-pressed", String(button.dataset.value === (ui.pult.playerColor || "accent")));
     });
+    if (controls.playerEdgeGlow) {
+      controls.playerEdgeGlow.checked = ui.pult.playerEdgeGlow !== false;
+    }
 
     if (controls.panels && controls.panels.groups) {
       const sidebarVisible = ui.pult.panels.sidebar !== false;
