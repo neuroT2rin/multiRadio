@@ -705,16 +705,42 @@ test("BUG[13]: свечение границы плеера — токен, на
   );
   assert.ok(tokenMatch, "нет токена --pult-player-edge-glow в console.css");
 
-  // 2. Значение — ореол по периметру: внутренняя кромка (inset) +
-  //    мягкий наружный ореол ограниченного радиуса (≤14px, не «широкая
-  //    полоса ~140px» из бага).
+  // 2. Значение — свечение по периметру и ЦЕЛИКОМ внутреннее (inset):
+  //    кромка по верху + мягкий ореол ограниченного радиуса (≤14px, не
+  //    «широкая полоса ~140px» из бага). Наружной тени в токене быть не
+  //    должно: #pult-main и .pult-tablewrap перекрывают её, и ореол был
+  //    виден только над полосой сайдбара (3.17.55).
   const tokenValue = tokenMatch[1];
   assert.ok(/inset/.test(tokenValue),
     "нет внутренней кромки (inset) у свечения границы: " + tokenValue.trim());
-  const blurMatch = tokenValue.match(/0\s+0\s+(\d+)px\s+(\d+)px\s+color-mix/);
-  assert.ok(blurMatch, "не разобран наружный ореол свечения: " + tokenValue.trim());
-  assert.ok(parseInt(blurMatch[1], 10) <= 14 && parseInt(blurMatch[2], 10) <= 4,
-    "наружный ореол свечения слишком велик (blur " + blurMatch[1] + "px / spread " + blurMatch[2] + "px)");
+  // Разбиваем список теней по запятым ВЕРХНЕГО уровня: внутри
+  // color-mix(in srgb, …) тоже есть запятые.
+  const tokensParts = [];
+  let depth = 0;
+  let current = "";
+  for (let i = 0; i < tokenValue.length; i++) {
+    const ch = tokenValue.charAt(i);
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) {
+      tokensParts.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) tokensParts.push(current.trim());
+  tokensParts.forEach(function (part) {
+    assert.ok(part.startsWith("inset"),
+      "свечение границы должно быть внутренним (inset) — наружная часть " +
+      "перекрывается #pult-main/.pult-tablewrap: " + part);
+  });
+  const blurMatch = tokenValue.match(/inset\s+0\s+0\s+(\d+)px(?:\s+(\d+)px)?\s+color-mix/);
+  assert.ok(blurMatch, "не разобран внутренний ореол свечения: " + tokenValue.trim());
+  const blurPx = parseInt(blurMatch[1], 10);
+  const spreadPx = blurMatch[2] ? parseInt(blurMatch[2], 10) : 0;
+  assert.ok(blurPx <= 14 && spreadPx <= 4,
+    "внутренний ореол свечения слишком велик (blur " + blurPx + "px / spread " + spreadPx + "px)");
 
   // 3. Применяется к .pult-player постоянным правилом (не hover) —
   //    работает в любой вкладке (не привязан к панели поиска).
