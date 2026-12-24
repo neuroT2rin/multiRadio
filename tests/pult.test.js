@@ -645,7 +645,13 @@ test("B12: плеер «Пульта» в 1.5× выше и залит акце�
     /border-top:\s*1px solid color-mix\(in srgb, var\(--pult-accent\) 55%, transparent\)/.test(block),
     "нет акцентной кромки border-top"
   );
-  assert.ok(!/box-shadow/.test(block), "свечение box-shadow должно быть убрано");
+  // BUG[13]: свечение границы плеера — постоянный параметр через токен
+  // --pult-player-edge-glow (см. контракт «токен свечения границы» ниже):
+  // литеральных теней в блоке нет, только токен с фолбэком none.
+  assert.ok(/box-shadow:\s*var\(--pult-player-edge-glow,\s*none\);/.test(block),
+    "у .pult-player нет свечения границы через токен --pult-player-edge-glow");
+  assert.strictEqual(block.split("box-shadow:").length - 1, 1,
+    "в .pult-player должно быть ровно одно объявление box-shadow (токен свечения границы)");
   // №1: полоса проверки в «Пульте» скрыта — подъём над плеером (132/123)
   // больше не нужен; оффсеты плеера/статуса живут только для тостов (B03).
   assert.ok(!pultCss.includes("calc(132px + 23px"));
@@ -685,6 +691,71 @@ test("fix «полоса между плеером и статусом»: на �
   // Внешние края пары не тронуты: верх плеера (стык с таблицей) кромкится.
   assert.ok(/\.pult-player \{[\s\S]*?border-top:\s*1px solid/.test(pultCss),
     "верхняя кромка плеера к таблице потеряна");
+});
+
+test("BUG[13]: свечение границы плеера — токен, постоянное и ограниченное", () => {
+  // Владелец: «вынести отдельным параметром на постоянку для плеера
+  // свечение на границе». Свечение верхней границы плеера — отдельный
+  // токен --pult-player-edge-glow на корне «Пульта», применяется как
+  // inset box-shadow внутри плеера (≤4px), НЕ зависит от :hover строк
+  // поиска и НЕ выходит за пределы плеера на контент списка.
+
+  // 1. Токен существует на html[data-layout="console"].
+  const tokenMatch = pultCss.match(
+    /--pult-player-edge-glow:\s*([^;]+);/
+  );
+  assert.ok(tokenMatch, "нет токена --pult-player-edge-glow в console.css");
+
+  // 2. Значение — inset-тень (живёт внутри плеера, не наружу) с
+  //    ограниченной высотой ореола: 4px максимум.
+  const tokenValue = tokenMatch[1];
+  assert.ok(/inset/.test(tokenValue),
+    "свечение границы должно быть inset-тенью (внутри плеера): " + tokenValue.trim());
+  const spreadMatch = tokenValue.match(/inset\s+0\s+(\d+)px\s+0\s+(-?\d+)px/);
+  assert.ok(spreadMatch, "не разобран размер inset-тени: " + tokenValue.trim());
+  assert.ok(parseInt(spreadMatch[1], 10) <= 4,
+    "высота ореола свечения > 4px: " + spreadMatch[1] + "px");
+
+  // 3. Применяется к .pult-player постоянным правилом (не hover).
+  const playerBlock = pultCss.match(/\.pult-player \{[\s\S]*?\n\}/);
+  assert.ok(playerBlock, "нет правила .pult-player");
+  assert.ok(/box-shadow:\s*var\(--pult-player-edge-glow,\s*none\)/.test(playerBlock[0]),
+    ".pult-player не применяет токен свечения границы (с фолбэком none)");
+
+  // 4. Свечение не hover-зависимо: среди селекторов, где встречается
+  //    --pult-player-edge-glow, нет :hover.
+  const ruleStarts = [];
+  let searchPos = 0;
+  while (true) {
+    const idx = pultCss.indexOf("--pult-player-edge-glow", searchPos);
+    if (idx === -1) break;
+    const selStart = pultCss.lastIndexOf("}", idx);
+    const selEnd = pultCss.indexOf("{", idx);
+    if (selEnd !== -1) {
+      const selector = pultCss.slice(selStart + 1, selEnd);
+      if (selector.includes(".pult-player") || selector.includes("html[")) {
+        ruleStarts.push(selector.trim());
+      }
+    }
+    searchPos = idx + 1;
+  }
+  ruleStarts.forEach(function (selector) {
+    assert.ok(!/:hover/.test(selector),
+      "свечение границы не должно зависеть от :hover: " + selector);
+  });
+
+  // 5. Утечка из «Карточек» закрыта: у перенесённой панели поиска
+  //    (модалки) в слое «Пульта» карточный backdrop-filter снят —
+  //    именно он рисовал янтарное размытие над плеером при движении
+  //    мыши по строкам (композит на hover).
+  const searchPanelBlock = pultCss.match(
+    /\.pult-layer__body--wide \.pult-embedded-panel\.pult-search-panel \{[\s\S]*?\n\}/
+  );
+  assert.ok(searchPanelBlock, "нет правила .pult-search-panel в широком слое");
+  assert.ok(/backdrop-filter:\s*none/.test(searchPanelBlock[0]),
+    "у панели поиска в слое остался карточный backdrop-filter (утечка BUG[13])");
+  assert.ok(/-webkit-backdrop-filter:\s*none/.test(searchPanelBlock[0]),
+    "нет -webkit-backdrop-filter: none у панели поиска в слое");
 });
 
 test("B14: выбор акцента не перекрашивает фон «Пульта»", () => {

@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.17.52** · обновлено: 2026-12-24 (архитектура компоновок
+> Версия проекта: **3.17.53** · обновлено: 2026-12-25 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -653,7 +653,7 @@ wallpaper → panels → nav-view → repair → reorder → layouts/console →
 | `css/wallpaper.css` | Слой фонового изображения, скрим, совместимость с canvas, галерея фонов в настройках | `.bg-wallpaper`, `html.has-wallpaper`, `.bg-gallery`, `.bg-tile` |
 | `css/panels.css` | Три уровня прозрачности панелей и общая кромка (карточки, модалки, меню, тосты); меню и модалки берут уровень на шаг плотнее режима | `html[data-panels]`, `--lvl-<уровень>-*` → `--panel-*`/`--sheet-*`/`--menu-*`, `--edge`, `--rim` |
 | `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели (в т.ч. `view-pip-toggle` — U4; сами стили PiP-окна инлайном в `js/ui/pip.js`) | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle`, `.view-pip-toggle` |
-| `css/layouts/console.css` | «Пульт» (U3, бывший `css/pult.css`, T08): токены `--pult-*`, каркас `#pult-root` (топбар, библиотека, таблица, плеер, строка состояния), меню/формы/модалки/тосты, настройки и вкладка «Фон», слой `#pult-panel-layer`, адаптив, показ/скрытие панелей; №2: `html[data-pult-player-color="accent"] .pult-player/.pult-status` красят нижние панели в `var(--pult-player-accent)` (fallback — `color-mix` B12), трек/волна — в `var(--pult-player-accent-ink)`; B04: `html[data-pult-player-color="bg"] .pult-player/.pult-status` берут `var(--pult-bg)` (как `body`), кромка `--pult-line` — только верхний край плеера, трек/обёртка волны — `--pult-text-muted` (canvas — `--pult-accent`); fix «полоса между плеером и статусом»: у `.pult-status` нет `border-top` (пара залита одним цветом), внешний край при скрытом плеере — `.pult--no-player .pult-status`; старый экран скрыт в `console`, `#pult-root` вне `console` скрыт; 3498 строк, подключается до `performance.css` | `html[data-layout="console"]`, `#pult-root`, `.pult-*`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--sidebar-open`, `.pult-menu*`, `.pult-background`, `.pult-only`/`.cards-only`, `.shortcut-row--cards-only`, `html[data-pult-player-color="accent"]`/`"bg"`; `html[data-theme="light"][data-layout="console"]` |
+| `css/layouts/console.css` | «Пульт» (U3, бывший `css/pult.css`, T08): токены `--pult-*`, каркас `#pult-root` (топбар, библиотека, таблица, плеер, строка состояния), меню/формы/модалки/тосты, настройки и вкладка «Фон», слой `#pult-panel-layer`, адаптив, показ/скрытие панелей; №2: `html[data-pult-player-color="accent"] .pult-player/.pult-status` красят нижние панели в `var(--pult-player-accent)` (fallback — `color-mix` B12), трек/волна — в `var(--pult-player-accent-ink)`; B04: `html[data-pult-player-color="bg"] .pult-player/.pult-status` берут `var(--pult-bg)` (как `body`), кромка `--pult-line` — только верхний край плеера, трек/обёртка волны — `--pult-text-muted` (canvas — `--pult-accent`); fix «полоса между плеером и статусом»: у `.pult-status` нет `border-top` (пара залита одним цветом), внешний край при скрытом плеере — `.pult--no-player .pult-status`; BUG[13] (3.17.53): токен `--pult-player-edge-glow` — постоянное свечение границы плеера (inset ≤4px, `box-shadow: var(--pult-player-edge-glow, none)` у `.pult-player`), у панели поиска в широком слое карточный `backdrop-filter` снят (`none`); старый экран скрыт в `console`, `#pult-root` вне `console` скрыт; 3924 строки, подключается до `performance.css` | `html[data-layout="console"]`, `#pult-root`, `.pult-*`, `--pult-player-edge-glow`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--sidebar-open`, `.pult-menu*`, `.pult-background`, `.pult-only`/`.cards-only`, `.shortcut-row--cards-only`, `html[data-pult-player-color="accent"]`/`"bg"`; `html[data-theme="light"][data-layout="console"]` |
 | `css/repair.css` | Окно «Корректировка станции»: чек-лист найденных потоков и секция замены при заполненной станции | `.repair-list`, `.repair-item`, `.repair-status`, `.repair-replace`, `.repair-old`, `.repair-old__item` |
 | `css/reorder.css` | Призрак перетаскивания (карточка/папка), щель и подсветка группы-цели | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering`, `.group-card.is-reorder-target` |
 | `css/performance.css` | Минималистичный режим: скрытие тяжёлого UI, бейдж, пункт меню, заголовок «Избранные» вместо вкладок | `body.is-perf-mode`, `.perf-badge`, `.perf-favorites-label` |
@@ -1274,6 +1274,21 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
   `border-top: 1px solid var(--pult-line)`, т.к. статус упирается в
   таблицу сам). Тест: `tests/pult.test.js` (fix-контракт «на стыке
   пары нет кромки»).
+  BUG[13] (3.17.53): свечение на границе плеера (верхняя кромка к
+  списку) — отдельный ПОСТОЯННЫЙ параметр: токен
+  `--pult-player-edge-glow` на `html[data-layout="console"]`
+  (`inset 0 4px 0 -3px color-mix(in srgb, var(--pult-accent) 45%,
+  transparent)`), применяется к `.pult-player` как
+  `box-shadow: var(--pult-player-edge-glow, none)`. Свечение не зависит
+  от `:hover` строк поиска, живёт внутри плеера (видимая кромка ≤4px)
+  и не выходит на контент списка; заливка №2/B04 не менялась.
+  Одновременно закрыта утечка «Карточек» в контентный слой: у
+  перенесённой панели поиска (`.pult-search-panel`, это `.modal__panel`)
+  карточный `backdrop-filter` из panels.css снят (`none` в правиле
+  `.pult-layer__body--wide .pult-embedded-panel.pult-search-panel`) —
+  именно он рисовал янтарное размытие над плеером при движении мыши по
+  строкам поиска. Тест: `tests/pult.test.js` (контракт «BUG[13]:
+  свечение границы плеера — токен, постоянное и ограниченное»).
 - `#pult-status` — сеть, статус плеера, битрейт, число станций, индикатор
   проверки станций (`#pult-check` + `#pult-check-text`, №1: пульсирующая
   точка и «Проверка X/Y»/«Проверено N станций» вместо fixed-полосы),

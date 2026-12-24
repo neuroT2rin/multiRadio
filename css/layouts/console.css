@@ -52,6 +52,13 @@ html[data-layout="console"] {
      эталон 760px × 1.2 = 912px («чуть шире», +1/5). */
   --pult-layer-width: 912px;
 
+  /* BUG[13]: постоянное свечение на границе плеера (верхняя кромка к
+     списку). Отдельный токен: выключается значением none, не завязан на
+     hover строк поиска. Высота ореола ограничена 4px, свечение живёт
+     ВНУТРИ плеера (inset box-shadow) и не выходит на контент списка. */
+  --pult-player-edge-glow:
+    inset 0 4px 0 -3px color-mix(in srgb, var(--pult-accent) 45%, transparent);
+
   /* T09: токенная прослойка для ОБЩИХ компонентов («Карточек»). Раньше эти
      переопределения жили на .modal и действовали только в модалках; слои
      .pult-layer__body и тосты получали глобальную синюю палитру и требовали
@@ -1384,6 +1391,10 @@ html[data-layout="console"] .pult-panel__body #info-card .info-source.is-over-li
   padding: 0 18px;
   background: color-mix(in srgb, var(--pult-accent) 22%, var(--pult-bg));
   border-top: 1px solid color-mix(in srgb, var(--pult-accent) 55%, transparent);
+  /* BUG[13]: свечение верхней границы — постоянный параметр (токен
+     --pult-player-edge-glow), не hover и не строка поиска. Inset-тень
+     живёт внутри плеера: ореол ≤4px, наружу ничего не выходит. */
+  box-shadow: var(--pult-player-edge-glow, none);
 }
 
 /* №2: акцентная заливка нижних панелей (плеер + строка состояния).
@@ -3389,6 +3400,13 @@ html[data-layout="console"] .health-progress {
   background: transparent;
   border: 0;
   border-radius: 0;
+  /* BUG[13]: карточный backdrop-filter (panels.css: blur/saturate/
+     brightness от data-panels) остаётся на перенесённой .modal__panel и
+     проявлялся над плеером как широкое янтарное свечение при движении
+     мыши по строкам поиска (перерисовка композита на hover). Слой
+     «Пульта» залит сплошным --pult-bg — размытие фона ему не нужно. */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: none;
   animation: none;
 }
