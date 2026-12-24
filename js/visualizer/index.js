@@ -258,6 +258,13 @@
     vizMode = willEnable;
     document.body.classList.toggle("is-viz-mode", vizMode);
 
+    // Плотность дальнего плана туннеля зависит от режима экрана: в полный
+    // экран линий больше, при панелях — прорежено. Пересборка буферов вне
+    // кадра; birth-фазы рассеяны, залпа появления не будет.
+    if (MR.bg && typeof MR.bg.onLayoutChanged === "function") {
+      MR.bg.onLayoutChanged();
+    }
+
     const toggle = dom.$("#viz-toggle");
     if (toggle) toggle.setAttribute("aria-pressed", String(vizMode));
     if (toggle) toggle.title = vizMode ? "Выйти из режима визуализации (Esc)" : "Режим визуализации (V)";

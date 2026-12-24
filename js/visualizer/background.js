@@ -56,7 +56,7 @@
     [150, 164, 178, 194, 208],
     [36, 46, 26, 318, 288],
   ];
-  const TUNNEL_RINGS = 28;
+  const TUNNEL_RINGS = 44;
   const TUNNEL_SEGMENTS = 48;
   const TUNNEL_RIBS = 16;
   const TUNNEL_SPACING = 100;
@@ -73,6 +73,15 @@
   const TUNNEL_BASE_SPEED = 160;
   const TUNNEL_SPEED_MIN = 0.2;
   const TUNNEL_SPEED_MAX = 2.4;
+  /** Доля дальних колец при показанных панелях: чуть меньше, чем в полный экран. */
+  const TUNNEL_PANELS_DENSITY = 0.7;
+  /** Проявление новой кривой в глубине: alpha 0 → 1 за это время, секунды. */
+  const TUNNEL_BIRTH_SECONDS = 0.65;
+  /** Релаксация цвета дымки к целевой палитре, секунды (без скачков палитры). */
+  const TUNNEL_COLOR_TAU = 0.45;
+  /** Атака/спад сглаженной яркости туннеля: удары слышны, вспышки уровня — нет. */
+  const TUNNEL_ENERGY_ATTACK = 0.12;
+  const TUNNEL_ENERGY_RELEASE = 0.4;
 
   /** «Голос»: число точек осциллограммы и оттенки трёх формантных полос. */
   const VOICE_POINTS = 128;
@@ -169,12 +178,26 @@
   let tunnelLastBeatAt = 0;
   let tunnelTime = 0;
   let tunnelViewScale = 1;
+  // Сглаженные величины туннеля: -1 — «не инициализировано», первый кадр
+  // берёт целевое значение как стартовое (без рывка от нуля).
+  let tunnelEnergy = -1;
+  let tunnelFogHue = -1;
+  // Максимум глубины колец прошлого кадра: все живые кольца приближаются
+  // (depth только убывает), поэтому глубина «выше прошлого максимума» бывает
+  // только у кольца, только что переродившегося в дальнем плане. Infinity —
+  // «спавнов нет» (первый кадр и пересборка буферов: birth уже рассеян).
+  let tunnelPrevMaxDepth = Infinity;
 
   /**
    * Точки колец и рёбер пересоздаются только при смене качества (узкий экран
-   * /saveData/resize): в кадре координаты только перезаписываются, без
-   * аллокаций. Количество колец и рёбер масштабируется qualityScale,
-   * шаг сегментов кольца подбирается так, чтобы stride оставался целым.
+   * /saveData/resize/смена режима экрана): в кадре координаты только
+   * перезаписываются, без аллокаций. Количество колец и рёбер масштабируется
+   * qualityScale, шаг сегментов кольца подбирается так, чтобы stride
+   * оставался целым. Каждое кольцо хранит фазу рождения birth (секунды от
+   * «спавна» в глубине): в кадре alpha проявляется от 0 до 1 за
+   * TUNNEL_BIRTH_SECONDS — новые кривые не возникают «скопом» за один кадр.
+   * Рёбра не имеют своей фазы: их видимость следует за кольцами (общие точки
+   * по ссылке).
    */
   const tunnelRings = [];
   const tunnelRibs = [];
@@ -183,8 +206,25 @@
   let tunnelSegments = TUNNEL_SEGMENTS;
   let tunnelRibStride = TUNNEL_RIB_STRIDE;
 
+  /**
+   * Лимит живых колец (пересборка буферов, не кадр). Полный экран —
+   * body.is-viz-mode — вся база TUNNEL_RINGS с учётом qualityScale; при
+   * показанных панелях дальний план прорежен TUNNEL_PANELS_DENSITY — линий
+   * чуть меньше, чем в полноэкранном режиме.
+   */
+  function tunnelRingTarget() {
+    const density = document && document.body &&
+      document.body.classList.contains("is-viz-mode")
+      ? 1
+      : TUNNEL_PANELS_DENSITY;
+    return Math.max(1, Math.round(entityCount(TUNNEL_RINGS) * density));
+  }
+
   function buildTunnelBuffers() {
-    tunnelRingCount = entityCount(TUNNEL_RINGS);
+    tunnelRingCount = tunnelRingTarget();
+    // Спавнов «из ниоткуда» ещё не было: у пересобранных колец birth
+    // рассеян по глубине, tunnelPrevMaxDepth не нужен до первого кадра.
+    tunnelPrevMaxDepth = Infinity;
     // Рёбра: делитель кольца, stride ≥ 1; при полном качестве 48/16 = 3.
     tunnelRibCount = Math.max(4, Math.round(TUNNEL_RIBS * qualityScale));
     tunnelSegments = Math.max(
@@ -196,12 +236,22 @@
     tunnelRings.length = 0;
     tunnelRibs.length = 0;
 
+    // Фазы рождения рассеяны по глубине: пересборка буферов (смена качества
+    // или режима экрана) не устраивает залп появления сразу всех колец.
+    const birthSpread = TUNNEL_BIRTH_SECONDS * tunnelRingCount;
     for (let order = 0; order < tunnelRingCount; order += 1) {
       const points = new Array(tunnelSegments);
       for (let i = 0; i < tunnelSegments; i += 1) {
         points[i] = { x: 0, y: 0 };
       }
-      tunnelRings.push({ index: order, depth: 0, visible: true, points: points });
+      tunnelRings.push({
+        index: order,
+        depth: 0,
+        z: 0,
+        visible: true,
+        birth: birthSpread - order * TUNNEL_BIRTH_SECONDS,
+        points: points,
+      });
     }
 
     for (let rib = 0; rib < tunnelRibCount; rib += 1) {
@@ -365,9 +415,11 @@
     height = nextHeight;
     dpr = nextDpr;
 
-    if (scaleChanged) {
-      // Пересборка буферов сущностей — редкое событие (resize/смена сети),
-      // не в кадре. Кеш цветовых градиентов сбрасывается вместе с ними.
+    if (scaleChanged || tunnelRingCount !== tunnelRingTarget()) {
+      // Пересборка буферов сущностей — редкое событие (resize/смена сети или
+      // режима экрана), не в кадре. Кеш цветовых градиентов сбрасывается
+      // вместе с ними. Смена числа колец (viz-mode ↔ панели) тоже пересобирает
+      // буферы: birth-фазы рассеяны, залпа появления не будет.
       qualityScale = nextScale;
       buildTunnelBuffers();
       buildParticles();
@@ -897,6 +949,13 @@
    * глубине больше нет, поэтому кривые доходят до краёв экрана и не обрываются
    * в центре. Скорость камеры плавно следует за темпом трека (BPM по
    * интервалам ударов) и его энергией; в паузе — медленный дрейф.
+   *
+   * Плавность: яркость (tunnelEnergy) и цвет дымки (tunnelFogHue)
+   * сглаживаются экспоненциально по dt — палитры и уровень не меняют вид
+   * скачком; кольцо, переродившееся в дальнем плане, проявляется за
+   * TUNNEL_BIRTH_SECONDS (alpha/толщина от нуля). Плотность дальнего плана
+   * зависит от режима экрана: viz-mode — вся база колец, панели — доля
+   * TUNNEL_PANELS_DENSITY (пересборка буферов вне кадра).
    */
   function drawTunnel(analysis, now, hue, energy, idle) {
     const level = idle ? 0 : utils.clamp(analysis.level, 0, 1);
@@ -966,6 +1025,31 @@
     const paletteA = TUNNEL_PALETTES[current];
     const paletteB = TUNNEL_PALETTES[next];
 
+    // Сглаженная яркость туннеля: атака быстрее спада — удары слышны, а
+    // вспышки уровня перестают дёргать альфу каждый кадр. Первый кадр
+    // (tunnelEnergy < 0) стартует прямо с целевого значения.
+    const targetEnergy = utils.clamp(energy, 0, 1);
+    if (tunnelEnergy < 0) {
+      tunnelEnergy = targetEnergy;
+    } else {
+      const tau = targetEnergy > tunnelEnergy
+        ? TUNNEL_ENERGY_ATTACK
+        : TUNNEL_ENERGY_RELEASE;
+      tunnelEnergy += (targetEnergy - tunnelEnergy) * (1 - Math.exp(-dt / tau));
+    }
+    const smoothEnergy = tunnelEnergy;
+
+    // Оттенок дымки тоже сглажен (по кругу): палитры переключаются без
+    // мгновенного скачка цвета в глубине туннеля.
+    const targetFogHue = lerpHue(paletteA[0], paletteB[0], mix);
+    if (tunnelFogHue < 0) {
+      tunnelFogHue = targetFogHue;
+    } else {
+      const fogDiff = ((targetFogHue - tunnelFogHue + 540) % 360) - 180;
+      tunnelFogHue = (tunnelFogHue + fogDiff *
+        (1 - Math.exp(-dt / TUNNEL_COLOR_TAU)) + 360) % 360;
+    }
+
     // Глубина туннеля определяется фактическим числом колец (qualityScale).
     const totalDepth = tunnelRingCount * TUNNEL_SPACING;
     const offset = tunnelCamera % TUNNEL_SPACING;
@@ -979,6 +1063,10 @@
     const firstIndex = offset > 0 ? 1 : 0;
 
     // 1) Точки всех колец (в порядке «ближнее → дальнее») и их bbox.
+    // Кольцо, чья глубина оказалась выше прошлокадрового максимума, только
+    // что «родилось» в дальнем плане — сбрасываем его фазу рождения, чтобы
+    // оно плавно проявилось (alpha 0 → 1), а не возникло за один кадр.
+    let maxDepth = 0;
     for (let order = 0; order < tunnelRingCount; order += 1) {
       const index = (firstIndex + order) % tunnelRingCount;
       const ring = tunnelRings[order];
@@ -1013,11 +1101,20 @@
 
       ring.index = index;
       ring.depth = depth;
+      // Мировая z-позиция кольца: постоянна, пока кольцо живо (камера
+      // приближается, z не меняется), и прыгает только при «перерождении»
+      // в дальнем плане — там birth=0 и кривая невидима. Цвет привязан к z,
+      // а не к слоту буфера: слот сдвигается на каждый виток камеры
+      // (TUNNEL_SPACING), и цвет по слоту прыгал бы палитрой раз в ~0.3–1 с.
+      ring.z = z;
+      if (depth > tunnelPrevMaxDepth) ring.birth = 0;
+      if (depth > maxDepth) maxDepth = depth;
       ring.visible = maxX > -TUNNEL_CULL_MARGIN &&
         minX < width + TUNNEL_CULL_MARGIN &&
         maxY > -TUNNEL_CULL_MARGIN &&
         minY < height + TUNNEL_CULL_MARGIN;
     }
+    tunnelPrevMaxDepth = maxDepth;
 
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
@@ -1050,7 +1147,7 @@
 
       ctx.beginPath();
       traceSmooth(points);
-      ctx.strokeStyle = hsla(ribHue + 18, 88, 64, 0.06 + energy * 0.07);
+      ctx.strokeStyle = hsla(ribHue + 18, 88, 64, 0.06 + smoothEnergy * 0.07);
       ctx.lineWidth = 1.05;
       ctx.stroke();
     }
@@ -1060,31 +1157,42 @@
       const ring = tunnelRings[order];
       if (!ring.visible) continue;
 
+      // Проявление при рождении: пока birth < TUNNEL_BIRTH_SECONDS, кривая
+      // плавно наращивает альфу и толщину от нуля к рабочим значениям.
+      ring.birth += dt;
+      const birth = ring.birth < TUNNEL_BIRTH_SECONDS
+        ? smoothStep(utils.clamp(ring.birth / TUNNEL_BIRTH_SECONDS, 0, 1))
+        : 1;
+
       const depth = ring.depth;
-      const paletteIndex = ring.index % paletteA.length;
+      // Цвет по мировой позиции кольца: пока кольцо живо, z неизменна и
+      // кольцо непрерывно меняет цвет только вместе с палитрой (mix),
+      // без «телепортов» слота буфера на витке камеры.
+      const paletteIndex = ((Math.floor(ring.z / TUNNEL_SPACING) % paletteA.length) +
+        paletteA.length) % paletteA.length;
       const ringHue = lerpHue(paletteA[paletteIndex], paletteB[paletteIndex], mix) +
         (depth / totalDepth) * 34;
       const sizeFade = 1 - depth / (totalDepth + TUNNEL_NEAR);
       // Мягкая глубина: дальние кольца чуть прозрачнее, но никогда не гаснут.
       const depthShade = 0.55 + 0.45 * (1 - depth / totalDepth);
-      const alpha = Math.min(1, (0.12 + energy * 0.28) * depthShade);
+      const alpha = Math.min(1, (0.12 + smoothEnergy * 0.28) * depthShade) * birth;
 
       ctx.beginPath();
       traceClosedSmooth(ring.points);
       ctx.strokeStyle = hsla(ringHue, 90, 64, alpha * 0.5);
-      ctx.lineWidth = Math.max(0.6, 4.2 * sizeFade);
+      ctx.lineWidth = Math.max(0.6, 4.2 * sizeFade * birth);
       ctx.stroke();
 
       ctx.strokeStyle = hsla(ringHue, 96, 76, alpha);
-      ctx.lineWidth = Math.max(0.5, 1.1 * sizeFade + 0.35);
+      ctx.lineWidth = Math.max(0.5, (1.1 * sizeFade + 0.35) * birth);
       ctx.stroke();
     }
 
     ctx.restore();
 
-    // Дымка в глубине туннеля, привязанная к текущей палитре.
-    const fogHue = quantizeHue(lerpHue(paletteA[0], paletteB[0], mix));
-    const fogStep = quantizeEnergy(energy);
+    // Дымка в глубине туннеля: цвет сглажен (tunnelFogHue), яркость — тоже.
+    const fogHue = quantizeHue(tunnelFogHue);
+    const fogStep = quantizeEnergy(smoothEnergy);
     const fog = unitRadial([
       0, hsla(fogHue, 90, 58, 0.07 + (fogStep * ENERGY_STEP) * 0.07),
       1, hsla(fogHue, 90, 45, 0),
@@ -1608,6 +1716,21 @@
     if (ctx) draw(lastAnalysis, 0, performance.now());
   }
 
+  /**
+   * Изменился режим экрана (viz-mode включён/выключен): плотность дальнего
+   * плана туннеля пересчитывается здесь — пересборка буферов вне кадра,
+   * birth-фазы рассеяны, так что появления «скопом» не будет. Если число
+   * колец не поменялось (смена не случилась), пересборка пропускается.
+   */
+  function onLayoutChanged() {
+    if (!ctx) return;
+    const target = tunnelRingTarget();
+    if (target === tunnelRingCount) return;
+    buildTunnelBuffers();
+    colorGradientCache.clear();
+    draw(lastAnalysis, 0, performance.now());
+  }
+
   function init() {
     canvas = document.getElementById("bg-canvas");
     if (!canvas) return;
@@ -1644,6 +1767,7 @@
     draw: draw,
     resize: resize,
     setMode: setMode,
+    onLayoutChanged: onLayoutChanged,
     qualityProfile: qualityProfile,
     get mode() { return mode; },
   };
