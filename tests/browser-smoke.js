@@ -2795,6 +2795,24 @@ async function main() {
     if (open) MR.modal.close('#modal-station');
     return result;
   })()`);
+
+  // BUG[6]: переключатель вида есть и в тулбаре «Избранных» и синхронизирован
+  // с общим режимом отображения (сейчас вкладка «Избранные», режим «плиткой»).
+  results.favoritesViewToggle = await evaluate(`(() => {
+    const panel = document.querySelector('#panel-favorites');
+    const listBtn = panel.querySelector('[data-command="stations:view"][data-station-view="list"]');
+    const gridBtn = panel.querySelector('[data-command="stations:view"][data-station-view="grid"]');
+    return {
+      panelVisible: !panel.hidden,
+      hasSwitch: Boolean(panel.querySelector('.view-switch')),
+      gridPressed: gridBtn ? gridBtn.getAttribute('aria-pressed') : null,
+      listPressed: listBtn ? listBtn.getAttribute('aria-pressed') : null,
+      favGridClass: document.querySelector('#favorites-list').classList.contains('stations-list--grid'),
+      stationsGridClass: document.querySelector('#stations-list').classList.contains('stations-list--grid'),
+      count: (document.querySelector('#favorites-count') || {}).textContent || null,
+    };
+  })()`);
+
   // Вернуть состояние «Карточек»: избранное и вкладка станций, как до проверки.
   await evaluate(`(() => {
     const id = ${JSON.stringify(editPoint && editPoint.stationId || "")};
@@ -3163,6 +3181,17 @@ async function main() {
       results.stationRowEdit.modalOpen === true &&
       results.stationRowEdit.title === "Редактировать станцию" &&
       results.stationRowEdit.nameMatches === true,
+    favoritesViewToggle:
+      // BUG[6]: переключатель ☰/▦ показывается и в «Избранных»; режим
+      // отображения общий — обе панели в «плитке», кнопки синхронизированы.
+      results.favoritesViewToggle &&
+      results.favoritesViewToggle.panelVisible === true &&
+      results.favoritesViewToggle.hasSwitch === true &&
+      results.favoritesViewToggle.gridPressed === "true" &&
+      results.favoritesViewToggle.listPressed === "false" &&
+      results.favoritesViewToggle.favGridClass === true &&
+      results.favoritesViewToggle.stationsGridClass === true &&
+      /^\d+ станци/.test(String(results.favoritesViewToggle.count)),
     searchPreview:
       // found=false допустим, если каталоги и фолбэк не вернули ни одной карточки.
       results.searchPreview.found === false ||

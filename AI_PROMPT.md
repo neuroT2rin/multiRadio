@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.17.40** · обновлено: 2026-12-24 (архитектура компоновок
+> Версия проекта: **3.17.41** · обновлено: 2026-12-24 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -106,7 +106,7 @@ owner-литералы `"cards"`/`"console"` закреплены контрак
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 73/73, тесты 91/91, browser-smoke 136/136.
+Актуальный baseline: синтаксис 73/73, тесты 92/92, browser-smoke 137/137.
 
 **Версия:** минор — релиз, патч — исправление; обновляются 6 мест (см. §1 выше);
 история — в `CHANGELOG.md`.
@@ -508,7 +508,7 @@ tests/  store.test.js · autocheck.test.js · search.test.js · share.test.js
         lifecycle · nav-model · layout-baseline · layout-freeze · layout-routing
         · layout-switch · layout-switch-safety · layouts · panel-host
         · pult-panels · pult-render-zones · health-observability · css-isolation
-        · mock-layout · audio-continuity (всего 91 набор)
+        · mock-layout · audio-continuity · favorites-view-toggle (всего 92 набора)
         run-all.js · browser-smoke.js · background-smoke.js · shortcuts-smoke.js
         drag-visual.js · recent-smoke.js · playlist-smoke.js · undo-smoke.js
         palette-smoke.js · rec-search-smoke.js
@@ -1006,7 +1006,7 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 |---|---|
 | `view:stations`, `view:favorites`, `view:equalizer`, `view:recordings` | `ui/views.js` (`MR.layouts.route("openView", view)`; активный адаптер ведёт в категории библиотеки/панели «Пульта» или в вкладки «Карточек») |
 | `station:add` | `ui/station-form.js` |
-| `station:edit`, `station:play`, `station:favorite`, `station:assign-hotkey`, `filter:working`, `filter:recent`, `recent:clear`, `stations:view` | `ui/stations.js` (`station:assign-hotkey` — меню назначения цифры 1–9: кнопка ⌗ в форме редактирования станции и меню строки «⋯» «Пульта», F15; 3.17.35: кнопки в строке списка удалены) |
+| `station:edit`, `station:play`, `station:favorite`, `station:assign-hotkey`, `filter:working`, `filter:recent`, `recent:clear`, `stations:view` | `ui/stations.js` (`station:assign-hotkey` — меню назначения цифры 1–9: кнопка ⌗ в форме редактирования станции и меню строки «⋯» «Пульта», F15; 3.17.35: кнопки в строке списка удалены; `stations:view` — переключатель ☰/▦ в тулбарах обеих панелей, 3.17.37) |
 | `station:repair` | `ui/station-repair.js` (кнопка `#st-repair` в форме станции) |
 | `station:share` | `services/share.js` (кнопка «🔗 Ссылка» в форме редактирования станции; 3.17.35: 🔗 в строке списка удалена; в «Пульте» — пункт меню строки «⋯») |
 | `group:create`, `group:edit`, `group:delete`, `group:filter`, `group:clear-filter`, `group:remove-station`, `group:toggle` | `ui/groups.js` |
@@ -1126,8 +1126,8 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           panel-stations, panel-favorites, panel-equalizer, panel-recordings,
           stations-search, voice-search-btn, voice-live, filter-working,
           filter-recent, filter-recent-clear, group-filter-chip, group-filter-name,
-          stations-count, stations-list, stations-empty, favorites-list,
-          favorites-empty, eq-presets, eq-preamp, eq-preamp-value, eq-controls, eq-hint, eq-save-preset,
+          stations-count, stations-list, stations-empty, favorites-count,
+          favorites-list, favorites-empty, eq-presets, eq-preamp, eq-preamp-value, eq-controls, eq-hint, eq-save-preset,
           eq-save-row, eq-preset-name, eq-preset-save, eq-preset-cancel, eq-preset-error,
           recordings-usage, recordings-count, recordings-list, recordings-empty,
           recordings-loading, recordings-fallback, recordings-clear
@@ -1366,7 +1366,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 | Карточки | `.card`, `.content-grid`, `.content-main`, `.content-side`, `.section-head`, `.section-title` |
 | Кнопки | `.btn`, `.btn-primary`, `.btn-outline`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.icon-btn`, `.icon-btn--sm` |
 | Тайм-машина | `.timemachine` (ползунок, `--clipping` — режим фрагмента), `.timemachine-live`, `.timemachine-lag`, `.timemachine-export`, `.timemachine-clip[aria-pressed]`, `.timemachine-clip-layer` (слой выбора поверх шкалы), `.timemachine-clip-range` (подсветка диапазона), `.timemachine-clip-handle--start/--end` (ручки), `.timemachine-clip-label` (подпись «Фрагмент: −1:20 … −0:45 (35 с)») |
-| Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]`, `.stations-list`, `.stations-list--grid`, `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `#station-hotkey` (кнопка ⌗ «Радиокнопка N» — `station:assign-hotkey`, живёт в форме редактирования станции `#modal-station`; 3.17.35: классы `.hotkey-btn`/`.share-btn` и бейдж `.station-row__hotkey` из строки списка удалены — B18), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
+| Станции | `.view-tabs`, `.view-tab`, `.toolbar`, `.view-switch`, `.view-switch__btn[aria-pressed]` (3.17.37: переключатель вида в тулбарах ОБЕИХ панелей — «Все станции» и «Избранные», команда одна `stations:view`; кнопки поиска станций `data-search-view` синхронизирует `ui/station-search.js`), `.stations-list`, `.stations-list--grid` (общий для `#stations-list` и `#favorites-list`), `.station-row`, `.is-active`, `.station-row__main/__body/__name/__meta/__actions`, `#station-hotkey` (кнопка ⌗ «Радиокнопка N» — `station:assign-hotkey`, живёт в форме редактирования станции `#modal-station`; 3.17.35: классы `.hotkey-btn`/`.share-btn` и бейдж `.station-row__hotkey` из строки списка удалены — B18), `.health-dot[data-health=online|fallback|offline|checking|unknown]` |
 | EQ | `.eq-controls`, `.eq-band`, `.eq-band__slider`, `.eq-meter__fill`, `.eq-preamp-row` (P0: `__label/__slider/__value`, горизонтальная строка над полосами, не в `.eq-controls`), `.eq-preset[aria-pressed]`, `.eq-head__actions`, `.eq-save-row`, `.eq-preset-wrap`, `.eq-preset--custom`, `.eq-preset__remove` |
 | Группы | `.group-card`, `.is-filtered`, `.is-expanded`, `.group-card__head/__toggle/__chev/__stations/__actions`, `.group-station`, `.groups-search`, `.groups-list.is-scrollable` |
 | Модалки | `.modal`, `.modal__backdrop/__panel/__header/__body/__footer` |
@@ -2756,7 +2756,7 @@ Windows с обратными слэшами в headless иногда видит
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
 Актуальные числа после рефакторинга компоновок: **73 JS-файла**,
-**91 набор** `*.test.js`, синтаксис `73/73`, тесты `91/91` (эталон —
+**92 набора** `*.test.js`, синтаксис `73/73`, тесты `92/92` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -2931,11 +2931,11 @@ Esc, возврат фокуса),
 подвал с GitHub, `console.error`/исключения.
 Ожидается `consoleErrors: []`, `exceptions: []`, `localPlayback.state: "playing"`,
 сводка `newChecks` (eqBandReset, recordingsSpeed, stationRowShare, stationRowEdit,
-searchPreview, pultDefault, pultLayout, pultSort, pultSearch, pultFavorite, pultRowMenu,
-pultRowEdit, pultPanelToggle, pultSettings, pultPanels, pultBackground,
-pultBackgroundRestored, pultSearchFocus, pultPalette, pultPaletteEqualizer,
+favoritesViewToggle, searchPreview, pultDefault, pultLayout, pultSort, pultSearch,
+pultFavorite, pultRowMenu, pultRowEdit, pultPanelToggle, pultSettings, pultPanels,
+pultBackground, pultBackgroundRestored, pultSearchFocus, pultPalette, pultPaletteEqualizer,
 pultPaletteSettings, pultBack, pultAudio, pultMobile, pultZoom) без `false`.
-Полный прогон smoke: 136 проверок (счётчик в выводе).
+Полный прогон smoke: 137 проверок (счётчик в выводе).
 
 **Фоны (CDP):**
 ```bash

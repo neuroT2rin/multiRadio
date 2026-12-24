@@ -144,6 +144,7 @@
   let empty = null;
   let favoritesEmpty = null;
   let countLabel = null;
+  let favoritesCountLabel = null;
   let searchInput = null;
   let workingChip = null;
   let recentChip = null;
@@ -585,6 +586,12 @@
     updateEmptyState(empty, visible, all.length, emptyMessage);
     updateEmptyState(favoritesEmpty, favorites, all.length, emptyMessage);
 
+    /* BUG[6]: счётчик в тулбаре «Избранных» — переключатель вида там же. */
+    if (favoritesCountLabel) {
+      favoritesCountLabel.textContent = favorites.length + " " +
+        utils.pluralRu(favorites.length, "station");
+    }
+
     // Обновляем набор строк наблюдателя: планировщик health должен знать,
     // какие строки активной панели реально показаны (в т.ч. после смены
     // фильтров, поиска и минималистичного режима).
@@ -940,13 +947,18 @@
     empty = dom.$("#stations-empty");
     favoritesEmpty = dom.$("#favorites-empty");
     countLabel = dom.$("#stations-count");
+    favoritesCountLabel = dom.$("#favorites-count");
     searchInput = dom.$("#stations-search");
     workingChip = dom.$("#filter-working");
     recentChip = dom.$("#filter-recent");
     recentClear = dom.$("#filter-recent-clear");
     groupChip = dom.$("#group-filter-chip");
     groupChipName = dom.$("#group-filter-name");
-    viewButtons = dom.$$(".view-switch__btn");
+    // BUG[6]: переключатели вида живут в двух тулбарах — «Все станции» и
+    // «Избранные» (режим отображения общий). Выбираем по команде, а не по
+    // классу: .view-switch__btn есть и у поиска станций (data-search-view),
+    // его кнопки синхронизирует ui/station-search.js.
+    viewButtons = dom.$$('[data-command="stations:view"]');
     if (!list) return;
 
     MR.commands.registerMany({
