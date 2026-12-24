@@ -387,6 +387,26 @@ test("пустой hash не даёт ложного фона", () => {
 });
 
 /* ------------------------------------------------------------------------ */
+console.log("\nГалерея: подпись дефолтной плитки (BUG[2])");
+
+test("статика: подпись дефолтной плитки зависит от capabilities().backgroundVisualizer", () => {
+  // Общий модуль галереи не знает названий компоновок — только capabilities
+  // (§0.0). В «Пульте» (backgroundVisualizer === false) плитка называется
+  // «Без фона», в «Карточках» остаётся «Визуализация».
+  const settingsJs = fs.readFileSync(path.join(root, "js/ui/settings.js"), "utf8");
+  assert.ok(settingsJs.includes('const BG_DEFAULT_LABEL = "Визуализация"'),
+    "нет исходной подписи «Визуализация» для «Карточек»");
+  assert.ok(settingsJs.includes('const BG_DEFAULT_LABEL_PLAIN = "Без фона"'),
+    "нет нейтральной подписи «Без фона» для «Пульта»");
+  assert.ok(settingsJs.includes("backgroundVisualizer === false"),
+    "выбор подписи не через capabilities().backgroundVisualizer");
+  assert.ok(settingsJs.includes("capabilities"),
+    "общий модуль галереи не спрашивает capabilities()");
+  assert.ok(!settingsJs.includes("activeId()"),
+    "общий модуль галереи не должен спрашивать активную компоновку (§0.0)");
+});
+
+/* ------------------------------------------------------------------------ */
 console.log("");
 if (failures.length) {
   console.log("Провалено: " + failures.length + " из " + (passed + failures.length));

@@ -4980,6 +4980,103 @@ test("B04 поведение: вкладка «Фон» переносит се�
 });
 
 
+test("BUG[2] поведение: дефолтная плитка фона в «Пульте» подписана «Без фона»", () => {
+  // Как bootSettingsUI: фейковый документ envS — глобальный на время теста.
+  const savedDocument = global.document;
+  const savedNode = global.Node;
+  global.document = envS.doc;
+  global.Node = envS.FakeNode;
+
+  // Секция фона и галерея должны существовать ДО boot (settings.init кэширует их).
+  const bgSection = new envS.FakeNode("section");
+  bgSection.className = "settings-section";
+  const bgHeading = new envS.FakeNode("h3");
+  bgHeading.setAttribute("id", "settings-wallpaper");
+  bgSection.appendChild(bgHeading);
+  const bgHome = new envS.FakeNode("div");
+  bgHome.appendChild(bgSection);
+  envS.doc.body.appendChild(bgHome);
+  const bgGallery = new envS.FakeNode("div");
+  bgGallery.setAttribute("id", "bg-gallery");
+  bgSection.appendChild(bgGallery);
+  // Модалка общих настроек: без неё settings.init() уходит до initBackgrounds.
+  const settingsModal = new envS.FakeNode("div");
+  settingsModal.setAttribute("id", "modal-settings");
+  envS.doc.body.appendChild(settingsModal);
+
+  // Реальный реестр компоновок: capabilities().backgroundVisualizer === false.
+  // MR.pult подменяем пустышкой — контроллер «Пульта» здесь не нужен (тест
+  // переключает компоновки ради capabilities и подписи плитки).
+  const savedPult = MR.pult;
+  const savedLayouts = MR.layouts;
+  MR.pult = { activate: function () {}, deactivate: function () {} };
+  delete MR.layouts;
+  try {
+    ["js/ui/layouts/manager.js", "js/ui/layouts/cards.js", "js/ui/layouts/console.js"]
+      .forEach(function (file) {
+        delete require.cache[require.resolve(path.join(root, file))];
+        require(path.join(root, file));
+      });
+    MR.layouts.init();
+    assert.strictEqual(MR.layouts.activeId(), "console", "адаптер «Пульта» не активен");
+    assert.strictEqual(MR.layouts.capabilities().backgroundVisualizer, false,
+      "«Пульт» должен запрещать фоновую визуализацию");
+
+    // Реальный ui/settings.js: галерея строится createDefaultTile().
+    // MR.dom кэшируется модулем при загрузке — грузим dom.js против envS.doc.
+    delete require.cache[require.resolve(path.join(root, "js/core/dom.js"))];
+    require(path.join(root, "js/core/dom.js"));
+    delete require.cache[require.resolve(path.join(root, "js/ui/settings.js"))];
+    require(path.join(root, "js/ui/settings.js"));
+    MR.settingsUI.init();
+
+    // Подпись дефолтной плитки в «Пульте» — нейтральная, без «Визуализации».
+    // (Fake-окружение не понимает комбинатор-потомок «.a .b» — ищем от плитки.)
+    const tiles = bgGallery.querySelectorAll(".bg-tile--default");
+    assert.ok(tiles.length === 1, "нет дефолтной плитки .bg-tile--default");
+    const nameNode = tiles[0].querySelector(".bg-tile__name");
+    assert.ok(nameNode, "нет подписи .bg-tile__name у дефолтной плитки");
+    assert.strictEqual(nameNode.textContent, "Без фона",
+      "подпись дефолтной плитки в «Пульте» не «Без фона»");
+    const selectNode = tiles[0].querySelector(".bg-tile__select");
+    assert.ok(selectNode, "нет кнопки .bg-tile__select у дефолтной плитки");
+    assert.strictEqual(selectNode.getAttribute("aria-label"), "Без фона: однотонный основной фон",
+      "aria-label дефолтной плитки в «Пульте» вводит в заблуждение");
+    assert.strictEqual(selectNode.title, "Без фона", "title дефолтной плитки в «Пульте» не «Без фона»");
+
+    // Переключение в «Карточки» возвращает честную подпись «Визуализация».
+    store.setLayout("cards");
+    assert.strictEqual(MR.layouts.capabilities().backgroundVisualizer, true,
+      "«Карточки» должны разрешать фоновую визуализацию");
+    const cardsTile = bgGallery.querySelectorAll(".bg-tile--default")[0];
+    assert.ok(cardsTile, "после cards нет дефолтной плитки");
+    const cardsName = cardsTile.querySelector(".bg-tile__name");
+    assert.ok(cardsName, "после cards нет подписи плитки");
+    assert.strictEqual(cardsName.textContent, "Визуализация",
+      "подпись дефолтной плитки в «Карточках» не «Визуализация»");
+    const cardsSelect = cardsTile.querySelector(".bg-tile__select");
+    assert.strictEqual(cardsSelect.getAttribute("aria-label"), "Без фона: визуализация",
+      "aria-label дефолтной плитки в «Карточках» изменился");
+
+    store.setLayout("console");
+    const consoleTile = bgGallery.querySelectorAll(".bg-tile--default")[0];
+    assert.ok(consoleTile, "после возврата в console нет дефолтной плитки");
+    const consoleName = consoleTile.querySelector(".bg-tile__name");
+    assert.ok(consoleName, "после возврата нет подписи плитки");
+    assert.strictEqual(consoleName.textContent, "Без фона",
+      "возврат в «Пульт» не вернул подпись «Без фона»");
+  } finally {
+    // Возврат «Пульта» даже при падении проверок выше — иначе каскад
+    // уронит последующие тесты, ждущие layout=console.
+    if (store.state.ui.layout !== "console") store.setLayout("console", { silent: true });
+    MR.pult = savedPult;
+    MR.layouts = savedLayouts;
+    global.document = savedDocument;
+    global.Node = savedNode;
+  }
+});
+
+
 test("B04 поведение: повторное открытие и переключение вкладок в слое", () => {
   const pult = bootSettingsUI();
   pult.openSettings("accent");

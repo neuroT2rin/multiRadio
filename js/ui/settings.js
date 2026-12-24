@@ -50,6 +50,7 @@
   const JSON_WARNING = "Нужен JSON-файл настроек или плейлист M3U/PLS/XSPF.";
   const BG_EMPTY_TEXT = "Свои фоны появятся здесь: вставьте ссылку ниже.";
   const BG_DEFAULT_LABEL = "Визуализация";
+  const BG_DEFAULT_LABEL_PLAIN = "Без фона";
 
   function hasFiles(event) {
     const types = event.dataTransfer && event.dataTransfer.types;
@@ -234,6 +235,32 @@
     return credit ? name + " · " + credit : name;
   }
 
+  /**
+   * §9: в компоновках без фоновой визуализации (capabilities().backgroundVisualizer
+   * === false, «Пульт») дефолтная плитка — это однотонный основной фон, а не
+   * живая визуализация, поэтому и подпись у неё нейтральная. Названия
+   * компоновок не спрашиваем — только capabilities().
+   */
+  function backgroundVisualizerOff() {
+    const layouts = MR.layouts;
+    if (!layouts || typeof layouts.capabilities !== "function") return false;
+    return layouts.capabilities().backgroundVisualizer === false;
+  }
+
+  /** Подпись дефолтной плитки для текущей компоновки. */
+  function bgDefaultLabel() {
+    return backgroundVisualizerOff() ? BG_DEFAULT_LABEL_PLAIN : BG_DEFAULT_LABEL;
+  }
+
+  /**
+   * BUG[2]: при смене компоновки (store «ui» → layouts.apply) пересобираем
+   * галерею, чтобы дефолтная плитка сменила подпись «Визуализация» ↔
+   * «Без фона» без переоткрытия настроек.
+   */
+  function onUiLayoutChanged() {
+    renderGallery();
+  }
+
   /** Обновляет выделение плиток без пересборки DOM (событие ui). */
   function syncSelection() {
     if (!bgGallery) return;
@@ -249,15 +276,21 @@
 
       const nameNode = select.querySelector(".bg-tile__name");
       const fallback = nameNode ? nameNode.textContent : "";
-      const title = id ? tileTitle(id, fallback) : BG_DEFAULT_LABEL;
+      const title = id ? tileTitle(id, fallback) : bgDefaultLabel();
 
       select.title = title;
-      select.setAttribute("aria-label", id ? title : "Без фона: визуализация");
+      select.setAttribute(
+        "aria-label",
+        id ? title : (backgroundVisualizerOff()
+          ? "Без фона: однотонный основной фон"
+          : "Без фона: визуализация")
+      );
     });
   }
 
-  /** Плитка «Без фона»: живая визуализация по умолчанию. */
+  /** Плитка «Без фона»: визуализация в «Карточках», однотонный фон в «Пульте». */
   function createDefaultTile() {
+    const label = bgDefaultLabel();
     const select = dom.el("button", {
       type: "button",
       class: "bg-tile__select",
@@ -267,7 +300,7 @@
       dom.el("span", { class: "bg-tile__preview" },
         dom.el("span", { class: "bg-tile__icon", text: "🌌", attrs: { "aria-hidden": "true" } })
       ),
-      dom.el("span", { class: "bg-tile__name", text: BG_DEFAULT_LABEL })
+      dom.el("span", { class: "bg-tile__name", text: label })
     );
 
     return dom.el("div", { class: "bg-tile bg-tile--default", role: "listitem" },
@@ -461,6 +494,7 @@
     if (bgName) bgName.addEventListener("keydown", onBackgroundInputKeydown);
 
     store.on("backgrounds", renderGallery);
+    store.on("ui", onUiLayoutChanged);
     renderGallery();
   }
 
@@ -1314,5 +1348,9 @@
   MR.settingsUI = {
     init: init,
     open: open,
+    // BUG[2]: пересборка галереи при входе/выходе вкладки «Фон» «Пульта»
+    // (перенос #bg-gallery) — подпись дефолтной плитки меняется по
+    // capabilities().backgroundVisualizer без переоткрытия настроек.
+    syncBackgrounds: renderGallery,
   };
 })(window);

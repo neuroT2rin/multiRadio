@@ -307,6 +307,11 @@
     if (!backgroundSection || !backgroundSlot) return;
     if (!MR.domHost) return;
     if (MR.domHost.isMounted("bg-section")) return;
+    // BUG[2]: дефолтная плитка в «Пульте» называется «Без фона» (§9:
+    // фоновой визуализации здесь нет), подпись обновляется до показа.
+    if (MR.settingsUI && typeof MR.settingsUI.syncBackgrounds === "function") {
+      MR.settingsUI.syncBackgrounds();
+    }
 
     if (!backgroundHint) {
       backgroundHint = backgroundSection.querySelector(".settings-section__hint");
@@ -327,6 +332,10 @@
     if (!MR.domHost.isMounted("bg-section")) return;
 
     MR.domHost.unmount("bg-section");
+    // Возврат в «Карточки»: подпись дефолтной плитки снова «Визуализация».
+    if (MR.settingsUI && typeof MR.settingsUI.syncBackgrounds === "function") {
+      MR.settingsUI.syncBackgrounds();
+    }
     if (backgroundHint) backgroundHint.textContent = backgroundHintText;
     backgroundHint = null;
     backgroundHintText = "";
