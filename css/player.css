@@ -556,7 +556,8 @@ html[data-theme="light"] .timemachine-clip-layer::before {
    по визуализатору добавляет .is-focused — акцентная рамка/подсветка,
    элементы появляются. Клик вне виджета снимает выделение (js/viz-focus).
    Скрытие — только CSS-видимостью: логика timemachine.js не меняется,
-   состояние в снимок не пишется.
+   состояние в снимок не пишется. Исключение BUG[8 — .is-buffer-live ниже:
+   при звучании буфера LIVE видна и вне фокуса.
    -------------------------------------------------------------------------- */
 
 /* Вне фокуса дополнительные элементы не видны и не занимают место. */
@@ -568,6 +569,18 @@ html[data-theme="light"] .timemachine-clip-layer::before {
 .mini-visualizer:not(.is-focused) .timemachine-clip-layer,
 .mini-visualizer:not(.is-focused) .timemachine-clip-label {
   visibility: hidden;
+}
+
+/* BUG[8] («Карточки»): пока звучит буфер (отмотка тайм-машины), кнопка LIVE
+   видна и ВНЕ фокус-режима №26 — вернуться к прямому эфиру можно без
+   двойного клика. Класс .is-buffer-live ставит/снимает ui/timemachine.js
+   в render() по MR.timemachine.isBufferPlaying(). Прямое правило на кнопке
+   перебивает унаследованное от скрытой группы .timemachine-live-wrap
+   значение visibility — видимой (и кликабельной: visibility:hidden не
+   ловит указатель) становится только LIVE; бейдж отставания и остальные
+   элементы остаются скрытыми до .is-focused. */
+.mini-visualizer.is-buffer-live .timemachine-live {
+  visibility: visible;
 }
 
 /* Фокус: акцентная рамка и лёгкая подсветка. */

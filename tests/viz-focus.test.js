@@ -15,9 +15,11 @@
  *  6. CSS-контракт: player.css скрывает элементы тайм-машины вне фокуса,
  *     console.css содержит акцентную рамку и .viz-hint, но не содержит
  *     стилей кнопок/паузы;
- *  7. drag-отмотка тайм-машины не конфликтует с dblclick;
- *  8. dispose() снимает слушатели, подсказку и не оставляет контролов;
- *  9. статические проверки: в index.html нет контейнера кнопок, player.js
+ *  7. BUG[8]: LIVE-исключение — .is-buffer-live (звучит буфер) показывает
+ *     кнопку LIVE и вне фокуса, остальные элементы остаются скрытыми;
+ *  8. drag-отмотка тайм-машины не конфликтует с dblclick;
+ *  9. dispose() снимает слушатели, подсказку и не оставляет контролов;
+ * 10. статические проверки: в index.html нет контейнера кнопок, player.js
  *     не содержит гейта паузы, main.js подключает init/dispose.
  */
 "use strict";
@@ -597,6 +599,32 @@ test("css/player.css: вне фокуса элементы тайм-машины
   assert.ok(css.indexOf(".viz-hint") !== -1, "нет стилей подсказки .viz-hint");
   assert.ok(css.indexOf('html[data-theme="light"] .viz-hint') !== -1,
     "нет светлой пары подсказки");
+});
+
+test("css/player.css: BUG[8] — LIVE видна при звучании буфера и вне фокуса", () => {
+  const css = read("css/player.css");
+  // Исключение №26 для LIVE: класс-модификатор от ui/timemachine.js.
+  assert.ok(css.indexOf(".mini-visualizer.is-buffer-live .timemachine-live") !== -1,
+    "нет правила .is-buffer-live для LIVE");
+  assert.ok(
+    /\.mini-visualizer\.is-buffer-live\s+\.timemachine-live\s*\{\s*visibility:\s*visible;?\s*\}/.test(css),
+    "правило LIVE не делает кнопку видимой (visibility: visible)");
+  // Исключение только для LIVE: бейдж и кнопки не должны попасть в него.
+  assert.ok(css.indexOf(".mini-visualizer.is-buffer-live .timemachine-lag") === -1,
+    "бейдж отставания не должен попадать в LIVE-исключение");
+  assert.ok(css.indexOf(".mini-visualizer.is-buffer-live .timemachine-export") === -1,
+    "«⤓ WAV» не должен попадать в LIVE-исключение");
+  assert.ok(css.indexOf(".mini-visualizer.is-buffer-live .timemachine-clip") === -1,
+    "«✂ Фрагмент» не должен попадать в LIVE-исключение");
+  // Скрытие вне фокуса для остальных элементов остаётся.
+  assert.ok(css.indexOf(".mini-visualizer:not(.is-focused) .timemachine-lag") !== -1,
+    "бейдж отставания должен оставаться скрытым вне фокуса");
+  // Источник класса: ui/timemachine.js ставит/снимает его по isBufferPlaying().
+  const source = read("js/ui/timemachine.js");
+  assert.ok(source.indexOf("is-buffer-live") !== -1,
+    "ui/timemachine.js не управляет классом .is-buffer-live");
+  assert.ok(source.indexOf("isBufferPlaying") !== -1,
+    "ui/timemachine.js не читает isBufferPlaying()");
 });
 
 test("css/layouts/console.css: акцентная рамка и подсказка, без кнопок и паузы", () => {

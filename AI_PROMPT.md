@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.17.36** · обновлено: 2026-12-24 (архитектура компоновок
+> Версия проекта: **3.17.38** · обновлено: 2026-12-24 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -268,7 +268,11 @@ MultiRadio — одностраничное интернет-радио **без
 - У кнопки LIVE — бейдж отставания от эфира (`−5 с`), пока слушается буфер.
   Элементы тайм-машины (ползунок, LIVE, бейдж, «⤓ WAV», «✂ Фрагмент»)
   видны только в фокус-режиме визуализатора (№26: двойной клик; скрытие —
-  CSS `visibility`, логика и события не меняются).
+  CSS `visibility`, логика и события не меняются). Исключение BUG[8]
+  (3.17.38): пока звучит буфер, кнопка LIVE видна и вне фокуса — класс
+  `.is-buffer-live` на `.mini-visualizer` от `ui/timemachine.js::render()`
+  по `MR.timemachine.isBufferPlaying()`; возврат в live/пауза/выключенный
+  буфер класс снимают, остальные элементы остаются только в фокусе.
 - Фрагмент буфера эфира в WAV: кнопка «⤓ WAV» над визуализатором скачивает
   последние 30 с (или весь буфер, если он короче) через
   `MR.timemachine.exportClip(0, 30)` без второго `AudioContext` и без влияния
@@ -610,7 +614,7 @@ wallpaper → panels → nav-view → repair → reorder → layouts/console →
 | `js/ui/pip.js` | Мини-плеер поверх других окон (Document Picture-in-Picture API, U4): пульт того же `MR.audio` (▶/пауза, ⏭, громкость, mute) в отдельном PiP-окне 320×160; кнопки зовут те же публичные методы (`MR.audio.toggle/next`, `store.setVolume/toggleMute`), второй поток не создаётся; двустороннее обновление по событиям стора (`playback`/`volume`/`stations`); тема фиксируется при открытии (тёмная/светлая), стили — инлайн-строкой `<style>` внутри PiP-документа (окно чужое, внешние css не подключаются); закрытие (pagehide/unload) чистит слушатели, повторное открытие пересоздаёт окно без дублей (счётчик сессии отбрасывает устаревший resolve `requestWindow`); без API пункт меню/палитры скрыт, `toggle()` — no-op с info-тостом | `init`, `dispose`, `isOpen`, `toggle`, `open`, `close`, getter `supported` |
 | `js/ui/command-palette.js` | Командная палитра (хоткей `Ё`/`` ` `` — Backquote, №28): статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в минималистичном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд и станций рисуются собственными SVG-иконками (`MR.pultIcons.forCommand`) вместо эмодзи | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
 | `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ё`/`` ` `` (Backquote) для палитры (№28, без модификаторов; Shift+~ не перехватывается); `record:toggle` через шину команд, `favorite` — текущая станция, `/` — `MR.layouts.route("focusSearch")` (активный адаптер фокусирует `#pult-search` или `#stations-search`); радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit`; `isOverlayOpen` — `route("isOverlayOpen")` | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
-| `js/ui/viz-focus.js` | Фокус-режим зоны визуализации потока (№26) для обеих компоновок: dblclick по виджету (`.mini-visualizer` / `#pult-wave-wrap`) → класс `.is-focused` (акцентная рамка) + показ дополнительных элементов («Карточки» — тайм-машина через CSS `:not(.is-focused)` → `visibility`; «Пульт» — контейнер `.pult-wave__controls` с кнопками смены режима волны (`store.setPultPrefs({waveMode})`) и паузы визуализации (`.pult-wave--paused`, кадр замирает в `pult/player.js::drawWave`)); клик вне контура — document click — снимает; долгое наведение ≥1 с → div-подсказка `.viz-hint` «Двойной клик — управление» (гаснет при уходе/клике, не показывается в фокус-режиме); `Enter` на виджете (`tabindex="0"`) дублирует dblclick, Space не трогает; фокус один на приложение; своих rAF нет, состояние в снимок не пишется | `init`, `dispose`, `setFocused`, `isFocused`, `clearFocus`, `showHintNow`, `hideHint`, `isHintVisible`, `isWavePaused`, `nextWaveMode` |
+| `js/ui/viz-focus.js` | Фокус-режим зоны визуализации потока (№26) для обеих компоновок: dblclick по виджету (`.mini-visualizer` / `#pult-wave-wrap`) → класс `.is-focused` (акцентная рамка) + показ дополнительных элементов («Карточки» — тайм-машина через CSS `:not(.is-focused)` → `visibility`; «Пульт» — контейнер `.pult-wave__controls` с кнопками смены режима волны (`store.setPultPrefs({waveMode})`) и паузы визуализации (`.pult-wave--paused`, кадр замирает в `pult/player.js::drawWave`)); клик вне контура — document click — снимает; долгое наведение ≥1 с → div-подсказка `.viz-hint` «Двойной клик — управление» (гаснет при уходе/клике, не показывается в фокус-режиме); `Enter` на виджете (`tabindex="0"`) дублирует dblclick, Space не трогает; фокус один на приложение; своих rAF нет, состояние в снимок не пишется. BUG[8] (3.17.38): фокус-режим прячет все элементы тайм-машины, кроме LIVE при звучании буфера — класс `.is-buffer-live` ставит `ui/timemachine.js` (см. ниже) | `init`, `dispose`, `setFocused`, `isFocused`, `clearFocus`, `showHintNow`, `hideHint`, `isHintVisible`, `isWavePaused`, `nextWaveMode` |
 | `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант; отдельная переменная `--wallpaper-accent` (палитра обоев как есть) питает свотч «Из фона» в настройках «Пульта», не завися от выбранного акцента (B14) | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия; при заполненной станции (maxSources) — режим замены: секция `.repair-old` строится JS, выбор строки — радиокнопки `.repair-old__input` (сломанный по health предвыбран), замена — через `MR.stationForm.replaceSource` (черновик) | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы; №18: при compat-режиме и звучащей станции, для которой EQ потенциально доступен (compat не включён авто-фолбэком по CORS именно для неё — `MR.audio.autoCompatStationId`), слушатель `playback` (status `playing`) показывает info-тост «Для этой станции доступен эквалайзер» с кнопкой «Включить поддержку» → `store.setCompatMode(false)` (путь B21), audio.js пересобирает граф и перезапускает станцию тем же источником; один тост на станцию (`eqOfferStationId`), в `perfMode` не показывается; `dispose()` снимает подписку | `init`, `dispose`, `tick(analysis)`, `update` |
@@ -625,7 +629,7 @@ wallpaper → panels → nav-view → repair → reorder → layouts/console →
 | `js/ui/theme.js` | Тема: тёмная/светлая/«как в системе» (`auto` из `prefers-color-scheme`); фактическая тема — атрибут `data-theme` на `<html>`, слушатель `matchMedia` переключает на лету (и пересчитывает акценты фона через `MR.wallpaper.apply`); кнопка в шапке переключает ровно 2 режима (dark ↔ light, `ORDER = ["dark", "light"]`; из `auto` уходит в `dark`), `auto` выбирается только в настройках; `colorScheme` и `meta theme-color` следуют фактической теме | `init`, `apply`, `dispose`, `mode()`, `effectiveTheme()`, `systemTheme()` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
 | `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка по дате/размеру, счётчик найденного; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено») | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound` |
-| `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера; режим выбора фрагмента (F3): кнопка `#timemachine-clip` (`timemachine:clip`) поднимает слой `#timemachine-clip-layer` с ручками начала/конца и подсветкой диапазона, границы — отступы от живого края (`clipStart` ≥ `clipEnd` + 1), тянуть/кликать по шкале (два клика)/стрелки/Esc; экспорт диапазона — `exportClip(clipEnd, duration)`, вытесненное начало → warning без скачивания, позиция прослушивания не меняется | `init`, `render`, `exportClip`, `dispose`, `toggleClipMode(force)`, `isClipMode`, `setClipBounds(start, end)`, `getClipBounds`, `clipStartDisplaced`, `exportClipRange` |
+| `js/ui/timemachine.js` | Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера; BUG[8] (3.17.38): `render()` (по событию `timemachine`) ставит/снимает класс `.is-buffer-live` на `.mini-visualizer` по `MR.timemachine.isBufferPlaying()` — LIVE видна вне фокус-режима №26 (CSS-правило в player.css), бейдж/кнопки/ползунок остаются скрытыми; режим выбора фрагмента (F3): кнопка `#timemachine-clip` (`timemachine:clip`) поднимает слой `#timemachine-clip-layer` с ручками начала/конца и подсветкой диапазона, границы — отступы от живого края (`clipStart` ≥ `clipEnd` + 1), тянуть/кликать по шкале (два клика)/стрелки/Esc; экспорт диапазона — `exportClip(clipEnd, duration)`, вытесненное начало → warning без скачивания, позиция прослушивания не меняется | `init`, `render`, `exportClip`, `dispose`, `toggleClipMode(force)`, `isClipMode`, `setClipBounds(start, end)`, `getClipBounds`, `clipStartDisplaced`, `exportClipRange` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима); адаптивное качество: DPR-лимит и число искр от профиля (`qualityProfile`) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `mode`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в минималистичном режиме; возможности берутся из `MR.layouts.capabilities()` (`backgroundVisualizer`/`fullscreenVisualizer`/`streamWave`), а кадр отдаётся `MR.layouts.route("drawStream", analysis)` — в «Пультах» это полоса `#pult-wave`; `bgEnabled`/`vizMode` не сбрасываются | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
@@ -1115,7 +1119,9 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           timemachine-clip-range, timemachine-clip-start, timemachine-clip-end,
           timemachine-clip-label
           (контейнер .mini-visualizer — tabindex="0", №26: фокус-режим
-          двойным кликом; тайм-машина видна только с .is-focused)
+          двойным кликом; тайм-машина видна только с .is-focused; BUG[8]:
+          при звучании буфера LIVE видна и без фокуса — класс
+          .is-buffer-live от ui/timemachine.js)
 Вкладки:  tab-stations, tab-favorites, tab-equalizer, tab-recordings,
           panel-stations, panel-favorites, panel-equalizer, panel-recordings,
           stations-search, voice-search-btn, voice-live, filter-working,
@@ -1366,7 +1372,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
 | Импорт | `.import-drop`, `.is-dragover` |
-| Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]`, `.mini-visualizer.is-focused` (№26: фокус-режим, `.viz-hint[.is-visible]` — подсказка долгого наведения; вне фокуса элементы тайм-машины скрыты `visibility`), `.pult-wave__controls/.pult-wave__ctrl--mode/--pause/.pult-wave__ctrl-label` («Пульт», №26), `.pult-wave--paused` (заморозка кадра), `.pult-player__wave.is-focused` |
+| Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]`, `.mini-visualizer.is-focused` (№26: фокус-режим, `.viz-hint[.is-visible]` — подсказка долгого наведения; вне фокуса элементы тайм-машины скрыты `visibility`), `.mini-visualizer.is-buffer-live` (BUG[8], 3.17.38: звучит буфер → LIVE видна и вне фокуса), `.pult-wave__controls/.pult-wave__ctrl--mode/--pause/.pult-wave__ctrl-label` («Пульт», №26), `.pult-wave--paused` (заморозка кадра), `.pult-player__wave.is-focused` |
 | Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default`, `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
 | Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API) |
 | Пульт (U3) | `html[data-layout="console"]`, `#pult-root`, `.pult-topbar`, `.pult-menubar*`, `.pult-brand*`, `.pult-iconbtn`, `.pult-tree__item[.is-active]`, `.pult-group*`, `.pult-main*`, `.pult-heading*`, `.pult-toolbar`, `.pult-search*`, `.pult-toolbtn`, `.pult-table`, `.pult-th*`, `.pult-row*`, `.pult-col--*`, `.pult-empty*`, `.pult-player*`, `.pult-playbtn`, `.pult-status*`, `.pult-menu*`, `.pult-modal*`, `.pult-settings*`, `.pult-segmented*`, `.pult-checkbox*`, `.pult-accent*`, `.pult-background`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--perf`, `.pult--sidebar-open`, `.pult-panel-layer` (B03), `.pult-main--layered`, `.pult-layer__head/__title/__subtitle/__back/__body/__actions` (№4: `__close` удалён — закрывают «Назад» и Esc); плюс скрытие старого экрана в `console` |
@@ -1647,7 +1653,17 @@ hue-rotate(180deg)`). Выделение текста (`::selection`) и hover �
   элементы: у «Карточек» это вся тайм-машина (ползунок `#timemachine`,
   LIVE, бейдж отставания, «⤓ WAV», «✂ Фрагмент» — скрыты CSS-правилом
   `.mini-visualizer:not(.is-focused) …` через `visibility`, логика
-  `ui/timemachine.js` не меняется); у «Пульта» — контейнер кнопок
+  `ui/timemachine.js` не меняется; **исключение BUG[8]** (3.17.38): пока
+  звучит буфер (`MR.timemachine.isBufferPlaying()`), кнопка LIVE видна
+  и ВНЕ фокуса — `ui/timemachine.js::render()` по событию `timemachine`
+  стора ставит класс `.is-buffer-live` на `.mini-visualizer`, правило
+  `.mini-visualizer.is-buffer-live .timemachine-live { visibility: visible }`
+  в css/player.css перебивает унаследованное от скрытой группы
+  `.timemachine-live-wrap` значение — LIVE остаётся кликабельной
+  (`visibility: hidden` не ловит указатель); возврат в live, пауза и
+  выключенный буфер класс снимают, бейдж и остальные элементы — только
+  в фокусе, клик вне виджета снимает фокус, но не прячет LIVE, пока
+  буфер звучит); у «Пульта» — контейнер кнопок
   `.pult-wave__controls` (JS `ui/viz-focus.js`, стиль «Пульта»:
   SVG-иконки `MR.pultIcons`): смена режима волны (цикл
   `ui.pult.waveMode` через `store.setPultPrefs`) и пауза визуализации
@@ -1956,7 +1972,7 @@ VPN точно определить нельзя — не обещать это�
 | Зависший поток (watchdog) | `services/audio.js` (`startStallTimer`, `clearStallTimer`, `onWaiting`, `onPlaying`), `config/app.js` (`audio.stallTimeoutMs`) | те же | `tests/audio.test.js`, `tests/audio-watchdog.test.js`, `waiting` → резерв, возврат `playing` отменяет; B6: спуриозные сигналы при живой позиции подавляются |
 | Эквалайзер, пресеты, полосы, предусиление | `config/equalizer.js`, `ui/equalizer.js`, `audio.js::applyEq` (preamp-узел), `state.js` (`saveEqPreset`, `removeEqPreset`, `applyEqPreset`, `setEqPreamp`) | те же + `index.html` (`#eq-save-row`, `#eq-preamp`), `player.css` | 10 полос, пресет, предусиление (P0: `tests/eq-preamp.test.js`), свои пресеты (`eq-presets.test.js`, `browser-smoke` `eqCustom`), метры; B21/№18: `tests/eq-compat-reset.test.js`, `tests/eq-compat-offer.test.js` (тост о доступном EQ при compat-включении станции) |
 | Визуализатор, режимы, canvas | `visualizer/*`, `analyser.js` | те же + `visualizer.css` | скриншот, `level>0`, нет ошибок, 6 режимов |
-| Фокус-режим зоны визуализации (№26) | `js/ui/viz-focus.js`, `css/player.css` (блок `.mini-visualizer:not(.is-focused)`, `.viz-hint`), `css/layouts/console.css` (`.pult-wave__*`, `.pult-wave--paused`), `js/ui/pult/player.js` (`drawWave`-гейт паузы), `index.html` (`tabindex` виджетов, подключение скрипта) | те же | `tests/viz-focus.test.js` (15); вручную — dblclick по полосе/визуализатору в обеих компоновках, клик вне, подсказка ≥1 с, Enter, пауза визуализации «Пульта», drag-отмотка в фокус-режиме |
+| Фокус-режим зоны визуализации (№26) | `js/ui/viz-focus.js`, `css/player.css` (блок `.mini-visualizer:not(.is-focused)`, `.viz-hint`), `css/layouts/console.css` (`.pult-wave__*`, `.pult-wave--paused`), `js/ui/pult/player.js` (`drawWave`-гейт паузы), `index.html` (`tabindex` виджетов, подключение скрипта) | те же + BUG[8] (3.17.38): `js/ui/timemachine.js` (`.is-buffer-live` по `isBufferPlaying()`), `css/player.css` (правило `.mini-visualizer.is-buffer-live .timemachine-live`) | `tests/viz-focus.test.js` (16), `tests/timemachine-clip.test.js` (BUG[8]: класс ставится/снимается); вручную — dblclick по полосе/визуализатору в обеих компоновках, клик вне, подсказка ≥1 с, Enter, пауза визуализации «Пульта», drag-отмотка в фокус-режиме, отмотка без фокуса — видна только LIVE |
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layout.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
 | Таймер сна | `ui/sleep-timer.js`, меню в шапке, `services/audio.js` (`fadeOut`/`cancelFade`) | `sleep-timer.js`, `index.html`, `audio.js`, `main.js` | `tests/sleep-timer.test.js`, `tests/audio.test.js`, запуск/отмена, затухание 12 с, `Затухание…` |
 | Голосовой подбор станции | `ui/voice-search.js`, `index.html` (toolbar) | те же | `MR.voiceSearch.match()`, микрофон, fallback |
@@ -2860,13 +2876,14 @@ node tests/favicon.test.js              # 8 passed — №11: иконка вк�
                                         #   type="image/svg+xml" href="favicon.svg"> в <head>,
                                         #   относительный путь (file:// и сервер), файл валиден,
                                         #   палитра «Пульта», единственный файл-изображение в корне
-node tests/viz-focus.test.js            # 15 passed — №26: фокус-режим зоны визуализации
+node tests/viz-focus.test.js            # 16 passed — №26: фокус-режим зоны визуализации
                                         #   (FakeNode-DOM: dblclick → .is-focused + показ
                                         #   контролов «Пульта», клик вне — снятие, hint-таймер
                                         #   долгого наведения, Enter-дублирование, пауза
                                         #   визуализации и смена waveMode через стор,
                                         #   drag-отмотка не конфликтует, dispose; CSS-контракт
-#   player.css/css/layouts/console.css, подключение скриптов)
+                                        #   player.css/css/layouts/console.css, подключение
+                                        #   скриптов; BUG[8]: LIVE-исключение .is-buffer-live)
 ```
 
 **Браузерный дымовой тест (Chrome DevTools Protocol):**

@@ -13,6 +13,9 @@
  *    с правильными аргументами и не меняет позицию прослушивания
  *    (playFrom/seek/returnLive не вызываются);
  *  - повторный клик «✂» и Esc сбрасывают режим.
+ *  - BUG[8]: класс-модификатор .is-buffer-live на виджете .mini-visualizer
+ *    ставится только при isBufferPlaying() (LIVE видна вне фокус-режима №26),
+ *    клик по LIVE (returnLive) и выключенный буфер его снимают.
  */
 "use strict";
 
@@ -69,6 +72,7 @@ MR.audio = {
 
 /* Заглушка сервисного слоя: только то, что читает ui/timemachine.js. */
 let availableSeconds = 0;
+let bufferPlaying = false;
 const tmCalls = {
   playFrom: 0,
   seek: 0,
@@ -82,6 +86,7 @@ MR.timemachine = {
   isEnabled: function () { return !storeUi.perfMode && storeUi.bufferEnabled !== false; },
   availableSeconds: function () { return availableSeconds; },
   isBuffered: function () { return false; },
+  isBufferPlaying: function () { return bufferPlaying; },
   getRewind: function () { return 0; },
   maxSeconds: function () { return 180; },
   playFrom: function () { tmCalls.playFrom += 1; return true; },
@@ -171,15 +176,17 @@ class FakeElement {
   set textContent(value) { this._text = value === undefined || value === null ? "" : String(value); }
 
   get classList() {
-    const classes = new Set();
+    const self = this;
+    if (!self._classes) self._classes = new Set();
     return {
-      add: function (name) { classes.add(name); },
-      remove: function (name) { classes.delete(name); },
+      add: function (name) { self._classes.add(name); },
+      remove: function (name) { self._classes.delete(name); },
       toggle: function (name, force) {
-        const next = force === undefined ? !classes.has(name) : Boolean(force);
-        if (next) classes.add(name); else classes.delete(name);
+        const next = force === undefined ? !self._classes.has(name) : Boolean(force);
+        if (next) self._classes.add(name); else self._classes.delete(name);
+        return next;
       },
-      contains: function (name) { return classes.has(name); },
+      contains: function (name) { return self._classes.has(name); },
     };
   }
 
@@ -226,6 +233,7 @@ class FakeElement {
 }
 
 const nodes = {
+  widget: new FakeElement("div"),
   slider: new FakeElement("input"),
   live: new FakeElement("button"),
   lag: new FakeElement("span"),
@@ -238,6 +246,7 @@ const nodes = {
   label: new FakeElement("p"),
 };
 const selectors = {
+  ".mini-visualizer": nodes.widget,
   "#timemachine": nodes.slider,
   "#timemachine-live": nodes.live,
   "#timemachine-lag": nodes.lag,
@@ -299,6 +308,11 @@ function resetSpies() {
   tmCalls.exportClip = 0;
   lastExportArgs = null;
   exportResult = null;
+}
+
+/** Эмит события стора, как делает сервис services/timemachine.js. */
+function emitStore(event) {
+  (storeListeners[event] || []).slice().forEach(function (fn) { fn(); });
 }
 
 /** Клавиша Esc как KeyboardEvent. */
@@ -634,6 +648,50 @@ test("перетаскивание ручки: границы следуют з�
   dispatchDocumentEvent("pointerup", {});
 
   ui.toggleClipMode(false);
+});
+
+test("BUG[8]: класс .is-buffer-live на виджете ставится только при звучании буфера", function () {
+  availableSeconds = 180;
+  bufferPlaying = true;
+  ui.render();
+  assert.strictEqual(nodes.widget.classList.contains("is-buffer-live"), true,
+    "класс-модификатор не поставлен при isBufferPlaying()");
+
+  // Пауза буфера — LIVE-исключение снимается: кнопка снова только в фокусе №26.
+  bufferPlaying = false;
+  ui.render();
+  assert.strictEqual(nodes.widget.classList.contains("is-buffer-live"), false,
+    "класс-модификатор не снят, когда буфер молчит");
+});
+
+test("BUG[8]: клик по LIVE возвращает в эфир, класс снимается по событию стора", function () {
+  availableSeconds = 180;
+  bufferPlaying = true;
+  ui.render();
+  assert.ok(nodes.widget.classList.contains("is-buffer-live"), "преусловие: класс стоит");
+
+  resetSpies();
+  nodes.live.dispatch("click", {});
+  assert.strictEqual(tmCalls.returnLive, 1, "клик по LIVE не вызвал returnLive");
+
+  // Сервис сбросил буфер и эмитил событие `timemachine` — render снял класс.
+  bufferPlaying = false;
+  emitStore("timemachine");
+  assert.strictEqual(nodes.widget.classList.contains("is-buffer-live"), false,
+    "класс-модификатор не снят после returnLive");
+  assert.strictEqual(nodes.live.hidden, true,
+    "LIVE снова спрятана атрибутом hidden");
+});
+
+test("BUG[8]: выключенный буфер не держит класс-модификатор", function () {
+  availableSeconds = 180;
+  bufferPlaying = true;
+  storeUi.bufferEnabled = false;
+  ui.render();
+  assert.strictEqual(nodes.widget.classList.contains("is-buffer-live"), false,
+    "выключенный буфер не должен держать .is-buffer-live");
+  storeUi.bufferEnabled = true;
+  bufferPlaying = false;
 });
 
 function dispatchDocumentEvent(type, extra) {

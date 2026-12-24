@@ -38,6 +38,8 @@
   let clipStartHandle = null;
   let clipEndHandle = null;
   let clipLabel = null;
+  /* BUG[8]: виджет визуализатора «Карточек» — носитель класса .is-buffer-live. */
+  let visualizer = null;
   /* T12: глобальные слушатели и подписка, снимаемые при заморозке. */
   let offs = [];
   let active = true;
@@ -458,6 +460,20 @@
     lagBadge.hidden = false;
   }
 
+  /**
+   * BUG[8]: класс-модификатор «звучит буфер» на виджете визуализатора.
+   * css/player.css при .is-buffer-live показывает кнопку LIVE даже вне
+   * фокус-режима №26 — вернуться к прямому эфиру можно без двойного клика.
+   * Остальные элементы (бейдж отставания, «⤓ WAV», «✂ Фрагмент», ползунок)
+   * остаются скрытыми до .is-focused. Класс снимается при возврате в live,
+   * паузе и выключенном буфере; render() зовёт по событию `timemachine`
+   * стора (и раз в секунду его интервалом).
+   */
+  function renderLiveException(playing) {
+    if (!visualizer) return;
+    visualizer.classList.toggle("is-buffer-live", Boolean(playing));
+  }
+
   function render() {
     if (!slider) return;
 
@@ -477,8 +493,15 @@
         clipButton.disabled = true;
       }
       if (clipMode) toggleClipMode(false);
+      renderLiveException(false);
       return;
     }
+
+    // BUG[8]: LIVE-исключение фокус-режима №26 — пока буфер звучит.
+    renderLiveException(
+      typeof MR.timemachine.isBufferPlaying === "function" &&
+      MR.timemachine.isBufferPlaying()
+    );
 
     slider.hidden = false;
 
@@ -584,6 +607,7 @@
     clipStartHandle = dom.$("#timemachine-clip-start");
     clipEndHandle = dom.$("#timemachine-clip-end");
     clipLabel = dom.$("#timemachine-clip-label");
+    visualizer = dom.$(".mini-visualizer");
     if (!slider) return;
 
     if (MR.commands) {
@@ -679,6 +703,7 @@
     unsubscribe();
     clipMode = false;
     clipDrag = null;
+    renderLiveException(false);
   }
 
   MR.timemachineUI = {
