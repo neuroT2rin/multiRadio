@@ -12,9 +12,14 @@
  * canvas вычисляется — вся карта видна целиком. Пересчёт по resize
  * (ResizeObserver с fallback на window resize).
  *
- * Интерактивность: клик по клетке выбирает день (колбэк в stats.js),
- * canvas — единственная точка Tab (tabindex="0", role="grid"), стрелки
- * двигают выделение, Enter — детали, Esc — снять выбор. Выбранная клетка
+ * Интерактивность: клик по клетке выбирает день (колбэк в stats.js);
+ * клетка владеет всей ячейкой шага сетки (cell + gap) — клик в зазор
+ * или скруглённый угол между клетками выбирает клетку слева/сверху
+ * (BUG[4]: раньше зазор давал null и клик «пропадал»), клик в поле
+ * рамки за правым/нижним краем сетки прижимается к крайней клетке.
+ * Подписи слева/сверху и точки за краем canvas — не выбираются. Canvas —
+ * единственная точка Tab (tabindex="0", role="grid"), стрелки двигают
+ * выделение, Enter — детали, Esc — снять выбор. Выбранная клетка
  * рисуется с рамкой.
  *
  * Рисование по событию (render/resize/selection), без rAF-цикла.
@@ -231,23 +236,34 @@
     return cellDateKey(grid.weekIndex, grid.dayIndex);
   }
 
-  /** Координаты → {weekIndex, dayIndex}; null — вне клеток. */
+  /**
+   * Координаты → {weekIndex, dayIndex}. Клетка владеет всей ячейкой шага
+   * сетки (cell + gap): клик в зазор между клетками (и в скруглённый
+   * угол) относится к клетке слева/сверху — любая точка поля сетки
+   * выбирает какую-то клетку. Клик в запас рамки выделения за правым/
+   * нижним краем сетки (RING_PAD, внутри canvas) прижимается к крайней
+   * клетке. null — вне карты: подписи слева/сверху и точки за краем
+   * canvas.
+   */
   function hitCell(x, y) {
     if (!layout) return null;
+    // Строго внутри canvas карты — за краем клик не выбирает ничего.
+    if (x < 0 || y < 0 || x >= layout.width || y >= layout.height) return null;
     const innerX = x - layout.gridX;
     const innerY = y - layout.gridY;
+    // Подписи дней недели (слева) и месяцев (сверху) — не карта.
     if (innerX < 0 || innerY < 0) return null;
     const stepX = layout.cell + layout.gap;
     const stepY = layout.cell + layout.gap;
+    // Индекс поля шага: floor без проверки «строго внутри клетки» — зазор
+    // относится к клетке слева/сверху; кламп прижимает клики в поле рамки
+    // за правым/нижним краем сетки к крайней клетке.
     const weekIndex = Math.floor(innerX / stepX);
     const dayIndex = Math.floor(innerY / stepY);
-    if (weekIndex < 0 || weekIndex >= WEEKS || dayIndex < 0 || dayIndex >= DAYS) {
-      return null;
-    }
-    const inX = innerX - weekIndex * stepX;
-    const inY = innerY - dayIndex * stepY;
-    if (inX > layout.cell || inY > layout.cell) return null; // зазор
-    return { weekIndex: weekIndex, dayIndex: dayIndex };
+    return {
+      weekIndex: clamp(weekIndex, 0, WEEKS - 1),
+      dayIndex: clamp(dayIndex, 0, DAYS - 1),
+    };
   }
 
   /** Клетка решётки по индексам (границы проверяет модель). */

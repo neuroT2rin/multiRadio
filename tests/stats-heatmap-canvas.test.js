@@ -459,7 +459,7 @@ try {
       "суббота недели 50");
   });
 
-  test("hit-test: зазор между клетками и мимо сетки — null", () => {
+  test("hit-test: зазор между клетками — ближайшая клетка (поле шага), не null", () => {
     const today = new Date(2026, 2, 19).getTime();
     const model = buildModel({}, today);
     heat.render(model, {});
@@ -469,16 +469,51 @@ try {
     assert.strictEqual(heat.hitTest(2, layout.gridY + 5), null, "подписи — не клетка");
     // Мимо сверху (подписи месяцев).
     assert.strictEqual(heat.hitTest(layout.gridX + 5, 2), null, "над сеткой — не клетка");
-    // Точно в зазор между колонками (если зазор ≥1px).
+
+    // Зазор между колонками: центр зазора после клетки недели w —
+    // клик владеется клеткой слева (BUG[4]: раньше null).
     const step = layout.cell + layout.gap;
     if (layout.gap >= 1) {
       const gapX = layout.gridX + layout.cell + layout.gap / 2;
       const y = layout.gridY + layout.cell / 2;
-      assert.strictEqual(heat.hitTest(gapX, y), null, "зазор — не клетка");
+      assert.strictEqual(heat.hitTest(gapX, y), model.weeks[0].cells[0].key,
+        "зазор по горизонтали — клетка слева");
+      // Тот же зазор на другом ряду — клетка той же недели.
+      assert.strictEqual(heat.hitTest(gapX, layout.gridY + step * 3 + layout.cell / 2),
+        model.weeks[0].cells[3].key, "зазор на 4-й строке — клетка сверху-слева");
+      // Зазор между строками: центр зазора под клеткой ряда d.
+      const gapY = layout.gridY + layout.cell + layout.gap / 2;
+      assert.strictEqual(heat.hitTest(layout.gridX + layout.cell / 2, gapY),
+        model.weeks[0].cells[0].key, "зазор по вертикали — клетка сверху");
+      // Угол на пересечении зазоров — клетка слева-сверху.
+      assert.strictEqual(heat.hitTest(gapX, gapY), model.weeks[0].cells[0].key,
+        "угол зазоров — клетка слева-сверху");
+      // Зазор у последней колонки: клик правее последней клетки в её поле
+      // шага (gridWidth = 53·cell + 52·gap) — последняя клетка.
+      const tailX = layout.gridX + layout.gridWidth - layout.gap / 2;
+      assert.strictEqual(heat.hitTest(tailX, layout.gridY + layout.cell / 2),
+        model.weeks[52].cells[0].key, "хвост поля шага — последняя колонка");
     }
-    // За правым краем.
-    assert.strictEqual(heat.hitTest(layout.gridX + step * 53 + 1, layout.gridY + 5), null,
-      "за сеткой справа");
+
+    // Кламп к краю: клик в запас рамки выделения за правым/нижним краем
+    // сетки (RING_PAD внутри canvas) — крайняя клетка, не null.
+    const edgeX = layout.gridX + layout.gridWidth + 2;
+    const edgeY = layout.gridY + layout.gridHeight + 2;
+    if (edgeX < layout.width && edgeY < layout.height) {
+      assert.strictEqual(heat.hitTest(edgeX, layout.gridY + 5),
+        model.weeks[52].cells[0].key, "за правым краем сетки — кламп к последней неделе");
+      assert.strictEqual(heat.hitTest(layout.gridX + 5, edgeY),
+        model.weeks[0].cells[6].key, "за нижним краем сетки — кламп к нижнему ряду");
+    }
+
+    // За правым краем сетки, но внутри canvas (RING_PAD, ширина
+    // округляется ceil) — кламп к последней неделе, не null (BUG[4]).
+    assert.strictEqual(heat.hitTest(layout.gridX + step * 53 + 1, layout.gridY + 5),
+      model.weeks[52].cells[0].key, "за сеткой справа в поле canvas — последняя неделя");
+    // За пределами canvas карты — null.
+    assert.strictEqual(heat.hitTest(layout.width + 10, layout.height + 10), null,
+      "за canvas — не выбирается");
+    assert.strictEqual(heat.hitTest(-5, layout.gridY + 5), null, "слева за canvas — null");
   });
 
   console.log("\nS2 heatmap canvas: выбор и клавиатура");
