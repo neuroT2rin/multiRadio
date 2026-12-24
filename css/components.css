@@ -2154,6 +2154,131 @@ body.modal-open {
   grid-column: span 2;
 }
 
+/* BUG[3]: кастомный дропдаун «Страна». Нативный popup <select> браузер
+   раскрывает на ~24+ строки и упирается в край экрана — его размер
+   не стилизуется. Триггер выглядит как прежний селект (.input), список
+   — role=listbox с потолком 15 видимых строк (15 × line-height) и
+   внутренней прокруткой. Селекторы от .search-filters — работают и в
+   модалке «Карточек», и в контентном слое «Пульта» (панель переносится
+   в .pult-layer__body), тема — тёмная база + светлая ниже. */
+.search-country {
+  position: relative;
+  display: block;
+}
+
+.search-country__native {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
+}
+
+.search-country__trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-country__value {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-country__arrow {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  line-height: 1;
+  transition: transform 0.15s;
+}
+
+.search-country__trigger[aria-expanded="true"] .search-country__arrow {
+  transform: rotate(180deg);
+}
+
+.search-country__list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 48px));
+  /* Требование владельца: до 15 видимых строк. Явный font-size на списке
+     нужен, чтобы 1em ниже резолвился шрифтом ПУНКТА (0.78rem), а не
+     унаследованным шрифтом модалки (15px) — иначе потолок вырастает до
+     ~17 строк. Высота строки: 1.55 × 0.78rem + 7px + 7px паддинги. */
+  font-size: 0.78rem;
+  max-height: calc(15 * (1.55 * 1em + 14px));
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(180deg, #142139, #0b1220);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+}
+
+.search-country__option {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 9px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+
+.search-country__option:hover,
+.search-country__option:focus-visible {
+  color: var(--text);
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.search-country__option:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.search-country__option.is-selected {
+  color: var(--accent);
+}
+
+.search-country__option.is-selected::before {
+  content: "✓";
+  flex: 0 0 auto;
+  width: 11px;
+  font-size: 0.72rem;
+  color: var(--accent);
+}
+
 .search-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -2772,6 +2897,25 @@ html[data-theme="light"] .search-add-menu__item.is-current {
 }
 
 html[data-theme="light"] .search-add-menu__item--create {
+  color: var(--accent);
+}
+
+/* BUG[3]: светлая тема — список стран на светлой поверхности. */
+html[data-theme="light"] .search-country__list {
+  background: linear-gradient(180deg, #ffffff, #f3f7fd);
+  border-color: var(--border-strong);
+}
+
+html[data-theme="light"] .search-country__option {
+  color: var(--text);
+}
+
+html[data-theme="light"] .search-country__option:hover,
+html[data-theme="light"] .search-country__option:focus-visible {
+  background: rgba(20, 40, 70, 0.06);
+}
+
+html[data-theme="light"] .search-country__option.is-selected {
   color: var(--accent);
 }
 

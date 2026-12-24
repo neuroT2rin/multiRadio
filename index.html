@@ -588,7 +588,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-        <span id="footer-version" class="footer-version">v3.17.46</span>
+        <span id="footer-version" class="footer-version">v3.17.47</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -955,7 +955,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-          <div><dt>Версия</dt><dd id="settings-version">3.17.46</dd></div>
+          <div><dt>Версия</dt><dd id="settings-version">3.17.47</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -1130,8 +1130,25 @@
             <input class="input" type="search" id="search-query" placeholder="Например, Groove Salad" autocomplete="off" />
           </div>
           <div class="field">
-            <label class="field__label" for="search-country">Страна</label>
-            <select class="input input--compact" id="search-country"></select>
+            <label class="field__label" for="search-country-trigger">Страна</label>
+            <!-- BUG[3]: нативный select раскрывается браузером на ~24+ строки и
+                 упирается в край экрана — размер его popup не стилизуется.
+                 Кастомный дропдаун: кнопка-триггер (id для aria-связки) + список
+                 role=listbox с max-height 15 строк и внутренней прокруткой.
+                 Скрытый select #search-country остаётся носителем значения —
+                 тот же контракт value/change, что и раньше. -->
+            <div class="search-country">
+              <button type="button" class="input input--compact search-country__trigger"
+                id="search-country-trigger" aria-haspopup="listbox" aria-expanded="false"
+                aria-controls="search-country-list">
+                <span class="search-country__value" id="search-country-value">Все страны</span>
+                <span class="search-country__arrow" aria-hidden="true">▾</span>
+              </button>
+              <div class="search-country__list" id="search-country-list" role="listbox"
+                aria-label="Страна" hidden></div>
+              <select class="input input--compact search-country__native" id="search-country"
+                tabindex="-1" aria-hidden="true" aria-label="Страна (скрытый носитель значения)"></select>
+            </div>
           </div>
           <div class="field">
             <label class="field__label" for="search-genre">Жанр / тег</label>

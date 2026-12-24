@@ -5,5 +5,5 @@ tests/screenshots/
 .DS_Store
 Thumbs.db
 .worktrees/
-
 .chrome/
+tools/shots/
