@@ -2102,6 +2102,23 @@ test("B03 css: слой панели, скрытие шапки/таблицы �
     "скрим библиотеки должен быть выше тостов и ниже самой библиотеки (z-index 1050)");
 });
 
+test("B02 css: контейнер редактора группы в широком слое не выходит за тело слоя", () => {
+  // У широкого тела слоя padding:0 (№24), поэтому отрицательный margin,
+  // рассчитанный на padding 16px, выталкивал контейнер за границы тела и
+  // обрезал заголовок/«Сохранить» (overflow:hidden). Для wide-режима
+  // отступ обязан быть нулевым.
+  const wideMargin = pultCss.split(".pult-layer__body--wide > .pult-group-edit__container--layer {")[1] || "";
+  const marginValue = (wideMargin.split("}")[0] || "").trim();
+  assert.ok(/^margin:\s*0;?$/.test(marginValue.replace(/\s+/g, " ").trim()),
+    "wide-слой редактора: ожидался margin: 0, получено: " + marginValue);
+  // Общий случай (тело с padding 16px) остаётся без «плавающих» отступов.
+  assert.ok(/\.pult-layer__body > \.pult-group-edit__container--layer \{ margin: -16px; \}/.test(pultCss),
+    "общее правило -16px для тела с padding 16px должно сохраниться");
+  // Правило wide-тела слоя действительно снимает padding.
+  assert.ok(/\.pult-main \.pult-layer__body\.pult-layer__body--wide \{[\s\S]*?padding:\s*0/.test(pultCss),
+    "широкое тело слоя должно иметь padding: 0");
+});
+
 test("№13 css: ширина летающих панелей — 912px (760 × 1.2)", () => {
   // Ширина объявлена токеном на html[data-layout="console"] и равна
   // консольному модальному эталону 760px, увеличенному на 1/5.
