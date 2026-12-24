@@ -652,6 +652,41 @@ test("B12: плеер «Пульта» в 1.5× выше и залит акце�
   assert.ok(!pultCss.includes("calc(123px + 23px"));
 });
 
+test("fix «полоса между плеером и статусом»: на стыке пары нет кромки", () => {
+  // Владелец: обе панели пары player+status залиты одним цветом (№2 «accent»
+  // — производная --pult-player-accent, B04 «bg» — --pult-bg), поэтому
+  // разделительная полоса между ними не нужна — панели сливаются.
+  const statusBlock = pultCss.match(/\.pult-status \{[\s\S]*?\n\}/);
+  assert.ok(statusBlock, "нет правила .pult-status");
+  // Кромка на стыке убрана: у .pult-status нет border-top.
+  assert.ok(!/border-top/.test(statusBlock[0]),
+    "у .pult-status не должно быть border-top (полоса на стыке с плеером)");
+  // У плеера нет border-bottom — низ не кромкится.
+  const playerBlock = pultCss.match(/\.pult-player \{[\s\S]*?\n\}/);
+  assert.ok(playerBlock && !/border-bottom/.test(playerBlock[0]),
+    "у .pult-player не должно быть border-bottom");
+  // Ни в одном media-запросе кромка стыка не возвращается: единственное
+  // правило с border-top у статуса — внешний край при скрытом плеере.
+  // Матчим строки целиком, чтобы префикс селектора не терялся.
+  const ruleLines = pultCss.split("\n");
+  const borderTopStatusLines = ruleLines.filter(function (line, i) {
+    if (!/border-top/.test(line)) return false;
+    // Смотрим назад: селектор — ближайшая строка с «{» до объявления.
+    for (let j = i; j >= 0 && j > i - 6; j -= 1) {
+      if (/\{/.test(ruleLines[j])) return /\.pult-status/.test(ruleLines[j]) && !/pult--no-player/.test(ruleLines[j]);
+    }
+    return false;
+  });
+  assert.strictEqual(borderTopStatusLines.length, 0,
+    "border-top у .pult-status вне .pult--no-player: " + JSON.stringify(borderTopStatusLines));
+  // Внешний край при скрытом плеере сохранён (статус упирается в таблицу).
+  assert.ok(/\.pult--no-player \.pult-status \{[^}]*border-top:\s*1px solid var\(--pult-line\)/.test(pultCss),
+    "нет внешней кромки .pult--no-player .pult-status");
+  // Внешние края пары не тронуты: верх плеера (стык с таблицей) кромкится.
+  assert.ok(/\.pult-player \{[\s\S]*?border-top:\s*1px solid/.test(pultCss),
+    "верхняя кромка плеера к таблице потеряна");
+});
+
 test("B14: выбор акцента не перекрашивает фон «Пульта»", () => {
   // Вырезаем все блоки [data-pult-accent=...] и проверяем, что они не
   // трогают --pult-bg / --pult-surface: фон зависит только от темы.
@@ -1173,6 +1208,11 @@ test("№2: CSS гейтит акцентные нижние панели по d
     "нет правила акцентного статуса");
   assert.ok(/var\(--pult-player-accent,/.test(pultCss), "нет фолбэка --pult-player-accent");
   assert.ok(/var\(--pult-player-accent-ink,/.test(pultCss), "нет фолбэка --pult-player-accent-ink");
+  // fix «полоса между плеером и статусом»: оба режима красят пару одним
+  // цветом, у статуса в акцентном блоке нет кромки border-top.
+  const accentStatus = pultCss.match(/html\[data-pult-player-color="accent"\] \.pult-status \{[\s\S]*?\n\}/);
+  assert.ok(accentStatus && !/border/.test(accentStatus[0]),
+    "акцентный статус не должен кромкиться (полоса на стыке с плеером)");
   // Нейтральный блок .pult-player остаётся прежним (B12-контракт ниже).
   const playerBlock = pultCss.match(/\.pult-player \{[\s\S]*?\n\}/);
   assert.ok(playerBlock, "нет базового правила .pult-player");
@@ -1190,8 +1230,13 @@ test("B04: режим «bg» — нижние панели берут цвет �
   assert.ok(bgPanels, "нет bg-правила нижних панелей");
   assert.ok(/background:\s*var\(--pult-bg\)/.test(bgPanels[0]),
     "bg-панели не берут --pult-bg");
-  assert.ok(/border-top-color:\s*var\(--pult-line\)/.test(bgPanels[0]),
-    "bg-плеер сохранил акцентную кромку");
+  // fix «полоса между плеером и статусом»: кромка «bg» живёт отдельным
+  // правилом и красит только внешний край плеера, не статус.
+  const bgPlayerEdge = pultCss.match(/html\[data-pult-player-color="bg"\] \.pult-player \{[\s\S]*?\n\}/);
+  assert.ok(bgPlayerEdge && /border-top-color:\s*var\(--pult-line\)/.test(bgPlayerEdge[0]),
+    "bg-плеер потерял кромку к таблице");
+  assert.ok(bgPanels && !/border-top-color/.test(bgPanels[0]),
+    "кромка «bg» не должна красить статус (полоса на стыке)");
   assert.ok(!/--pult-accent/.test(bgPanels[0]),
     "bg-панели всё ещё ссылаются на акцент");
 

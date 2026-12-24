@@ -1399,6 +1399,11 @@ html[data-pult-player-color="accent"] .pult-player .pult-player__wave {
 html[data-pult-player-color="bg"] .pult-player,
 html[data-pult-player-color="bg"] .pult-status {
   background: var(--pult-bg);
+}
+
+/* Кромка «bg» — только внешний верхний край плеера (к таблице);
+   у статуса кромки нет: fix «полоса между плеером и статусом». */
+html[data-pult-player-color="bg"] .pult-player {
   border-top-color: var(--pult-line);
 }
 html[data-pult-player-color="bg"] .pult-player .pult-player__track,
@@ -1645,7 +1650,11 @@ html[data-layout="console"] .pult-player__wave .viz-hint {
   color: var(--pult-text-dim);
   font-size: 10px;
   background: var(--pult-status);
-  border-top: 1px solid var(--pult-line);
+  /* fix «полоса между плеером и статусом»: после №2/B04 обе панели пары
+     player+status залиты одним цветом (--pult-player-accent либо --pult-bg),
+     поэтому кромки на стыке НЕТ — панели сливаются. Внешний нижний край
+     (плеер скрыт, статус упирается в таблицу) даёт правило
+     .pult--no-player .pult-status ниже. */
 }
 
 .pult-status__item {
@@ -1731,6 +1740,13 @@ html[data-layout="console"] .pult-player__wave .viz-hint {
 
 .pult--no-player .pult-player {
   display: none;
+}
+
+/* fix «полоса между плеером и статусом»: скрытый плеер убирает кромку
+   со стыка пары, но статус остаётся отдельной поверхностью у таблицы —
+   возвращаем внешний верхний край. */
+.pult--no-player .pult-status {
+  border-top: 1px solid var(--pult-line);
 }
 
 .pult--no-wave .pult-player__wave {
