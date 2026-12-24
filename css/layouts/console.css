@@ -533,6 +533,14 @@ html[data-layout="console"] .bg-visualizer {
 }
 
 .pult-group {
+  /* B11: кнопка ✎ — абсолютный оверлей правого угла, а не flex-слот строки:
+     в покое число группы прижато к тому же правому краю, что числа
+     «Библиотеки» (см. .pult-group__main/.pult-group__edit ниже).
+     --pult-group-count-yield — запас, который число уступает видимому ✎
+     (22px кнопка + 7px зазор − 8px паддинг; на ≤600px кнопка 28px —
+     переменная переопределена в мобильном блоке). */
+  --pult-group-count-yield: 21px;
+  position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -548,7 +556,9 @@ html[data-layout="console"] .bg-visualizer {
   gap: 7px;
   min-width: 0;
   height: 27px;
-  padding: 0 7px;
+  /* B11: 4px (паддинг .pult-groups__list) + 8px = 12px от правой границы
+     сайдбара — та же вертикаль чисел, что у .pult-tree__item (padding 12px). */
+  padding: 0 8px;
   color: var(--pult-text-muted);
   font-size: 12.5px;
   text-align: left;
@@ -597,9 +607,14 @@ html[data-layout="console"] .bg-visualizer {
 }
 
 .pult-group__edit {
-  flex: 0 0 auto;
+  /* B11: вне потока — не резервирует слот у числа. right:0 от .pult-group —
+     то же место правого угла, что и раньше (когда была flex-слотом). */
+  position: absolute;
+  top: 50%;
+  right: 0;
   width: 22px;
   height: 22px;
+  transform: translateY(-50%);
   opacity: 0;
   border-radius: 2px;
 }
@@ -614,6 +629,14 @@ html[data-layout="console"] .bg-visualizer {
 .pult-group:hover .pult-group__edit,
 .pult-group:focus-within .pult-group__edit {
   opacity: 1;
+}
+
+/* B11: когда ✎ виден (hover/focus/редактирование), число уступает место —
+   правый край в покое не меняется. */
+.pult-group:hover .pult-group__count,
+.pult-group:focus-within .pult-group__count,
+.pult-group.is-editing .pult-group__count {
+  margin-right: var(--pult-group-count-yield);
 }
 
 .pult-groups__empty {
@@ -3139,6 +3162,11 @@ html[data-layout="console"] .health-progress {
     height: 28px;
   }
 
+  /* B11: кнопка ✎ тут 28px (правило выше) — число уступает шире. */
+  .pult-group {
+    --pult-group-count-yield: 27px;
+  }
+
   .pult-sidebar__head {
     height: 34px;
   }
@@ -3264,6 +3292,10 @@ html[data-layout="console"] .health-progress {
 @media (hover: none) {
   .pult-group__edit {
     opacity: 1;
+  }
+  /* B11: на касании ✎ виден всегда — число постоянно уступает место. */
+  .pult-group__count {
+    margin-right: var(--pult-group-count-yield);
   }
 }
 

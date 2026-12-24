@@ -4419,6 +4419,73 @@ test("B26: подсветка строки группы — общая поло�
     "состояния is-active/is-editing не ставятся на контейнер строки");
 });
 
+test("B11: число группы прижато к правому краю, как числа библиотеки", () => {
+  const block = (pattern) => {
+    const match = pultCss.match(pattern);
+    return match ? match[0] : "";
+  };
+
+  // Контейнер — якорь для абсолютной кнопки ✎.
+  const group = block(/^\.pult-group\s*\{[^}]*\}/m);
+  assert.ok(/position:\s*relative/.test(group),
+    ".pult-group не позиционирован — абсолютному ✎ нет якоря");
+  assert.ok(/--pult-group-count-yield:\s*21px/.test(group),
+    "нет CSS-переменной запаса для уступающего числа");
+
+  // Кнопка ✎ — абсолютный оверлей правого угла, НЕ flex-слот строки:
+  // в покое число доходит до той же правой вертикали, что у .pult-tree__item.
+  const edit = block(/^\.pult-group__edit\s*\{[^}]*\}/m);
+  assert.ok(/position:\s*absolute/.test(edit),
+    "кнопка ✎ осталась в потоке — резервирует слот у числа");
+  assert.ok(/right:\s*0/.test(edit), "кнопка ✎ не у правого края строки");
+  assert.ok(!/flex:\s*0 0 auto/.test(edit),
+    "кнопка ✎ вернула flex-слот");
+
+  // Паддинг строки группы: 4px (список) + 8px = 12px от края сайдбара,
+  // та же вертикаль чисел, что у .pult-tree__item (padding: 0 12px).
+  const main = block(/^\.pult-group__main\s*\{[^}]*\}/m);
+  assert.ok(/padding:\s*0 8px/.test(main),
+    "строка группы не делит 12px-вертикаль чисел с .pult-tree__item");
+
+  // Число уступает место видимому ✎, но только когда он реально виден.
+  const yieldCount = block(/\.pult-group:hover \.pult-group__count,\s*\.pult-group:focus-within \.pult-group__count,\s*\.pult-group\.is-editing \.pult-group__count\s*\{[^}]*\}/);
+  assert.ok(/margin-right:\s*var\(--pult-group-count-yield\)/.test(yieldCount),
+    "число не уступает место видимому ✎");
+
+  // На касании ✎ виден всегда — число постоянно уступает.
+  const touchBlock = pultCss.match(/@media \(hover:\s*none\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(touchBlock && /margin-right:\s*var\(--pult-group-count-yield\)/.test(touchBlock[0]),
+    "на touch-устройствах число не уступает постоянному ✎");
+
+  // На ≤600px кнопка 28px (.pult-iconbtn) — запас шире. Блоков с этим
+  // брейкпоинтом несколько: проверяем тело каждого (баланс скобок).
+  function mediaBody(text, probe) {
+    const bodies = [];
+    let at = text.indexOf(probe);
+    while (at !== -1) {
+      const open = text.indexOf("{", at);
+      if (open === -1) break;
+      let depth = 0;
+      for (let i = open; i < text.length; i += 1) {
+        if (text[i] === "{") depth += 1;
+        else if (text[i] === "}") {
+          depth -= 1;
+          if (depth === 0) { bodies.push(text.slice(open + 1, i)); break; }
+        }
+      }
+      at = text.indexOf(probe, at + probe.length);
+    }
+    return bodies;
+  }
+  const narrowBodies = mediaBody(pultCss, "@media (max-width: 600px)");
+  assert.ok(narrowBodies.some((body) => /--pult-group-count-yield:\s*27px/.test(body)),
+    "на узком экране запас числа не подстроен под 28px-кнопку");
+
+  // Разметка числа не изменилась — это чисто CSS-механика.
+  assert.ok(libraryJs.includes("pult-group__count"),
+    "в библиотеке нет числа .pult-group__count");
+});
+
 test("B04 статика: isOverlayOpen учитывает слой с настройками, CSS — слой", () => {
   // isOverlayOpen учитывает Pult.panels.isOpen() (T11) — слой настроек тоже.
   assert.ok(/isOverlayOpen[\s\S]{0,200}Pult\.panels\.isOpen\(\)/.test(pultIndexJs),
