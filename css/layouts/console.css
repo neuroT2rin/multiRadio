@@ -1217,6 +1217,9 @@ html[data-layout="console"] .bg-visualizer {
   padding: 16px;
 }
 
+/* B02/№20 (замечание владельца): редактор группы в слое — без «плавающих» отступов. */
+.pult-layer__body > .pult-group-edit__container--layer { margin: -16px; }
+
 /* №13: летающие панели чуть шире (+1/5). Контент слоя (тело и футер
    с действиями) ограничен явной шириной 912px = 760 × 1.2, где 760px —
    консольный эталон широких панелей (.modal__panel--wide/--search).
@@ -2808,10 +2811,16 @@ html[data-layout="console"] .health-progress {
 .pult-btn--danger { color: var(--pult-danger); border-color: color-mix(in srgb, var(--pult-danger) 45%, transparent); background: transparent; }
 .pult-btn--danger:hover { color: var(--pult-accent-ink); background: var(--pult-danger); border-color: var(--pult-danger); }
 
-/* Контейнер редактора в плавающей панели #pult-panel-modal (B02/№20, B08/B15). */
+/* Контейнер редактора: контентный слой #pult-panel-layer (основной путь) или
+   плавающая панель #pult-panel-modal поверх «страницы» (B21-фолбэк). */
 .pult-group-edit__container { display: none; }
 .pult-group-edit__container--floating { display: block; }
+.pult-group-edit__container--layer { display: flex; flex: 1 1 auto; min-height: 0; }
 .pult-group-edit__container > .pult-group-edit { display: flex; }
+
+/* Слой: редактор занимает всё тело слоя (wide-flex), список скроллится внутри. */
+.pult-layer__body--wide .pult-group-edit__container--layer { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.pult-layer__body--wide .pult-group-edit__container--layer > .pult-group-edit { flex: 1 1 auto; min-height: 0; }
 
 /* Широкая плавающая панель редактора групп (B08+B15): все станции и колонки
    помещаются на всю ширину рабочей области, как в B08. */

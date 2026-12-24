@@ -602,6 +602,17 @@
       }
       if (Pult.panels.isOpen()) {
         event.preventDefault();
+        // №22: редактор группы в слое закрываем штатным подтверждением
+        // (несохранённый состав не теряется молчаливым закрытием слоя).
+        if (Pult.panels.isOpen("group-edit") && Pult.groupEdit &&
+            typeof Pult.groupEdit.requestClose === "function") {
+          Pult.groupEdit.requestClose("escape").catch(function (error) {
+            if (global.console && typeof global.console.warn === "function") {
+              global.console.warn("[MultiRadio] pult: groupEdit.requestClose:", error);
+            }
+          });
+          return;
+        }
         // B21: «страницы» закрываются возвратом в прежнюю категорию (слой
         // гаснет по state.nav), обычные контентные слои — как раньше.
         if (isPageScope(nav().scope)) returnFromPage();

@@ -581,20 +581,25 @@ test("B14: #pult-info открывает плавающую модалку «И�
     "модуль «Источники и сеть» не возвращён в замороженное состояние");
 });
 
-test("B02/№20: создание группы — плавающая панель #pult-panel-modal, не слой", function () {
+test("B02/№20: создание группы — контентный слой #pult-panel-layer, не модалка", function () {
   const app = boot();
   const doc = app.doc;
   const MR = app.MR;
   const modal = doc.querySelector("#pult-panel-modal");
-  const body = doc.querySelector("#pult-panel-body");
   const main = doc.querySelector("#pult-main");
   const groupsBefore = MR.store.state.groups.length;
 
   assert.strictEqual(MR.pult.groupEdit.open(null), true, "open(null) не открылся");
-  assert.strictEqual(modal.hidden, false, "плавающая панель скрыта");
-  assert.strictEqual(MR.modal.isOpen(modal), true, "панель не зарегистрирована в MR.modal");
-  assert.ok(modal.querySelector(".modal__backdrop"), "нет затемнённого фона у панели");
-  assert.strictEqual(doc.querySelector("#pult-panel-title").textContent, "Новая группа");
+  assert.strictEqual(modal.hidden, true, "модалка #pult-panel-modal не должна открываться в слое");
+  const layer = doc.querySelector("#pult-panel-layer");
+  assert.ok(layer, "контентный слой #pult-panel-layer не создан");
+  assert.strictEqual(layer.hidden, false, "слой должен быть видим");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Новая группа");
+  assert.strictEqual(MR.pult.panels.isOpen("group-edit"), true, "слой group-edit не открыт");
+  assert.strictEqual(main.classList.contains("pult-main--layered"), true,
+    "основной экран должен уходить в контентный слой");
+  assert.ok(layer.querySelector(".pult-layer__back"), "в шапке слоя должна быть кнопка «Назад»");
+  const body = layer.querySelector("#pult-layer-body");
   assert.strictEqual(body.querySelector("#pult-ge-title").textContent, "Новая группа");
   assert.strictEqual(body.querySelector("#pult-ge-save").textContent, "Создать",
     "кнопка сохранения не «Создать»");
@@ -602,20 +607,17 @@ test("B02/№20: создание группы — плавающая панел
     "у создания не должно быть «Удалить группу»");
   assert.ok(body.querySelector("#pult-ge-list"), "таблица станций не смонтирована в панель");
   assert.strictEqual(MR.domHost.isMounted("group-edit"), true, "контейнер не перенесён через domHost");
-  assert.strictEqual(main.classList.contains("pult-main--layered"), false,
-    "основной экран не должен уходить в контентный слой");
-  assert.strictEqual(doc.querySelector("#pult-panel-layer"), null, "создан лишний контентный слой");
   assert.strictEqual(MR.store.state.groups.length, groupsBefore, "группа создана до «Создать»");
 
-  // «Отмена» без правок закрывает панель синхронно и чистит тело.
+  // «Отмена» без правок закрывает слой синхронно и чистит тело.
   body.querySelector("#pult-ge-cancel").dispatchEvent({ type: "click" });
-  assert.strictEqual(MR.modal.isOpen(modal), false, "панель не закрыта после «Отмена»");
-  assert.strictEqual(modal.hidden, true, "модалка осталась видимой");
+  assert.strictEqual(MR.pult.panels.isOpen(), false, "слой не закрыт после «Отмена»");
+  assert.strictEqual(layer.hidden, true, "слой остался видимым");
   assert.strictEqual(body.children.length, 0, "тело панели не очищено");
   assert.strictEqual(MR.pult.groupEdit.isOpen(), false, "редактор не закрылся");
   assert.strictEqual(MR.store.state.groups.length, groupsBefore, "группа создана при отмене");
 
-  // Повторное открытие: единственная таблица, затем успешное создание.
+  // Повторное открытие: тот же слой, единственная таблица, успешное создание.
   assert.strictEqual(MR.pult.groupEdit.open(null), true, "повторное открытие не удалось");
   assert.strictEqual(body.querySelectorAll("#pult-ge-list").length, 1,
     "повторное открытие продублировало контент");
@@ -623,41 +625,46 @@ test("B02/№20: создание группы — плавающая панел
   body.querySelector("#pult-ge-save").dispatchEvent({ type: "click" });
   assert.strictEqual(MR.store.state.groups.length, groupsBefore + 1, "группа не создана");
   assert.strictEqual(MR.store.state.groups[MR.store.state.groups.length - 1].name, "B15-группа");
-  assert.strictEqual(MR.modal.isOpen(modal), false, "панель не закрыта после создания");
+  assert.strictEqual(MR.pult.panels.isOpen(), false, "слой не закрыт после создания");
   assert.strictEqual(body.children.length, 0, "тело панели не очищено после создания");
 });
 
-test("B02/№20: редактирование в той же панели; эквалайзер и редактор не дублируются", function () {
+test("B02/№20: редактирование в том же слое; переключение со слоем/панелью", function () {
   const app = boot();
   const doc = app.doc;
   const MR = app.MR;
   const modal = doc.querySelector("#pult-panel-modal");
-  const body = doc.querySelector("#pult-panel-body");
   const created = MR.store.addGroup({ name: "B15-правка", stationIds: [] });
   assert.ok(created.ok, "предусловие: группа не создана");
 
   assert.strictEqual(MR.pult.groupEdit.open(created.group.id), true);
-  assert.strictEqual(doc.querySelector("#pult-panel-title").textContent, "Редактирование группы");
+  const layer = doc.querySelector("#pult-panel-layer");
+  const body = layer.querySelector("#pult-layer-body");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Редактирование группы");
   assert.strictEqual(body.querySelector("#pult-ge-save").textContent, "Сохранить");
   assert.strictEqual(body.querySelector("#pult-ge-delete").hidden, false,
     "у существующей группы должна быть «Удалить группу»");
   body.querySelector("#pult-ge-cancel").dispatchEvent({ type: "click" });
-  assert.strictEqual(MR.modal.isOpen(modal), false);
+  assert.strictEqual(MR.pult.panels.isOpen(), false, "слой не закрыт после «Отмена»");
 
-  // Эквалайзер занимает ту же панель…
+  // Эквалайзер — плавающая модалка поверх основного экрана…
   doc.querySelector('#pult-sidebar [data-pult-open="equalizer"]').dispatchEvent({ type: "click" });
   assert.strictEqual(MR.modal.isOpen(modal), true, "эквалайзер не открылся в панели");
-  assert.ok(body.querySelector("#panel-equalizer"), "эквалайзер не смонтирован");
+  const modalBody = doc.querySelector("#pult-panel-body");
+  assert.ok(modalBody.querySelector("#panel-equalizer"), "эквалайзер не смонтирован");
 
-  // …а создание группы замещает его, возвращая узел эквалайзера на место.
+  // …а создание группы закрывает модалку (узел эквалайзера на месте) и
+  // открывает контентный слой.
   assert.strictEqual(MR.pult.groupEdit.open(null), true);
+  assert.strictEqual(MR.modal.isOpen(modal), false, "модалка эквалайзера не закрыта");
   assert.strictEqual(body.querySelector("#panel-equalizer"), null,
     "эквалайзер остался в панели рядом с редактором");
   assert.strictEqual(body.querySelectorAll("#pult-ge-list").length, 1);
+  assert.strictEqual(MR.pult.panels.isOpen("group-edit"), true, "слой group-edit не открыт");
   assert.ok(doc.querySelector("#panel-equalizer"), "узел эквалайзера не возвращён на место");
   // B27: у создания «Отмены» нет — закрываем штатным API редактора.
   MR.pult.groupEdit.close();
-  assert.strictEqual(MR.modal.isOpen(modal), false);
+  assert.strictEqual(MR.pult.panels.isOpen(), false, "слой не закрыт после close()");
 });
 
 test("B27: сортировка, поиск и отсутствие ★/⋯ в редакторе группы", function () {
@@ -665,7 +672,6 @@ test("B27: сортировка, поиск и отсутствие ★/⋯ в �
   const doc = app.doc;
   const MR = app.MR;
   const modal = doc.querySelector("#pult-panel-modal");
-  const body = doc.querySelector("#pult-panel-body");
   const stations = MR.store.state.stations;
   MR.store.setPultPrefs({ sort: { key: "name", dir: "asc" } });
   const created = MR.store.addGroup({ name: "B27-панель", stationIds: [stations[0].id] });
@@ -684,6 +690,8 @@ test("B27: сортировка, поиск и отсутствие ★/⋯ в �
   };
 
   // B27: ★ и ⋯ из строк редактора убраны; остались чек-бокс/название/жанр/битрейт.
+  const layer = doc.querySelector("#pult-panel-layer");
+  const body = layer.querySelector("#pult-layer-body");
   assert.strictEqual(body.querySelectorAll("[data-pult-favorite]").length, 0,
     "колонка ★ осталась в редакторе");
   assert.strictEqual(body.querySelectorAll("[data-pult-row-menu]").length, 0,
@@ -692,9 +700,7 @@ test("B27: сортировка, поиск и отсутствие ★/⋯ в �
     "ожидаются три сортируемых заголовка");
   assert.strictEqual(body.querySelector("#pult-ge-cancel").hidden, false,
     "у редактирования «Отмена» должна быть видна");
-  assert.strictEqual(modal.querySelector(".pult-layer__back"), null,
-    "в плавающей панели не должно быть «Назад»");
-  assert.ok(modal.querySelector(".modal__close"), "крестик модалки должен остаться");
+  assert.ok(layer.querySelector(".pult-layer__back"), "в слое должна быть кнопка «Назад»");
 
   // Сортировка по «Жанру» меняет порядок и живёт в ui.pult.sort.
   const before = rowOrder();
@@ -743,8 +749,8 @@ test("B27: сортировка, поиск и отсутствие ★/⋯ в �
   assert.strictEqual(clear.hidden, false, "поиск не активировался повторно");
   doc.dispatchEvent({ type: "keydown", key: "Escape" });
   assert.strictEqual(search.value, "", "Esc должен очистить поиск");
-  assert.strictEqual(MR.modal.isOpen(modal), true,
-    "Esc при непустом поиске не должен закрывать панель");
+  assert.strictEqual(MR.pult.panels.isOpen("group-edit"), true,
+    "Esc при непустом поиске не должен закрывать слой");
   assert.strictEqual(rowOrder().length, stations.length,
     "после Esc-очистки поиска список должен быть полным");
   assert.strictEqual(
@@ -758,16 +764,14 @@ test("B27: сортировка, поиск и отсутствие ★/⋯ в �
   assert.strictEqual(saved.stationIds.length, 2, "сохранён не полный состав");
   assert.ok(saved.stationIds.indexOf(extra.id) !== -1, "скрытая поиском станция не сохранилась");
 
-  // Создание: «Отмены» нет, «Назад» нет, крестик есть.
+  // Создание: «Отмены» нет, «Назад» в шапке слоя есть (№4).
   assert.strictEqual(MR.pult.groupEdit.open(null), true);
   assert.strictEqual(body.querySelector("#pult-ge-cancel").hidden, true,
     "у создания не должно быть «Отмены»");
   assert.strictEqual(body.querySelector("#pult-ge-cancel").textContent, "Отмена");
-  assert.strictEqual(modal.querySelector(".pult-layer__back"), null,
-    "в создании не должно быть «Назад»");
-  assert.ok(modal.querySelector(".modal__close"), "крестик модалки должен остаться");
+  assert.ok(layer.querySelector(".pult-layer__back"), "в слое должна быть кнопка «Назад»");
   MR.pult.groupEdit.close();
-  assert.strictEqual(MR.modal.isOpen(modal), false);
+  assert.strictEqual(MR.pult.panels.isOpen(), false, "слой не закрыт после close()");
 });
 
 test("B02/№20: Esc при открытом меню строки закрывает только меню, не редактор", async function () {
@@ -775,10 +779,12 @@ test("B02/№20: Esc при открытом меню строки закрыв�
   const doc = app.doc;
   const MR = app.MR;
   const modal = doc.querySelector("#pult-panel-modal");
-  const body = doc.querySelector("#pult-panel-body");
   const confirm = doc.querySelector("#modal-confirm");
+  const editorOpen = function () { return MR.pult.panels.isOpen("group-edit"); };
+  void modal;
 
   assert.strictEqual(MR.pult.groupEdit.open(null), true);
+  const body = doc.querySelector("#pult-layer-body");
   // B27: колонки ⋯ в редакторе больше нет — меню строки могло остаться
   // открытым от основной таблицы, поэтому привязываем его к временному якорю.
   assert.strictEqual(body.querySelectorAll("[data-pult-row-menu]").length, 0,
@@ -793,7 +799,7 @@ test("B02/№20: Esc при открытом меню строки закрыв�
   assert.strictEqual(MR.pult.menus.isOpen(), true, "меню строки не открылось");
   doc.dispatchEvent({ type: "keydown", key: "Escape" });
   assert.strictEqual(MR.pult.menus.isOpen(), false, "Esc не закрыл меню строки");
-  assert.strictEqual(MR.modal.isOpen(modal), true, "Esc закрыл панель вместо меню");
+  assert.strictEqual(editorOpen(), true, "Esc закрыл слой вместо меню");
   assert.strictEqual(MR.pult.groupEdit.isOpen(), true, "редактор закрылся вместе с меню");
   assert.strictEqual(MR.modal.isOpen(confirm), false, "появилось подтверждение при чистой форме");
 
@@ -805,18 +811,18 @@ test("B02/№20: Esc при открытом меню строки закрыв�
   assert.strictEqual(MR.pult.menus.isOpen(), true, "меню строки не открылось повторно");
   doc.dispatchEvent({ type: "keydown", key: "Escape" });
   assert.strictEqual(MR.pult.menus.isOpen(), false, "Esc не закрыл меню при правках");
-  assert.strictEqual(MR.modal.isOpen(modal), true, "Esc закрыл панель вместо меню при правках");
+  assert.strictEqual(editorOpen(), true, "Esc закрыл слой вместо меню при правках");
   assert.strictEqual(MR.pult.groupEdit.isOpen(), true, "редактор с правками закрылся вместе с меню");
   assert.strictEqual(MR.modal.isOpen(confirm), false, "подтверждение открылось на первом Esc");
 
-  // Второй Esc (меню закрыто) — подтверждение, «Продолжить» возвращает панель.
+  // Второй Esc (меню закрыто) — подтверждение, «Продолжить» оставляет слой.
   doc.dispatchEvent({ type: "keydown", key: "Escape" });
   assert.strictEqual(MR.modal.isOpen(confirm), true, "второй Esc не открыл подтверждение");
   assert.strictEqual(MR.pult.groupEdit.isOpen(), true, "редактор пропал до решения");
   confirm.querySelector("#confirm-cancel").dispatchEvent({ type: "click" });
   await Promise.resolve();
   await Promise.resolve();
-  assert.strictEqual(MR.modal.isOpen(modal), true, "«Продолжить редактирование» не вернуло панель");
+  assert.strictEqual(editorOpen(), true, "«Продолжить редактирование» не сохранило слой");
   assert.strictEqual(MR.modal.isOpen(confirm), false);
   assert.strictEqual(body.querySelector("#pult-ge-name").value, "B15-Esc",
     "введённые данные потерялись после отмены подтверждения");
