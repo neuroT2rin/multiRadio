@@ -646,13 +646,11 @@ test("B12: плеер «Пульта» в 1.5× выше и залит акце�
     /border-top:\s*1px solid color-mix\(in srgb, var\(--pult-accent\) 55%, transparent\)/.test(block),
     "нет акцентной кромки border-top"
   );
-  // BUG[13]: свечение границы плеера — постоянный параметр через токен
-  // --pult-player-edge-glow (см. контракт «токен свечения границы» ниже):
-  // литеральных теней в блоке нет, только токен с фолбэком none.
-  assert.ok(/box-shadow:\s*var\(--pult-player-edge-glow,\s*none\);/.test(block),
-    "у .pult-player нет свечения границы через токен --pult-player-edge-glow");
-  assert.strictEqual(block.split("box-shadow:").length - 1, 1,
-    "в .pult-player должно быть ровно одно объявление box-shadow (токен свечения границы)");
+  // BUG[13]: свечение над плеером — псевдоэлемент ::before с градиентом
+  // (см. контракт «свечение только сверху» ниже): у самого плеера
+  // собственного box-shadow нет — кругового ореола быть не должно.
+  assert.strictEqual(block.split("box-shadow:").length - 1, 0,
+    "у .pult-player не должно быть box-shadow (свечение — только сверху, ::before)");
   // №1: полоса проверки в «Пульте» скрыта — подъём над плеером (132/123)
   // больше не нужен; оффсеты плеера/статуса живут только для тостов (B03).
   assert.ok(!pultCss.includes("calc(132px + 23px"));
@@ -694,69 +692,68 @@ test("fix «полоса между плеером и статусом»: на �
     "верхняя кромка плеера к таблице потеряна");
 });
 
-test("BUG[13]: свечение границы плеера — токен, настройка и гейты", () => {
-  // Владелец: свечение на ВСЕЙ границе плеера, отдельная настройка в
-  // настройках «Пульта» (вкл/выкл, дефолт вкл), постоянное (не hover),
-  // видно в любой вкладке и гаснет при скрытом плеере.
+test("BUG[13]: свечение над плеером — только сверху, настройка и гейты", () => {
+  // Владелец: «большое свечение от цвета акцента до затухания, причём
+  // должно быть только сверху»; круговой ореол (inset по периметру) убран.
+  // Свечение — псевдоэлемент .pult-player::before над плеером с градиентом
+  // из токена --pult-player-edge-glow; постоянное (не hover), видно в любой
+  // вкладке, гаснет настройкой и при скрытом плеере.
 
-  // 1. Токен существует на html[data-layout="console"].
+  // 1. Токены: сам градиент + высота полосы свечения.
   const tokenMatch = pultCss.match(
-    /--pult-player-edge-glow:\s*([^;]+);/
+    /--pult-player-edge-glow:\s*([\s\S]*?);\s*\n/
   );
   assert.ok(tokenMatch, "нет токена --pult-player-edge-glow в console.css");
-
-  // 2. Значение — свечение по периметру и ЦЕЛИКОМ внутреннее (inset):
-  //    кромка по верху + мягкий ореол ограниченного радиуса (≤14px, не
-  //    «широкая полоса ~140px» из бага). Наружной тени в токене быть не
-  //    должно: #pult-main и .pult-tablewrap перекрывают её, и ореол был
-  //    виден только над полосой сайдбара (3.17.55).
   const tokenValue = tokenMatch[1];
-  assert.ok(/inset/.test(tokenValue),
-    "нет внутренней кромки (inset) у свечения границы: " + tokenValue.trim());
-  // Разбиваем список теней по запятым ВЕРХНЕГО уровня: внутри
-  // color-mix(in srgb, …) тоже есть запятые.
-  const tokensParts = [];
-  let depth = 0;
-  let current = "";
-  for (let i = 0; i < tokenValue.length; i++) {
-    const ch = tokenValue.charAt(i);
-    if (ch === "(") depth++;
-    if (ch === ")") depth--;
-    if (ch === "," && depth === 0) {
-      tokensParts.push(current.trim());
-      current = "";
-      continue;
-    }
-    current += ch;
-  }
-  if (current.trim()) tokensParts.push(current.trim());
-  tokensParts.forEach(function (part) {
-    assert.ok(part.startsWith("inset"),
-      "свечение границы должно быть внутренним (inset) — наружная часть " +
-      "перекрывается #pult-main/.pult-tablewrap: " + part);
-  });
-  const blurMatch = tokenValue.match(/inset\s+0\s+0\s+(\d+)px(?:\s+(\d+)px)?\s+color-mix/);
-  assert.ok(blurMatch, "не разобран внутренний ореол свечения: " + tokenValue.trim());
-  const blurPx = parseInt(blurMatch[1], 10);
-  const spreadPx = blurMatch[2] ? parseInt(blurMatch[2], 10) : 0;
-  assert.ok(blurPx <= 14 && spreadPx <= 4,
-    "внутренний ореол свечения слишком велик (blur " + blurPx + "px / spread " + spreadPx + "px)");
+  assert.ok(/linear-gradient/.test(tokenValue),
+    "токен свечения должен быть градиентом (акцент → затухание): " + tokenValue.trim());
+  assert.ok(/to top/.test(tokenValue),
+    "градиент свечения должен идти вверх (затухание кверху): " + tokenValue.trim());
+  assert.ok(/var\(--pult-accent\)/.test(tokenValue),
+    "свечение должно строиться из акцента --pult-accent");
+  assert.ok(/transparent\s+100%/.test(tokenValue),
+    "градиент свечения должен затухать в прозрачность кверху");
+  // Кругового ореола нет: в токене нет box-shadow-частей (inset/px blur).
+  assert.ok(!/inset/.test(tokenValue),
+    "в токене свечения не должно быть inset (круговой ореол убран)");
+  assert.ok(/--pult-player-glow-height:\s*(\d+)px/.test(pultCss),
+    "нет токена --pult-player-glow-height (высота полосы свечения)");
+  const heightMatch = pultCss.match(/--pult-player-glow-height:\s*(\d+)px/);
+  const glowHeight = parseInt(heightMatch[1], 10);
+  assert.ok(glowHeight >= 40 && glowHeight <= 120,
+    "высота свечения вне разумных границ: " + glowHeight + "px");
 
-  // 3. Применяется к .pult-player постоянным правилом (не hover) —
-  //    работает в любой вкладке (не привязан к панели поиска).
+  // 2. Свечение — псевдоэлемент НАД плеером (bottom: 100%), на всю ширину,
+  //    клики проходят сквозь.
+  const glowRule = pultCss.match(/\.pult-player::before \{[\s\S]*?\n\}/);
+  assert.ok(glowRule, "нет правила .pult-player::before (свечение над плеером)");
+  assert.ok(/bottom:\s*100%/.test(glowRule[0]),
+    "свечение должно быть НАД плеером (bottom: 100%)");
+  assert.ok(/height:\s*var\(--pult-player-glow-height/.test(glowRule[0]),
+    "высота свечения должна браться из токена --pult-player-glow-height");
+  assert.ok(/background:\s*var\(--pult-player-edge-glow/.test(glowRule[0]),
+    "фон свечения должен браться из токена --pult-player-edge-glow");
+  assert.ok(/pointer-events:\s*none/.test(glowRule[0]),
+    "свечение не должно перехватывать клики (pointer-events: none)");
+  assert.ok(/left:\s*0/.test(glowRule[0]) && /right:\s*0/.test(glowRule[0]),
+    "свечение должно быть на всю ширину плеера");
+
+  // 3. У самого плеера нет box-shadow — никакого кругового ореола,
+  //    только якорь для псевдоэлемента.
   const playerBlock = pultCss.match(/\.pult-player \{[\s\S]*?\n\}/);
   assert.ok(playerBlock, "нет правила .pult-player");
-  assert.ok(/box-shadow:\s*var\(--pult-player-edge-glow,\s*none\)/.test(playerBlock[0]),
-    ".pult-player не применяет токен свечения границы (с фолбэком none)");
+  assert.ok(!/box-shadow\s*:/.test(playerBlock[0]),
+    "у .pult-player не должно быть box-shadow (круговой ореол убран)");
+  assert.ok(/position:\s*relative/.test(playerBlock[0]),
+    ".pult-player должен быть position: relative (якорь для ::before)");
 
-  // 4. Настройка выключает свечение: гейт html[data-pult-player-edge-glow="off"]
-  //    снимает box-shadow у плеера (заливка №2/B04 не меняется).
-  assert.ok(/html\[data-pult-player-edge-glow="off"\] \.pult-player \{[^}]*box-shadow:\s*none/.test(pultCss),
-    "нет гейта data-pult-player-edge-glow=off для выключения свечения");
-
-  // 5. Скрытый плеер гасит свечение (не переносится на статус).
-  assert.ok(/\.pult--no-player \.pult-player \{[^}]*box-shadow:\s*none/.test(pultCss),
-    "нет гейта .pult--no-player для свечения (плеер скрыт — свечения нет)");
+  // 4. Настройка выключает свечение, а скрытый плеер гасит его: общий
+  //    гейт для обоих селекторов (заливка №2/B04 не меняется).
+  const gateMatch = pultCss.match(
+    /html\[data-pult-player-edge-glow="off"\] \.pult-player::before,\s*\n\.pult--no-player \.pult-player::before \{\s*\n\s*display:\s*none/
+  );
+  assert.ok(gateMatch,
+    "нет общего гейта data-pult-player-edge-glow=off / .pult--no-player для свечения");
 
   // 6. Свечение не hover-зависимо: среди селекторов, где встречается
   //    --pult-player-edge-glow, нет :hover.
@@ -777,8 +774,12 @@ test("BUG[13]: свечение границы плеера — токен, на
   }
   ruleStarts.forEach(function (selector) {
     assert.ok(!/:hover/.test(selector),
-      "свечение границы не должно зависеть от :hover: " + selector);
+      "свечение не должно зависеть от :hover: " + selector);
   });
+  // Само правило свечения — не hover: селектор .pult-player::before без
+  // псевдокласса наведения.
+  assert.ok(!/:hover/.test(glowRule[0].split("{")[0]),
+    "правило свечения не должно быть hover-зависимым");
 
   // 7. Утечка из «Карточек» закрыта: у перенесённой панели поиска
   //    (модалки) в слое «Пульта» карточный backdrop-filter снят —
