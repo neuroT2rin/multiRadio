@@ -58,10 +58,10 @@ html[data-layout="console"] {
   --pult-player-edge-glow:
     linear-gradient(
       to top,
-      color-mix(in srgb, var(--pult-accent) 78%, transparent) 0,
-      color-mix(in srgb, var(--pult-accent) 52%, transparent) 22%,
-      color-mix(in srgb, var(--pult-accent) 26%, transparent) 52%,
-      color-mix(in srgb, var(--pult-accent) 8%, transparent) 80%,
+      color-mix(in oklab, var(--pult-accent) 24%, white 3%, transparent) 0%,
+      color-mix(in oklab, var(--pult-accent) 16%, transparent) 18%,
+      color-mix(in oklab, var(--pult-accent) 7%, transparent) 46%,
+      color-mix(in oklab, var(--pult-accent) 2%, transparent) 78%,
       transparent 100%
     );
 
