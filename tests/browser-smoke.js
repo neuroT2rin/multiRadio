@@ -1055,7 +1055,8 @@ async function main() {
     title: document.querySelector("#pult-layer-title").textContent,
     sidebarActive: document.querySelector('[data-pult-open="settings"]').classList.contains("is-active"),
     tabs: [...document.querySelectorAll("#pult-settings-tabs .pult-settings__tab")].map((node) => node.textContent),
-    layoutButtons: [...document.querySelectorAll("#pult-settings-content .pult-segmented__btn")].slice(0, 2).map((node) => node.textContent),
+    generalMounted: Boolean(document.querySelector("#pult-settings-content #settings-panel-general")),
+    layoutButtons: [...document.querySelectorAll("#pult-settings-content #setting-layout option")].map((node) => node.textContent),
   }))()`);
   await evaluate(`document.querySelector('[data-pult-settings-tab="panels"]').click()`);
   await sleep(120);
@@ -1186,7 +1187,7 @@ async function main() {
     document.querySelector('[data-pult-open="settings"]').click();
   })()`);
   await sleep(200);
-  await evaluate(`document.querySelector('[data-pult-settings-tab="interface"]').click()`);
+  await evaluate(`document.querySelector('[data-pult-settings-tab="general"]').click()`);
   await sleep(100);
   await evaluate(`(() => {
     MR.store.setPultPrefs({
@@ -1195,7 +1196,9 @@ async function main() {
       sort: { key: "name", dir: "asc" },
       accent: "auto",
     });
-    document.querySelector('#pult-settings-content [data-value="cards"]').click();
+    const select = document.querySelector('#pult-settings-content #setting-layout');
+    select.value = "cards";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
   await sleep(450);
   results.pultBack = await evaluate(`(() => {
@@ -3303,11 +3306,12 @@ async function main() {
       results.pultSettings.title === "Настройки пульта" &&
       results.pultSettings.sidebarActive === true &&
       results.pultSettings.tabs.length === 5 &&
-      results.pultSettings.tabs.indexOf("Интерфейс") !== -1 &&
+      results.pultSettings.tabs.indexOf("Общие") !== -1 &&
       results.pultSettings.tabs.indexOf("Панели") !== -1 &&
       results.pultSettings.tabs.indexOf("Таблица") !== -1 &&
       results.pultSettings.tabs.indexOf("Фон") !== -1 &&
       results.pultSettings.tabs.indexOf("Акцент") !== -1 &&
+      results.pultSettings.generalMounted === true &&
       results.pultSettings.layoutButtons[0] === "Пульт" &&
       results.pultSettings.layoutButtons[1] === "Карточки" &&
       results.pultSettingsPanels &&

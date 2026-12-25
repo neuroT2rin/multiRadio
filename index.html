@@ -741,13 +741,20 @@
       <header class="modal__header">
         <div>
           <h2 class="modal__title" id="settings-modal-title">Настройки</h2>
-          <p class="modal__subtitle">Внешний вид, совместимость и данные.</p>
+          <p class="modal__subtitle">Общие настройки приложения и настройки выбранной компоновки.</p>
         </div>
         <button class="icon-btn modal__close" type="button" data-close-modal aria-label="Закрыть">✕</button>
       </header>
       <div class="modal__body">
+        <div class="settings-scope" role="tablist" aria-label="Области настроек">
+          <button class="settings-scope__tab" type="button" role="tab" id="settings-scope-general-tab" data-settings-scope-tab="general" aria-selected="true" aria-controls="settings-panel-general" tabindex="0">Общие</button>
+          <button class="settings-scope__tab" type="button" role="tab" id="settings-scope-layout-tab" data-settings-scope-tab="layout" aria-selected="false" aria-controls="settings-panel-layout" tabindex="-1">Компоновка</button>
+        </div>
+
+        <div class="settings-scope-panel" id="settings-panel-general" data-settings-scope="general" role="tabpanel" aria-labelledby="settings-scope-general-tab">
         <section class="settings-section" aria-labelledby="settings-appearance">
-          <h3 class="settings-section__title" id="settings-appearance">Внешний вид</h3>
+          <h3 class="settings-section__title" id="settings-appearance">Общие настройки приложения</h3>
+          <p class="settings-section__hint">Действуют для приложения целиком и не зависят от выбранной компоновки.</p>
           <label class="settings-row" for="setting-layout">
             <span class="settings-row__text">
               <span class="settings-row__title">Компоновка</span>
@@ -758,50 +765,15 @@
               <option value="cards">Карточки</option>
             </select>
           </label>
-          <label class="settings-row" for="setting-bg">
+          <label class="settings-row" for="setting-theme">
             <span class="settings-row__text">
-              <span class="settings-row__title">Фоновая визуализация</span>
-              <span class="settings-row__hint">Анимированный спектр за интерфейсом.</span>
+              <span class="settings-row__title">Тема</span>
+              <span class="settings-row__hint">Тёмная, светлая или как в системе. Оформление применяется ко всем компоновкам.</span>
             </span>
-            <span class="switch switch--inline">
-              <input type="checkbox" id="setting-bg" />
-              <span class="switch__track" aria-hidden="true"><span class="switch__knob"></span></span>
-            </span>
-          </label>
-          <label class="settings-row" for="setting-mode">
-            <span class="settings-row__text">
-              <span class="settings-row__title">Режим визуализации</span>
-              <span class="settings-row__hint">Круговой спектр, аврора, орбиты, туннель, спираль или голос.</span>
-            </span>
-            <select class="input input--compact" id="setting-mode">
-              <option value="spectrum">Круговой спектр</option>
-              <option value="aurora">Аврора</option>
-              <option value="orbit">Орбиты</option>
-              <option value="tunnel">Туннель</option>
-              <option value="spiral">Спираль</option>
-              <option value="voice">Голос</option>
-            </select>
-          </label>
-          <label class="settings-row" for="setting-mini-mode">
-            <span class="settings-row__text">
-              <span class="settings-row__title">Визуализация потока</span>
-              <span class="settings-row__hint">Полоса в плеере «Карточек»: волна, ленты или искры. Режим полосы «Пульта» настраивается отдельно в его настройках.</span>
-            </span>
-            <select class="input input--compact" id="setting-mini-mode">
-              <option value="wave">Волна</option>
-              <option value="ribbon">Ленты</option>
-              <option value="sparkle">Искры</option>
-            </select>
-          </label>
-          <label class="settings-row" for="setting-panel-opacity">
-            <span class="settings-row__text">
-              <span class="settings-row__title">Прозрачность панелей</span>
-              <span class="settings-row__hint">Плотные — без размытия, «полупрозрачные» — сильное размытие фона, «стекло» — лёгкая прозрачная плёнка.</span>
-            </span>
-            <select class="input input--compact" id="setting-panel-opacity">
-              <option value="solid">Плотные</option>
-              <option value="soft">Полупрозрачные</option>
-              <option value="glass">Стекло</option>
+            <select class="input input--compact" id="setting-theme">
+              <option value="dark">Тёмная</option>
+              <option value="light">Светлая</option>
+              <option value="auto">Как в системе</option>
             </select>
           </label>
           <label class="settings-row" for="setting-perf-mode">
@@ -883,23 +855,6 @@
           </div>
         </section>
 
-        <section class="settings-section" aria-labelledby="settings-wallpaper">
-          <h3 class="settings-section__title" id="settings-wallpaper">Фон</h3>
-          <p class="settings-section__hint">Готовые фоны и свои ссылки. Без фона остаётся живая визуализация.</p>
-          <div class="bg-gallery" id="bg-gallery" role="list"></div>
-          <div class="bg-custom">
-            <label class="sr-only" for="bg-url">Ссылка на изображение</label>
-            <input class="input" id="bg-url" type="url" placeholder="https://… прямая ссылка на изображение" autocomplete="off" spellcheck="false" />
-            <label class="sr-only" for="bg-name">Название фона</label>
-            <input class="input" id="bg-name" type="text" placeholder="Название (необязательно)" maxlength="40" autocomplete="off" />
-            <button class="btn btn-outline btn-sm" type="button" data-command="background:add-url">Добавить</button>
-          </div>
-          <p class="bg-hint" id="bg-hint" role="status" aria-live="polite"></p>
-          <div class="settings-actions">
-            <button class="btn btn-ghost btn-sm" type="button" data-command="background:clear">Без фона</button>
-          </div>
-        </section>
-
         <section class="settings-section" aria-labelledby="settings-health">
           <h3 class="settings-section__title" id="settings-health">Проверка станций</h3>
           <label class="settings-row" for="setting-auto-health">
@@ -961,6 +916,77 @@
           </dl>
           <p class="settings-hint">Данные сохраняются в localStorage браузера. Приложение работает без сервера: откройте index.html напрямую.</p>
         </section>
+        </div>
+
+        <div class="settings-scope-panel" id="settings-panel-layout" data-settings-scope="layout" role="tabpanel" aria-labelledby="settings-scope-layout-tab" hidden>
+        <section class="settings-section" aria-labelledby="settings-cards-layout">
+          <h3 class="settings-section__title" id="settings-cards-layout">Интерфейс компоновки «Карточки»</h3>
+          <p class="settings-section__hint">Настройки вида, которые действуют только в компоновке «Карточки».</p>
+          <label class="settings-row" for="setting-bg">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Фоновая визуализация</span>
+              <span class="settings-row__hint">Анимированный спектр за интерфейсом.</span>
+            </span>
+            <span class="switch switch--inline">
+              <input type="checkbox" id="setting-bg" />
+              <span class="switch__track" aria-hidden="true"><span class="switch__knob"></span></span>
+            </span>
+          </label>
+          <label class="settings-row" for="setting-mode">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Режим визуализации</span>
+              <span class="settings-row__hint">Круговой спектр, аврора, орбиты, туннель, спираль или голос.</span>
+            </span>
+            <select class="input input--compact" id="setting-mode">
+              <option value="spectrum">Круговой спектр</option>
+              <option value="aurora">Аврора</option>
+              <option value="orbit">Орбиты</option>
+              <option value="tunnel">Туннель</option>
+              <option value="spiral">Спираль</option>
+              <option value="voice">Голос</option>
+            </select>
+          </label>
+          <label class="settings-row" for="setting-mini-mode">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Визуализация потока</span>
+              <span class="settings-row__hint">Полоса в плеере «Карточек»: волна, ленты или искры. Режим полосы «Пульта» настраивается отдельно в его настройках.</span>
+            </span>
+            <select class="input input--compact" id="setting-mini-mode">
+              <option value="wave">Волна</option>
+              <option value="ribbon">Ленты</option>
+              <option value="sparkle">Искры</option>
+            </select>
+          </label>
+          <label class="settings-row" for="setting-panel-opacity">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Прозрачность панелей</span>
+              <span class="settings-row__hint">Плотные — без размытия, «полупрозрачные» — сильное размытие фона, «стекло» — лёгкая прозрачная плёнка.</span>
+            </span>
+            <select class="input input--compact" id="setting-panel-opacity">
+              <option value="solid">Плотные</option>
+              <option value="soft">Полупрозрачные</option>
+              <option value="glass">Стекло</option>
+            </select>
+          </label>
+        </section>
+
+        <section class="settings-section" aria-labelledby="settings-wallpaper">
+          <h3 class="settings-section__title" id="settings-wallpaper">Фон</h3>
+          <p class="settings-section__hint">Готовые фоны и свои ссылки. Без фона остаётся живая визуализация.</p>
+          <div class="bg-gallery" id="bg-gallery" role="list"></div>
+          <div class="bg-custom">
+            <label class="sr-only" for="bg-url">Ссылка на изображение</label>
+            <input class="input" id="bg-url" type="url" placeholder="https://… прямая ссылка на изображение" autocomplete="off" spellcheck="false" />
+            <label class="sr-only" for="bg-name">Название фона</label>
+            <input class="input" id="bg-name" type="text" placeholder="Название (необязательно)" maxlength="40" autocomplete="off" />
+            <button class="btn btn-outline btn-sm" type="button" data-command="background:add-url">Добавить</button>
+          </div>
+          <p class="bg-hint" id="bg-hint" role="status" aria-live="polite"></p>
+          <div class="settings-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-command="background:clear">Без фона</button>
+          </div>
+        </section>
+        </div>
       </div>
     </div>
   </div>

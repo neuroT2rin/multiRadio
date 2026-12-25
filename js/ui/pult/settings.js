@@ -1,9 +1,11 @@
 /**
  * ui/pult/settings.js — собственные настройки «Пульта».
  *
- * Это не старая модалка «Карточек»: здесь управляются только параметры
- * представления (компоновка, тема, акцент, видимые панели и колонки).
- * Фон и остальные общие настройки открываются отдельной кнопкой.
+ * Это не старая модалка «Карточек»: здесь управляются параметры
+ * представления (акцент, видимые панели и колонки) и общие настройки.
+ * Вкладка «Общие» не дублирует контролы: она монтирует общую панель
+ * #settings-panel-general через MR.domHost; «Дополнительные настройки…»
+ * открывают старое окно командой settings:open-legacy.
  *
  * Контент — единый DOM-узел (.pult-settings), который строится buildDom()
  * и переносится либо в контентный слой основной панели (B04: mountInto
@@ -20,8 +22,6 @@
   const Pult = (MR.pult = MR.pult || {});
   const dom = MR.dom;
 
-  const THEME_LABELS = { dark: "Тёмная", light: "Светлая", auto: "Система" };
-  const LAYOUT_LABELS = { cards: "Карточки", console: "Пульт" };
   const ACCENT_LABELS = {
     auto: "Из фона",
     warm: "Тёплый",
@@ -53,7 +53,7 @@
     favorite: ["Избранное", "Показывать колонку со звездой"],
   };
   const TABS = [
-    { id: "interface", label: "Интерфейс" },
+    { id: "general", label: "Общие" },
     { id: "panels", label: "Панели" },
     { id: "table", label: "Таблица" },
     { id: "background", label: "Фон" },
@@ -66,8 +66,11 @@
   /** Модалка-фолбэк: контейнер #pult-settings-body. */
   let modalBody = null;
   let extraButton = null;
-  let activeTab = "interface";
+  let activeTab = "general";
   let controls = null;
+  /** Общая панель настроек (#settings-panel-general) и её слот во вкладке. */
+  let generalPanel = null;
+  let generalSlot = null;
   let backgroundSection = null;
   let backgroundSlot = null;
   // T10: переносом владеет MR.domHost; локально — только подсказка раздела
@@ -124,43 +127,38 @@
     return { wrapper: wrapper, input: input };
   }
 
-  function buildInterface() {
+  /**
+   * «Общие» — не копия контролов, а слот для готовой панели общей модалки
+   * #settings-panel-general. Её переносит/возвращает MR.domHost
+   * (id "settings-general"), как раздел фона (id "bg-section").
+   */
+  function buildGeneral() {
     const section = dom.el("section", {
-      id: "pult-settings-interface",
+      id: "pult-settings-general",
       class: "pult-settings__section",
-      dataset: { section: "interface" },
-      attrs: { role: "tabpanel", "aria-labelledby": "pult-settings-tab-interface" },
+      dataset: { section: "general" },
+      attrs: { role: "tabpanel", "aria-labelledby": "pult-settings-tab-general" },
     });
-
-    const layout = segmented([
-      { value: "console", label: LAYOUT_LABELS.console },
-      { value: "cards", label: LAYOUT_LABELS.cards },
-    ], ctx.store.state.ui.layout, function (value) {
-      if (value === "cards") {
-        closeHost();
-        ctx.store.setLayout("cards");
-      }
-    });
-    section.appendChild(row("Компоновка", "«Пульт» — основной вид. «Карточки» — прежний интерфейс.", layout));
-
-    const theme = segmented([
-      { value: "dark", label: THEME_LABELS.dark },
-      { value: "light", label: THEME_LABELS.light },
-      { value: "auto", label: THEME_LABELS.auto },
-    ], ctx.store.state.ui.theme, function (value, trigger) {
-      // Смена темы — с круговой волной от нажатого сегмента (ui/theme.js).
-      if (MR.themeUI && typeof MR.themeUI.setMode === "function") {
-        MR.themeUI.setMode(value, trigger);
-      } else {
-        ctx.store.setTheme(value);
-      }
-    });
-    section.appendChild(row("Тема", "Оформление применяется и к «Пульту», и к «Карточкам».", theme));
-
-    controls.layout = Array.prototype.slice.call(layout.querySelectorAll("[data-value]"));
-    controls.theme = Array.prototype.slice.call(theme.querySelectorAll("[data-value]"));
-
+    generalSlot = dom.el("div", { class: "pult-general-slot" });
+    section.appendChild(generalSlot);
     return section;
+  }
+
+  function mountGeneral() {
+    if (!generalPanel || !generalSlot || !MR.domHost) return;
+    if (MR.domHost.isMounted("settings-general")) return;
+    MR.domHost.mount({
+      id: "settings-general",
+      nodeOrFactory: generalPanel,
+      host: generalSlot,
+      className: "pult-general",
+    });
+  }
+
+  function releaseGeneral() {
+    if (!MR.domHost) return;
+    if (!MR.domHost.isMounted("settings-general")) return;
+    MR.domHost.unmount("settings-general");
   }
 
   function buildPanels() {
@@ -419,13 +417,13 @@
   }
 
   function buildContentRoot() {
-    controls = { layout: [], theme: [], panels: {}, columns: {}, accents: [], waveMode: [], playerColor: [] };
+    controls = { panels: {}, columns: {}, accents: [], waveMode: [], playerColor: [] };
 
     const node = dom.el("div", { class: "pult-settings" });
 
     const tabsHost = buildTabs();
     const contentHost = dom.el("div", { class: "pult-settings__content", id: "pult-settings-content" });
-    contentHost.appendChild(buildInterface());
+    contentHost.appendChild(buildGeneral());
     contentHost.appendChild(buildPanels());
     contentHost.appendChild(buildTable());
     contentHost.appendChild(buildBackground());
@@ -469,7 +467,7 @@
   }
 
   function setTab(id) {
-    activeTab = TABS.some(function (tab) { return tab.id === id; }) ? id : "interface";
+    activeTab = TABS.some(function (tab) { return tab.id === id; }) ? id : "general";
     const tabsHost = contentRoot ? dom.$("#pult-settings-tabs", contentRoot) : null;
     const contentHost = contentRoot ? dom.$("#pult-settings-content", contentRoot) : null;
     if (!tabsHost || !contentHost) return;
@@ -482,8 +480,10 @@
     Array.prototype.forEach.call(contentHost.querySelectorAll("[data-section]"), function (section) {
       section.hidden = section.getAttribute("data-section") !== activeTab;
     });
-    // Фон переносится, пока вкладка активна (контент смонтирован в слой
-    // или модалку), и возвращается при уходе с неё.
+    // «Общие» и «Фон» переносятся, пока вкладка активна (контент смонтирован
+    // в слой или модалку), и возвращаются при уходе с неё.
+    if (activeTab === "general") mountGeneral();
+    else releaseGeneral();
     if (activeTab === "background") mountBackground();
     else if (MR.domHost && MR.domHost.isMounted("bg-section")) releaseBackground();
   }
@@ -491,13 +491,6 @@
   function sync() {
     if (!ctx || !controls) return;
     const ui = ctx.store.state.ui;
-
-    (controls.layout || []).forEach(function (button) {
-      button.setAttribute("aria-pressed", String(button.dataset.value === ui.layout));
-    });
-    (controls.theme || []).forEach(function (button) {
-      button.setAttribute("aria-pressed", String(button.dataset.value === ui.theme));
-    });
 
     if (controls.panels) {
       Object.keys(controls.panels).forEach(function (key) {
@@ -532,6 +525,7 @@
 
   /** Выбирает вкладку фоновой вкладки при открытии (mountBackground). */
   function applyOpenTab() {
+    if (activeTab === "general") mountGeneral();
     if (activeTab === "background") mountBackground();
   }
 
@@ -571,6 +565,7 @@
 
   /** Снимает контент с текущего хоста (без уничтожения DOM). */
   function unmount() {
+    releaseGeneral();
     if (contentRoot && contentRoot.parentNode) {
       contentRoot.parentNode.removeChild(contentRoot);
     }
@@ -589,6 +584,7 @@
    * переходе в «Дополнительные настройки…».
    */
   function closeHost() {
+    releaseGeneral();
     if (!contentRoot) return;
     unmount();
     releaseBackground();
@@ -640,6 +636,7 @@
   }
 
   function close() {
+    releaseGeneral();
     if (!contentRoot) return;
     if (modal && MR.modal && typeof MR.modal.isOpen === "function" &&
         MR.modal.isOpen(modal)) {
@@ -654,6 +651,7 @@
     ctx = context;
     modal = dom.$("#pult-settings-modal", ctx.root);
     modalBody = dom.$("#pult-settings-body", ctx.root);
+    generalPanel = dom.$("#settings-panel-general");
 
     const wallpaperHeading = dom.$("#settings-wallpaper");
     backgroundSection = wallpaperHeading && wallpaperHeading.closest
