@@ -10,6 +10,13 @@
  * (иконка и подпись). Выбор сохраняется в localStorage.
  * Кнопка «Пульта» (#pult-theme) получает SVG-иконку фактической темы:
  * луна (moon) — тёмная, солнце (theme) — светлая (через MR.pultIcons).
+ *
+ * Переключение темы анимируется круговой волной от нажатой кнопки
+ * (View Transitions API): новый снимок страницы раскрывается clip-path'ом
+ * из точки нажатия. Источник жеста передаёт шина команд (`payload.source`),
+ * поэтому волна стартует и из настроек (`setMode(mode, source)`), и из
+ * кнопок панели. Без API или при `prefers-reduced-motion` тема меняется
+ * мгновенно — поведение прежнее.
  */
 (function (global) {
   "use strict";
@@ -20,6 +27,9 @@
 
   /** Порядок цикла кнопки: тёмная → светлая (auto — только из настроек). */
   const ORDER = ["dark", "light"];
+
+  /** Длительность круговой волны, мс (синхронизирована с base.css). */
+  const REVEAL_MS = 560;
 
   /** Подписи и иконки текущего режима. */
   const LABELS = {
@@ -40,6 +50,107 @@
   let media = null;
   let mediaListener = null;
   let offUi = null;
+
+  /** Точка старта волны по умолчанию: центр видимой кнопки темы или экрана. */
+  function elementCenter(node) {
+    if (!node || typeof node.getBoundingClientRect !== "function") return null;
+    let rect;
+    try {
+      rect = node.getBoundingClientRect();
+    } catch (error) {
+      return null;
+    }
+    if (!rect || (!rect.width && !rect.height)) return null;
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }
+
+  /**
+   * Видимая кнопка темы текущей компоновки. Старый экран скрыт CSS, его
+   * кнопка имеет нулевой прямоугольник — `elementCenter` её отбросит.
+   */
+  function fallbackButton() {
+    const candidates = [pultButton, button];
+    for (let i = 0; i < candidates.length; i += 1) {
+      if (elementCenter(candidates[i])) return candidates[i];
+    }
+    return null;
+  }
+
+  /** Точка старта волны: от элемента-источника к кнопке и центру экрана. */
+  function revealOrigin(source) {
+    const point = elementCenter(source) || elementCenter(fallbackButton());
+    if (point) return point;
+    const w = Number(global.innerWidth) || 0;
+    const h = Number(global.innerHeight) || 0;
+    return { x: w / 2, y: h / 2 };
+  }
+
+  function prefersReducedMotion() {
+    const mm = global.matchMedia;
+    if (typeof mm !== "function") return false;
+    try {
+      const query = mm("(prefers-reduced-motion: reduce)");
+      return Boolean(query && query.matches);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function clearRevealVars() {
+    const style = document.documentElement && document.documentElement.style;
+    if (!style || typeof style.removeProperty !== "function") return;
+    style.removeProperty("--theme-reveal-x");
+    style.removeProperty("--theme-reveal-y");
+    style.removeProperty("--theme-reveal-r");
+  }
+
+  /**
+   * Применяет изменение темы (мутацию стора), по возможности — волной
+   * View Transitions из точки нажатия. Любая ошибка/отсутствие API даёт
+   * мгновенное применение, поэтому тема меняется всегда.
+   */
+  function revealTheme(mutate, source) {
+    const doc = global.document;
+    if (!doc || typeof doc.startViewTransition !== "function" || prefersReducedMotion()) {
+      mutate();
+      return;
+    }
+
+    const origin = revealOrigin(source);
+    const width = Number(global.innerWidth) || 0;
+    const height = Number(global.innerHeight) || 0;
+    const radius = Math.hypot(
+      Math.max(origin.x, width - origin.x),
+      Math.max(origin.y, height - origin.y)
+    );
+    const root = doc.documentElement;
+    if (!root || !root.style || typeof root.style.setProperty !== "function") {
+      mutate();
+      return;
+    }
+    root.style.setProperty("--theme-reveal-x", origin.x + "px");
+    root.style.setProperty("--theme-reveal-y", origin.y + "px");
+    root.style.setProperty("--theme-reveal-r", Math.ceil(radius) + "px");
+
+    let transition = null;
+    try {
+      transition = doc.startViewTransition(function () {
+        mutate();
+      });
+    } catch (error) {
+      clearRevealVars();
+      mutate();
+      return;
+    }
+
+    const done = function () { clearRevealVars(); };
+    const finished = transition && transition.finished;
+    if (finished && typeof finished.then === "function") {
+      finished.then(done, done);
+    } else {
+      global.setTimeout(done, REVEAL_MS + 120);
+    }
+  }
 
   /**
    * Фактическая тема по системной схеме. Светлая при отсутствии
@@ -103,11 +214,21 @@
     }
   }
 
-  function toggle() {
+  function toggle(payload) {
     const mode = store.state.ui.theme;
     const index = ORDER.indexOf(mode);
     const next = ORDER[(index + 1) % ORDER.length];
-    store.setTheme(next);
+    revealTheme(function () { store.setTheme(next); }, payload && payload.source);
+  }
+
+  /**
+   * Смена режима из настроек: тот же путь, что у кнопки, — с волной от
+   * нажатого контрола (source необязателен).
+   */
+  function setMode(mode, source) {
+    if (mode !== "dark" && mode !== "light" && mode !== "auto") return;
+    if (store.state.ui.theme === mode) return;
+    revealTheme(function () { store.setTheme(mode); }, source);
   }
 
   /**
@@ -175,6 +296,12 @@
     init: init,
     dispose: dispose,
     apply: apply,
+    /** Смена режима из настроек с волной от контрола. */
+    setMode: setMode,
+    /** Прямое переключение dark ↔ light (та же логика, что у кнопки). */
+    toggle: toggle,
+    /** Длительность волны, мс (для тестов/подсказок). */
+    REVEAL_MS: REVEAL_MS,
     /** Режим из state (dark | light | auto). */
     mode: function () { return store.state.ui.theme; },
     /** Фактическая тема после учёта `auto` (dark | light). */

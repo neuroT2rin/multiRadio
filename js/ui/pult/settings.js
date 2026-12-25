@@ -91,7 +91,7 @@
         text: option.label,
       });
       button.addEventListener("click", function () {
-        onChange(option.value);
+        onChange(option.value, button);
       });
       wrap.appendChild(button);
     });
@@ -147,8 +147,13 @@
       { value: "dark", label: THEME_LABELS.dark },
       { value: "light", label: THEME_LABELS.light },
       { value: "auto", label: THEME_LABELS.auto },
-    ], ctx.store.state.ui.theme, function (value) {
-      ctx.store.setTheme(value);
+    ], ctx.store.state.ui.theme, function (value, trigger) {
+      // Смена темы — с круговой волной от нажатого сегмента (ui/theme.js).
+      if (MR.themeUI && typeof MR.themeUI.setMode === "function") {
+        MR.themeUI.setMode(value, trigger);
+      } else {
+        ctx.store.setTheme(value);
+      }
     });
     section.appendChild(row("Тема", "Оформление применяется и к «Пульту», и к «Карточкам».", theme));
 

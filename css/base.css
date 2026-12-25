@@ -350,6 +350,33 @@ kbd {
   100% { transform: scale(1.35); opacity: 0; }
 }
 
+/* --------------------------------------------------------------------------
+   Переключение темы — круговая волна от нажатой кнопки (View Transitions).
+   Точка и радиус приходят из js/ui/theme.js переменными на <html>; имена
+   и длительность синхронизированы с REVEAL_MS. Без API анимация не играет —
+   тема меняется мгновенно (прежнее поведение).
+   -------------------------------------------------------------------------- */
+
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0px at var(--theme-reveal-x, 50%) var(--theme-reveal-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--theme-reveal-r, 150vmax) at var(--theme-reveal-x, 50%) var(--theme-reveal-y, 50%));
+  }
+}
+
+::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  animation: theme-reveal 560ms cubic-bezier(0.33, 0, 0.2, 1);
+  clip-path: circle(0px at var(--theme-reveal-x, 50%) var(--theme-reveal-y, 50%));
+  mix-blend-mode: normal;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
