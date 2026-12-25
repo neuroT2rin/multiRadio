@@ -1,5 +1,6 @@
 /* ==========================================================================
-   layout.css — каркас: шапка, навигация, прогресс, основная сетка, подвал
+   base.css — базовое представление: каркас и оболочка, общие для обеих
+   компоновок
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
@@ -458,21 +459,6 @@ body {
   flex: 1 0 auto;
 }
 
-.content-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 350px;
-  gap: 20px;
-  align-items: start;
-}
-
-.content-main,
-.content-side {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  min-width: 0;
-}
-
 /* --------------------------------------------------------------------------
    Подвал
    -------------------------------------------------------------------------- */
@@ -687,18 +673,6 @@ body.is-checking .app-footer {
   }
 }
 
-@media (max-width: 980px) {
-  .content-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .content-side {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-  }
-}
-
 @media (max-width: 720px) {
   .header-inner {
     /* Компактная шапка тоже растёт на safe-area-top (телефоны с вырезом). */
@@ -734,16 +708,6 @@ body.is-checking .app-footer {
 
   .viz-btn {
     padding: 8px 10px;
-  }
-
-  .content-grid,
-  .content-main,
-  .content-side {
-    gap: 16px;
-  }
-
-  .content-side {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .status-bar {
