@@ -53,13 +53,17 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → main
 ```
 
-CSS подключается в порядке `base → layout → components → palette → player →
-visualizer → wallpaper → panels → nav-view → repair → reorder → layouts/console → performance`.
+CSS подключается в порядке `base → layouts/base → components → palette → player →
+layouts/cards → visualizer → wallpaper → panels → nav-view → repair → reorder →
+layouts/console → performance`.
 Порядок важен для перекрытия: `palette.css` после `components.css` (модалка
 палитры), `panels.css` перекрывает `.card` из `components.css`,
 `wallpaper.css` идёт после `visualizer.css`, `performance.css` — последним.
-`css/layouts/console.css` — переименованный `pult.css` (T08), подключается
-перед `performance.css`.
+`css/layouts/base.css` — базовое представление (бывший `layout.css`),
+`css/layouts/cards.css` — deck «Карточек» (плеер, волна, вкладки, станции,
+адаптив; layout-правила под `html[data-layout="cards"]`), а
+`css/layouts/console.css` — «Пульт» (бывший `pult.css`, T08). `player.css`
+держит только общие панели (эквалайзер и архив записей).
 
 `main.js` инициализирует сервисы и UI в порядке зависимостей: `media-session`
 после `audio`, `MR.pult.init()` до визуализатора (инициализация модулей
@@ -172,7 +176,7 @@ Esc (возврат в прежнюю категорию). Плавающие п
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции с валидацией; динамические строки «URL + битрейт», кнопки «Найти потоки», «Ссылка» и «⌗ Радиокнопка» (3.17.35: назначение цифры 1–9, только режим правки); снимок станции перед удалением и тост «Вернуть». |
 | `js/ui/station-search.js` | Модалка поиска по каталогам: фильтры, список/плитка, health-точки видимых карточек, разделённая кнопка «Добавить» и меню групп; BUG[3] (3.17.47/3.17.51): страна и язык — собственный компонент `createSearchDropdown(spec)` (`#search-country-trigger`/`#search-country-list`, `#search-language-trigger`/`#search-language-list`, классы `.search-dropdown*`, `role="listbox"`), список 15 видимых строк с прокруткой, скрытые нативные `<select>` остаются носителем значения (`value`/`change`/`collectFilters`/`resetFilters` не менялись), одновременно открыт один список, `Esc` закрывает список, не панель. |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия поверх формы; при заполненной станции — режим замены выбранной строки (F11). |
-| `js/ui/settings.js` | Настройки вида, раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление), компоновка с сохранением выбора, прозрачность, минималистичный режим, compat, буфер, автопроверка, экспорт/импорт JSON с выбором «Заменить/Объединить», импорт плейлистов M3U/M3U8/PLS и экспорт M3U, глобальный drag-and-drop JSON/плейлистов, сброс; в «Пультах» `settings:open` открывает собственные настройки, старое окно — `settings:open-legacy`, вкладка «Фон» временно переносит галерею. BUG[2] (3.17.48): подпись дефолтной плитки галереи зависит от `capabilities().backgroundVisualizer` — `«Без фона»` в «Пульте», `«Визуализация»` в «Карточках» (`bgDefaultLabel`, `MR.settingsUI.syncBackgrounds`, перерисовка на смену компоновки). |
+| `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями — табы `.settings-scope` «Общие»/«Компоновка» (`#settings-panel-general`/`#settings-panel-layout`, стрелки/Home/End): общие — компоновка, тема (`#setting-theme`), compat, буфер, качество, автопроверка, данные, «О приложении»; компоновка «Карточек» — фоновая визуализация, режимы, полоса потока, минималистичный режим, прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); export/import JSON с выбором «Заменить/Объединить», импорт плейлистов M3U/M3U8/PLS и экспорт M3U, глобальный drag-and-drop, сброс; `open()` возвращает `#settings-panel-general` из плавающей панели «Пульта» (`MR.domHost`); в «Пультах» `settings:open` открывает собственные настройки, старое окно — `settings:open-legacy`; вкладка «Фон» настроек «Пульта» временно переносит галерею. BUG[2] (3.17.48): подпись дефолтной плитки галереи зависит от `capabilities().backgroundVisualizer` — `«Без фона»` в «Пульте», `«Визуализация»` в «Карточках» (`bgDefaultLabel`, `MR.settingsUI.syncBackgrounds`, перерисовка на смену компоновки). |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции с битрейтами, ручная проверка, относительное время. |
 | `js/ui/stats-heatmap.js` | `MR.statsHeat` — календарная тепловая карта на Canvas (S2): рисует модель из `statsUI.buildHeatmapModel` (53 недели × 7 дней), клетки-скруглённые квадраты без скролла (геометрия 7–14 px, высота canvas вычислена), подписи месяцев/дней в canvas, hit-test координат → dateKey, клавиатура (стрелки/Enter/Esc) на canvas (`tabindex="0"`, `role="grid"`), цвета из CSS-переменных обеих тем; рисование по событию, без rAF. Грузится до `ui/stats.js`. BUG[4] (3.17.44): клетка владеет всей ячейкой шага сетки — `hitCell` берёт `floor((x−gridX)/step)` с клампом в `[0..52]/[0..6]`, поэтому клик в зазор/скруглённый угол выбирает ближайшую (левую-верхнюю) клетку; `null` — только подписи и область за canvas. |
 | `js/ui/stats.js` | Панель статистики: топ станций и жанров, календарная тепловая карта за год — первая секция панели (S2/B7), рисование делегировано `MR.statsHeat` из модели `buildHeatmapModel`; сводка за период 7/30/всё (S3), экспорт JSON/CSV/CSV-по-дням, импорт своей статистики (S4), сброс; B21: в «Пульте» `open()` маршрутизирует `route("openView","stats")`, контент слоя — `mountPanel`/`unmountPanel` через `MR.domHost`. |
@@ -1074,12 +1078,25 @@ clipStart − clipEnd)` (параметры сервиса всегда счит
 `ui/theme.js` хранит режим в `ui.theme` (`dark` | `light` | `auto`,
 валидация по `config.themes`). Фактическая тема — атрибут `data-theme` на
 `<html>`: при `auto` она берётся из `matchMedia('(prefers-color-scheme:
-dark)')` (без API или при `no-preference` — светлая). Кнопка в шапке циклит
-dark → light → auto и показывает текущий режим; смена системной схемы в
-режиме `auto` применяется на лету слушателем `matchMedia` и пересчитывает
-акценты фона (`MR.wallpaper.apply`). `colorScheme` и `meta theme-color`
-следуют фактической теме. Недопустимое значение из снимка откатывается к
-`dark` при `hydrate`.
+dark)')` (без API или при `no-preference` — светлая). Кнопка в шапке (и
+кнопка темы «Пульта») переключает ровно два режима dark ↔ light, `auto`
+выбирается только в настройках; смена системной схемы в режиме `auto`
+применяется на лету слушателем `matchMedia` и пересчитывает акценты фона
+(`MR.wallpaper.apply`). `colorScheme` и `meta theme-color` следуют
+фактической теме. Недопустимое значение из снимка откатывается к `dark` при
+`hydrate`.
+
+Смена темы анимируется круговой волной View Transitions: `startViewTransition`
++ `clip-path: circle` из центра нажатого контрола (`payload.source` шины
+команд или сегмента настроек через `MR.themeUI.setMode(mode, source)`), точка
+и радиус передаются переменными `--theme-reveal-x/y/r`; `finished` (или
+страховочный таймер) их снимает. Базовый `clip-path` у
+`::view-transition-new(root)` — полный круг, анимация с
+`animation-fill-mode: both`, поэтому в конце нет кадра со старым снимком.
+Пока идёт волна, `isRevealing()` истинно, на `<html>` стоит
+`is-theme-revealing`, кнопки получают `aria-disabled`/`pointer-events: none`
+и повторные нажатия игнорируются. Без API, при `prefers-reduced-motion` и при
+ошибке тема меняется мгновенно.
 
 ### Плавающий мини-плеер (Document PiP, U4)
 
@@ -1125,7 +1142,12 @@ warning-тост и состояние не ломается). Пульт — к
 ### Минималистичный режим
 
 `ui/performance.js` — оркестратор, `body.is-perf-mode` и `html[data-perf="on"]` —
-состояние. Включается из меню «Вид», настроек и бейджа в шапке. Выключает:
+состояние. Режим — настройка визуализации «Карточек»: чекбокс
+`#setting-perf-mode` живёт в области «Компоновка» общей модалки, доступность
+решает `capabilities().perfMode` (у «Карточек» `true`, у «Пульта»/`EMPTY_CAPS`
+— `false`). Включается из меню «Вид», настроек и бейджа в шапке. В «Пульте»
+`apply()` тихо выключает режим, а `ui:perf-mode`/чекбокс отвечают
+info-тостом; спящий CSS `.pult--perf` остаётся фолбэком. Выключает:
 визуализацию (цикл rAF остановлен, canvas скрыт, `ui:viz-mode` отвечает тостом),
 проверки станций (автотриггеры молчат, полоса прогресса скрыта), буфер эфира
 (захват остановлен, сохранённый `ui.bufferEnabled` не меняется), запись,
@@ -1142,11 +1164,7 @@ warning-тост и состояние не ломается). Пульт — к
 (`services/stats.js` снимает/продолжает отсчёт по `ui`-событию), а не теряет
 уже накопленное. Слой фона `#bg-wallpaper` скрыт (`display:none`), картинка не
 грузится и палитра не считается; выбранный фон в state сохраняется. Выход
-возвращает сервисы, цикл и фильтры без перезагрузки. В «Пультах» класс
-`.pult--perf` скрывает библиотеку, тулбар/поиск, запись и переключатель
-библиотеки; заголовок становится «Избранные», таблица через
-`getVisibleStations()` показывает только ★, а пустое состояние — «В избранном
-пусто» без кнопки действия.
+возвращает сервисы, цикл и фильтры без перезагрузки.
 
 ### Прозрачность панелей
 
@@ -1193,7 +1211,7 @@ ui.layout ──> MR.layouts.apply()
 маршруты (`openView`, `openSettings`, `focusSearch`, `isOverlayOpen`,
 `drawStream`, `openPanel`, `closePanel`). `init` не активирует представление;
 `activate`/`deactivate` идемпотентны. Общие модули не знают названий
-компоновок: возможности — `MR.layouts.capabilities()` (10 ключей, см.
+компоновок: возможности — `MR.layouts.capabilities()` (11 ключей, см.
 `AI_PROMPT.md` §13), действия — `MR.layouts.route(...)`, который видит только
 активный адаптер и возвращает `false`, если метода нет.
 
@@ -1219,7 +1237,10 @@ ui.layout ──> MR.layouts.apply()
   сортировкой (`ui.pult.sort`), колонками (`ui.pult.columns`), health-точками,
   звёздами, строковым меню и пустыми состояниями; `player.js` — закреплённый
   плеер, статус, часы, сон, REC и canvas; `menus.js` — верхние меню и меню
-  строки; `settings.js` — собственные настройки (5 вкладок).
+  строки; `settings.js` — собственные настройки (4 вкладки: «Панели»,
+  «Таблица», «Фон», «Акцент»). Общие настройки — отдельная плавающая панель
+  `Pult.openGeneralSettings()` (`#pult-panel-modal` + `#settings-panel-general`,
+  см. раздел панельных слоёв); в самих настройках вкладки «Общие» нет.
 - `ui/pult/panels.js` (T11) владеет контентным слоем `#pult-panel-layer`, а
   `ui/pult/sidebar.js` — мобильной библиотекой. Перенос общих узлов идёт
   через `MR.domHost`, подписки/таймеры представления — через
@@ -1308,7 +1329,7 @@ strict TypeError). Смена режима/интервала пересозда
 **Новый раздел**: вкладка в HTML (`data-command="view:x"`, панель `panel-x`) →
 значение в `config.views` → обработчик в `views.js`.
 **Новое представление (компоновка)** — по §23 плана:
-1. `js/ui/layouts/<id>.js` — адаптер: `id`, `label`, все 10 ключей
+1. `js/ui/layouts/<id>.js` — адаптер: `id`, `label`, все 11 ключей
    `capabilities`, `init(ctx)` (не активирует), `activate`/`deactivate`,
    `dispose`, при необходимости маршруты `openView`/`openSettings`/
    `focusSearch`/`isOverlayOpen`/`drawStream`; подписки — через
@@ -1372,7 +1393,7 @@ strict TypeError). Смена режима/интервала пересозда
   удаляет выбранное (D3) (7).
 - `tests/rec-search-filter.test.js` — поиск по архиву без blob-ов (F12) (9).
 - `tests/background-catalog.test.js` — данные каталога фонов (13).
-- `tests/backgrounds.test.js` — свои фоны, выбор, persist, ссылки (27).
+- `tests/backgrounds.test.js` — свои фоны, выбор, persist, ссылки (28).
 - `tests/stats.test.js` — накопление, заморозка perfMode, срезы удалённых
   станций (D8) (14).
 - `tests/stats-undo.test.js` — возврат счётчика при отмене удаления (D8) (4).
@@ -1381,8 +1402,9 @@ strict TypeError). Смена режима/интервала пересозда
 - `tests/stats-heatmap.test.js` — годовая тепловая карта (S2) (16).
 - `tests/stats-heatmap-canvas.test.js` — canvas карты: геометрия без скролла,
   пиксели уровней, hit-test, клавиатура, resize (S2) (15).
-- `tests/auto-theme.test.js` — тема «как в системе»: цикл dark → light →
-  auto, `matchMedia`-переключение на лету, persist, сброс мусора (19).
+- `tests/auto-theme.test.js` — тема: цикл dark ↔ light, `matchMedia` на лету,
+  persist, сброс мусора; волна View Transitions — переменные точки/радиуса,
+   мигание, блокировка кнопок на время перехода (29).
 - `tests/eq-preamp.test.js` — предусиление EQ (P0): кламп −12…0 дБ, GainNode
   перед полосами, сохранение в своих пресетах (11).
 - `tests/audio-watchdog.test.js` — гейт живости (B6): спуриозные
@@ -1406,11 +1428,11 @@ strict TypeError). Смена режима/интервала пересозда
 - `tests/pult.test.js` — «Пульт» (U3): `ui.layout`/`ui.pult`, дефолт `console`
   и старые снимки, `setPultPrefs`, контракт разметки/CSS, маршрутизация палитры,
   разделов, настроек и поиска, слои B03, индикатор проверки №1, интеграция
-  с общими модулями (113).
+  с общими модулями, «Общие настройки…» — плавающая панель (123).
 - `tests/ui-fixes.test.js` — UX-контракт B1–B5, B8: fixed-полоса прогресса,
   стабильный счётчик, фон активного периода, версия в подвале
   (`#footer-version`), отступ футера при `body.is-checking`, слот бейджа,
-  sticky-footer, CSS-метрика `console.css < 3850` строк (41).
+  sticky-footer, CSS-метрика `console.css < 3950` строк (45).
 - `tests/now-playing.test.js` — «что сейчас в эфире» (F1): SomaFM-адаптер,
   сброс при смене станции, token против поздних ответов, отмотка (13).
 - `tests/media-session.test.js` — метаданные (включая трек F1), `playbackState`,
@@ -1445,18 +1467,18 @@ strict TypeError). Смена режима/интервала пересозда
 - `tests/ui-space-modal.test.js` — Space плеера (T7) и фокус модалок (T8) (15).
 - `tests/ui-drawer-css.test.js` — safe-area/100dvh drawer (8).
 - `tests/ui-drawer-inert.test.js` — inert/focus-trap drawer (6).
-- `tests/boot-t6.test.js` — bfcache: один boot, живой uptime (T6) (10).
+- `tests/boot-t6.test.js` — bfcache: один boot, живой uptime (T6) (11).
 - `tests/focus-preserve.test.js` — фокус в списках при перерисовке (T1) и
   стабильность строк под нажатием (B02) (17).
 - `tests/rec-beforeunload.test.js` — защита записи при уходе (D10) (6).
 - `tests/timemachine.test.js` — буфер, экспорт WAV, фаза децимации (T5) (19).
-- `tests/recorder.test.js` — двойной stop, D9, isBusy (D10) (5).
-- `tests/station-form.test.js` — кнопка «Проверить», статус, отмена (6).
+- `tests/recorder.test.js` — двойной stop, D9, isBusy (D10), B20, №17 (12).
+- `tests/station-form.test.js` — кнопка «Проверить», статус, отмена (7).
 - `tests/recordings-idb.test.js` — схема v2, миграция, квота (7).
 - `tests/probe.test.js` — перебор источников, изоляция отмены, dispose (11).
 - `tests/layouts.test.js` — контракт `MR.layouts`: реестр, `capabilities`
-  (10 ключей), `route`, порядок `deactivate → activate`, поздняя регистрация,
-  статическая проверка карты `AI_PROMPT.md` §3 (16).
+  (11 ключей), `route`, порядок `deactivate → activate`, поздняя регистрация,
+  статическая проверка карты `AI_PROMPT.md` §3 (17).
 - `tests/layout-baseline.test.js` — поведенческая базовая линия: дефолт
   `console`, сохранение `cards` после reload, `data-layout`, категории ↔
   вкладки, владелец видимых строк (18).
@@ -1464,14 +1486,14 @@ strict TypeError). Смена режима/интервала пересозда
   (`setActive`), отсутствие лишних подписок (7).
 - `tests/layout-routing.test.js` — `route` видит только активный адаптер,
   fallback на `false` (7); `layout-switch.test.js` — переключение и звук (6);
-  `layout-switch-safety.test.js` — откат/отмена при ошибке `activate` (6).
+  `layout-switch-safety.test.js` — откат/отмена при ошибке `activate` (7).
 - `tests/nav-model.test.js` — `state.nav`, проекции `deriveFilters`/`deriveView`,
-  приоритеты `setFilters`, память `ui.nav` (47).
+  приоритеты `setFilters`, память `ui.nav` (49).
 - `tests/lifecycle.test.js` — scope: `on`/`store`/таймеры/`raf`, идемпотентный
   `dispose`, no-op после dispose (10).
 - `tests/panel-host.test.js` — `MR.domHost`: якорь, один слот, восстановление
   атрибутов/фокуса, идемпотентность (15); `pult-panels.test.js` — контентный
-  слой «Пульта» (12); `pult-render-zones.test.js` — зоны рендера (7).
+  слой «Пульта» (22); `pult-render-zones.test.js` — зоны рендера (7).
 - `tests/health-observability.test.js` — владелец видимых строк, приём
   `setObservableStations(map, ownerId)` только от текущего владельца (8).
 - `tests/css-isolation.test.js` — изоляция CSS компоновок: селекторы
