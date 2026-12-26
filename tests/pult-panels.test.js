@@ -600,7 +600,9 @@ test("B02/№20: создание группы — контентный слой
     "основной экран должен уходить в контентный слой");
   assert.ok(layer.querySelector(".pult-layer__back"), "в шапке слоя должна быть кнопка «Назад»");
   const body = layer.querySelector("#pult-layer-body");
-  assert.strictEqual(body.querySelector("#pult-ge-title").textContent, "Новая группа");
+  // 3.18.11: заголовок режима только в шапке слоя — в контенте его нет.
+  assert.strictEqual(body.querySelector("#pult-ge-title"), null,
+    "в контенте вернулся дублирующий заголовок режима");
   assert.strictEqual(body.querySelector("#pult-ge-save").textContent, "Создать",
     "кнопка сохранения не «Создать»");
   assert.strictEqual(body.querySelector("#pult-ge-delete").hidden, true,

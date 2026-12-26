@@ -3878,10 +3878,13 @@ test("T10: dispose возвращает все узлы, перенесённы�
     assert.strictEqual(byId[stationB.id].checked, true);
     assert.strictEqual(byId[stationC.id].checked, false);
 
-    // Заголовок режима и поле имени.
-    const title = built.root.querySelector("#pult-ge-title");
-    assert.ok(title, "нет заголовка");
-    assert.strictEqual(title.textContent, "Редактирование группы: B02-группа");
+    // 3.18.11: у контента нет собственного заголовка/подсказки — режим
+    // называет шапка панели (#pult-layer-title), иначе надписи дублировали
+    // смысл («Редактирование группы» + «Отметьте станции…»).
+    assert.strictEqual(built.root.querySelector("#pult-ge-title"), null,
+      "в контенте вернулся дублирующий заголовок режима");
+    assert.strictEqual(built.root.querySelector("#pult-ge-hint"), null,
+      "в контенте вернулась дублирующая подсказка");
     const nameField = built.root.querySelector("#pult-ge-name");
     assert.ok(nameField, "нет поля имени");
     assert.strictEqual(nameField.value, "B02-группа");
@@ -4497,8 +4500,10 @@ test("T10: dispose возвращает все узлы, перенесённы�
         "модалка #pult-panel-modal не должна открываться в основном пути");
       assert.strictEqual(layer.querySelector("#pult-layer-title").textContent, "Новая группа",
         "заголовок слоя не про создание");
-      assert.strictEqual(layerBody.querySelector("#pult-ge-title").textContent,
-        "Новая группа");
+      // 3.18.11: заголовок режима — только в шапке слоя, в контенте его нет
+      // (иначе «Новая группа»/«Редактирование группы» дублировались).
+      assert.strictEqual(layerBody.querySelector("#pult-ge-title"), null,
+        "в контенте вернулся дублирующий заголовок режима");
       assert.ok(layerBody.querySelector("#pult-ge-list"),
         "контент редактора не смонтирован в тело слоя");
       assert.strictEqual(layerBody.querySelector("#pult-ge-save").textContent, "Создать",

@@ -428,26 +428,17 @@
   function buildHeader() {
     if (!root) return;
     const group = editingGroup();
-    const title = dom.$("#pult-ge-title", root);
     const nameField = dom.$("#pult-ge-name", root);
-    const hint = dom.$("#pult-ge-hint", root);
     const deleteButton = dom.$("#pult-ge-delete", root);
     const cancelButton = dom.$("#pult-ge-cancel", root);
     const saveButton = dom.$("#pult-ge-save", root);
 
-    if (title) {
-      title.textContent = group
-        ? "Редактирование группы: " + group.name
-        : "Новая группа";
-    }
+    // 3.18.11: заголовок режима живёт ТОЛЬКО в шапке панели (слой/модалка) —
+    // в контенте его нет, иначе «Редактирование группы» / «Отметьте
+    // станции…» дублировались.
     if (nameField) {
       nameField.value = group ? group.name : "";
       nameField.setAttribute("placeholder", group ? "" : "Название группы");
-    }
-    if (hint) {
-      hint.textContent = group
-        ? "Отметьте станции, которые должны входить в группу."
-        : "Назовите группу и отметьте станции — они войдут в неё.";
     }
     if (deleteButton) deleteButton.hidden = !group;
     // B27: у новой группы «Отмену» убрали — панель закрывают Esc/крестик/фон.
@@ -741,10 +732,6 @@
     });
 
     const header = dom.el("header", { class: "pult-group-edit__header" },
-      dom.el("div", { class: "pult-group-edit__head" },
-        dom.el("h2", { class: "pult-group-edit__title", id: "pult-ge-title" }),
-        dom.el("span", { class: "pult-group-edit__hint", id: "pult-ge-hint" })
-      ),
       dom.el("label", { class: "pult-group-edit__field" },
         dom.el("span", { class: "sr-only", text: "Название группы" }),
         dom.el("input", {
