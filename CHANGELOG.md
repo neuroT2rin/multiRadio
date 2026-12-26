@@ -3,6 +3,20 @@
 История архитектурных изменений MultiRadio. Версии ведутся по правилам из
 `AI_PROMPT.md` (мажор — по запросу владельца, минор — релиз, патч — исправление).
 
+## 3.18.7 — 2026-12-26
+
+- «Пульт»: фон контентного слоя `.pult-panel-layer` в
+  `css/layouts/console.css` сделан `transparent` вместо непрозрачного
+  `var(--pult-bg)` — слой настроек/статистики/редактора группы показывает
+  тот же фон/обои, что таблица «Все станции» (`body`/`--pult-bg` +
+  `#bg-wallpaper`). Собственных плотных подложек у `.pult-layer__head`/
+  `.pult-layer__body` нет; поверхности `.pult-search-panel`, `#info-card`,
+  `.stats-panel` сохраняют свои фоны. Тёмная/светлая темы проверены.
+- Тесты: `tests/pult.test.js` — статика `background: transparent` у
+  `.pult-panel-layer` и отсутствие `background: var(--pult-bg)`; полный
+  прогон: синтаксис 73/73, тесты 94/94, browser-smoke 137/137,
+  consoleErrors 0, exceptions 0.
+
 ## 3.18.6 — 2026-12-26
 
 - «Пульт»: вкладка «Общие» убрана из `js/ui/pult/settings.js` — остались

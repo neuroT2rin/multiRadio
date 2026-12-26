@@ -1152,8 +1152,9 @@ html[data-layout="console"] .bg-visualizer {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  /* Один цвет — основной фон (без градиента и полупрозрачных поверхностей). */
-  background: var(--pult-bg);
+  /* Фон как у таблицы «Все станции»: сам слой без подложки, сквозь него
+     видны .pult-main/body и обои #bg-wallpaper. */
+  background: transparent;
 }
 
 .pult-main--layered .pult-main__head,

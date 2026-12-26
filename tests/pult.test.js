@@ -2271,6 +2271,20 @@ test("B03 css: слой панели, скрытие шапки/таблицы �
   assert.ok(pultCss.includes(".pult-layer__actions"));
   assert.ok(pultCss.includes(".pult-layer__title"));
   assert.ok(pultCss.includes(".pult-layer__subtitle"));
+  // 3.18.7: слой прозрачный — сквозь него видны тот же фон/обои, что у
+  // таблицы «Все станции»; собственных подложек у шапки/тела нет.
+  const layerBlock = pultCss.match(/\.pult-panel-layer\s*\{[^}]*\}/);
+  assert.ok(layerBlock, "нет правила .pult-panel-layer");
+  assert.ok(/background:\s*transparent\s*;/.test(layerBlock[0]),
+    "фон .pult-panel-layer должен быть transparent");
+  assert.ok(!/background:\s*var\(--pult-bg\)/.test(layerBlock[0]),
+    "непрозрачный background: var(--pult-bg) у .pult-panel-layer вернулся");
+  const layerHeadBlock = pultCss.match(/\.pult-layer__head\s*\{[^}]*\}/);
+  const layerBodyBlock = pultCss.match(/\.pult-layer__body\s*\{[^}]*\}/);
+  assert.ok(layerHeadBlock && !/background(?:-color)?\s*:\s*(?!transparent\b)/.test(layerHeadBlock[0]),
+    ".pult-layer__head не должен получать собственную подложку");
+  assert.ok(layerBodyBlock && !/background(?:-color)?\s*:\s*(?!transparent\b)/.test(layerBodyBlock[0]),
+    ".pult-layer__body не должен получать собственную подложку");
 
   // Тосты поднимаются над закреплённым плеером (93px, B12: 1.5×) и статусом
   // (23px); высоты согласованы с .pult-player: 132px на ≤900px, 123px на ≤600px.
