@@ -111,7 +111,7 @@ owner-литералы `"cards"`/`"console"` закреплены контрак
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 73/73, тесты 96/96, browser-smoke 137/137.
+Актуальный baseline: синтаксис 73/73, тесты 97/97, browser-smoke 137/137.
 
 **Версия:** минор — релиз, патч — исправление; обновляются 6 мест (см. §1 выше);
 история — в `CHANGELOG.md`.
@@ -502,7 +502,7 @@ js/
               group-edit.js · panels.js · sidebar.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (96 наборов *.test.js, по алфавиту)
+tests/  (97 наборов *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · auto-theme.test.js
         background-catalog.test.js · backgrounds.test.js · backup.test.js
@@ -511,7 +511,7 @@ tests/  (96 наборов *.test.js, по алфавиту)
         eq-presets.test.js · favicon.test.js · favorites-view-toggle.test.js
         focus-preserve.test.js · health-observability.test.js · health-queue.test.js
         hotkey-assign-toast.test.js · hotkeys-palette.test.js · hotkeys-shortcuts.test.js
-        hotkeys-store.test.js · import-preview.test.js · layout-baseline.test.js
+        hotkeys-store.test.js · hover-proximity.test.js · import-preview.test.js · layout-baseline.test.js
         layout-freeze.test.js · layout-routing.test.js · layouts.test.js
         layout-switch.test.js · layout-switch-safety.test.js · lifecycle.test.js
         media-session.test.js · mock-layout.test.js · nav-model.test.js
@@ -682,7 +682,7 @@ layouts/console → performance`.
 | `css/wallpaper.css` | Слой фонового изображения, скрим, совместимость с canvas, галерея фонов в настройках | `.bg-wallpaper`, `html.has-wallpaper`, `.bg-gallery`, `.bg-tile` |
 | `css/panels.css` | Три уровня прозрачности панелей и общая кромка (карточки, модалки, меню, тосты); меню и модалки берут уровень на шаг плотнее режима | `html[data-panels]`, `--lvl-<уровень>-*` → `--panel-*`/`--sheet-*`/`--menu-*`, `--edge`, `--rim` |
 | `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели (в т.ч. `view-pip-toggle` — U4; сами стили PiP-окна инлайном в `js/ui/pip.js`) | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle`, `.view-pip-toggle` |
-| `css/layouts/cards.css` | Представление «Карточки» (deck поверх базового каркаса): плеер, мини-визуализатор, режим фрагмента (F3), фокус-режим визуализации (№26), вкладки, список станций, адаптив плеера, колесо громкости и светлая пара «Карточек»; layout-правила `.content-grid`/`.content-main`/`.content-side` и их media-версии — под `html[data-layout="cards"]`, deck-селекторы без префикса (классы уникальны) | `.player-card`, `.station-row`, `.stations-list`, `.view-tabs`, `.mini-visualizer`, `.timemachine*`, `.volume-wheel-hint`, `html[data-layout="cards"] .content-grid` |
+| `css/layouts/cards.css` | Представление «Карточки» (deck поверх базового каркаса): плеер, мини-визуализатор, режим фрагмента (F3), фокус-режим визуализации (№26), вкладки, список станций, адаптив плеера, колесо громкости, светлая пара «Карточек», Hover Proximity (3.18.15, см. §7); layout-правила `.content-grid`/`.content-main`/`.content-side` и их media-версии — под `html[data-layout="cards"]`, deck-селекторы без префикса (классы уникальны) | `.player-card`, `.station-row`, `.stations-list`, `.view-tabs`, `.mini-visualizer`, `.timemachine*`, `.volume-wheel-hint`, `--cards-hover-prox-*`, `html[data-layout="cards"] .content-grid` |
 | `css/layouts/console.css` | «Пульт» (U3, бывший `css/pult.css`, T08): токены `--pult-*`, каркас `#pult-root` (топбар, библиотека, таблица, плеер, строка состояния), меню/формы/модалки/тосты, настройки и вкладка «Фон», слой `#pult-panel-layer`, адаптив, показ/скрытие панелей; №2: `html[data-pult-player-color="accent"] .pult-player/.pult-status` красят нижние панели в `var(--pult-player-accent)` (fallback — `color-mix` B12), трек/волна — в `var(--pult-player-accent-ink)`; B04: `html[data-pult-player-color="bg"] .pult-player/.pult-status` берут `var(--pult-bg)` (как `body`), кромка `--pult-line` — только верхний край плеера, трек/обёртка волны — `--pult-text-muted` (canvas — `--pult-accent`); fix «полоса между плеером и статусом»: у `.pult-status` нет `border-top` (пара залита одним цветом), внешний край при скрытом плеере — `.pult--no-player .pult-status`; BUG[13] (3.17.53 → 3.17.56): большое свечение НАД плеером только сверху — псевдоэлемент `.pult-player::before` (bottom: 100%, градиент `to top` из `--pult-accent` в прозрачность, высота `--pult-player-glow-height` 72px, `pointer-events: none`), `.pult-player` — `position: relative; z-index: 4` (выше слоя 3, ниже меню 400/модалок); токен `--pult-player-edge-glow` — сам градиент, настройка `ui.pult.playerEdgeGlow` через гейт `html[data-pult-player-edge-glow="off"]` (display:none), скрытый плеер — `.pult--no-player`; у панели поиска в широком слое карточный `backdrop-filter` снят (`none`); старый экран скрыт в `console`, `#pult-root` вне `console` скрыт; 3.18.10: ширина плавающих панелей «Пульта» задана с префиксом (`.pult-modal__panel`/`--wide` под `html[data-layout="console"]` — 560 → 728, +30%), эквалайзер остаётся 560 по гейту `#pult-panel-modal[data-pult-panel="equalizer"]`; 3.18.12: фон редактора группы — вторая заливка `--pult-main` (`.pult-layer__body .pult-group-edit`), как `.pult-tablewrap`; 3.18.14: в слое снят потолок `max-height: 70vh` у `.pult-embedded-panel` (правило T09 с префиксом компоновки), панель статистики тянется на всю высоту (`min-height: 100%`); 3.18.15: фон панели поиска в слое — вторая заливка `--pult-main !important`; 3948 строк, подключается до `performance.css` | `html[data-layout="console"]`, `#pult-root`, `.pult-*`, `--pult-player-edge-glow`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--sidebar-open`, `.pult-menu*`, `.pult-background`, `.pult-only`/`.cards-only`, `.shortcut-row--cards-only`, `html[data-pult-player-color="accent"]`/`"bg"`; `html[data-theme="light"][data-layout="console"]` |
 | `css/repair.css` | Окно «Корректировка станции»: чек-лист найденных потоков и секция замены при заполненной станции | `.repair-list`, `.repair-item`, `.repair-status`, `.repair-replace`, `.repair-old`, `.repair-old__item` |
 | `css/reorder.css` | Призрак перетаскивания (карточка/папка), щель и подсветка группы-цели | `.reorder-ghost`, `.reorder-ghost__*`, `.reorder-gap`, `.is-dragging`, `.is-reordering`, `.group-card.is-reorder-target` |
@@ -1547,9 +1547,43 @@ ArrowLeft/ArrowRight/Home/End); выбранная область — локал
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]`, `.repair-replace`, `.repair-old`, `.repair-old__item[.is-selected]`, `.repair-old__input/__body/__url/__bitrate` |
 | Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied/--over-group`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__head/__name/__meta/__meta-text/__chip/__dot`, `.reorder-ghost__target[.is-current]`, `.reorder-gap[--grid]`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied`, `body.is-reordering--over-group`, `.group-card.is-reorder-target[--current]` |
+| Hover Proximity | `html[data-layout="cards"]`, `--cards-hover-prox-{duration,ease,section,record,search,station,group,quick,group-station,button}`; `.quick-action:hover`, `.card:hover`, `.station-row:hover`, `.group-card:hover`, `.group-station:hover`, `.record-card:hover`, `.search-card:not(.search-card--skeleton):hover`; мягкая шкала остальных кнопок — `html[data-layout="cards"] :where(button:not(:disabled):not(.quick-action):not(.station-row__main):not(.group-card__toggle)):hover`; отключения — `body.is-reordering …:hover` и `@media (prefers-reduced-motion: reduce)` (оба `scale: none`); список-запас — `padding-inline`/`margin-inline` у `.stations-list`, `.groups-list`, `.recordings-list`, `.search-results` |
 | Минималистичный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle`, `.perf-favorites-label` |
 | Горячие клавиши | `#modal-shortcuts`, `.shortcuts-grid`, `.shortcuts-group`, `.shortcuts-group__title`, `.shortcuts-list`, `.shortcut-row`, `.kbd` |
 | Командная палитра | `#modal-palette`, `.modal__panel--palette`, `.palette__header/__body/__input/__list/__empty`, `.palette-item[.is-active]`, `.palette-item__button/__icon/__body/__title/__hint/__kind` |
+
+**Hover Proximity («Карточки», 3.18.15) — только CSS.** При наведении цель
+плавно «приближается»: отдельное свойство `scale` (НЕ `transform`) с
+`transition`, поэтому transform-анимации не перебиваются (`.btn:active`,
+reorder-призрак, модалки, меню), `focus-visible`/`outline`/`cursor`/
+`pointer-events` не меняются. JS, `pointermove` и второй rAF не добавлены.
+Все правила — в `css/layouts/cards.css` под `html[data-layout="cards"]`;
+«Пульт» коэффициенты не наследует. Переменные на `html[data-layout="cards"]`:
+`--cards-hover-prox-quick` 1.035 (`.quick-action` — кнопки «Быстрых действий»),
+`--cards-hover-prox-section` 1.006 (`.card` — секции), `--cards-hover-prox-station`
+1.014 (`.station-row` — карточки станций, включая `.stations-list--grid`),
+`--cards-hover-prox-group` 1.02 (`.group-card` — плитки групп),
+`--cards-hover-prox-group-station` 1.03 (`.group-station`),
+`--cards-hover-prox-record`/`--cards-hover-prox-search` 1.006/1.008
+(`.record-card`/`.search-card`), `--cards-hover-prox-button` 1.012 — остальные
+кнопки «Карточек» через hover-селектор `:where(button:not(:disabled):not(.quick-action):not(.station-row__main):not(.group-card__toggle))`.
+У крупных поверхностей доля меньше, чтобы абсолютный прирост был в пределах
+нескольких пикселей; у остальных кнопок — тот же эффект мягче. Длительность и
+кривая: `--cards-hover-prox-duration` (180ms), `--cards-hover-prox-ease`
+(`var(--ease-out)`). У классов с собственным transition (`.btn`, `.icon-btn`,
+`.chip--action`, `.quick-action`, `.group-card`, `.station-row`, `.record-card`,
+`.search-card`, `.eq-preset`, `.nav-btn`, `.nav-item`, `.perf-badge`,
+`.view-tab`, `.view-switch__btn`, `.settings-scope__tab`, `.btn-play`,
+`.toast__action`, `.timemachine-clip/__export`, `.bg-tile__actions button`,
+`.search-dropdown__option`, `.search-add-menu__item`, `button.input`)
+transition-списки дополнены `scale` в scoped-правилах с сохранением исходных
+свойств; `.card`/`.group-station` получили transition только на `scale`;
+кнопки без своего transition — через `:where(html[data-layout="cards"] button)`.
+`prefers-reduced-motion: reduce` и `body.is-reordering` выключают scale
+(`scale: none`). У `.stations-list`, `.groups-list`, `.recordings-list`,
+`.search-results` (overflow-y:auto) стоят `padding-inline` и компенсирующий
+`margin-inline`, чтобы transform-увеличение не рождало горизонтальную
+прокрутку. Тест: `tests/hover-proximity.test.js` (17 проверок).
 
 **CSS-файлы:** базовые токены (`--bg-0`, `--surface`, `--accent`, `--danger`,
 `--radius-*`, `--header-height`) — только `base.css`. Не хардкодить цвета в
@@ -2259,6 +2293,7 @@ VPN точно определить нельзя — не обещать это�
 | Громкость колесом | `ui/player.js`, `css/layouts/cards.css` | те же | колесо над `.volume-control`, шаг 5%, preventDefault, подсказка, mute |
 | Подвал / ссылки проекта | `index.html` (footer), `css/layouts/base.css` | те же | ссылка, `rel`, 390/1440, светлая тема |
 | Тема, цвета, отступы | `css/base.css` + конкретный css | css | визуальный просмотр |
+| Hover Proximity «Карточек» (3.18.15) | `css/layouts/cards.css` (блок `Hover Proximity`), `tests/hover-proximity.test.js` | `css/layouts/cards.css`, `AI_PROMPT.md` | `tests/hover-proximity.test.js` (17): только `html[data-layout="cards"]`, `scale` без `transform`, `--cards-hover-prox-*`, сохранение transition-списков, `prefers-reduced-motion`, reorder, запас списков |
 | Адаптив | `css/layouts/base.css`, `css/layouts/cards.css`, `css/player.css`, `css/components.css` | css | 390/768/1440 |
 | Тесты логики | `tests/store.test.js` + `tests/{autocheck,search,share,recordings}.test.js` | тест + код | 48/48, 20/20, 23/23, 41/41, 10/10 (store, autocheck, search, share, recordings) |
 
@@ -3059,7 +3094,7 @@ Windows с обратными слэшами в headless иногда видит
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
 Актуальные числа после рефакторинга компоновок: **73 JS-файла**,
-**96 наборов** `*.test.js`, синтаксис `73/73`, тесты `96/96` (эталон —
+**97 наборов** `*.test.js`, синтаксис `73/73`, тесты `97/97` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -3177,6 +3212,9 @@ node tests/quality.test.js      # 15 passed — F2: 320/128/64 при лимит
 node tests/canvas-quality.test.js # 9 passed — P0: профиль качества canvas (2 / 1.5 / 1.25 DPR, 1 / 0.6 / 0.5 масштаб), согласованность MR.bg и MR.mini
 node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
+node tests/hover-proximity.test.js      # 17 passed — Hover Proximity «Карточек»: только cards,
+                                        #   scale вместо transform, --cards-hover-prox-*,
+                                        #   transition-списки, reduced-motion, reorder, запас списков
 node tests/boot-t6.test.js              # 11 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
 node tests/ui-drawer-inert.test.js      # 6 passed — inert/focus-trap drawer, fallback, возврат фокуса на #nav-toggle
 node tests/ui-fixes.test.js             # 45 passed — B1–B3 (CSS-контракт): fixed-полоса прогресса

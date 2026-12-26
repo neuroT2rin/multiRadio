@@ -1172,6 +1172,243 @@ html[data-theme="light"] .mini-visualizer.is-focused {
 }
 
 /* ==========================================================================
+   Hover Proximity («Карточки»)
+   --------------------------------------------------------------------------
+   Только CSS: при наведении цель плавно «приближается» через отдельное
+   свойство `scale` (не `transform`) — поэтому не теряются transform-анимации
+   (active-сдвиг кнопок, перетаскивание reorder, модалки, меню) и их
+   transition-списки. Второй rAF/слушатели pointermove не нужны.
+
+   Все коэффициенты живут в --cards-hover-prox-* на html[data-layout="cards"],
+   поэтому «Пульт» эффект не получает. У крупных поверхностей (секции .card)
+   доля меньше: абсолютный прирост остаётся в пределах нескольких пикселей.
+   У остальных кнопок «Карточек» — свой, чуть менее заметный коэффициент
+   (--cards-hover-prox-button) и то же плавное увеличение.
+   ========================================================================== */
+
+html[data-layout="cards"] {
+  --cards-hover-prox-duration: 180ms;
+  --cards-hover-prox-ease: var(--ease-out);
+  --cards-hover-prox-section: 1.006;
+  --cards-hover-prox-record: 1.006;
+  --cards-hover-prox-search: 1.008;
+  --cards-hover-prox-station: 1.014;
+  --cards-hover-prox-group: 1.02;
+  --cards-hover-prox-quick: 1.035;
+  --cards-hover-prox-group-station: 1.03;
+  --cards-hover-prox-button: 1.012;
+}
+
+/* Списки карточек прокручиваются (overflow-y: auto): transform-увеличение
+   расширяет scrollable overflow, и без запаса по бокам при наведении могла
+   бы появиться горизонтальная полоса прокрутки. Отрицательные поля
+   компенсируют padding — ширина содержимого и внешние отступы не меняются. */
+html[data-layout="cards"] .stations-list {
+  padding-inline: 10px;
+  margin-inline: -10px;
+}
+
+html[data-layout="cards"] .groups-list {
+  padding-inline: 6px;
+  margin-inline: -6px;
+}
+
+html[data-layout="cards"] .recordings-list,
+html[data-layout="cards"] .search-results {
+  padding-inline: 8px;
+  margin-inline: -8px;
+}
+
+/* Свои transition-списки этих классов дополняем `scale`, сохраняя исходные
+   анимации цвета/фона/тени (иначе scoped-правило перезаписало бы transition
+   компонента целиком). */
+
+html[data-layout="cards"] .btn {
+  transition: background 0.18s, border-color 0.18s, transform 0.12s, filter 0.18s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .icon-btn {
+  transition: background 0.16s, color 0.16s, border-color 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .chip--action {
+  transition: color 0.16s, border-color 0.16s, background 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .toast__action {
+  transition: color 0.16s, background 0.16s, border-color 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .settings-scope__tab {
+  transition: color 0.15s var(--ease, ease), background 0.15s var(--ease, ease),
+    border-color 0.15s var(--ease, ease),
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .quick-action {
+  transition: border-color 0.16s, background 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .group-card {
+  transition: border-color 0.16s, background 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .station-row {
+  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .record-card {
+  transition: border-color 0.16s, background 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .search-card:not(.search-card--skeleton) {
+  transition: border-color 0.16s, background 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .eq-preset {
+  transition: color 0.16s, border-color 0.16s, background 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .eq-preset__remove {
+  transition: color 0.16s, background 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .nav-btn {
+  transition: color 0.18s, background 0.18s, border-color 0.18s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .nav-item {
+  transition: background 0.16s, color 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .perf-badge {
+  transition: background 0.18s var(--ease), border-color 0.18s var(--ease),
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .view-tab {
+  transition: color 0.16s, background 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .view-switch__btn {
+  transition: color 0.16s, background 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .btn-play {
+  transition: transform 0.16s var(--ease), filter 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .timemachine-clip,
+html[data-layout="cards"] .timemachine-export {
+  transition: filter 0.18s, opacity 0.18s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .bg-tile__actions button {
+  transition: background 0.16s var(--ease), color 0.16s var(--ease),
+    border-color 0.16s var(--ease),
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .search-dropdown__option,
+html[data-layout="cards"] .search-add-menu__item {
+  transition: background 0.14s, color 0.14s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] button.input {
+  transition: border-color 0.16s, box-shadow 0.16s,
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+/* Карточки секций и плитки групп не имели собственного transition. */
+html[data-layout="cards"] .card,
+html[data-layout="cards"] .group-station {
+  transition: scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+/* panels.css (подключается позже) задаёт .card с data-panels transition
+   фона/кромки/тени — та же специфичность, поэтому без этого правила наш
+   scale не анимировался бы. Сохраняем исходные свойства panels.css. */
+html[data-layout="cards"][data-panels] .card {
+  transition:
+    background 0.24s var(--ease),
+    border-color 0.24s var(--ease),
+    box-shadow 0.24s var(--ease),
+    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+/* Кнопки без своего transition-списка получают только плавный scale;
+   :where() держит нулевую специфичность, чтобы не перебить transition
+   компонентов, перечисленных выше. */
+:where(html[data-layout="cards"] button) {
+  transition: scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
+}
+
+html[data-layout="cards"] .quick-action:hover {
+  scale: var(--cards-hover-prox-quick);
+}
+
+html[data-layout="cards"] .card:hover {
+  scale: var(--cards-hover-prox-section);
+}
+
+html[data-layout="cards"] .station-row:hover {
+  scale: var(--cards-hover-prox-station);
+}
+
+html[data-layout="cards"] .group-card:hover {
+  scale: var(--cards-hover-prox-group);
+}
+
+html[data-layout="cards"] .group-station:hover {
+  scale: var(--cards-hover-prox-group-station);
+}
+
+html[data-layout="cards"] .record-card:hover {
+  scale: var(--cards-hover-prox-record);
+}
+
+html[data-layout="cards"] .search-card:not(.search-card--skeleton):hover {
+  scale: var(--cards-hover-prox-search);
+}
+
+/* Остальные кнопки «Карточек»: тот же эффект, но мягче. Кнопки, у которых
+   масштабируется вся карточка-владелец, исключены, чтобы не масштабироваться
+   дважды; disabled-кнопки не реагируют. */
+html[data-layout="cards"] :where(button:not(:disabled):not(.quick-action):not(.station-row__main):not(.group-card__toggle)):hover {
+  scale: var(--cards-hover-prox-button);
+}
+
+/* Во время перетаскивания reorder эффект выключен: призрак и подсветка
+   цели не должны «плыть» из-за увеличения строк/карточек под указателем. */
+html[data-layout="cards"] body.is-reordering :is(.quick-action, .card, .station-row, .group-card, .group-station, .record-card, .search-card, button):hover {
+  scale: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-layout="cards"] :is(.quick-action, .card, .station-row, .group-card, .group-station, .record-card, .search-card, button):hover {
+    scale: none;
+  }
+}
+
+/* ==========================================================================
    Светлая тема — плеер, станции, вкладки
    ========================================================================== */
 
