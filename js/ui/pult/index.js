@@ -43,6 +43,11 @@
    * компоновки (active=false) сохранил точку навигации как есть.
    */
   function schedulePageExit() {
+    // 3.18.13: смена контентного слоя (страница → другая панель, например
+    // редактор группы) закрывает слой страницы «изнутри переключения» —
+    // это не выход из страницы, nav не трогаем.
+    if (Pult.panels && typeof Pult.panels.isSwitching === "function" &&
+        Pult.panels.isSwitching()) return;
     const run = function () {
       if (!active || !isPageScope(nav().scope)) return;
       if (Pult.panels && Pult.panels.isOpen()) return;
@@ -854,6 +859,12 @@
   Pult.isOverlayOpen = isOverlayOpen;
   /** B21: открыт ли слой «страницы» (настройки/статистика). */
   Pult.isPageLayerOpen = pageLayerOpen;
+  /**
+   * 3.18.13: повторная синхронизация слоя с state.nav — редактор группы
+   * закрывается напрямую (не через навигацию), и открытая под ним
+   * «страница» (settings/stats) должна вернуть свой контент на место.
+   */
+  Pult.syncPageLayer = syncPageLayer;
   /** Закрывает плавающую панель (эквалайзер/записи) и возвращает её узел. */
   Pult.closePanelModal = closePanelModal;
   })(window);

@@ -24,6 +24,8 @@
     nodes: null,
     mountCalled: false,
     source: null,
+    /** true — слой закрывается сменой слоя (keepSource), а не выходом. */
+    switching: false,
   };
   let ctx = null;
   let root = null;
@@ -212,7 +214,14 @@
       nodes.layer.classList.remove("pult-layer--wide");
     }
 
-    if (typeof spec.onClose === "function") spec.onClose();
+    // 3.18.10: смена слоя (keepSource) — это не выход из «страницы»: onClose
+    // видит флаг и не сбрасывает state.nav на прежнюю категорию.
+    layerState.switching = Boolean(keepSource);
+    try {
+      if (typeof spec.onClose === "function") spec.onClose();
+    } finally {
+      layerState.switching = false;
+    }
 
     if (restoreFocus !== false && layerState.source &&
         typeof layerState.source.focus === "function" &&
@@ -252,6 +261,11 @@
     return id === undefined ? true : layerState.id === String(id);
   }
 
+  /** 3.18.10: прямо сейчас слой снимается сменой слоя, а не выходом. */
+  function isSwitching() {
+    return Boolean(layerState.switching);
+  }
+
   function init(context) {
     ctx = context || null;
     root = ctx && ctx.root ? ctx.root : null;
@@ -279,6 +293,7 @@
     open: openPanelLayerApi,
     close: closePanelApi,
     isOpen: isPanelOpenApi,
+    isSwitching: isSwitching,
     ensureNodes: ensureLayerNodes,
     highlight: updateOpenPanelHighlight,
     dispose: dispose,

@@ -2853,28 +2853,16 @@ html[data-layout="console"] .health-progress {
 .pult-btn--danger { color: var(--pult-danger); border-color: color-mix(in srgb, var(--pult-danger) 45%, transparent); background: transparent; }
 .pult-btn--danger:hover { color: var(--pult-accent-ink); background: var(--pult-danger); border-color: var(--pult-danger); }
 
-/* Контейнер редактора: контентный слой #pult-panel-layer (основной путь) или
-   плавающая панель #pult-panel-modal поверх «страницы» (B21-фолбэк). */
+/* Контейнер редактора: 3.18.13 — только контентный слой #pult-panel-layer.
+   Второй (модальной) поверхности у редактора нет: открытие из «Все станции»,
+   «Статистики» и «Настроек» даёт один и тот же встроенный редактор. */
 .pult-group-edit__container { display: none; }
-.pult-group-edit__container--floating { display: block; }
 .pult-group-edit__container--layer { display: flex; flex: 1 1 auto; min-height: 0; }
 .pult-group-edit__container > .pult-group-edit { display: flex; }
 
 /* Слой: редактор занимает всё тело слоя (wide-flex), список скроллится внутри. */
 .pult-layer__body--wide .pult-group-edit__container--layer { flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .pult-layer__body--wide .pult-group-edit__container--layer > .pult-group-edit { flex: 1 1 auto; min-height: 0; }
-
-/* Широкая плавающая панель редактора групп (B08+B15): все станции и колонки
-   помещаются на всю ширину рабочей области, как в B08. */
-#pult-panel-modal.pult-group-edit-modal .modal__panel {
-  width: min(96vw, 1216px);
-  max-width: min(96vw, 1216px);
-}
-
-/* Плавающая панель: список скроллится внутри, футер остаётся на месте. */
-.pult-panel__body .pult-group-edit {
-  max-height: min(72vh, 680px);
-}
 
 /* 3.18.12: плотность фона редактора как у таблицы «Все станции». */
 .pult-layer__body .pult-group-edit { background: var(--pult-main); }

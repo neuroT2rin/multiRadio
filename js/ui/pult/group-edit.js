@@ -1,5 +1,5 @@
 /**
- * ui/pult/group-edit.js — редактор группы «Пульта» в плавающей панели (B02/№20/B15).
+ * ui/pult/group-edit.js — редактор группы «Пульта» в контентном слое (B02/№20/B15).
  *
  * Редактор группы (и редактирование, и СОЗДАНИЕ — open(null)): шапка с полем
  * имени, поиском по станциям и списком ВСЕХ станций коллекции — у каждой
@@ -27,12 +27,16 @@
  * «Назад»/Esc закрывают слой через requestClose с подтверждением при
  * несохранённых правках (№22).
  *
- * B21 (фолбэк-путь): поверх открытой «страницы» (настройки/статистика —
- * Pult.isPageLayerOpen) редактор НЕ должен сбрасывать её scope: он
- * открывается прежней плавающей модалкой #pult-panel-modal поверх страницы,
- * без затемнения таблицы слоя. Слой закрыт — редактор живёт в слое
- * #pult-panel-layer, как «Все станции» и создание группы (замечание
- * владельца: редактор — состояние основной панели, а не отдельное окно).
+ * 3.18.13 (замечание владельца): единственная поверхность — контентный слой.
+ * Второго (модального) пути больше нет: открытие из «Все станции», из
+ * «Статистики» и из «Настроек» даёт один и тот же встроенный редактор с
+ * кнопкой «Назад» в шапке слоя. Плавающая модалка без «Назад» была дублем
+ * панели — она удалена вместе с openInModal. Если открыта «страница»
+ * (scope settings/stats), её состояние не сбрасывается: редактор занимает
+ * слой #pult-panel-layer, а при закрытии `Pult.syncPageLayer()` возвращает
+ * страницу на место. Заголовок шапки слоя — единственное место слов
+ * «Редактирование группы»/«Новая группа»: собственных заголовка и подсказки
+ * у контента нет, поэтому смысл не дублируется (имя группы — в поле ввода).
  *
  * Сохранение состава — store.updateGroup(id, { name, stationIds }) полным
  * списком выбранных id: ручной порядок участников сохраняет стор (§13, D7).
@@ -60,18 +64,12 @@
 
   let ctx = null;
   let root = null;
-  /** Контейнер редактора, переносимый domHost в слой или модалку. */
+  /** Контейнер редактора, переносимый domHost в контентный слой. */
   let container = null;
   /** id редактируемой группы; null — режим создания. */
   let editingGroupId = null;
   /** Снимок начального состояния для проверки «грязности». */
   let baseline = null;
-  /** true — редактор смонтирован в плавающую панель #pult-panel-modal (фолбэк поверх «страницы»). */
-  let modalMode = false;
-  /** Реальный узел панели, открытой для этого редактора. */
-  let modalNode = null;
-  /** Элемент, с которого открыли панель: возвращаем на него фокус. */
-  let opener = null;
   /** T01: подписки/слушатели/таймеры режима живут одной областью. */
   let scope = null;
   let openToken = 0;
@@ -433,9 +431,9 @@
     const cancelButton = dom.$("#pult-ge-cancel", root);
     const saveButton = dom.$("#pult-ge-save", root);
 
-    // 3.18.11: заголовок режима живёт ТОЛЬКО в шапке панели (слой/модалка) —
-    // в контенте его нет, иначе «Редактирование группы» / «Отметьте
-    // станции…» дублировались.
+    // 3.18.11: заголовок режима живёт ТОЛЬКО в шапке панели
+    // (Pult.panels.open → #pult-layer-title) — в контенте его нет, иначе
+    // «Редактирование группы» / «Отметьте станции…» дублировались.
     if (nameField) {
       nameField.value = group ? group.name : "";
       nameField.setAttribute("placeholder", group ? "" : "Название группы");
@@ -977,46 +975,19 @@
    */
   function close(focusBack) {
     if (!root || !ctx) return;
-    const wasModalMode = modalMode;
     openToken += 1;
     if (scope) {
       scope.dispose();
       scope = null;
     }
 
-    // Гасим состояние ДО закрытия хоста: модалка зовёт onClose → requestClose,
-    // и уже закрытый редактор не должен ни о чём спрашивать (№22).
+    // Гасим состояние ДО закрытия хоста: onClose слоя зовёт close(), и уже
+    // закрытый редактор не должен ни о чём спрашивать (№22).
     root = null;
-    modalMode = false;
     editingGroupId = null;
     baseline = null;
     selectedIds = new Set();
     searchQuery = "";
-
-    if (wasModalMode) {
-      if (MR.domHost && MR.domHost.isMounted("group-edit")) {
-        MR.domHost.unmount("group-edit");
-      }
-      if (container) {
-        container.hidden = true;
-        container.textContent = "";
-        container = null;
-      }
-      resetMenuZ();
-      const modal = modalNode || dom.$("#pult-panel-modal", ctx.root);
-      modalNode = null;
-      if (modal) {
-        if (modal.classList && typeof modal.classList.remove === "function") {
-          modal.classList.remove("pult-group-edit-modal");
-        }
-        if (MR.modal && typeof MR.modal.isOpen === "function" && MR.modal.isOpen(modal)) {
-          MR.modal.close(modal, { reason: "pult-group-edit" });
-        }
-      }
-      restoreOpener();
-      notifyClosed();
-      return;
-    }
 
     // Контентный слой: снимаем его через панельный API (onClose слоя сам
     // погасит контейнер/подписки). Возврат фокуса — к кнопке-источнику.
@@ -1026,6 +997,10 @@
       Pult.panels.close(restore);
     }
 
+    // 3.18.13: редактор мог быть открыт из «страницы» (настройки/статистика).
+    // Её scope не сбрасывался, поэтому возвращаем контент страницы на место —
+    // после редактора пользователь видит то, откуда пришёл.
+    restorePageLayer();
     notifyClosed();
   }
 
@@ -1041,61 +1016,36 @@
     }
   }
 
-  /** Возврат фокуса на кнопку/пункт, с которого открыли плавающую панель. */
-  function restoreOpener() {
-    const target = opener;
-    opener = null;
-    if (!target || typeof target.focus !== "function") return;
-    const doc = global.document;
-    if (doc && doc.documentElement && typeof doc.documentElement.contains === "function" &&
-        !doc.documentElement.contains(target)) return;
-    try { target.focus({ preventScroll: true }); } catch (error) { /* noop */ }
-  }
-
-  /** Открыто ли всплывающее меню «Пульта» (ему Esc принадлежит первым). */
-  function menuIsOpen() {
-    return Boolean(Pult.menus && typeof Pult.menus.isOpen === "function" && Pult.menus.isOpen());
-  }
-
   /**
-   * B27: Esc в редакторе. Меню строки закрывается первым; затем Esc очищает
-   * поиск (список снова полный), и только следующий закрывает панель.
+   * 3.18.13: после редактора возвращает контент открытой «страницы»
+   * (settings/stats). Отложено на микрозадачу: при закрытии редактора из-за
+   * перехода в категорию `state.nav` успевает смениться в том же тике, и
+   * `syncPageLayer` уже не откроет страницу зря. Другой открытый слой
+   * (эквалайзер/поиск) не перебиваем.
    */
-  function canCloseOnEscape() {
-    if (menuIsOpen()) return false;
-    if (searchQuery) {
-      clearSearchQuery(true);
-      return false;
-    }
-    return true;
-  }
-
-  /** Меню строки должно быть над модалкой-фолбэком (z-index модалок 500+). */
-  function raiseMenuZ() {
-    if (!ctx || !ctx.root) return;
-    const menu = dom.$("#pult-menu", ctx.root);
-    if (menu) menu.style.zIndex = "620";
-  }
-
-  function resetMenuZ() {
-    if (!ctx || !ctx.root) return;
-    const menu = dom.$("#pult-menu", ctx.root);
-    if (menu) menu.style.removeProperty("z-index");
+  function restorePageLayer() {
+    if (!Pult.syncPageLayer || typeof Pult.syncPageLayer !== "function") return;
+    const run = function () {
+      if (Pult.panels && typeof Pult.panels.isOpen === "function" && Pult.panels.isOpen()) return;
+      try { Pult.syncPageLayer(); } catch (error) { /* слой страницы не критичен */ }
+    };
+    if (typeof queueMicrotask === "function") queueMicrotask(run);
+    else global.setTimeout(run, 0);
   }
 
   /**
    * Открывает редактор группы: null — СОЗДАНИЕ (№20), как и редактирование.
    *
-   * Основной путь — контентный слой основной панели (замечание владельца к
-   * «Пульту»): Pult.panels.open({ id: "group-edit", wide, mount }) строит
-   * #pult-panel-layer внутри #pult-main — как «Все станции»/создание группы,
-   * без затемнения фона и без перекрытия плеера/статуса; «Назад» в шапке
-   * слоя (№4) и Esc закрывают редактор через requestClose (№22).
+   * Единственный путь — контентный слой основной панели (замечание
+   * владельца к «Пульту»): Pult.panels.open({ id: "group-edit", wide, mount })
+   * строит #pult-panel-layer внутри #pult-main — как «Все станции», без
+   * затемнения фона и без перекрытия плеера/статуса; «Назад» в шапке слоя
+   * (№4) и Esc закрывают редактор через requestClose (№22).
    *
-   * B21 (фолбэк): поверх открытой «страницы» (настройки/статистика —
-   * Pult.isPageLayerOpen) редактор открывается прежней плавающей модалкой
-   * #pult-panel-modal: она не сбрасывает scope страницы и остаётся над её
-   * слоем. Контент в обоих случаях переносится только через MR.domHost.
+   * 3.18.13: из «Статистики»/«Настроек» (scope settings/stats) редактор
+   * открывается ТЕМ ЖЕ встроенным слоем, а не плавающей модалкой: вторая
+   * (модальная) поверхность удалена. При закрытии редактора scope страницы
+   * сохраняется — `Pult.syncPageLayer()` возвращает её контент на место.
    */
   function open(groupId) {
     if (!ctx || !ctx.root) return false;
@@ -1104,28 +1054,23 @@
       MR.toast.error("Группа не найдена — возможно, её уже удалили.");
       return false;
     }
-
-    // B21: «страницы» (settings/stats) — состояние навигации; редактор
-    // поверх них открывается модалкой и их scope не сбрасывает.
-    const pageLayer = typeof Pult.isPageLayerOpen === "function" && Pult.isPageLayerOpen();
-    if (pageLayer) return openInModal(groupId, group);
     return openInLayer(groupId, group);
   }
 
   /**
-   * Основной путь: контентный слой #pult-panel-layer в #pult-main.
-   * Возвращает false, если слой недоступен (нет #pult-main/panels) —
-   * вызывающий может открыть модалку-фолбэк.
+   * Единственный путь: контентный слой #pult-panel-layer в #pult-main.
+   * Возвращает false, если слой недоступен (нет #pult-main/panels).
    */
   function openInLayer(groupId, group) {
     if (root) close();
-    opener = global.document && global.document.activeElement ? global.document.activeElement : null;
 
     if (!Pult.panels || typeof Pult.panels.open !== "function" || !MR.domHost) return false;
 
-    // Переключение панелей: закрываем открытый контентный слой (поиск
-    // каталогов) и плавающую панель, возвращая их узлы на место.
-    if (Pult.panels.isOpen()) Pult.panels.close(false);
+    // Переключение панелей: открытый контентный слой закрывается самим
+    // панельным API как СМЕНА слоя (keepSource) — «страница» настроек или
+    // статистики при этом не выходит из state.nav. Повторное открытие того же
+    // редактора закрываем явно: слой переиспользует узел и не зовёт mount.
+    if (Pult.panels.isOpen("group-edit")) Pult.panels.close(false);
     if (typeof Pult.closePanelModal === "function") {
       Pult.closePanelModal();
     } else {
@@ -1146,9 +1091,9 @@
     const opened = Pult.panels.open({
       id: "group-edit",
       title: group ? "Редактирование группы" : "Новая группа",
-      subtitle: group
-        ? "Отметьте станции — они войдут в группу"
-        : "Назовите группу и выберите станции",
+      // 3.18.13: подзаголовок снят — он дублировал смысл шапки (было
+      // «Отметьте станции — они войдут в группу» под заголовком режима).
+      subtitle: "",
       // B08: редактору нужна вся ширина рабочей области (все станции+колонки).
       wide: true,
       mount: function (body) {
@@ -1188,118 +1133,11 @@
       return false;
     }
 
-    modalMode = false;
-    modalNode = null;
     notifyOpened();
 
     // Фокус: поле имени — как в прежней плавающей панели; «Назад» в шапке
     // слоя остаётся достижимым Tab'ом (панельный слой не ловит фокус).
     const nameField = dom.$("#pult-ge-name", root);
-    if (nameField) {
-      scope.timeout(function () {
-        if (!root) return;
-        try { nameField.focus({ preventScroll: true }); } catch (error) { nameField.focus(); }
-        if (typeof nameField.select === "function") nameField.select();
-      }, 0);
-    }
-    return true;
-  }
-
-  /**
-   * B21-фолбэк: плавающая модалка #pult-panel-modal поверх открытой
-   * «страницы» (settings/stats) — их scope и слой остаются под редактором.
-   */
-  function openInModal(groupId, group) {
-    if (root) close();
-
-    const modal = dom.$("#pult-panel-modal", ctx.root);
-    if (!modal || !MR.modal) return false;
-    const body = dom.$("#pult-panel-body", modal);
-    const title = dom.$("#pult-panel-title", modal);
-    const subtitle = dom.$("#pult-panel-subtitle", modal);
-    const actions = dom.$("#pult-panel-actions", modal);
-    if (!body || !MR.domHost) return false;
-
-    // B21: слой «страницы» не закрываем и её узлы не трогаем; только уже
-    // открытую общую плавающую панель (эквалайзер/записи/инфо) возвращаем.
-    if (typeof Pult.closePanelModal === "function") {
-      Pult.closePanelModal();
-    } else if (MR.modal.isOpen(modal)) {
-      MR.modal.close(modal, { reason: "switch-panel" });
-    }
-
-    const built = buildDom(groupId, {});
-    if (!built) return false;
-
-    container = dom.el("div", {
-      class: "pult-group-edit__container pult-group-edit__container--floating",
-    });
-    container.appendChild(built.root);
-    body.textContent = "";
-    if (title) title.textContent = group ? "Редактирование группы" : "Новая группа";
-    if (subtitle) subtitle.textContent = group
-      ? "Отметьте станции — они войдут в группу"
-      : "Назовите группу и выберите станции";
-    if (actions) actions.hidden = true;
-
-    const handle = MR.domHost.mount({
-      id: "group-edit",
-      nodeOrFactory: container,
-      host: body,
-      className: "pult-group-edit__host",
-    });
-    if (!handle) {
-      openToken += 1;
-      if (scope) {
-        scope.dispose();
-        scope = null;
-      }
-      root = null;
-      editingGroupId = null;
-      baseline = null;
-      container.textContent = "";
-      container = null;
-      return false;
-    }
-    modalMode = true;
-    modalNode = modal;
-    modal.classList.add("pult-group-edit-modal");
-    raiseMenuZ();
-
-    const nameField = dom.$("#pult-ge-name", root);
-    const reopen = function () {
-      if (!root) return;
-      MR.modal.open(modal, {
-        initialFocus: dom.$("#pult-ge-name", root) || nameField,
-        onClose: handleModalClose,
-        canCloseOnEscape: canCloseOnEscape,
-      });
-    };
-    const handleModalClose = function () {
-      if (!root) return;
-      if (!isDirty()) {
-        close();
-        return;
-      }
-      MR.modal.confirm({
-        title: "Закрыть редактор группы?",
-        message: "Изменения состава группы не сохранены — они будут потеряны.",
-        confirmLabel: "Закрыть без сохранения",
-        cancelLabel: "Продолжить редактирование",
-        danger: true,
-      }).then(function (confirmed) {
-        if (confirmed) close();
-        else reopen();
-      });
-    };
-
-    MR.modal.open(modal, {
-      initialFocus: nameField,
-      onClose: handleModalClose,
-      canCloseOnEscape: canCloseOnEscape,
-    });
-    notifyOpened();
-
     if (nameField) {
       scope.timeout(function () {
         if (!root) return;

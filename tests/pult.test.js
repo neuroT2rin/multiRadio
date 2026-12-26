@@ -1523,7 +1523,6 @@ test("B02: контракт модуля MR.pult.groupEdit (IIFE, open/close/isO
   [
     "function open(groupId)",
     "function openInLayer(",
-    "function openInModal(",
     "function close(focusBack)",
     "function isOpen(",
     "function buildDom(",
@@ -1534,12 +1533,17 @@ test("B02: контракт модуля MR.pult.groupEdit (IIFE, open/close/isO
   ].forEach(function (needle) {
     assert.ok(groupEditJs.includes(needle), "group-edit.js: нет " + needle);
   });
-  // Основной путь — контентный слой; модалка — только фолбэк поверх «страницы» (B21).
-  assert.ok(groupEditJs.includes("#pult-panel-modal"), "нет модалки-фолбэка #pult-panel-modal");
+  // 3.18.13: единственная поверхность — контентный слой. Второго
+  // (модального) пути нет: из «Статистики»/«Настроек» редактор тоже
+  // открывается встроенным слоем с «Назад».
+  assert.ok(!groupEditJs.includes("function openInModal("),
+    "3.18.13: модальный дубль редактора (openInModal) вернулся");
+  assert.ok(!groupEditJs.includes("pult-group-edit-modal"),
+    "3.18.13: класс широкой модалки редактора вернулся");
   assert.ok(groupEditJs.includes("Pult.panels.open"), "редактор не открывается контентным слоем");
   assert.ok(groupEditJs.includes('id: "group-edit"'), "нет id слоя group-edit");
-  assert.ok(groupEditJs.includes("Pult.isPageLayerOpen"),
-    "редактор не различает обычную навигацию и открытую «страницу»");
+  assert.ok(groupEditJs.includes("restorePageLayer") && groupEditJs.includes("Pult.syncPageLayer"),
+    "редактор не возвращает контент открытой «страницы» после закрытия");
   assert.ok(groupEditJs.includes("Pult.closePanelModal"), "панель не переключается");
   assert.ok(groupEditJs.includes("MR.domHost.mount"), "контент не переносится через domHost");
   assert.ok(/function buildDom\([\s\S]*?return \{[\s\S]*?root: node/.test(groupEditJs),
@@ -1604,12 +1608,13 @@ test("B02/B27: список всех станций, клик по строке 
   assert.ok(!groupEditJs.includes("ctx.actions.openRowMenu"));
   assert.ok(!groupEditJs.includes("pult-group-edit__star"), "CSS-класс звезды остался");
   assert.ok(!groupEditJs.includes("pult-group-edit__more"), "CSS-класс меню строки остался");
-  // Esc и «Отмена» — модалка/requestClose с подтверждением при изменениях.
-  assert.ok(groupEditJs.includes("MR.modal.open"), "редактор не открывает модалку");
+  // Esc и «Отмена» — requestClose с подтверждением при изменениях (3.18.13:
+  // модальной поверхности у редактора нет, только контентный слой).
+  assert.ok(groupEditJs.includes("MR.modal.confirm"), "нет подтверждения выхода");
   assert.ok(groupEditJs.includes("Закрыть редактор группы?"));
   // Замечание владельца: основной путь — контентный СЛОЙ в #pult-main
   // (как «Все станции»); слой ставит .pult-main--layered на #pult-main,
-  // НЕ сам редактор. Модалка — только фолбэк поверх «страницы» (B21).
+  // НЕ сам редактор. Другого (модального) пути нет (3.18.13).
   assert.ok(groupEditJs.includes('id: "group-edit"'), "нет id слоя group-edit");
   assert.ok(groupEditJs.includes("wide: true"), "слой редактора должен быть широким (B08)");
 });
@@ -1675,9 +1680,10 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
     ".pult-group-edit__row",
     ".pult-group-edit__row.is-checked",
     ".pult-group-edit__container",
-    ".pult-group-edit__container--floating",
     ".pult-group-edit__container--layer",
-    ".pult-panel__body .pult-group-edit",
+    // 3.18.13: вторая (модальная) поверхность удалена; у редактора та же
+    // плотность фона, что у таблицы «Все станции».
+    ".pult-layer__body .pult-group-edit",
     ".pult-btn--danger",
     ".pult-group.is-editing .pult-group__main",
     ".pult-group-edit__cell--check",

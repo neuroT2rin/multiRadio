@@ -374,7 +374,7 @@ test("B21: настройки — scope settings, подсветка библи�
   assert.ok(!settingsButton.classList.contains("is-active"), "подсветка настроек не снята");
 });
 
-test("B21: эквалайзер/источники/группа поверх настроек не сбрасывают scope", function () {
+test("B21: эквалайзер/источники/группа поверх настроек не сбрасывают scope", async function () {
   const app = boot();
   const doc = app.doc;
   const MR = app.MR;
@@ -409,15 +409,25 @@ test("B21: эквалайзер/источники/группа поверх н�
   assert.strictEqual(pult.panels.isOpen("settings"), true,
     "инфо-панель сбросила настройки после закрытия");
 
-  // Редактор группы (создание) — тоже поверх слоя.
+  // 3.18.13: редактор группы поверх «страницы» — ТОТ ЖЕ встроенный слой
+  // (модального дубля без «Назад» больше нет), а после закрытия страница
+  // возвращается на место.
   assert.strictEqual(MR.pult.groupEdit.open(null), true, "редактор группы не открылся");
-  assert.strictEqual(pult.panels.isOpen("settings"), true,
-    "редактор группы закрыл слой настроек");
-  doc.querySelector("#pult-panel-body #pult-ge-cancel").dispatchEvent({ type: "click" });
-  assert.strictEqual(MR.modal.isOpen(modal), false, "редактор группы не закрылся");
+  assert.strictEqual(pult.panels.isOpen("group-edit"), true,
+    "редактор группы открылся не в контентном слое");
+  assert.strictEqual(MR.modal.isOpen(modal), false,
+    "редактор группы не должен открываться плавающей модалкой");
+  assert.ok(doc.querySelector("#pult-panel-layer .pult-layer__back"),
+    "у встроенного редактора должна быть кнопка «Назад»");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Новая группа");
+  doc.querySelector("#pult-layer-body #pult-ge-cancel").dispatchEvent({ type: "click" });
+  await Promise.resolve();
+  await Promise.resolve();
+  harness.flushTimers();
+  assert.strictEqual(pult.panels.isOpen("group-edit"), false, "редактор группы не закрылся");
   assert.strictEqual(MR.store.getNav().scope, "settings", "редактор группы сбросил scope");
   assert.strictEqual(pult.panels.isOpen("settings"), true,
-    "после редактора группы настройки не видны");
+    "после редактора группы настройки не вернулись");
 });
 
 test("B21: статистика — scope stats, подсветка, плавающая панель не сбрасывает", function () {
