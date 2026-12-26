@@ -2356,8 +2356,19 @@ test("№13 css: ширина летающих панелей — 912px (760 × 
   // Модальные ширины консоли не тронуты (фолбэки остаются прежними).
   assert.ok(/\.modal__panel--wide\s*\{[\s\S]*?width:\s*min\(94vw,\s*760px\)/.test(pultCss),
     "модальная ширина .modal__panel--wide изменена — фолбэк сломан");
-  assert.ok(/\.pult-modal__panel\s*\{[\s\S]*?width:\s*min\(92vw,\s*720px\)/.test(pultCss),
-    "модальная ширина .pult-modal__panel изменена — фолбэк #pult-panel-modal сломан");
+  // 3.18.10: плавающие панели «Пульта» стали на 30% шире (фактические
+  // 560px → 728px), но эквалайзер сохраняет прежние 560px.
+  assert.ok(
+    /html\[data-layout="console"\] \.pult-modal__panel--wide \{\s*width:\s*min\(94vw,\s*728px\)/.test(pultCss),
+    "3.18.10: ширина плавающих панелей «Пульта» не увеличена на 30% (560 → 728)"
+  );
+  assert.ok(
+    /html\[data-layout="console"\]\s+#pult-panel-modal\[data-pult-panel="equalizer"\]\s+\.modal__panel\s*\{\s*width:\s*min\(92vw,\s*560px\)/.test(pultCss),
+    "3.18.10: эквалайзер должен сохранить прежнюю ширину 560px"
+  );
+  // Панель помечается атрибутом (иначе CSS не знает, что открыт эквалайзер).
+  assert.ok(pultIndexJs.includes('dataset.pultPanel = kind'),
+    "pult/index.js не помечает открытую плавающую панель атрибутом data-pult-panel");
 });
 
 test("B11 css: «Записи эфира» в «Пульте» — плоские углы, «Карточки» не тронуты", () => {

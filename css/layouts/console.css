@@ -2173,14 +2173,13 @@ html[data-layout="console"] .toast {
   background: var(--pult-bg);
 }
 
-/* Pult-специфичные модалки */
-.pult-modal__panel {
-  width: min(92vw, 720px);
-}
-
-.pult-modal__panel--wide {
-  width: min(94vw, 860px);
-}
+/* Pult-специфичные модалки (3.18.10: +30% ширины плавающих панелей,
+   560 → 728px; эквалайзер остаётся 560px — атрибут data-pult-panel
+   из pult/index.js). Прежние `.pult-modal__panel`/--wide перебивало
+   общее `html[data-layout="console"] .modal__panel` (0,2,1). */
+html[data-layout="console"] .pult-modal__panel,
+html[data-layout="console"] .pult-modal__panel--wide { width: min(94vw, 728px); }
+html[data-layout="console"] #pult-panel-modal[data-pult-panel="equalizer"] .modal__panel { width: min(92vw, 560px); }
 
 .pult-modal__settings {
   display: flex;
@@ -3248,7 +3247,7 @@ html[data-layout="console"] .health-progress {
   }
 
   .pult-modal__panel {
-    width: min(96vw, 720px);
+    width: min(96vw, 728px);
   }
 
   .pult-modal__settings {

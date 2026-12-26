@@ -403,6 +403,7 @@
     });
     if (!panelHandle) { MR.toast.warning("Не удалось открыть общие настройки."); return false; }
     panelKind = "general";
+    if (panelModal && panelModal.dataset) panelModal.dataset.pultPanel = "general";
     MR.modal.open(panelModal, { onClose: restorePanel });
     return true;
   }
@@ -459,6 +460,9 @@
     panelHandle = MR.domHost.mount({ id: "panel-" + kind, nodeOrFactory: source, host: body, className: "pult-embedded-panel", });
     if (!panelHandle) return;
     panelKind = kind;
+    // 3.18.10: панель помечается атрибутом — по нему CSS даёт +30% ширины
+    // всем плавающим панелям, кроме эквалайзера (он сохраняет прежнюю).
+    if (panelModal && panelModal.dataset) panelModal.dataset.pultPanel = kind;
     if (kind === "info") setInfoActive(true);
     if (kind === "recordings" && MR.recordingsUI &&
     typeof MR.recordingsUI.load === "function") MR.recordingsUI.load();
@@ -469,6 +473,7 @@
     const wasKind = panelKind;
     panelHandle = null;
     panelKind = null;
+    if (panelModal && panelModal.dataset) delete panelModal.dataset.pultPanel;
     const body = dom.$("#pult-panel-body", root);
     MR.domHost.unmount(handle.id);
     if (body) body.textContent = "";
