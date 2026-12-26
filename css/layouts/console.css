@@ -2876,6 +2876,9 @@ html[data-layout="console"] .health-progress {
   max-height: min(72vh, 680px);
 }
 
+/* 3.18.12: плотность фона редактора как у таблицы «Все станции». */
+.pult-layer__body .pult-group-edit { background: var(--pult-main); }
+
 /* Группа в библиотеке во время редактирования (B02/B08). */
 .pult-group.is-editing { background: var(--pult-accent-soft); box-shadow: inset 2px 0 0 var(--pult-accent); }
 .pult-group.is-editing .pult-group__main { color: var(--pult-text); }

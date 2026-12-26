@@ -1692,6 +1692,10 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
   // Подсветка выбранной строки — через акцент (работает в обеих темах).
   assert.ok(pultCss.includes(".pult-group-edit__row.is-checked {\n  background: var(--pult-accent-soft);"));
   assert.ok(pultCss.includes("accent-color: var(--pult-accent)"));
+  // 3.18.12: фон редактора совпадает с фоном «Все станции» — вторая заливка
+  // --pult-main поверх #pult-main, как у .pult-tablewrap за таблицей.
+  assert.ok(/\.pult-layer__body \.pult-group-edit\s*\{[^}]*background:\s*var\(--pult-main\)/.test(pultCss),
+    "фон редактора группы не повторяет плотность таблицы «Все станции»");
   // B27: в сетке редактора больше нет колонок ★/⋯ и их обработчиков.
   assert.ok(!pultCss.includes(".pult-group-edit__cell--favorite"),
     "CSS колонки ★ остался");
