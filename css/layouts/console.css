@@ -2108,7 +2108,7 @@ html[data-layout="console"] .btn-sm {
 
 html[data-layout="console"] .input,
 html[data-layout="console"] .search input {
-  background: var(--pult-input);
+  background-color: var(--pult-input); /* не shorthand: select.input теряет стрелку */
   border-radius: 2px;
 }
 

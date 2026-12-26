@@ -341,6 +341,13 @@ test("css: адаптив и круглые транспорт/индикато�
   assert.ok(!pultCss.includes("html[data-layout=\"console\"] .health-progress__fill"));
   assert.ok(pultCss.includes("html[data-layout=\"console\"] .field--emoji"));
   assert.ok(pultCss.includes("html[data-layout=\"console\"] .search-card__add"));
+  // «Общие» настройки «Пульта» монтируют общие контролы «Карточек»: заливка
+  // полей не должна быть shorthand `background`, иначе у select.input
+  // пропадает background-image-стрелка (components.css).
+  assert.ok(/html\[data-layout="console"\] \.input[\s\S]{0,120}background-color:\s*var\(--pult-input\)/.test(pultCss),
+    "заливка .input в «Пульте» должна быть background-color, иначе селекты без стрелок");
+  assert.ok(!/html\[data-layout="console"\] \.input[^{]*\{[^}]*background:\s*var\(--pult-input\)/.test(pultCss),
+    "shorthand background у .input стирает стрелку select");
   assert.ok(pultCss.includes(".pult--perf .pult-sidebar"));
 });
 
