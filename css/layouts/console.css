@@ -2740,7 +2740,7 @@ html[data-layout="console"] .health-progress {
   display: flex;
   align-items: stretch;
   gap: 0;
-  min-height: 100%;
+  min-height: 100%; background: var(--pult-main); /* 3.18.9: вторая заливка, как .pult-tablewrap за таблицей */
 }
 .pult-layer__body .pult-settings__content {
   max-height: none;
@@ -3892,7 +3892,7 @@ html[data-layout="console"] .pult-layer__body .stats-panel {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  container-type: inline-size;
+  container-type: inline-size; background: var(--pult-main) !important; /* 3.18.9 */
 }
 
 @container (min-width: 800px) {

@@ -2273,14 +2273,24 @@ test("B03 css: слой панели, скрытие шапки/таблицы �
   assert.ok(pultCss.includes(".pult-layer__actions"));
   assert.ok(pultCss.includes(".pult-layer__title"));
   assert.ok(pultCss.includes(".pult-layer__subtitle"));
-  // 3.18.7: слой прозрачный — сквозь него видны тот же фон/обои, что у
-  // таблицы «Все станции»; собственных подложек у шапки/тела нет.
+  // 3.18.7: слой прозрачный — сквозь него видны фон/обои; 3.18.9: таблица
+  // добавляет вторую заливку --pult-main (.pult-tablewrap поверх #pult-main),
+  // и настройки/статистика повторяют её, чтобы плотность совпадала с таблицей.
   const layerBlock = pultCss.match(/\.pult-panel-layer\s*\{[^}]*\}/);
   assert.ok(layerBlock, "нет правила .pult-panel-layer");
   assert.ok(/background:\s*transparent\s*;/.test(layerBlock[0]),
     "фон .pult-panel-layer должен быть transparent");
   assert.ok(!/background:\s*var\(--pult-bg\)/.test(layerBlock[0]),
     "непрозрачный background: var(--pult-bg) у .pult-panel-layer вернулся");
+  const tablewrapBlock = pultCss.match(/\.pult-tablewrap\s*\{[^}]*\}/);
+  assert.ok(tablewrapBlock && /background:\s*var\(--pult-main\)/.test(tablewrapBlock[0]),
+    "у .pult-tablewrap нет заливки --pult-main — плотность таблицы изменилась");
+  const layerSettingsBlock = pultCss.match(/\.pult-layer__body \.pult-settings\s*\{[^}]*\}/);
+  assert.ok(layerSettingsBlock && /background:\s*var\(--pult-main\)/.test(layerSettingsBlock[0]),
+    "настройки «Пульта» не повторяют вторую заливку таблицы");
+  const layerStatsBlock = pultCss.match(/html\[data-layout="console"\] \.pult-layer__body \.stats-panel\s*\{[^}]*\}/);
+  assert.ok(layerStatsBlock && /background:\s*var\(--pult-main\)\s*!important/.test(layerStatsBlock[0]),
+    "панель статистики не повторяет вторую заливку таблицы");
   const layerHeadBlock = pultCss.match(/\.pult-layer__head\s*\{[^}]*\}/);
   const layerBodyBlock = pultCss.match(/\.pult-layer__body\s*\{[^}]*\}/);
   assert.ok(layerHeadBlock && !/background(?:-color)?\s*:\s*(?!transparent\b)/.test(layerHeadBlock[0]),
