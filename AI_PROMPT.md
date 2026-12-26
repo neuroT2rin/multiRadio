@@ -100,6 +100,14 @@ owner-литералы `"cards"`/`"console"` закреплены контрак
 **Health.** Владелец видимых строк назначается до активации представления:
 `setObservableOwner(id)`, затем `setObservableStations(map, id)`.
 
+**Переход компоновки.** `ui/layouts/transition.js` (`MR.layoutTransition`) оборачивает
+переключение менеджера: рабочая поверхность (`data-layout-surface="<id>"`) плавно
+уезжает (scale 1 → 0.95, opacity 1 → 0.9), в нижней точке `manager.js` применяет
+новую компоновку, затем поверхность возвращается к scale(1) за 280–420 мс
+(160 + 200 мс). Модуль не знает названий компоновок и **не пишет `data-layout`**;
+`manager.apply({instant:true})` при первой активации анимировать нечего.
+`prefers-reduced-motion`, отсутствие CSS или скрытая вкладка — мгновенный путь.
+
 **Порядок инициализации** (не менять): `MR.pult.init()` → `MR.layouts.init()` →
 `MR.visualizer.init()`.
 
@@ -111,7 +119,7 @@ owner-литералы `"cards"`/`"console"` закреплены контрак
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 73/73, тесты 97/97, browser-smoke 137/137.
+Актуальный baseline: синтаксис 74/74, тесты 98/98, browser-smoke 137/137.
 
 **Версия:** минор — релиз, патч — исправление; обновляются 6 мест (см. §1 выше);
 история — в `CHANGELOG.md`.
@@ -233,8 +241,9 @@ MultiRadio — одностраничное интернет-радио **без
   (меню «Вид → Панели» и настройки «Пульта»). Общая палитра, команды разделов и
   `/` учитывают активное представление: в «Пультах» они ведут в его категории,
   панели и поиск, а не в скрытые вкладки. Фоновая визуализация и полноэкранный
-  режим в «Пультах» не работают; полоса потока остаётся в нижнем плеере. Звук
-  при переключении не прерывается, старые снимки без компоновки открывают
+  режим в «Пультах» не работают; полоса потока остаётся в нижнем плеере. Смена
+  компоновки идёт мягким пространственным переходом (zoom-out → swap → zoom-in,
+  §7), звук при переключении не прерывается, старые снимки без компоновки открывают
   «Пульт»; явно выбранные «Карточки» сохраняются. Правка,
   ссылка, радиокнопка и перенос в группу — в меню строки `⋯`; на телефоне
   библиотека раскрывается поверх таблицы, фону ставится `inert`, `Esc`
@@ -482,6 +491,8 @@ css/  base.css · components.css · palette.css · player.css · visualizer.css
                                  общие для обеих компоновок
       layouts/cards.css        — представление «Карточки» (deck поверх каркаса)
       layouts/console.css      — «Пульт», бывший pult.css (T08), 3487 строк
+      layout-transition.css    — пространственный переход компоновки
+                                 (transform/opacity, reduced-motion)
 js/
   config/     app.js · stations.js · equalizer.js · search-providers.js
               backgrounds.js
@@ -497,12 +508,12 @@ js/
               performance.js · pip.js · command-palette.js · shortcuts.js
               viz-focus.js
   ui/shared/  dom-host.js
-  ui/layouts/ manager.js · cards.js · console.js
+  ui/layouts/ transition.js · manager.js · cards.js · console.js
   ui/pult/    icons.js · library.js · table.js · player.js · settings.js · menus.js
               group-edit.js · panels.js · sidebar.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (97 наборов *.test.js, по алфавиту)
+tests/  (98 наборов *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · auto-theme.test.js
         background-catalog.test.js · backgrounds.test.js · backup.test.js
@@ -513,7 +524,8 @@ tests/  (97 наборов *.test.js, по алфавиту)
         hotkey-assign-toast.test.js · hotkeys-palette.test.js · hotkeys-shortcuts.test.js
         hotkeys-store.test.js · hover-proximity.test.js · import-preview.test.js · layout-baseline.test.js
         layout-freeze.test.js · layout-routing.test.js · layouts.test.js
-        layout-switch.test.js · layout-switch-safety.test.js · lifecycle.test.js
+        layout-switch.test.js · layout-switch-safety.test.js
+        layout-transition.test.js · lifecycle.test.js
         media-session.test.js · mock-layout.test.js · nav-model.test.js
         network.test.js · now-playing.test.js · palette.test.js
         panel-host.test.js · perf-drag.test.js · perf-recent.test.js · pip.test.js
@@ -542,8 +554,9 @@ tests/  (97 наборов *.test.js, по алфавиту)
 ```
 
 Новые файлы рефакторинга компоновок: `js/core/lifecycle.js`,
-`js/ui/layouts/manager.js`, `js/ui/layouts/cards.js`,
-`js/ui/layouts/console.js`, `js/ui/shared/dom-host.js`;
+`js/ui/layouts/transition.js`, `js/ui/layouts/manager.js`,
+`js/ui/layouts/cards.js`, `js/ui/layouts/console.js`,
+`js/ui/shared/dom-host.js`;
 `js/ui/pult/panels.js` и `js/ui/pult/sidebar.js` — контентный слой и
 мобильная библиотека «Пульта».
 
@@ -560,7 +573,7 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → theme → panels → wallpaper → performance → pip → command-palette → shortcuts
 → viz-focus
 → visualizer/mini → visualizer/background → visualizer/index
-→ layouts/manager → layouts/cards → layouts/console
+→ layouts/transition → layouts/manager → layouts/cards → layouts/console
 → pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus
 → pult/group-edit → pult/panels → pult/sidebar → pult/index
 → main
@@ -568,14 +581,14 @@ utils → config/app → config/stations → config/equalizer → config/search-
 
 **Порядок `<link>`:** `base → layouts/base → components → palette → player →
 layouts/cards → visualizer → wallpaper → panels → nav-view → repair → reorder →
-layouts/console → performance`.
+layouts/console → layout-transition → performance`.
 `palette.css` идёт после `components.css` (перекрывает модалку палитры),
 `panels.css` обязан идти после `components.css` (перекрывает `.card`),
 `nav-view.css` — после `layouts/base.css` (меню «Вид»), `wallpaper.css` — после
 `visualizer.css` (слой фона и галерея), `css/layouts/cards.css` — после
 `player.css` (deck «Карточек»), `css/layouts/console.css` (бывший `pult.css`) —
-перед `performance.css` (отдельное представление и его общие модалки;
-минималистичный режим остаётся последним).
+перед `layout-transition.css` (переход перекрывает раскладку обеих компоновок),
+а `performance.css` остаётся последним (минималистичный режим).
 
 Зависимости направлены **вниз**: `ui/` и `visualizer/` знают о `core/` и
 `services/`; `services/` знают о `core/`; `core/` не знает о UI/DOM
@@ -629,7 +642,8 @@ layouts/console → performance`.
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()`; 3.17.36: Escape при открытом меню назначения радиокнопки уступает событие shortcuts.js (без preventDefault/close — слот снимает меню, повторный Esc закрывает окно) | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи»; T13: команды `view:*` сначала идут через `MR.layouts.route("openView", view)` (активный адаптер решает, куда вести: категории библиотеки «Пульта» или вкладки «Карточек»), fallback `store.setView` — для ранней загрузки | `init`, `apply`, `set(view)` |
-| `js/ui/layouts/manager.js` | Реестр компоновок (T03/T14): регистрация адаптеров, `apply()` по `ui.layout` (deactivate → activate), откат при ошибке активации, `data-layout` на `<html>` — только здесь, память навигации `ui.nav`, владелец набора видимых строк health до `activate()` | `MR.layouts.register/get/list/active/activeId/isActive/capabilities/route/init/apply/onChange/_reset`; `LayoutAdapter` — `id, label, capabilities, init, activate, deactivate, dispose?, openView?, openSettings?, focusSearch?, isOverlayOpen?, drawStream?, scrollToStation?` |
+| `js/ui/layouts/manager.js` | Реестр компоновок (T03/T14): регистрация адаптеров, `apply()` по `ui.layout` (deactivate → activate), откат при ошибке активации, `data-layout` на `<html>` — только здесь, память навигации `ui.nav`, владелец набора видимых строк health до `activate()`; переход оборачивает `MR.layoutTransition.run(performSwap)`, первичная активация — `apply({instant:true})`; `pendingId` не даёт постороннему событию `ui` запустить второй цикл | `MR.layouts.register/get/list/active/activeId/isActive/capabilities/route/init/apply/onChange/_reset`; `LayoutAdapter` — `id, label, capabilities, init, activate, deactivate, dispose?, openView?, openSettings?, focusSearch?, isOverlayOpen?, drawStream?, scrollToStation?` |
+| `js/ui/layouts/transition.js` | Пространственный переход компоновки (`MR.layoutTransition`): out 160 мс (scale 1 → 0.95, opacity → 0.9) → commit менеджера в нижней точке → in 200 мс; активная поверхность — `[data-layout-surface="<id>"]` по `dataset.layout` (читает, не пишет), origin — центр видимой области; `prefers-reduced-motion`/нет CSS/скрытая вкладка → мгновенно; частые клики перезапускают цикл, `cancel()` снимает классы, `whenIdle()` синхронизирует контролы после перехода | `MR.layoutTransition.run(commit)`, `cancel()`, `whenIdle(fn)`, `isAnimating()`, `OUT_MS`, `IN_MS`, `SCALE`, `OPACITY`; классы `<html>.is-layout-transition`, `.is-layout-zooming-out`, `.is-layout-zooming-in`, `aria-busy` на поверхности |
 | `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): не поднимает чужую подсистему (её инициализирует `main.js`), замораживает/размораживает модули через `setActive`, сохраняет/восстанавливает навигацию `cards` в `ui.nav`, обслуживает `view:*`/`settings:*`/поиск; 3.17.29: `scrollToStation` — строка в открытой панели, иначе `setNav({scope:"all"})` + `setView("stations")` и прокрутка в кадре; 3.18.15: `activate()`/`deactivate()` включают/выключают Hover Proximity тепловой карты через `MR.statsHeat.setHoverProximity(...)` (guard: модуль может быть не загружен) | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `setActive`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream`, `scrollToStation` |
 | `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы при переключении, маршрутизация в панели/слой/настройки, отрисовка полосы потока; `scrollToStation` — делегат `Pult.scrollToStation`; в «Пульте» Hover Proximity тепловой карты выключен (`activate`/`deactivate` зовут `MR.statsHeat.setHoverProximity(false)`) | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream`, `openGroupEditor`, `openPanel`, `closePanel`, `isPanelOpen`, `scrollToStation` |
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
@@ -1543,6 +1557,7 @@ ArrowLeft/ArrowRight/Home/End); выбранная область — локал
 | Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default` (BUG[2], 3.17.48: подпись дефолтной плитки зависит от `capabilities().backgroundVisualizer` — в «Пульте» (false) это «Без фона» с нейтральным превью-квадратом, в «Карточках» — «Визуализация»; выбор только через capabilities, не по названию компоновки), `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
 | Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API) |
 | Пульт (U3) | `html[data-layout="console"]`, `#pult-root`, `.pult-topbar`, `.pult-menubar*`, `.pult-brand*`, `.pult-iconbtn`, `.pult-tree__item[.is-active]`, `.pult-group*`, `.pult-main*`, `.pult-heading*`, `.pult-toolbar`, `.pult-search*`, `.pult-toolbtn`, `.pult-table`, `.pult-th*`, `.pult-row*`, `.pult-col--*`, `.pult-empty*`, `.pult-player*`, `.pult-playbtn`, `.pult-status*`, `.pult-menu*`, `.pult-modal*`, `.pult-settings*`, `.pult-segmented*`, `.pult-checkbox*`, `.pult-accent*`, `.pult-background`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--perf`, `.pult--sidebar-open`, `.pult-panel-layer` (B03), `.pult-main--layered`, `.pult-layer__head/__title/__subtitle/__back/__body/__actions` (№4: `__close` удалён — закрывают «Назад» и Esc); плюс скрытие старого экрана в `console` |
+| Переход компоновки | `[data-layout-surface]` (`.app-container#main` — `cards`, `.pult-main#pult-main` — `console`), `html.is-layout-transition`, `.is-layout-zooming-out`, `.is-layout-zooming-in`, `--mr-layout-origin-x/y`, `aria-busy` на поверхности; `css/layout-transition.css` |
 | Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--lvl-<уровень>-*` → `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-filter`, `--sheet-*`, `--menu-*`, `--edge`/`--rim` |
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]`, `.repair-replace`, `.repair-old`, `.repair-old__item[.is-selected]`, `.repair-old__input/__body/__url/__bitrate` |
@@ -1593,8 +1608,9 @@ transition-списки дополнены `scale` в scoped-правилах с
 Новые фичи держат стили в отдельных файлах: `panels.css` (прозрачность),
 `nav-view.css` (меню «Вид»), `css/layouts/base.css` (базовый каркас),
 `css/layouts/cards.css` («Карточки», deck), `css/layouts/console.css`
-(«Пульт», U3), `repair.css`, `reorder.css`, `performance.css`. Не переносить
-их правила в `components.css` без причины — так проще мержить.
+(«Пульт», U3), `layout-transition.css` (переход компоновки), `repair.css`,
+`reorder.css`, `performance.css`. Не переносить их правила в `components.css`
+без причины — так проще мержить.
 `css/layouts/console.css` подключается до `performance.css`; его селекторы
 привязаны к `html[data-layout="console"]`, а `#pult-root` и служебные классы
 «Пульта» скрыты в «Карточках». Базовый каркас (шапка, меню, подвал, прогресс)
@@ -1614,6 +1630,29 @@ transition-списки дополнены `scale` в scoped-правилах с
 волна идёт, кнопки темы не принимают нажатия — `is-theme-revealing` +
 `aria-disabled`); без View Transitions API и при `prefers-reduced-motion`
 тема меняется мгновенно.
+
+**Смена компоновки.** Вокруг `manager.apply()` работает
+`MR.layoutTransition.run(commit)` (см. §0.0): поверхность уходящей компоновки
+получает `.is-layout-zooming-out` (scale 1 → 0.95, opacity 1 → 0.9,
+`pointer-events: none`), через `OUT_MS = 160` мс менеджер применяет новую
+компоновку (`deactivate → activate → data-layout`), затем новая поверхность
+`.is-layout-zooming-in` возвращается к scale(1)/opacity(1) за `IN_MS = 200` мс.
+Итого 360 мс (в диапазоне 280–420), кривые
+`cubic-bezier(0.4,0,0.2,1)` (out) и `cubic-bezier(0.22,1,0.36,1)` (in);
+анимируются только `transform`/`opacity`. `transform-origin` считается JS
+от центра видимой области (`--mr-layout-origin-x/y`), поэтому при прокрутке
+контент не уезжает вверх. На время цикла `<html>` получает
+`is-layout-transition` и `overflow-x: clip` (не `body`), у поверхности
+`aria-busy="true"`. Шапка/навигация «Карточек» и топбар/плеер/статус
+«Пульта» лежат вне поверхности и не сдвигаются. View Transitions API здесь
+намеренно не используется: снимок root конфликтует с круговой волной темы.
+Частые клики: в фазе out анимация не перезапускается (только продлевается
+таймер), в фазе in плавно перехватывается; `whenIdle(fn)` вызывает контролы
+после swap, `cancel()` и страховочные таймеры всегда снимают классы —
+scale(0.95) не застревает. При `prefers-reduced-motion`, отсутствии CSS или
+`document.hidden` переключение мгновенное, без масштабирования. Новая
+компоновка подключается адаптером и атрибутом `data-layout-surface` на её
+контейнере; `data-layout` по-прежнему пишет только `manager.js`.
 Новый компонент со своим `background` обязан получить пару в светлом блоке,
 иначе он останется тёмным. Canvas в светлой теме инвертируется фильтром
 (и фоновой `--bg-visualizer`, и мини `--mini-visualizer`: `invert(1)
@@ -2236,7 +2275,8 @@ VPN точно определить нельзя — не обещать это�
 |---|---|---|---|
 | Меню, пункты, mobile drawer | `ui/nav.js`, `index.html` (header), `css/layouts/base.css` | те же | клик/клавиатура, mobile resize |
 | «Пульт» — представление (U3) | `ui/layouts/console.js`, `ui/pult/*`, `css/layouts/console.css`, `index.html` (`#pult-root`, `#info-card`), `state.js` (`ui.layout`, `ui.pult`, `setLayout`, `setPultPrefs`), `ui/command-palette.js` (SVG-иконки), `ui/views.js`/`ui/settings.js` (маршрутизация `view:*`/`settings:*`), `ui/shortcuts.js` (`/`), `visualizer/index.js` (гейт + `drawStream`), `main.js` | те же | `tests/pult.test.js` (99: U3 + полоса потока 6 режимов + №5-миграция + меню строки + B03-слои + №1 индикатор проверки + №4 слой без крестика); browser-smoke `pultDefault`/`pultLayout`/`pultSort`/`pultSearch`/`pultFavorite`/`pultRowMenu`/`pultRowEdit`/`pultPanelToggle`/`pultSettings`/`pultPanels`/`pultBackground`/`pultBackgroundRestored`/`pultSearchFocus`/`pultPalette`/`pultPaletteEqualizer`/`pultPaletteSettings`/`pultBack`/`pultAudio`/`pultMobile`/`pultZoom`; обе темы, 390/720/1440, смена на ходу без обрыва звука, reload |
-| Реестр компоновок и переключение (T03/T14) | `ui/layouts/manager.js`, `core/state.js` (`ui.layout`, `ui.nav`, `setLayout`), `core/lifecycle.js`, `main.js` (порядок `pult.init → layouts.init`), `index.html` (порядок скриптов) | те же + `config/app.js` (`layouts`, `layoutLabels`) | `tests/layouts.test.js` (17), `tests/layout-baseline.test.js` (18), `tests/layout-freeze.test.js` (7), `tests/layout-routing.test.js` (7), `tests/layout-switch.test.js` (6), `tests/layout-switch-safety.test.js` (7), `tests/mock-layout.test.js` (6); `data-layout` пишет только менеджер, откат при ошибке `activate` |
+| Реестр компоновок и переключение (T03/T14) | `ui/layouts/manager.js`, `ui/layouts/transition.js`, `core/state.js` (`ui.layout`, `ui.nav`, `setLayout`), `core/lifecycle.js`, `main.js` (порядок `pult.init → layouts.init`), `index.html` (порядок скриптов) | те же + `config/app.js` (`layouts`, `layoutLabels`) + `index.html` (`data-layout-surface` у поверхностей) | `tests/layouts.test.js` (17), `tests/layout-baseline.test.js` (18), `tests/layout-freeze.test.js` (7), `tests/layout-routing.test.js` (7), `tests/layout-switch.test.js` (6), `tests/layout-switch-safety.test.js` (7), `tests/mock-layout.test.js` (6), `tests/layout-transition.test.js` (10); `data-layout` пишет только менеджер, откат при ошибке `activate` |
+| Переход при смене компоновки (анимация) | `ui/layouts/transition.js`, `ui/layouts/manager.js` (обёртка `run(performSwap)`, `pendingId`), `ui/settings.js` (`whenIdle` перед тостом), `css/layout-transition.css`, `index.html` (`data-layout-surface`, порядок css/script) | те же | `tests/layout-transition.test.js` (10): out → swap → in, очистка классов/`aria-busy`, частые клики, `prefers-reduced-motion`, ошибка `activate`, `whenIdle`, статический контракт; вручную — 390/1440, обе темы, прокрутка, без горизонтального скролла, звук не прерывается |
 | Новая компоновка / представление | §23 плана, `ui/layouts/manager.js` (контракт), `ui/layouts/console.js` (пример), `core/lifecycle.js`, `ui/shared/dom-host.js`, `css/layouts/console.css` | новый `ui/layouts/<id>.js`, `index.html` (скрипт после manager), `config/app.js` (`layouts`), новый `css/layouts/<id>.css` | `tests/mock-layout.test.js`; чек-лист §23: 11 ключей capabilities, `init` без активации, подписки через scope, узлы только через domHost, `manager.js`/`state.js`/`main.js` не меняются |
 | Навигация и категории (T04) | `core/state.js` (`nav`, `getNav`, `setNav`, `deriveFilters`, `deriveView`, `getNavMemory`, `setNavMemory`), `ui/pult/index.js`, `ui/layouts/cards.js` | те же | `tests/nav-model.test.js` (49), `tests/layout-baseline.test.js`; `setNav` эмитит `filters` всегда, `view` — только для `equalizer`/`recordings`; память — `ui.nav.<layout>`; B21: `settings`/`stats` — равноправные scope, память «Пульта» обновляется на каждое изменение nav |
 | Панельные слои «Пульта» (B03/T11/B21) | `ui/pult/panels.js` (`open`/`close`/`isOpen`), `ui/pult/index.js` (`syncPageLayer`, `openSettings`/`openStatsPage`, `openGeneralSettings`, `Pult.isPageLayerOpen`), `ui/stats.js` (`mountPanel`/`unmountPanel`), `css/layouts/console.css` (`.pult-panel-layer`, `.pult-main--layered`, `.pult-layer__*`, `html[data-layout="console"] .toast-region` с `--pult-player-offset`), `ui/pult/icons.js` (`arrowLeft`), `index.html` (`#info-card`, `#pult-panel-modal`) | те же | `tests/pult-panels.test.js` (22), `tests/pult.test.js` (секции 8, 8.5, 8.7 + 3.18.8): API-контракт, CSS-контракт, open/close/reuse на FakeNode-DOM, `#pult-info` → слой, №4: слой без `.pult-layer__close`; B21: настройки/статистика — scope, без «Назад», плавающие панели не сбрасывают; «Общие настройки…» — плавающая панель с `#settings-panel-general` и возвратом узла; вручную — плеер кликабелен при открытом слое, тосты не наезжают на плеер/статус |
@@ -2524,6 +2564,22 @@ VPN точно определить нельзя — не обещать это�
   внутренности «Пульта» — `MR.pult.panels/sidebar/player`.
   `document.documentElement.dataset.layout` пишет только
   `ui/layouts/manager.js`; в адаптерах и `pult/index.js` его быть не должно.
+- **Переход компоновки:** `MR.layoutTransition` только анимирует поверхность
+  и никогда не пишет `data-layout`/`dataset.layout`. Компоновка применяется
+  ровно в нижней точке (`OUT_MS`), а не в начале: не делай `apply()`
+  синхронным «для простоты» и не вызывай `run()` из адаптеров. Не вешай
+  переход на `body`/`html`/`header`: анимируемая поверхность —
+  `[data-layout-surface]`, иначе поедут fixed/sticky шапка, плеер и полосы,
+  а `transform` на `body` создаст лишний containing block и горизонтальный
+  скролл. Классы/`aria-busy` должен снимать только `transition.js` (в том
+  числе `cancel()` при `_reset`): иначе после ошибки/быстрого клика останется
+  scale(0.95). `pendingId` в менеджере обязателен — без него любое событие
+  `ui` (тема, прозрачность) во время перехода запускает второй цикл.
+  `whenIdle()` нужен контролам, которые показывают тост/синхронизируются:
+  `deactivate()` может вернуть `false` уже после `setLayout`, и немедленная
+  проверка покажет ложный успех. `prefers-reduced-motion` и FakeNode-тесты
+  должны идти мгновенным путём (`canAnimate()`), не подменяй проверку на
+  `matchMedia` без API.
 - **`MR.domHost` (T07):** чужие узлы переноси только через
   `MR.domHost.mount(...)`. Он ставит comment-якорь, поэтому `nextSibling`
   не теряется; `unmount`/`returnAll` возвращают узел на место и снимают
@@ -3093,8 +3149,8 @@ Windows с обратными слэшами в headless иногда видит
 Падение smoke (exit≠0, консоль-ошибки/исключения в его гейтах) делает весь
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
-Актуальные числа после рефакторинга компоновок: **73 JS-файла**,
-**97 наборов** `*.test.js`, синтаксис `73/73`, тесты `97/97` (эталон —
+Актуальные числа после рефакторинга компоновок: **74 JS-файла**,
+**98 наборов** `*.test.js`, синтаксис `74/74`, тесты `98/98` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -3387,6 +3443,8 @@ node tests/drag-visual.js "file:///.../index.html" "<ws-endpoint>" [outDir]
 - [ ] Нет новых `innerHTML` с пользовательскими данными.
 - [ ] Нет `alert/confirm/prompt` и второго rAF/AudioContext
       (исключение — временный цикл перетаскивания, он живёт только во время жеста).
+- [ ] Переход компоновки не пишет `data-layout`, не трогает `body`/fixed-панели,
+      уважает `prefers-reduced-motion` и снимает классы/`aria-busy` после себя.
 - [ ] `node --check` пройден; `store` 58/58, `autocheck` 28/28 и остальные
       специализированные тесты зелёные; для правок перетаскивания —
       `tests/drag-visual.js` (`ok: true`), для фонов —

@@ -39,6 +39,7 @@
   <link rel="stylesheet" href="css/repair.css" />
   <link rel="stylesheet" href="css/reorder.css" />
   <link rel="stylesheet" href="css/layouts/console.css" />
+  <link rel="stylesheet" href="css/layout-transition.css" />
   <link rel="stylesheet" href="css/performance.css" />
 </head>
 <body>
@@ -279,7 +280,7 @@
     </div>
   </header>
 
-  <main class="app-container" id="main">
+  <main class="app-container" id="main" data-layout-surface="cards">
     <!-- Плеер -->
     <section class="card player-card" aria-labelledby="station-name">
       <div class="player-top">
@@ -1427,7 +1428,7 @@
 
       <div class="pult-sidebar-scrim" id="pult-sidebar-scrim" hidden></div>
 
-      <main class="pult-main" id="pult-main">
+      <main class="pult-main" id="pult-main" data-layout-surface="console">
         <div class="pult-main__head">
           <div class="pult-heading">
             <h1 class="pult-heading__title" id="pult-heading">Все станции</h1>
@@ -1649,6 +1650,7 @@
   <script src="js/visualizer/background.js"></script>
   <script src="js/visualizer/index.js"></script>
   <!-- Компоновки (T03): реестр и адаптеры — до контроллера «Пульта» -->
+  <script src="js/ui/layouts/transition.js"></script>
   <script src="js/ui/layouts/manager.js"></script>
   <script src="js/ui/layouts/cards.js"></script>
   <script src="js/ui/layouts/console.js"></script>

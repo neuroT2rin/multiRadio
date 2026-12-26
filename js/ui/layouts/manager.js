@@ -42,6 +42,12 @@
   let offUi = null;
   let initialized = false;
   let ctx = null;
+  /**
+   * Компоновка, к которой уже едет переход. Событие `ui` приходит и от
+   * других настроек (тема, прозрачность): без этого флага любой такой
+   * сигнал во время перехода запускал бы лишний цикл.
+   */
+  let pendingId = null;
 
   /* ------------------------------------------------------------------------ */
   /* Служебное                                                                  */
@@ -295,10 +301,16 @@
     notify();
   }
 
-  function apply() {
+  /**
+   * Само переключение (§11.2 шаги 1–7). Возвращает true, только если
+   * компоновка действительно сменилась: по этому признаку
+   * ui/layouts/transition.js решает, анимировать ли возврат новой
+   * поверхности или плавно вернуть прежнюю (deactivate вернул false).
+   */
+  function performSwap() {
     const nextId = resolveNext();
     // Шаг 2: адаптер уже активен — он сам слушает свои изменения.
-    if (!nextId || nextId === currentId) return;
+    if (!nextId || nextId === currentId) return false;
 
     const previous = { id: currentId, adapter: currentAdapter };
     const focusBefore = global.document && global.document.activeElement
@@ -326,7 +338,7 @@
           setObservableOwner(previous.id);
           writeLayoutAttr(previous.id);
           restoreFocus(focusBefore);
-          return;
+          return false;
         }
       } catch (error) {
         console.error("[MultiRadio] layouts: deactivate «" + currentId + "»:", error);
@@ -349,13 +361,58 @@
         currentAdapter.activate();
       } catch (error) {
         rollback(previous, nextId, error);
-        return;
+        return false;
       }
     }
 
     // Шаг 7: атрибут компоновки ставит только реестр.
     writeLayoutAttr(nextId);
     notify();
+    return true;
+  }
+
+  /**
+   * Точка входа §11.2: переход делает ui/layouts/transition.js (если он
+   * загружен), а само переключение остаётся здесь. `{instant:true}` —
+   * первичная активация: страница ещё не показана, анимировать нечего.
+   * Без transition-модуля (старые тесты/сборки) поведение прежнее —
+   * синхронное.
+   */
+  function apply(options) {
+    const instant = Boolean(options && options.instant);
+    const nextId = resolveNext();
+    // Нечего переключать — прежнее поведение: apply() молча выходит.
+    if (!nextId || nextId === currentId) return;
+
+    // Этот переход уже запланирован (повторное/чужое событие «ui»).
+    if (!instant && pendingId === nextId) return;
+
+    const commit = function () {
+      try {
+        return performSwap();
+      } finally {
+        pendingId = null;
+      }
+    };
+    const transition = MR.layoutTransition;
+    if (!instant && transition && typeof transition.run === "function") {
+      pendingId = nextId;
+      try {
+        transition.run(commit);
+        return;
+      } catch (error) {
+        pendingId = null;
+        console.error("[MultiRadio] layouts: переход компоновки:", error);
+        if (typeof transition.cancel === "function") {
+          try {
+            transition.cancel();
+          } catch (cancelError) {
+            console.error("[MultiRadio] layouts: отмена перехода:", cancelError);
+          }
+        }
+      }
+    }
+    commit();
   }
 
   /* ------------------------------------------------------------------------ */
@@ -383,13 +440,24 @@
           console.error("[MultiRadio] layouts: init «" + id + "»:", error);
         }
       });
-      if (store && typeof store.on === "function") offUi = store.on("ui", apply);
+      if (store && typeof store.on === "function") {
+        offUi = store.on("ui", function () { apply(); });
+      }
     }
-    apply();
+    // Первичная активация — без анимации: это загрузка страницы.
+    apply({ instant: true });
   }
 
   /** Только для тестов: снять подписку, сбросить активный и адаптеры. */
   function _reset() {
+    pendingId = null;
+    if (MR.layoutTransition && typeof MR.layoutTransition.cancel === "function") {
+      try {
+        MR.layoutTransition.cancel();
+      } catch (error) {
+        console.error("[MultiRadio] layouts: cancel перехода:", error);
+      }
+    }
     if (typeof offUi === "function") offUi();
     offUi = null;
     if (currentAdapter) {

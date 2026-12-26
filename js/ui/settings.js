@@ -1232,13 +1232,23 @@
         const applied = store.setLayout(requested);
         // T14: адаптер может отменить переключение (например, редактор группы
         // не дал себя закрыть). Silent-откат не эмитит «ui», поэтому сам
-        // контрол возвращаем к фактической компоновке вручную.
-        if (store.state.ui.layout !== requested) {
-          layoutSelect.value = store.state.ui.layout;
-          return;
-        }
-        if (applied && config.layoutLabels[applied]) {
-          MR.toast.info("Компоновка: «" + config.layoutLabels[applied] + "».");
+        // контрол возвращаем к фактической компоновке вручную. Переход
+        // компоновки идёт 360 мс и применяет адаптер в нижней точке, поэтому
+        // проверяем/тостим после его завершения (whenIdle) — иначе отмена
+        // редактором группы успела бы показать ложный тост.
+        const report = function () {
+          if (store.state.ui.layout !== requested) {
+            layoutSelect.value = store.state.ui.layout;
+            return;
+          }
+          if (applied && config.layoutLabels[applied]) {
+            MR.toast.info("Компоновка: «" + config.layoutLabels[applied] + "».");
+          }
+        };
+        if (MR.layoutTransition && typeof MR.layoutTransition.whenIdle === "function") {
+          MR.layoutTransition.whenIdle(report);
+        } else {
+          report();
         }
       });
     }

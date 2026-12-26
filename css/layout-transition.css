@@ -1,0 +1,65 @@
+/* ==========================================================================
+   layout-transition.css — пространственный переход при смене компоновки.
+
+   Менеджер компоновок вызывает MR.layoutTransition.run(commit): рабочая
+   поверхность (data-layout-surface) уезжает камерой — scale(1) → 0.95 и
+   opacity 1 → 0.9, — в нижней точке применяется новая компоновка, затем
+   новая поверхность возвращается к scale(1)/opacity(1). Длительности
+   задаёт js/ui/layouts/transition.js (160 + 200 мс); переменные ниже —
+   их CSS-дубли для случая, когда стиль успел примениться до JS-класса.
+
+   Анимируются только transform и opacity. Шапка/навигация/плеер лежат ВНЕ
+   поверхности и не сдвигаются. overflow-x: clip — только на время
+   перехода и только на <html> (не на body): масштаб ≥ 1 не появляется,
+   поэтому горизонтальный скроллбар не возникает даже при подстраховке.
+   ========================================================================== */
+
+[data-layout-surface] {
+  /* Точку выставляет js (центр видимой области), иначе — центр элемента. */
+  transform-origin: var(--mr-layout-origin-x, 50%) var(--mr-layout-origin-y, 50%);
+}
+
+html.is-layout-transition {
+  overflow-x: clip;
+}
+
+/* Переход объявлен до смены класса: браузер видит transition-property в
+   момент, когда startOut/startIn меняют transform. */
+html.is-layout-transition [data-layout-surface] {
+  transition-property: transform, opacity;
+  transition-duration: var(--mr-layout-out-ms, 160ms);
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Пик «отъезда»: лёгкое уменьшение и просадка прозрачности. Клики по
+   уходящей поверхности не должны попадать в уже неактуальный интерфейс. */
+[data-layout-surface].is-layout-zooming-out {
+  transform: scale(0.95);
+  opacity: 0.9;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* Возврат: новая компоновка мягко встаёт на место (ease-out). */
+[data-layout-surface].is-layout-zooming-in {
+  transform: none;
+  opacity: 1;
+  transition-duration: var(--mr-layout-in-ms, 200ms);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+/* Уменьшение движения: переключение мгновенное, без масштабирования.
+   JS тоже не запускает цикл, это защита на случай смены настройки на лету. */
+@media (prefers-reduced-motion: reduce) {
+  html.is-layout-transition [data-layout-surface],
+  [data-layout-surface].is-layout-zooming-out,
+  [data-layout-surface].is-layout-zooming-in {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    will-change: auto !important;
+  }
+}

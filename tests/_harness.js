@@ -1330,6 +1330,7 @@ const REAL_APP_MODULES = [
   "js/ui/shared/dom-host.js",
   "js/ui/views.js",
   "js/ui/station-form.js",
+  "js/ui/layouts/transition.js",
   "js/ui/layouts/manager.js",
   "js/ui/layouts/cards.js",
   "js/ui/layouts/console.js",
