@@ -467,16 +467,20 @@ test("№1 статика: header.js гейтит fixed-полосу прове�
   assert.ok(headerJs.includes("requestAnimationFrame"));
 });
 
-test("настройки: 5 вкладок, панели, колонки, фон, акцент, компоновка", () => {
-  ["Интерфейс", "Панели", "Таблица", "Фон", "Акцент"].forEach(function (label) {
+test("настройки: 5 вкладок, панели, колонки, фон, акцент, общие", () => {
+  ["Общие", "Панели", "Таблица", "Фон", "Акцент"].forEach(function (label) {
     assert.ok(settingsJs.includes(label), "нет вкладки " + label);
   });
+  assert.ok(!settingsJs.includes('id: "interface"'), "вкладка «Интерфейс» должна быть удалена");
   assert.ok(settingsJs.includes("setPultPrefs"));
-  assert.ok(settingsJs.includes("setLayout"));
-  assert.ok(settingsJs.includes("setTheme"));
   assert.ok(settingsJs.includes("data-pult-settings-tab"));
   assert.ok(settingsJs.includes("openLegacySettings"));
   assert.ok(settingsJs.includes("pult-checkbox"));
+  // «Общие» монтируют общую панель, а не дублируют её контролы.
+  assert.ok(settingsJs.includes("mountGeneral"));
+  assert.ok(settingsJs.includes("releaseGeneral"));
+  assert.ok(settingsJs.includes('"settings-general"'));
+  assert.ok(settingsJs.includes("#settings-panel-general"));
   assert.ok(settingsJs.includes("mountBackground"));
   assert.ok(settingsJs.includes("releaseBackground"));
   assert.ok(settingsJs.includes("backgroundSection"));
@@ -4539,6 +4543,73 @@ test("B04 статика: settings.js строит вкладки/контент
   // Модалка-фолбэк жива: open(tab) монтирует контент и открывает её.
   assert.ok(/function open\(tab\)[\s\S]{0,700}MR\.modal\.open\(modal/.test(settingsJs),
     "модалка-фолбэк #pult-settings-modal не открывается");
+});
+
+test("3.18.0 статика: области настроек «Общие»/«Компоновка», тема и общая панель «Пульта»", () => {
+  // index.html: табы и две панели `data-settings-scope`, тема в общих.
+  assert.ok(index.includes('data-settings-scope="general"'), "нет data-settings-scope=\"general\"");
+  assert.ok(index.includes('data-settings-scope="layout"'), "нет data-settings-scope=\"layout\"");
+  assert.ok(index.includes('id="settings-panel-general"'), "нет #settings-panel-general");
+  assert.ok(index.includes('id="settings-panel-layout"'), "нет #settings-panel-layout");
+  assert.ok(index.includes('id="settings-scope-general-tab"'), "нет таба «Общие»");
+  assert.ok(index.includes('id="settings-scope-layout-tab"'), "нет таба «Компоновка»");
+  assert.ok(index.includes('data-settings-scope-tab="general"'));
+  assert.ok(index.includes('data-settings-scope-tab="layout"'));
+  assert.ok(index.includes('id="setting-theme"'), "нет #setting-theme");
+
+  // Общие контролы (компоновка, тема) — в general, карточные — в layout.
+  const generalStart = index.indexOf('id="settings-panel-general"');
+  const layoutStart = index.indexOf('id="settings-panel-layout"');
+  const generalPanel = index.slice(generalStart, layoutStart);
+  assert.ok(generalPanel.includes('id="setting-layout"'), "компоновка не в общей панели");
+  assert.ok(generalPanel.includes('id="setting-theme"'), "тема не в общей панели");
+  assert.ok(!generalPanel.includes('id="setting-bg"'), "настройка «Карточек» попала в общие");
+  const layoutPanel = index.slice(layoutStart);
+  assert.ok(layoutPanel.includes('id="setting-bg"'), "фоновая визуализация не в панели компоновки");
+  assert.ok(layoutPanel.includes('id="setting-mini-mode"') && layoutPanel.includes('id="settings-wallpaper"'));
+
+  // ui/settings.js: делегирование табов, клавиатура, тема через themeUI.setMode.
+  const uiSettingsJs = read("js/ui/settings.js");
+  assert.ok(uiSettingsJs.includes("data-settings-scope-tab"), "нет делегирования табов");
+  assert.ok(uiSettingsJs.includes("function applyScope("), "нет applyScope");
+  assert.ok(uiSettingsJs.includes('addEventListener("click", onScopeClick)'), "нет клика по табам");
+  assert.ok(uiSettingsJs.includes('addEventListener("keydown", onScopeKeydown)'), "нет клавиатуры табов");
+  ["ArrowLeft", "ArrowRight", "Home", "End"].forEach(function (key) {
+    assert.ok(uiSettingsJs.includes('event.key === "' + key + '"'), "нет клавиши " + key);
+  });
+  assert.ok(uiSettingsJs.includes('dom.$("#setting-theme")'), "нет #setting-theme");
+  assert.ok(/MR\.themeUI\.setMode\(themeSelect\.value, themeSelect\)/.test(uiSettingsJs),
+    "тема не идёт через MR.themeUI.setMode");
+  assert.ok(/if \(themeSelect\) themeSelect\.value = store\.state\.ui\.theme/.test(uiSettingsJs),
+    "syncControls не синхронизирует #setting-theme");
+  assert.ok(/applyScope\("general"\)/.test(uiSettingsJs), "окно не открывается на «Общих»");
+
+  // js/ui/pult/settings.js: вкладка general, слот и монтирование общей панели.
+  assert.ok(settingsJs.includes('id: "general"'), "нет вкладки general");
+  assert.ok(settingsJs.includes("label: \"Общие\""), "нет подписи вкладки «Общие»");
+  assert.ok(!settingsJs.includes('id: "interface"'), "вкладка interface не удалена");
+  assert.ok(settingsJs.includes("function mountGeneral("), "нет mountGeneral");
+  assert.ok(settingsJs.includes("function releaseGeneral("), "нет releaseGeneral");
+  assert.ok(settingsJs.includes('"settings-general"'), "нет id монтирования settings-general");
+  assert.ok(settingsJs.includes('dom.$("#settings-panel-general")'), "нет поиска общей панели в init");
+  assert.ok(settingsJs.includes("pult-general-slot"), "нет слота .pult-general-slot");
+  assert.ok(/TABS\.some\(function \(tab\) \{ return tab\.id === id; \}\) \? id : "general"/.test(settingsJs),
+    "fallback setTab не на general");
+  assert.ok(!/controls\.layout|controls\.theme/.test(settingsJs), "остались controls.layout/theme");
+
+  // Стили: табы областей и адаптация общей панели в «Пульте».
+  const componentsCss = read("css/components.css");
+  assert.ok(componentsCss.includes(".settings-scope {"), "нет стилей .settings-scope");
+  assert.ok(componentsCss.includes(".settings-scope__tab"), "нет стилей .settings-scope__tab");
+  assert.ok(/\.settings-scope__tab\[aria-selected="true"\]/.test(componentsCss),
+    "нет активного таба области");
+  assert.ok(componentsCss.includes("var(--accent)"), "табы без токена акцента");
+  assert.ok(componentsCss.includes('html[data-theme="light"] .settings-scope__tab'),
+    "нет светлой пары табов");
+  assert.ok(pultCss.includes(".pult-general"), "нет адаптации общей панели в «Пульте»");
+  assert.ok(/html\[data-theme="light"\]\[data-layout="console"\][\s\S]{0,200}\.pult-general/.test(pultCss) ||
+    pultCss.includes('html[data-theme="light"][data-layout="console"] .pult-general'),
+    "нет светлой пары адаптации общей панели");
 });
 
 test("B04 статика: библиотека подсвечивает активную вкладку при открытом слое", () => {

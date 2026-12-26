@@ -15,6 +15,7 @@
   let modeSelect = null;
   let miniModeSelect = null;
   let layoutSelect = null;
+  let themeSelect = null;
   let panelOpacitySelect = null;
   let compatCheckbox = null;
   let bufferCheckbox = null;
@@ -40,6 +41,10 @@
   let qualityManualBox = null;
   let qualityManualList = null;
   let qualityManualEmpty = null;
+
+  // Область общей модалки «Настройки»: "general" | "layout". Выбор живёт
+  // только в модуле (не в state и не в снимке); при открытии — «Общие».
+  let activeScope = "general";
 
   // Раздел «Фон»: галерея пресетов и своих фонов.
   let bgGallery = null;
@@ -171,6 +176,7 @@
     if (modeSelect) modeSelect.value = store.state.ui.mode;
     if (miniModeSelect) miniModeSelect.value = store.state.ui.miniMode;
     if (layoutSelect) layoutSelect.value = store.state.ui.layout;
+    if (themeSelect) themeSelect.value = store.state.ui.theme;
     if (panelOpacitySelect) panelOpacitySelect.value = store.state.ui.panelOpacity;
     if (compatCheckbox) compatCheckbox.checked = Boolean(store.state.ui.compatMode);
 
@@ -203,6 +209,55 @@
       autocheckIntervalInput.value = String(store.state.ui.autocheckIntervalSec);
       autocheckIntervalInput.disabled = store.state.ui.autocheckMode === "off";
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Области общей модалки: «Общие» и «Компоновка» (табы)               */
+  /* ------------------------------------------------------------------ */
+
+  function scopeTabs() {
+    if (!modal) return [];
+    return Array.prototype.slice.call(modal.querySelectorAll("[data-settings-scope-tab]"));
+  }
+
+  /** Показывает выбранную область: hidden у панелей, aria-selected у табов. */
+  function applyScope(scope) {
+    activeScope = scope === "layout" ? "layout" : "general";
+    if (!modal) return;
+    Array.prototype.forEach.call(scopeTabs(), function (tab) {
+      const selected = tab.getAttribute("data-settings-scope-tab") === activeScope;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      tab.classList.toggle("is-active", selected);
+    });
+    Array.prototype.forEach.call(modal.querySelectorAll("[data-settings-scope]"), function (panel) {
+      panel.hidden = panel.getAttribute("data-settings-scope") !== activeScope;
+    });
+  }
+
+  function onScopeClick(event) {
+    if (!modal || !event.target || typeof event.target.closest !== "function") return;
+    const tab = event.target.closest("[data-settings-scope-tab]");
+    if (!tab || !modal.contains(tab)) return;
+    applyScope(tab.getAttribute("data-settings-scope-tab"));
+  }
+
+  function onScopeKeydown(event) {
+    if (!modal || !event.target || typeof event.target.closest !== "function") return;
+    const tab = event.target.closest("[data-settings-scope-tab]");
+    if (!tab || !modal.contains(tab)) return;
+    const tabs = scopeTabs();
+    const index = tabs.indexOf(tab);
+    if (index === -1) return;
+    let next = -1;
+    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    else return;
+    if (event.preventDefault) event.preventDefault();
+    applyScope(tabs[next].getAttribute("data-settings-scope-tab"));
+    if (typeof tabs[next].focus === "function") tabs[next].focus();
   }
 
   /* ------------------------------------------------------------------ */
@@ -499,6 +554,12 @@
   }
 
   function open() {
+    // Общая панель могла быть перенесена во вкладку «Общие» «Пульта»
+    // (MR.domHost); окну «Карточек» она нужна на своём месте.
+    if (MR.domHost && MR.domHost.isMounted("settings-general")) {
+      MR.domHost.unmount("settings-general");
+    }
+    applyScope("general");
     syncControls();
     syncBackupButton();
     renderGallery();
@@ -1066,6 +1127,7 @@
     modeSelect = dom.$("#setting-mode");
     miniModeSelect = dom.$("#setting-mini-mode");
     layoutSelect = dom.$("#setting-layout");
+    themeSelect = dom.$("#setting-theme");
     panelOpacitySelect = dom.$("#setting-panel-opacity");
     compatCheckbox = dom.$("#setting-compat");
     bufferCheckbox = dom.$("#setting-buffer");
@@ -1091,6 +1153,9 @@
     bgName = dom.$("#bg-name");
     bgHint = dom.$("#bg-hint");
     if (!modal) return;
+
+    modal.addEventListener("click", onScopeClick);
+    modal.addEventListener("keydown", onScopeKeydown);
 
     // Единый глобальный путь: JSON можно бросить в любое место окна.
     document.addEventListener("dragenter", onDragEnter);
@@ -1174,6 +1239,18 @@
         }
         if (applied && config.layoutLabels[applied]) {
           MR.toast.info("Компоновка: «" + config.layoutLabels[applied] + "».");
+        }
+      });
+    }
+
+    // Тема — общая настройка (ui.theme): та же точка входа, что у кнопки
+    // шапки, поэтому сохраняется круговая волна переключения.
+    if (themeSelect) {
+      themeSelect.addEventListener("change", function () {
+        if (MR.themeUI && typeof MR.themeUI.setMode === "function") {
+          MR.themeUI.setMode(themeSelect.value, themeSelect);
+        } else {
+          store.setTheme(themeSelect.value);
         }
       });
     }
@@ -1311,6 +1388,7 @@
       if (modeSelect) modeSelect.value = store.state.ui.mode;
       if (miniModeSelect) miniModeSelect.value = store.state.ui.miniMode;
       if (layoutSelect) layoutSelect.value = store.state.ui.layout;
+      if (themeSelect) themeSelect.value = store.state.ui.theme;
       if (panelOpacitySelect) panelOpacitySelect.value = store.state.ui.panelOpacity;
       if (compatCheckbox) compatCheckbox.checked = Boolean(store.state.ui.compatMode);
       if (bufferCheckbox) bufferCheckbox.checked = store.state.ui.bufferEnabled !== false;
@@ -1341,6 +1419,7 @@
     initBackgrounds();
     initTabConflictListener();
     syncControls();
+    applyScope(activeScope);
     syncQualityControls();
     notifyMemoryFallback();
   }
