@@ -28,6 +28,7 @@
     voiceSearch: true,
     panelHost: false,
     inlineHealthProgress: true,
+    perfMode: true,
     settingsSurface: "cards",
     iconSet: "emoji",
   };

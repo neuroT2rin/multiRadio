@@ -57,7 +57,6 @@ function test(name, fn) {
 const FORBIDDEN = /MR\.pult\.|["']console["']|["']cards["']|dataset\.layout/;
 /** stations.js: литералы "console"/"cards" закреплены контрактом T05. */
 const STATIONS_FORBIDDEN = /MR\.pult\.|dataset\.layout/;
-
 /* --------------------------------------------------------------------------
    1–4. Статические контракты T13
    -------------------------------------------------------------------------- */

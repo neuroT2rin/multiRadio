@@ -7,6 +7,11 @@
  *  • отключаются проверки станций, буфер эфира, запись и статистика;
  *  • прячется всё «тяжёлое» и второстепенное в интерфейсе (css/performance.css).
  *
+ * Режим — настройка визуализации компоновки «Карточки». Доступность берётся
+ * из `MR.layouts.capabilities().perfMode` (названия компоновок модуль не
+ * знает): в «Пульте» флаг false, поэтому при входе режим выключается
+ * автоматически (тихо), а переключатель/команда отвечают info-тостом.
+ *
  * Режим хранится в state.ui.perfMode, поэтому переживает перезагрузку.
  */
 (function (global) {
@@ -19,12 +24,32 @@
   let checkbox = null;
   let badge = null;
 
+  const CONSOLE_NOTICE = "Минималистичный режим доступен только в компоновке «Карточки».";
+
   function isOn() {
     return Boolean(store.state.ui.perfMode);
   }
 
+  /**
+   * Доступен ли режим в активной компоновке. Решает адаптер через
+   * capabilities (perfMode), а не литерал названия компоновки.
+   */
+  function isAvailable() {
+    if (!MR.layouts || typeof MR.layouts.capabilities !== "function") return true;
+    const caps = MR.layouts.capabilities();
+    return !caps || caps.perfMode !== false;
+  }
+
   /** Приводит DOM к текущему значению режима. */
   function apply() {
+    // «Пульт»: режим не работает. Выключаем тихо; setPerfMode эмитит «ui»
+    // и синхронно вызывает apply() заново — вложенный вызов применяет
+    // «выключено», внешний сразу выходит (рекурсии нет).
+    if (isOn() && !isAvailable()) {
+      store.setPerfMode(false);
+      return;
+    }
+
     const on = isOn();
 
     document.body.classList.toggle("is-perf-mode", on);
@@ -56,11 +81,21 @@
       MR.visualizer.setPerfMode(on);
     }
 
-    if (checkbox) checkbox.checked = on;
+    if (checkbox) {
+      const disabled = !isAvailable();
+      checkbox.disabled = disabled;
+      const row = typeof checkbox.closest === "function" ? checkbox.closest(".settings-row") : null;
+      if (row && row.classList) row.classList.toggle("is-disabled", disabled);
+      checkbox.checked = on;
+    }
     if (badge) badge.setAttribute("aria-pressed", String(on));
   }
 
   function toggle() {
+    if (!isAvailable()) {
+      store.emit("notice", { level: "info", message: CONSOLE_NOTICE });
+      return false;
+    }
     const next = store.setPerfMode(!isOn());
     store.emit("notice", {
       level: "info",
@@ -79,6 +114,11 @@
 
     if (checkbox) {
       checkbox.addEventListener("change", function () {
+        if (!isAvailable()) {
+          store.emit("notice", { level: "info", message: CONSOLE_NOTICE });
+          checkbox.checked = isOn();
+          return;
+        }
         store.setPerfMode(checkbox.checked);
         store.emit("notice", {
           level: "info",

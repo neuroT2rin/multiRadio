@@ -29,6 +29,7 @@
     voiceSearch: false,
     panelHost: false,
     inlineHealthProgress: false,
+    perfMode: false,
     settingsSurface: "console",
     iconSet: "svg",
   });

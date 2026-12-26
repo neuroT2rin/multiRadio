@@ -4619,6 +4619,57 @@ test("3.17.57 статика: области настроек «Общие»/«�
     "нет светлой пары адаптации общей панели");
 });
 
+test("3.17.60 статика: минималистичный режим — настройка «Карточек», в «Пульте» выключен", () => {
+  // index.html: строка режима — внутри #settings-panel-layout и вне #settings-panel-general,
+  // сразу после «Визуализации потока» (#setting-mini-mode).
+  const generalIdx = index.indexOf('id="settings-panel-general"');
+  const layoutIdx = index.indexOf('id="settings-panel-layout"');
+  const miniIdx = index.indexOf('id="setting-mini-mode"');
+  const perfRowIdx = index.indexOf('for="setting-perf-mode"');
+  const perfInputIdx = index.indexOf('id="setting-perf-mode"');
+  const opacityIdx = index.indexOf('id="setting-panel-opacity"');
+  assert.ok(generalIdx !== -1 && layoutIdx > generalIdx, "области настроек не найдены");
+  assert.ok(perfRowIdx !== -1 && perfInputIdx !== -1, "нет строки/чекбокса #setting-perf-mode");
+  assert.ok(perfRowIdx > layoutIdx,
+    "строка for=\"setting-perf-mode\" осталась вне #settings-panel-layout");
+  assert.ok(perfRowIdx > miniIdx && perfRowIdx < opacityIdx,
+    "строка режима должна идти сразу после #setting-mini-mode в секции «Карточек»");
+  const perfRowHtml = index.slice(perfRowIdx, perfInputIdx + 200);
+  assert.ok(perfRowHtml.includes("только в компоновке «Карточки»") &&
+    perfRowHtml.includes("в «Пульте» режим не применяется"),
+    "подсказка строки не говорит об ограничении «Карточками»");
+
+// performance.js: доступность — из capabilities().perfMode (без литералов
+// компоновок), тихое выключение, тост и disabled.
+const performanceJs = read("js/ui/performance.js");
+assert.ok(/function isAvailable\(\)/.test(performanceJs), "нет isAvailable()");
+assert.ok(/capabilities\(\)/.test(performanceJs) && /perfMode !== false/.test(performanceJs),
+  "isAvailable() не спрашивает capabilities().perfMode");
+assert.ok(!/["']console["']|["']cards["']/.test(performanceJs),
+  "performance.js знает название компоновки литералом");
+assert.ok(/if \(isOn\(\) && !isAvailable\(\)\)/.test(performanceJs) &&
+  performanceJs.includes("store.setPerfMode(false)"),
+  "apply() не выключает режим в «Пульте»");
+  assert.ok(performanceJs.includes("Минималистичный режим доступен только в компоновке «Карточки»."),
+    "нет info-тоста для «Пульта»");
+assert.ok(performanceJs.includes("checkbox.disabled = disabled") &&
+  performanceJs.includes("const disabled = !isAvailable()"),
+  "чекбокс не блокируется в «Пульте»");
+  assert.ok(performanceJs.includes('MR.commands.register("ui:perf-mode", toggle)'),
+    "ui:perf-mode не зарегистрирована");
+
+  // Спящий CSS-фолбэк «Пульта» не удалён.
+assert.ok(pultCss.includes(".pult--perf"), ".pult--perf удалён из console.css");
+
+// Capability perfMode: «Карточки» true, «Пульт»/база false.
+assert.ok(read("js/ui/layouts/cards.js").includes("perfMode: true"),
+  "cards.capabilities.perfMode не true");
+assert.ok(read("js/ui/layouts/console.js").includes("perfMode: false"),
+  "console.capabilities.perfMode не false");
+assert.ok(read("js/ui/layouts/manager.js").includes("perfMode: false"),
+  "EMPTY_CAPS не содержит perfMode: false");
+});
+
 test("B04 статика: библиотека подсвечивает активную вкладку при открытом слое", () => {
   // Универсальный механизм подсветки — контракт B04/B05 (T11: panels.js).
   assert.ok(pultPanelsJs.includes("function updateOpenPanelHighlight"),

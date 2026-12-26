@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.17.59** · обновлено: 2026-12-25 (архитектура компоновок
+> Версия проекта: **3.17.60** · обновлено: 2026-12-26 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -73,9 +73,9 @@ grep -n "function getOrderedStations\|function isStationWorking" js/core/state.j
 **Маршрутизация.** Общие модули (`js/ui/*.js`, `js/visualizer/*.js`) не содержат
 названий компоновок и не обращаются к «Пульту» напрямую:
 `MR.layouts.route("openView"|"openSettings"|"focusSearch"|"isOverlayOpen"|"drawStream"|"scrollToStation", ...)`
-и `MR.layouts.capabilities()` (10 ключей: `backgroundVisualizer`, `fullscreenVisualizer`,
+и `MR.layouts.capabilities()` (11 ключей: `backgroundVisualizer`, `fullscreenVisualizer`,
 `streamWave`, `rowReorder`, `timeMachine`, `voiceSearch`, `panelHost`,
-`inlineHealthProgress`, `settingsSurface`, `iconSet`). Исключение — `ui/stations.js`:
+`inlineHealthProgress`, `perfMode`, `settingsSurface`, `iconSet`). Исключение — `ui/stations.js`:
 owner-литералы `"cards"`/`"console"` закреплены контрактом health.
 
 **Навигация.** Источник истины — `store.getNav()`; `state.nav` проецируется в
@@ -629,7 +629,7 @@ layouts/console → performance`.
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр группы, аккордеон, кнопка «Ссылка», перетаскивание порядка групп; T1: сохранение фокуса при перерисовке — по `data-group-id`+command, соседняя карточка при исчезновении | `init`, `render`, `openEditor(groupId)`, `flushDeferredRender` |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): жёсткая привязка к точке захвата, компактная 3D-карточка/«папка», пружинный наклон с инерцией, щель, автопрокрутка, клавиатура (`Ctrl/⌘`+`↑`/`↓`, озвучивание через `#reorder-live`), drop станции на группу с подсветкой цели | `attach(container, options)`, `isDragging()`, `isBusy()`, `cancel()` |
 | `js/ui/panels.js` | Три уровня прозрачности панелей: `html[data-panels]`, команда `ui:panel-opacity` | `init`, `apply` |
-| `js/ui/performance.js` | Минималистичный режим: класс `body.is-perf-mode`, оркестрация сервисов | `init`, `apply`, `toggle`, `isEnabled` |
+| `js/ui/performance.js` | Минималистичный режим: класс `body.is-perf-mode`, оркестрация сервисов. 3.17.60: режим — настройка визуализации «Карточек»; в «Пульте» не применяется — `apply()` тихо выключает его через `store.setPerfMode(false)` (синхронная ре-энтерабельность: вложенный `apply()` применяет «выключено», внешний выходит), `toggle()`/`ui:perf-mode`/change чекбокса дают info-тост, чекбокс `#setting-perf-mode` получает `disabled` и `.is-disabled` на `.settings-row` (общая модалка может открываться поверх «Пульта»); `.pult--perf` остаётся спящим фолбэком | `init`, `apply`, `toggle`, `isEnabled` |
 | `js/ui/pip.js` | Мини-плеер поверх других окон (Document Picture-in-Picture API, U4): пульт того же `MR.audio` (▶/пауза, ⏭, громкость, mute) в отдельном PiP-окне 320×160; кнопки зовут те же публичные методы (`MR.audio.toggle/next`, `store.setVolume/toggleMute`), второй поток не создаётся; двустороннее обновление по событиям стора (`playback`/`volume`/`stations`); тема фиксируется при открытии (тёмная/светлая), стили — инлайн-строкой `<style>` внутри PiP-документа (окно чужое, внешние css не подключаются); закрытие (pagehide/unload) чистит слушатели, повторное открытие пересоздаёт окно без дублей (счётчик сессии отбрасывает устаревший resolve `requestWindow`); без API пункт меню/палитры скрыт, `toggle()` — no-op с info-тостом | `init`, `dispose`, `isOpen`, `toggle`, `open`, `close`, getter `supported` |
 | `js/ui/command-palette.js` | Командная палитра (хоткей `Ё`/`` ` `` — Backquote, №28): статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в минималистичном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд и станций рисуются собственными SVG-иконками (`MR.pultIcons.forCommand`) вместо эмодзи | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
 | `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ё`/`` ` `` (Backquote) для палитры (№28, без модификаторов; Shift+~ не перехватывается); `record:toggle` через шину команд, `favorite` — текущая станция, `/` — `MR.layouts.route("focusSearch")` (активный адаптер фокусирует `#pult-search` или `#stations-search`); радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit`; `isOverlayOpen` — `route("isOverlayOpen")` | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
@@ -639,7 +639,7 @@ layouts/console → performance`.
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы; №18: при compat-режиме и звучащей станции, для которой EQ потенциально доступен (compat не включён авто-фолбэком по CORS именно для неё — `MR.audio.autoCompatStationId`), слушатель `playback` (status `playing`) показывает info-тост «Для этой станции доступен эквалайзер» с кнопкой «Включить поддержку» → `store.setCompatMode(false)` (путь B21), audio.js пересобирает граф и перезапускает станцию тем же источником; один тост на станцию (`eqOfferStationId`), в `perfMode` не показывается; `dispose()` снимает подписку | `init`, `dispose`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки», «Ссылка» и «⌗ Радиокнопка» (3.17.35: `#station-hotkey` — назначение цифры 1–9 для существующей станции, только режим правки, показывает назначенную цифру, подпись обновляется по событию `ui`); `replaceSource(index, {url, bitrate})` меняет ровно одну строку черновика без перестановки остальных (F11, режим замены «Найти потоки») | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)`, `replaceSource(index, source)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп; BUG[3] (3.17.47/3.17.51): фильтры «Страна» и «Язык» — собственный компонент `createSearchDropdown(spec)` (триггеры `#search-country-trigger`/`#search-language-trigger`, списки `#search-country-list`/`#search-language-list` роль `listbox`, классы `.search-dropdown*`), 15 видимых строк с прокруткой, скрытые нативные `<select>` — носители значения (`value`/`change`/`collectFilters`/`resetFilters` не менялись), одновременно открыт один список, `Esc` закрывает список, не панель | `init`, `dispose`, `openPanel`, `createSearchDropdown` |
-| `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями (табы `.settings-scope` / `[data-settings-scope-tab]`, `aria-selected`, `hidden`, стрелки/Home/End; `activeScope` — локальная переменная модуля, при открытии «Общие»): `#settings-panel-general` (`data-settings-scope="general"`) — компоновка (`#setting-layout` → `store.setLayout`), тема (`#setting-theme` → `MR.themeUI.setMode`), минималистичный режим, compat, буфер, качество, проверка станций, данные, «О приложении»; `#settings-panel-layout` (`data-settings-scope="layout"`) — интерфейс «Карточек»: фоновая визуализация, `#setting-mode`, визуализация потока (`#setting-mini-mode` → `setMiniMode`, B13), прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); вкладка «Общие» «Пульта» монтирует `#settings-panel-general` через `MR.domHost` (id `settings-general`) и возвращает её при уходе/закрытии/смене компоновки; export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); `settings:open` идёт через `MR.layouts.route("openSettings")`, старое окно — только по `settings:open-legacy` (открывается на «Общих»); вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии; подпись дефолтной плитки — по `capabilities().backgroundVisualizer` (BUG[2], 3.17.48): «Без фона» в «Пульте», «Визуализация» в «Карточках», пересборка по событию `ui` и `syncBackgrounds()` при переносе | `init`, `open`, `syncBackgrounds` |
+| `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями (табы `.settings-scope` / `[data-settings-scope-tab]`, `aria-selected`, `hidden`, стрелки/Home/End; `activeScope` — локальная переменная модуля, при открытии «Общие»): `#settings-panel-general` (`data-settings-scope="general"`) — компоновка (`#setting-layout` → `store.setLayout`), тема (`#setting-theme` → `MR.themeUI.setMode`), compat, буфер, качество, проверка станций, данные, «О приложении»; `#settings-panel-layout` (`data-settings-scope="layout"`) — интерфейс «Карточек»: фоновая визуализация, `#setting-mode`, визуализация потока (`#setting-mini-mode` → `setMiniMode`, B13), минималистичный режим (`#setting-perf-mode`, 3.17.60 — в секции визуализации «Карточек», не в «Общих»), прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); вкладка «Общие» «Пульта» монтирует `#settings-panel-general` через `MR.domHost` (id `settings-general`) и возвращает её при уходе/закрытии/смене компоновки; export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); `settings:open` идёт через `MR.layouts.route("openSettings")`, старое окно — только по `settings:open-legacy` (открывается на «Общих»); вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии; подпись дефолтной плитки — по `capabilities().backgroundVisualizer` (BUG[2], 3.17.48): «Без фона» в «Пульте», «Визуализация» в «Карточках», пересборка по событию `ui` и `syncBackgrounds()` при переносе | `init`, `open`, `syncBackgrounds` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
@@ -1252,11 +1252,13 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 (`data-settings-scope="general"`) и `#settings-panel-layout`
 (`...="layout"`, стартово `hidden`). «Общие» — компоновка, тема
 (`#setting-theme`: dark/light/auto → `MR.themeUI.setMode(value, select)`),
-минималистичный режим, compat, буфер, качество, проверка станций, данные,
-«О приложении». «Компоновка» — интерфейс «Карточек»: `#setting-bg`,
-`#setting-mode`, `#setting-mini-mode`, `#setting-panel-opacity` и раздел
-«Фон» (`#settings-wallpaper`, `#bg-gallery`, `#bg-url`, `#bg-name`,
-`#bg-hint`). `aria-selected`/`hidden`/`tabIndex` переключает
+compat, буфер, качество, проверка станций, данные, «О приложении».
+«Компоновка» — интерфейс «Карточек»: `#setting-bg`, `#setting-mode`,
+`#setting-mini-mode`, `#setting-perf-mode` (3.17.60: минималистичный режим
+перенесён сюда, в секцию визуализации «Карточек», сразу после «Визуализации
+потока»; в «Пульте» не применяется и выключается автоматически),
+`#setting-panel-opacity` и раздел «Фон» (`#settings-wallpaper`, `#bg-gallery`,
+`#bg-url`, `#bg-name`, `#bg-hint`). `aria-selected`/`hidden`/`tabIndex` переключает
 `js/ui/settings.js` (делегирование на `#modal-settings`,
 ArrowLeft/ArrowRight/Home/End); выбранная область — локальная переменная
 модуля (в state/снимок не пишется), при каждом открытии окна — «Общие» (в том
@@ -1446,9 +1448,10 @@ ArrowLeft/ArrowRight/Home/End); выбранная область — локал
 - Только визуализация полосы потока и фон: фоновая визуализация и полноэкранный
   `viz-mode` запрещены (`showBackground()` false, `V`/`ui:viz-mode` дают
   info-тост), фон-обои остаётся. Звук, стор, команды и сервисы — общие.
-- `ui.perfMode` в «Пультах»: `.pult--perf` скрывает библиотеку, поиск/тулбар и
-  запись, заголовок становится «Избранные», таблица через `getVisibleStations`
-  показывает только ★; пустое состояние — «В избранном пусто» без кнопки.
+- `ui.perfMode` в «Пульте» не применяется (3.17.60): при входе режим тихо
+  выключается (`apply()` в `ui/performance.js`), `ui:perf-mode` и чекбокс
+  отвечают info-тостом. Спящий CSS-фолбэк `.pult--perf` (библиотека/поиск/
+  запись скрыты, «Избранные», только ★) остаётся, но состояние не включается.
 - Общая командная палитра в «Пультах» рисует SVG-иконки
   (`MR.pultIcons.forCommand`, выбор по `capabilities().iconSet`), а команды
   `view:*`/`settings:open` через `MR.layouts.route("openView"/"openSettings")`
@@ -2066,9 +2069,15 @@ VPN точно определить нельзя — не обещать это�
 
 ### 10.1 Минималистичный режим (`ui.perfMode`)
 
-Включается в меню «Вид» (`ui:perf-mode`), в настройках (`#setting-perf-mode`)
-и бейджем `#perf-badge` в шапке (он же — быстрый выход). Оркестратор —
-`js/ui/performance.js`, оформление — `css/performance.css`.
+Включается в меню «Вид» (`ui:perf-mode`), в настройках «Карточек»
+(`#setting-perf-mode` — область «Компоновка», секция визуализации «Карточек»)
+и бейджем `#perf-badge` в шапке (он же — быстрый выход). Это настройка
+визуализации «Карточек»: в «Пульте» режим не применяется — при входе
+выключается автоматически, а `ui:perf-mode`/чекбокс отвечают info-тостом
+«Минималистичный режим доступен только в компоновке «Карточки».».
+Доступность берётся из `MR.layouts.capabilities().perfMode` («Карточки» —
+`true`, «Пульт» и `EMPTY_CAPS` — `false`), без литералов названий компоновок.
+Оркестратор — `js/ui/performance.js`, оформление — `css/performance.css`.
 
 №29: режим переименован для пользователя в «Минималистичный» (было
 «Минималистичный»). **Технические имена НЕ переименованы** и остаются
@@ -2128,7 +2137,7 @@ VPN точно определить нельзя — не обещать это�
 | Меню, пункты, mobile drawer | `ui/nav.js`, `index.html` (header), `css/layouts/base.css` | те же | клик/клавиатура, mobile resize |
 | «Пульт» — представление (U3) | `ui/layouts/console.js`, `ui/pult/*`, `css/layouts/console.css`, `index.html` (`#pult-root`, `#info-card`), `state.js` (`ui.layout`, `ui.pult`, `setLayout`, `setPultPrefs`), `ui/command-palette.js` (SVG-иконки), `ui/views.js`/`ui/settings.js` (маршрутизация `view:*`/`settings:*`), `ui/shortcuts.js` (`/`), `visualizer/index.js` (гейт + `drawStream`), `main.js` | те же | `tests/pult.test.js` (99: U3 + полоса потока 6 режимов + №5-миграция + меню строки + B03-слои + №1 индикатор проверки + №4 слой без крестика); browser-smoke `pultDefault`/`pultLayout`/`pultSort`/`pultSearch`/`pultFavorite`/`pultRowMenu`/`pultRowEdit`/`pultPanelToggle`/`pultSettings`/`pultPanels`/`pultBackground`/`pultBackgroundRestored`/`pultSearchFocus`/`pultPalette`/`pultPaletteEqualizer`/`pultPaletteSettings`/`pultBack`/`pultAudio`/`pultMobile`/`pultZoom`; обе темы, 390/720/1440, смена на ходу без обрыва звука, reload |
 | Реестр компоновок и переключение (T03/T14) | `ui/layouts/manager.js`, `core/state.js` (`ui.layout`, `ui.nav`, `setLayout`), `core/lifecycle.js`, `main.js` (порядок `pult.init → layouts.init`), `index.html` (порядок скриптов) | те же + `config/app.js` (`layouts`, `layoutLabels`) | `tests/layouts.test.js` (16), `tests/layout-baseline.test.js` (18), `tests/layout-freeze.test.js` (7), `tests/layout-routing.test.js` (7), `tests/layout-switch.test.js` (6), `tests/layout-switch-safety.test.js` (6), `tests/mock-layout.test.js` (6); `data-layout` пишет только менеджер, откат при ошибке `activate` |
-| Новая компоновка / представление | §23 плана, `ui/layouts/manager.js` (контракт), `ui/layouts/console.js` (пример), `core/lifecycle.js`, `ui/shared/dom-host.js`, `css/layouts/console.css` | новый `ui/layouts/<id>.js`, `index.html` (скрипт после manager), `config/app.js` (`layouts`), новый `css/layouts/<id>.css` | `tests/mock-layout.test.js`; чек-лист §23: 10 ключей capabilities, `init` без активации, подписки через scope, узлы только через domHost, `manager.js`/`state.js`/`main.js` не меняются |
+| Новая компоновка / представление | §23 плана, `ui/layouts/manager.js` (контракт), `ui/layouts/console.js` (пример), `core/lifecycle.js`, `ui/shared/dom-host.js`, `css/layouts/console.css` | новый `ui/layouts/<id>.js`, `index.html` (скрипт после manager), `config/app.js` (`layouts`), новый `css/layouts/<id>.css` | `tests/mock-layout.test.js`; чек-лист §23: 11 ключей capabilities, `init` без активации, подписки через scope, узлы только через domHost, `manager.js`/`state.js`/`main.js` не меняются |
 | Навигация и категории (T04) | `core/state.js` (`nav`, `getNav`, `setNav`, `deriveFilters`, `deriveView`, `getNavMemory`, `setNavMemory`), `ui/pult/index.js`, `ui/layouts/cards.js` | те же | `tests/nav-model.test.js` (49), `tests/layout-baseline.test.js`; `setNav` эмитит `filters` всегда, `view` — только для `equalizer`/`recordings`; память — `ui.nav.<layout>`; B21: `settings`/`stats` — равноправные scope, память «Пульта» обновляется на каждое изменение nav |
 | Панельные слои «Пульта» (B03/T11/B21) | `ui/pult/panels.js` (`open`/`close`/`isOpen`), `ui/pult/index.js` (`syncPageLayer`, `openSettings`/`openStatsPage`, `Pult.isPageLayerOpen`), `ui/stats.js` (`mountPanel`/`unmountPanel`), `css/layouts/console.css` (`.pult-panel-layer`, `.pult-main--layered`, `.pult-layer__*`, `html[data-layout="console"] .toast-region` с `--pult-player-offset`), `ui/pult/icons.js` (`arrowLeft`), `index.html` (`#info-card`) | те же | `tests/pult-panels.test.js` (21), `tests/pult.test.js` (секции 8, 8.5, 8.7): API-контракт, CSS-контракт, open/close/reuse на FakeNode-DOM, `#pult-info` → слой, №4: слой без `.pult-layer__close`; B21: настройки/статистика — scope, без «Назад», плавающие панели не сбрасывают; вручную — плеер кликабелен при открытом слое, тосты не наезжают на плеер/статус |
 | Мобильная библиотека «Пульта» (T11) | `ui/pult/sidebar.js`, `css/layouts/console.css` (`.pult--sidebar-open`, inert-состояния) | те же | `tests/pult-panels.test.js` (секция sidebar: toggle/inert/focus trap/Esc), `tests/pult-render-zones.test.js` (7); вручную 390/720: scrim, возврат фокуса на `#pult-sidebar-toggle` |
@@ -2372,9 +2381,9 @@ VPN точно определить нельзя — не обещать это�
   панели.
 - **Компоновки (T03/T13/T14):** не завязывай общий модуль на название
   компоновки. Возможности — только `MR.layouts.capabilities()`
-  (10 ключей: `backgroundVisualizer`, `fullscreenVisualizer`, `streamWave`,
+  (11 ключей: `backgroundVisualizer`, `fullscreenVisualizer`, `streamWave`,
   `rowReorder`, `timeMachine`, `voiceSearch`, `panelHost`,
-  `inlineHealthProgress`, `settingsSurface`, `iconSet`), действия — только
+  `inlineHealthProgress`, `perfMode`, `settingsSurface`, `iconSet`), действия — только
   `MR.layouts.route(...)`. У «Пульта» `streamWave` и `panelHost` — `true`,
   остальные булевы — `false`, `settingsSurface:"console"`, `iconSet:"svg"`;
   у «Карточек» наоборот (кроме `streamWave` — он `true` и там: волна есть
