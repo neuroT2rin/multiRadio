@@ -2,18 +2,16 @@
  * ui/pult/settings.js — собственные настройки «Пульта».
  *
  * Это не старая модалка «Карточек»: здесь управляются параметры
- * представления (акцент, видимые панели и колонки) и общие настройки.
- * Вкладка «Общие» не дублирует контролы: она монтирует общую панель
- * #settings-panel-general через MR.domHost; «Дополнительные настройки…»
- * открывают старое окно командой settings:open-legacy.
+ * представления (акцент, видимые панели и колонки) и фон. Вкладка
+ * «Общие» не дублирует контролы: она монтирует общую панель
+ * #settings-panel-general через MR.domHost.
  *
  * Контент — единый DOM-узел (.pult-settings), который строится buildDom()
  * и переносится либо в контентный слой основной панели (B04: mountInto
  * вызывается pult/index.js через Pult.panels.open, id "settings"), либо
  * в модалку #pult-settings-modal (фолбэк при недоступном слое — паттерн
  * group-edit.js). Вкладка «Фон» временно переносит #bg-gallery
- * (mountBackground/releaseBackground); «Дополнительные настройки…»
- * открывают старое окно командой settings:open-legacy.
+ * (mountBackground/releaseBackground).
  */
 (function (global) {
   "use strict";
@@ -65,7 +63,6 @@
   let modal = null;
   /** Модалка-фолбэк: контейнер #pult-settings-body. */
   let modalBody = null;
-  let extraButton = null;
   let activeTab = "general";
   let controls = null;
   /** Общая панель настроек (#settings-panel-general) и её слот во вкладке. */
@@ -434,38 +431,6 @@
     return node;
   }
 
-  /** «Дополнительные настройки…»: старое окно «Карточек». */
-  function onExtraClick() {
-    closeHost();
-    ctx.actions.openLegacySettings();
-  }
-
-  /** Строит кнопку «Дополнительные настройки…» (для слоя, без id-дубля). */
-  function buildExtraButton() {
-    const button = dom.el("button", {
-      type: "button",
-      class: "pult-btn pult-btn--ghost",
-      attrs: { "aria-label": "Дополнительные настройки… — старое окно настроек «Карточек»" },
-      text: "Дополнительные настройки…",
-    });
-    button.addEventListener("click", onExtraClick);
-    return button;
-  }
-
-  /** Кнопка «Дополнительные…» готова к работе (без повторных обработчиков). */
-  function ensureExtraButton(extraNode) {
-    if (extraNode) {
-      if (!extraNode.__pultExtraBound) {
-        extraNode.__pultExtraBound = true;
-        extraNode.addEventListener("click", onExtraClick);
-      }
-      return extraNode;
-    }
-    const button = buildExtraButton();
-    button.__pultExtraOwn = true;
-    return button;
-  }
-
   function setTab(id) {
     activeTab = TABS.some(function (tab) { return tab.id === id; }) ? id : "general";
     const tabsHost = contentRoot ? dom.$("#pult-settings-tabs", contentRoot) : null;
@@ -532,12 +497,8 @@
   /**
    * Переносит контент настроек в хост (контентный слой или модалка).
    * @param {Node} host контейнер (.pult-layer__body / #pult-settings-body)
-   * @param {Node|null} extraNode кнопка «Дополнительные настройки…»:
-   *   в слое её строит pult/index.js (buildExtraButtonDom), в модалке —
-   *   переиспользуется кнопка из футера #pult-settings-extra; null —
-   *   создаётся новая (кнопка ставится рядом с контентом).
    */
-  function mountInto(host, extraNode) {
+  function mountInto(host) {
     if (!contentRoot || !host) return false;
     if (mountedHost === host) {
       // Уже смонтирован здесь: только обновляем состояние.
@@ -551,11 +512,6 @@
     mountedHost = host;
     host.textContent = "";
     host.appendChild(contentRoot);
-    extraButton = ensureExtraButton(extraNode);
-    if (!extraNode && extraButton) {
-      // Хост без своей кнопки (только в тестах): кладём её после контента.
-      host.appendChild(extraButton);
-    }
     bindTabsKeyboard(dom.$("#pult-settings-tabs", contentRoot));
     sync();
     setTab(activeTab);
@@ -570,18 +526,11 @@
       contentRoot.parentNode.removeChild(contentRoot);
     }
     mountedHost = null;
-    // Кнопку убираем только если она наша (создана для слоя/теста);
-    // кнопка модалки из index.html остаётся в её футере.
-    if (extraButton && extraButton.__pultExtraOwn && extraButton.parentNode) {
-      extraButton.parentNode.removeChild(extraButton);
-    }
-    if (extraButton && extraButton.__pultExtraOwn) extraButton = null;
   }
 
   /**
    * Закрывает текущий хост: контент снимается, фон возвращается, модалка
-   * (если открыта) закрывается. Вызывается при переключении компоновки и
-   * переходе в «Дополнительные настройки…».
+   * (если открыта) закрывается. Вызывается при переключении компоновки.
    */
   function closeHost() {
     releaseGeneral();
@@ -618,11 +567,8 @@
     if (!modal || !modalBody) return;
     if (tab) activeTab = tab;
     buildDom(activeTab);
-    // Контент переносится в тело модалки; кнопка «Дополнительные…» уже
-    // живёт в футере модалки (#pult-settings-extra в index.html) —
-    // перевешиваем её обработчик и переиспользуем.
-    const existingExtra = dom.$("#pult-settings-extra", modal);
-    mountInto(modalBody, existingExtra || null);
+    // Контент переносится в тело модалки.
+    mountInto(modalBody);
     MR.modal.open(modal, { onClose: closeHost });
     sync();
   }
@@ -662,7 +608,6 @@
   Pult.settings = {
     init: init,
     buildDom: buildDom,
-    buildExtraButtonDom: buildExtraButton,
     mountInto: mountInto,
     unmount: unmount,
     selectTab: selectTab,

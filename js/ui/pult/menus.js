@@ -147,12 +147,6 @@
         icon: "export",
         onClick: function () { MR.commands.run("playlist:export-xspf"); },
       }));
-      nodes.push(separator());
-      nodes.push(item({
-        label: "Дополнительные настройки…",
-        icon: "more",
-        onClick: function () { ctx.actions.openLegacySettings(); },
-      }));
       return nodes;
     }
 

@@ -3,6 +3,19 @@
 История архитектурных изменений MultiRadio. Версии ведутся по правилам из
 `AI_PROMPT.md` (мажор — по запросу владельца, минор — релиз, патч — исправление).
 
+## 3.18.4 — 2026-12-26
+
+- «Пульт»: пункт «Дополнительные настройки…» убран из верхнего меню, кнопка
+  `#pult-settings-extra` — из футера `#pult-settings-modal`. В
+  `js/ui/pult/settings.js` удалены `buildExtraButton`/`ensureExtraButton`/
+  `onExtraClick`/`extraButton`, `mountInto` принимает только `host`;
+  `buildExtraButtonDom` убран из публичного API. `js/ui/pult/index.js` больше
+  не строит `extraNode`, `#pult-panel-layer` получает пустые `actions`
+  (`.pult-layer__actions:empty` скрыт). Команда `settings:open-legacy`
+  остаётся.
+- Контракт `tests/pult.test.js`: проверки наличия кнопки/пункта заменены
+  проверками отсутствия. Прогон: синтаксис 73/73, тесты 94/94.
+
 ## 3.17.57 — 2026-12-25
 
 - «Пульт», подпись настройки свечения: чекбокс «Свечение границы плеера»

@@ -289,12 +289,10 @@
       // B21: это состояние навигации, а не разовая панель — «Назад» в шапке
       // не нужен; выход — другая категория библиотеки или Esc.
       closable: false,
-      mount: function (body, actions) {
+      mount: function (body) {
         const built = Pult.settings.buildDom(tab);
         if (!built || !body) return;
-        const extraNode = actions ? Pult.settings.buildExtraButtonDom() : null;
-        Pult.settings.mountInto(body, extraNode);
-        if (extraNode && actions) { actions.textContent = ""; actions.appendChild(extraNode); } },
+        Pult.settings.mountInto(body); },
       onClose: function () {
         if (Pult.settings) Pult.settings.close();
         schedulePageExit();

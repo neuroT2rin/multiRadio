@@ -287,12 +287,15 @@ test("index: в разметке «Пульта» нет эмодзи и ста�
   ].forEach((old) => assert.ok(!index.includes(old), "осталась старая разметка: " + old));
 });
 
-test("index: переключатель компоновки есть и в «Настройках», и в старом окне настроек", () => {
+test("index: переключатель компоновки есть в «Настройках»; кнопки дополнительных настроек нет", () => {
   assert.ok(index.includes('id="setting-layout"'));
   assert.ok(index.includes("Компоновка"));
   assert.ok(index.includes("settings-appearance"));
   assert.ok(index.includes("pult-settings-title"));
-  assert.ok(index.includes("pult-settings-extra"));
+  assert.ok(!index.includes("pult-settings-extra"),
+    "кнопка #pult-settings-extra должна быть удалена");
+  assert.ok(!index.includes("Дополнительные настройки"),
+    "в разметке осталась кнопка дополнительных настроек");
 });
 
 /* --------------------------------------------------------------------------
@@ -481,7 +484,8 @@ test("настройки: 5 вкладок, панели, колонки, фон
   assert.ok(!settingsJs.includes('id: "interface"'), "вкладка «Интерфейс» должна быть удалена");
   assert.ok(settingsJs.includes("setPultPrefs"));
   assert.ok(settingsJs.includes("data-pult-settings-tab"));
-  assert.ok(settingsJs.includes("openLegacySettings"));
+  assert.ok(!settingsJs.includes("openLegacySettings"),
+    "в настройках «Пульта» не должно быть перехода в старое окно");
   assert.ok(settingsJs.includes("pult-checkbox"));
   // «Общие» монтируют общую панель, а не дублируют её контролы.
   assert.ok(settingsJs.includes("mountGeneral"));
@@ -491,6 +495,14 @@ test("настройки: 5 вкладок, панели, колонки, фон
   assert.ok(settingsJs.includes("mountBackground"));
   assert.ok(settingsJs.includes("releaseBackground"));
   assert.ok(settingsJs.includes("backgroundSection"));
+  // 3.18.4: кнопки/пункта «Дополнительные настройки…» больше нет.
+  assert.ok(!settingsJs.includes("buildExtraButton"));
+  assert.ok(!settingsJs.includes("ensureExtraButton"));
+  assert.ok(!settingsJs.includes("onExtraClick"));
+  assert.ok(!settingsJs.includes("extraButton"));
+  assert.ok(!settingsJs.includes("extraNode"));
+  assert.ok(!menusJs.includes("Дополнительные настройки"));
+  assert.ok(!menusJs.includes("openLegacySettings"));
   assert.ok(pultCss.includes(".pult-background"));
 });
 
@@ -4537,13 +4549,21 @@ test("B04 статика: settings.js строит вкладки/контент
   assert.ok(settingsJs.includes("function mountInto("), "нет mountInto");
   assert.ok(settingsJs.includes("function unmount()"), "нет unmount");
   assert.ok(settingsJs.includes("function selectTab("), "нет selectTab");
-  assert.ok(settingsJs.includes("function buildExtraButton("), "нет buildExtraButton");
+  assert.ok(/function mountInto\(host\)/.test(settingsJs),
+    "mountInto должен принимать только host");
+  assert.ok(!settingsJs.includes("buildExtraButton"),
+    "кнопка дополнительных настроек не удалена");
+  assert.ok(!settingsJs.includes("buildExtraButtonDom"),
+    "публичный API buildExtraButtonDom не удалён");
   // Вкладки и контент создаются JS (id-контракт сохраняется).
   assert.ok(settingsJs.includes('id: "pult-settings-tabs"'), "вкладки не строятся JS");
   assert.ok(settingsJs.includes('id: "pult-settings-content"'), "контент не строится JS");
-  // «Дополнительные настройки…» остаются.
-  assert.ok(settingsJs.includes("Дополнительные настройки…"));
-  assert.ok(settingsJs.includes("openLegacySettings"));
+  // «Дополнительные настройки…» больше не часть настроек «Пульта».
+  assert.ok(!settingsJs.includes("Дополнительные настройки"));
+  assert.ok(!settingsJs.includes("openLegacySettings"));
+  assert.ok(!menusJs.includes("Дополнительные настройки"));
+  assert.ok(!menusJs.includes("openLegacySettings"));
+  assert.ok(!pultIndexJs.includes("extraNode"), "index.js всё ещё строит extraNode");
   // Фон переносится как раньше.
   assert.ok(settingsJs.includes("mountBackground"));
   assert.ok(settingsJs.includes("releaseBackground"));
