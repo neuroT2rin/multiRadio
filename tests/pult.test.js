@@ -2301,6 +2301,13 @@ test("B03 css: слой панели, скрытие шапки/таблицы �
   const layerStatsBlock = pultCss.match(/html\[data-layout="console"\] \.pult-layer__body \.stats-panel\s*\{[^}]*\}/);
   assert.ok(layerStatsBlock && /background:\s*var\(--pult-main\)\s*!important/.test(layerStatsBlock[0]),
     "панель статистики не повторяет вторую заливку таблицы");
+  // 3.18.14: в слое у встроенных панелей нет потолка 70vh (T09), а панель
+  // статистики тянется на всю высоту слоя — иначе под ней оставалась полоса
+  // без второй заливки (визуально «другая прозрачность»).
+  assert.ok(/html\[data-layout="console"\] \.pult-layer__body \.pult-embedded-panel\s*\{[^}]*max-height:\s*none/.test(pultCss),
+    "3.18.14: в слое не снят max-height: 70vh у .pult-embedded-panel (префикс компоновки обязателен)");
+  assert.ok(layerStatsBlock && /min-height:\s*100%/.test(layerStatsBlock[0]),
+    "3.18.14: панель статистики в слое не занимает всю высоту");
   const layerHeadBlock = pultCss.match(/\.pult-layer__head\s*\{[^}]*\}/);
   const layerBodyBlock = pultCss.match(/\.pult-layer__body\s*\{[^}]*\}/);
   assert.ok(layerHeadBlock && !/background(?:-color)?\s*:\s*(?!transparent\b)/.test(layerHeadBlock[0]),

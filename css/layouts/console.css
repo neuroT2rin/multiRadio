@@ -1286,10 +1286,14 @@ html[data-layout="console"] .bg-visualizer {
   display: none;
 }
 
-/* Перенесённые общие панели «Карточек» внутри слоя переиспользуют те же
-   правила, что и в модалке (.pult-embedded-panel), но без ограничения
-   по высоте вьюпорта: прокрутку держит .pult-layer__body. */
-.pult-layer__body .pult-embedded-panel {
+/* Перенесённые общие панели «Карточек» в слое — те же правила, что в модалке
+   (.pult-embedded-panel), но без ограничения по высоте: прокрутку держит
+   .pult-layer__body. 3.18.14: префикс компоновки обязателен — общее правило
+   T09 `html[data-layout="console"] .pult-embedded-panel` (0,2,1) с
+   `max-height: 70vh` перебивало селектор без префикса (0,2,0): панель
+   статистики обрывалась на 70vh, под ней оставалась полоса без второй
+   заливки --pult-main. */
+html[data-layout="console"] .pult-layer__body .pult-embedded-panel {
   max-height: none;
 }
 
@@ -3880,6 +3884,9 @@ html[data-layout="console"] .pult-layer__body .stats-panel {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  /* 3.18.14: панель занимает всю высоту слоя — иначе при коротком
+     содержимом под ней оставалась полоса без второй заливки. */
+  min-height: 100%;
   container-type: inline-size; background: var(--pult-main) !important; /* 3.18.9 */
 }
 
