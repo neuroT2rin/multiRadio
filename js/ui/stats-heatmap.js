@@ -22,7 +22,16 @@
  * выделение, Enter — детали, Esc — снять выбор. Выбранная клетка
  * рисуется с рамкой.
  *
- * Рисование по событию (render/resize/selection), без rAF-цикла.
+ * Hover Proximity Effect (3.18.15, только «Карточки»): при наведении на
+ * клетку она плавно увеличивается (HOVER_SCALE) вокруг центра. Анимация —
+ * короткий tween (HOVER_MS) на requestAnimationFrame, который сам
+ * останавливается по завершении; постоянного rAF-цикла нет. Координаты
+ * hit-test/выделения/клавиатуры не меняются: увеличенная клетка — только
+ * отрисовка, выбор по-прежнему идёт по исходной сетке. Включает эффект
+ * адаптер компоновки через setHoverProximity(), поэтому общий модуль не
+ * знает названий компоновок.
+ *
+ * Рисование по событию (render/resize/selection), без постоянного rAF-цикла.
  * DPR ≤2, setTransform после изменения размеров.
  */
 (function (global) {
@@ -78,6 +87,10 @@
   const EMPTY_FILL_DARK = "rgba(255, 255, 255, 0.06)";
   /** Светлая тема: заливка контрастнее белого фона (QA-fix2). */
   const EMPTY_FILL_LIGHT = "rgba(20, 40, 70, 0.14)";
+  /** Hover Proximity: прибавка к размеру клетки (16% — заметно, но аккуратно). */
+  const HOVER_SCALE = 0.16;
+  /** Длительность увеличения/уменьшения клетки, мс. */
+  const HOVER_MS = 130;
 
   let container = null;
   let canvas = null;
@@ -91,6 +104,18 @@
   let model = null;
   let options = null;
   let disposed = true;
+  /** Hover Proximity включён активной компоновкой (setHoverProximity). */
+  let hoverEnabled = false;
+  /** Клетка под указателем (dateKey); null — наведения нет. */
+  let hoverKey = null;
+  /** Текущая анимационная доля увеличения 0..1. */
+  let hoverProgress = 0;
+  /** Начало и границы текущего tween. */
+  let hoverFrom = 0;
+  let hoverTo = 0;
+  let hoverStart = 0;
+  /** Единственный запланированный кадр tween (не постоянный цикл). */
+  let hoverFrame = null;
 
   /* --- Утилиты --- */
 
@@ -290,6 +315,98 @@
     };
   }
 
+  /* --- Hover Proximity (только при включении адаптером компоновки) --- */
+
+  /**
+   * Включает/выключает увеличение клетки при наведении. Вызывает адаптер
+   * активной компоновки (в «Карточках» — true, в «Пульте» — false); сам
+   * stats-heatmap.js названий компоновок не знает.
+   */
+  function setHoverProximity(enabled) {
+    const next = Boolean(enabled);
+    if (next === hoverEnabled) return;
+    hoverEnabled = next;
+    if (!next) {
+      cancelHoverFrame();
+      hoverKey = null;
+      hoverProgress = 0;
+      hoverFrom = 0;
+      hoverTo = 0;
+      draw();
+    }
+  }
+
+  function hoverState() {
+    return { enabled: hoverEnabled, key: hoverKey, progress: hoverProgress, target: hoverTo };
+  }
+
+  function nowMs() {
+    const perf = global.performance;
+    if (perf && typeof perf.now === "function") return perf.now();
+    return Date.now();
+  }
+
+  function cancelHoverFrame() {
+    if (hoverFrame !== null && typeof global.cancelAnimationFrame === "function") {
+      global.cancelAnimationFrame(hoverFrame);
+    }
+    hoverFrame = null;
+  }
+
+  /** Один кадр tween: перерисовка и самопланирование только до конца. */
+  function hoverStep(timestamp) {
+    hoverFrame = null;
+    const stamp = Number.isFinite(Number(timestamp)) ? Number(timestamp) : nowMs();
+    const elapsed = Math.max(0, stamp - hoverStart);
+    const t = HOVER_MS > 0 ? clamp(elapsed / HOVER_MS, 0, 1) : 1;
+    const eased = 1 - Math.pow(1 - t, 3);
+    hoverProgress = hoverFrom + (hoverTo - hoverFrom) * eased;
+    if (t >= 1) {
+      hoverProgress = hoverTo;
+      if (hoverTo === 0) hoverKey = null;
+    }
+    draw();
+    if (t < 1 && typeof global.requestAnimationFrame === "function") {
+      hoverFrame = global.requestAnimationFrame(hoverStep);
+    }
+  }
+
+  /**
+   * Плавно ведёт hoverProgress к target. reduced-motion/без rAF — сразу
+   * конечное состояние без анимации. Цикл не постоянный: кадр планируется
+   * только пока t < 1.
+   */
+  function animateHoverTo(target) {
+    const reduced = utils && typeof utils.prefersReducedMotion === "function" &&
+      utils.prefersReducedMotion();
+    hoverFrom = hoverProgress;
+    hoverTo = target;
+    if (reduced || typeof global.requestAnimationFrame !== "function") {
+      cancelHoverFrame();
+      hoverProgress = target;
+      if (target === 0) hoverKey = null;
+      draw();
+      return;
+    }
+    hoverStart = nowMs();
+    if (hoverFrame === null) hoverFrame = global.requestAnimationFrame(hoverStep);
+  }
+
+  function clearHover() {
+    if (!hoverKey && hoverTo === 0) return;
+    animateHoverTo(0);
+  }
+
+  /** Снять подсветку сразу (без tween) — тач/выключение эффекта. */
+  function resetHover() {
+    cancelHoverFrame();
+    hoverKey = null;
+    hoverProgress = 0;
+    hoverFrom = 0;
+    hoverTo = 0;
+    draw();
+  }
+
   /* --- Отрисовка --- */
 
   function roundRect(c, x, y, w, h, r) {
@@ -359,6 +476,24 @@
     return '"Inter", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif';
   }
 
+  /** Рисует одну клетку с заданным размером/радиусом (норма или hover). */
+  function paintCell(cell, x, y, size, radius, colors) {
+    if (cell.kind !== "tracked") {
+      // off-день: тонкая рамка без заливки.
+      ctx.strokeStyle = withAlpha(colors.accent3, isLightTheme()
+        ? OFF_BORDER_ALPHA_LIGHT
+        : OFF_BORDER_ALPHA_DARK);
+      ctx.lineWidth = 1;
+      roundRect(ctx, x + 0.5, y + 0.5, size - 1, size - 1, radius);
+      ctx.stroke();
+      return;
+    }
+
+    ctx.fillStyle = cellFill(cell, colors);
+    roundRect(ctx, x, y, size, size, radius);
+    ctx.fill();
+  }
+
   /** Рисует карту: клетки, подписи, выделение, сегодня. */
   function draw() {
     if (!ctx || !layout || !model) return;
@@ -367,33 +502,32 @@
     const todayKey = model.todayKey || null;
     const stepX = layout.cell + layout.gap;
     const stepY = layout.cell + layout.gap;
+    const hoverActive = Boolean(hoverKey) && hoverProgress > 0;
+    const hoverScale = 1 + HOVER_SCALE * clamp(hoverProgress, 0, 1);
+    let hovered = null;
 
     ctx.clearRect(0, 0, width, height);
 
-    // Клетки.
+    // Клетки. Увеличиваемая клетка рисуется последней и в масштабе —
+    // исходная позиция/размер сетки при этом не меняются.
     model.weeks.forEach(function (week) {
       week.cells.forEach(function (cell) {
         const x = layout.gridX + week.index * stepX;
         const y = layout.gridY + cellRow(cell) * stepY;
-        const isOff = cell.kind !== "tracked";
-        const fill = cellFill(cell, colors);
-
-        if (isOff) {
-          // off-день: тонкая рамка без заливки.
-          ctx.strokeStyle = withAlpha(colors.accent3, isLightTheme()
-            ? OFF_BORDER_ALPHA_LIGHT
-            : OFF_BORDER_ALPHA_DARK);
-          ctx.lineWidth = 1;
-          roundRect(ctx, x + 0.5, y + 0.5, layout.cell - 1, layout.cell - 1, layout.radius);
-          ctx.stroke();
+        if (hoverActive && cell.key === hoverKey) {
+          hovered = { cell: cell, x: x, y: y };
           return;
         }
-
-        ctx.fillStyle = fill;
-        roundRect(ctx, x, y, layout.cell, layout.cell, layout.radius);
-        ctx.fill();
+        paintCell(cell, x, y, layout.cell, layout.radius, colors);
       });
     });
+
+    if (hovered) {
+      const size = layout.cell * hoverScale;
+      const offset = (size - layout.cell) / 2;
+      paintCell(hovered.cell, hovered.x - offset, hovered.y - offset,
+        size, layout.radius * hoverScale, colors);
+    }
 
     // Сегодня: пунктирная рамка поверх клетки.
     if (todayKey) {
@@ -457,6 +591,14 @@
   function render(nextModel, opts) {
     model = nextModel || null;
     options = opts || {};
+    // Новая модель могла не содержать прежнюю клетку под указателем.
+    if (hoverKey && !findCellByKey(hoverKey)) {
+      cancelHoverFrame();
+      hoverKey = null;
+      hoverProgress = 0;
+      hoverFrom = 0;
+      hoverTo = 0;
+    }
     if (!canvas) return;
     measure();
     draw();
@@ -477,6 +619,41 @@
     const y = event.clientY - rect.top;
     const dateKey = hitTest(x, y);
     if (dateKey) onSelect(dateKey);
+  }
+
+  /**
+   * Наведение: hit-test остаётся прежним (координаты клетки не меняются),
+   * меняется только отрисовка. pointerType touch не подсвечиваем — на
+   * сенсорном экране hover «залипал» бы после тапа.
+   */
+  function onPointerMove(event) {
+    if (!hoverEnabled || !event || !canvas || !layout || !model) return;
+    if (event.pointerType === "touch") {
+      resetHover();
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const grid = hitCell(event.clientX - rect.left, event.clientY - rect.top);
+    const cell = grid ? cellAt(grid.weekIndex, grid.dayIndex) : null;
+    const dateKey = cell ? cell.key : null;
+
+    if (!dateKey) {
+      clearHover();
+      return;
+    }
+    if (dateKey === hoverKey) {
+      // Указатель вернулся на ту же клетку во время уменьшения — растим снова.
+      if (hoverTo !== 1) animateHoverTo(1);
+      return;
+    }
+
+    hoverKey = dateKey;
+    hoverProgress = 0;
+    animateHoverTo(1);
+  }
+
+  function onPointerLeave() {
+    clearHover();
   }
 
   /** Стартовая клетка роуминга: выбранный день, сегодня или последняя. */
@@ -595,6 +772,8 @@
     canvas.setAttribute("aria-label", "Календарь прослушивания за год по неделям");
 
     canvas.addEventListener("click", onPointer);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerleave", onPointerLeave);
     canvas.addEventListener("keydown", onKeydown);
 
     attachResize();
@@ -607,15 +786,23 @@
     disposed = true;
     if (canvas) {
       canvas.removeEventListener("click", onPointer);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerleave", onPointerLeave);
       canvas.removeEventListener("keydown", onKeydown);
     }
     detachResize();
+    cancelHoverFrame();
     container = null;
     canvas = null;
     ctx = null;
     layout = null;
     model = null;
     options = null;
+    hoverEnabled = false;
+    hoverKey = null;
+    hoverProgress = 0;
+    hoverFrom = 0;
+    hoverTo = 0;
     width = 0;
     height = 0;
     dpr = 1;
@@ -635,11 +822,17 @@
     moveSelection: moveSelection,
     onKeydown: onKeydown,
     onPointer: onPointer,
+    onPointerMove: onPointerMove,
+    onPointerLeave: onPointerLeave,
+    setHoverProximity: setHoverProximity,
+    hoverState: hoverState,
     readThemeColors: readThemeColors,
     isLightTheme: isLightTheme,
     WEEKS: WEEKS,
     DAYS: DAYS,
     CELL_MIN: CELL_MIN,
     CELL_MAX: CELL_MAX,
+    HOVER_SCALE: HOVER_SCALE,
+    HOVER_MS: HOVER_MS,
   };
 })(window);

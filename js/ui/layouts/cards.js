@@ -124,17 +124,35 @@
     setModulesActive(Boolean(store && store.state.ui.layout === ID));
   }
 
+  /**
+   * Hover Proximity Effect тепловой карты — только в «Карточках». Общий
+   * модуль карты не знает названий компоновок: адаптер просто включает
+   * эффект на время своей активности.
+   */
+  function setStatsHeatHover(active) {
+    if (MR.statsHeat && typeof MR.statsHeat.setHoverProximity === "function") {
+      try {
+        MR.statsHeat.setHoverProximity(active);
+      } catch (error) {
+        // Сбой декоративного эффекта не должен отменять переключение компоновки.
+        console.error("[MultiRadio] layouts: statsHeat.setHoverProximity:", error);
+      }
+    }
+  }
+
   function activate() {
     // Сначала сохраняем/восстанавливаем навигацию (сейчас — no-op без T04),
     // затем сама подсистема уже видима: её никто не скрывал, CSS решает по
     // data-layout, который поставит менеджер.
     restoreNav();
     setModulesActive(true);
+    setStatsHeatHover(true);
   }
 
   function deactivate() {
     saveNav();
     setModulesActive(false);
+    setStatsHeatHover(false);
   }
 
   /* ------------------------------------------------------------------------ */

@@ -43,13 +43,27 @@
     // Инициализацию «Пульта» ведёт main.js (MR.pult.init).
   }
 
+  /** В «Пульте» Hover Proximity тепловой карты не нужен (см. cards.js). */
+  function setStatsHeatHover(active) {
+    if (MR.statsHeat && typeof MR.statsHeat.setHoverProximity === "function") {
+      try {
+        MR.statsHeat.setHoverProximity(active);
+      } catch (error) {
+        // Сбой декоративного эффекта не должен отменять переключение компоновки.
+        console.error("[MultiRadio] layouts: statsHeat.setHoverProximity:", error);
+      }
+    }
+  }
+
   function activate() {
+    setStatsHeatHover(false);
     const pult = pultApi();
     if (!pult) return;
     pult.activate();
   }
 
   function deactivate() {
+    setStatsHeatHover(false);
     const pult = MR.pult;
     if (!pult || typeof pult.deactivate !== "function") return;
     if (!closeGroupEditorForLayout()) return false;

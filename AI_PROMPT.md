@@ -111,7 +111,7 @@ owner-литералы `"cards"`/`"console"` закреплены контрак
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 73/73, тесты 94/94, browser-smoke 137/137.
+Актуальный baseline: синтаксис 73/73, тесты 95/95, browser-smoke 137/137.
 
 **Версия:** минор — релиз, патч — исправление; обновляются 6 мест (см. §1 выше);
 история — в `CHANGELOG.md`.
@@ -502,7 +502,7 @@ js/
               group-edit.js · panels.js · sidebar.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (94 набора *.test.js, по алфавиту)
+tests/  (95 наборов *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · auto-theme.test.js
         background-catalog.test.js · backgrounds.test.js · backup.test.js
@@ -528,7 +528,8 @@ tests/  (94 набора *.test.js, по алфавиту)
         search-utils.test.js · share.test.js · shortcuts.test.js
         sleep-timer.test.js · station-form.test.js · stations-search-stability.test.js
         stats.test.js · stats-heatmap.test.js · stats-heatmap-canvas.test.js
-        stats-heatmap-detail.test.js · stats-import.test.js · stats-summary.test.js
+        stats-heatmap-detail.test.js · stats-heatmap-hover.test.js
+        stats-import.test.js · stats-summary.test.js
         stats-undo.test.js · storage.test.js · store.test.js · t3-worklet.test.js
         tab-conflict.test.js · timemachine.test.js · timemachine-clip.test.js
         ui-drawer-css.test.js · ui-drawer-inert.test.js · ui-drawer-timer-align.test.js
@@ -628,8 +629,8 @@ layouts/console → performance`.
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()`; 3.17.36: Escape при открытом меню назначения радиокнопки уступает событие shortcuts.js (без preventDefault/close — слот снимает меню, повторный Esc закрывает окно) | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи»; T13: команды `view:*` сначала идут через `MR.layouts.route("openView", view)` (активный адаптер решает, куда вести: категории библиотеки «Пульта» или вкладки «Карточек»), fallback `store.setView` — для ранней загрузки | `init`, `apply`, `set(view)` |
 | `js/ui/layouts/manager.js` | Реестр компоновок (T03/T14): регистрация адаптеров, `apply()` по `ui.layout` (deactivate → activate), откат при ошибке активации, `data-layout` на `<html>` — только здесь, память навигации `ui.nav`, владелец набора видимых строк health до `activate()` | `MR.layouts.register/get/list/active/activeId/isActive/capabilities/route/init/apply/onChange/_reset`; `LayoutAdapter` — `id, label, capabilities, init, activate, deactivate, dispose?, openView?, openSettings?, focusSearch?, isOverlayOpen?, drawStream?, scrollToStation?` |
-| `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): не поднимает чужую подсистему (её инициализирует `main.js`), замораживает/размораживает модули через `setActive`, сохраняет/восстанавливает навигацию `cards` в `ui.nav`, обслуживает `view:*`/`settings:*`/поиск; 3.17.29: `scrollToStation` — строка в открытой панели, иначе `setNav({scope:"all"})` + `setView("stations")` и прокрутка в кадре | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `setActive`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream`, `scrollToStation` |
-| `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы при переключении, маршрутизация в панели/слой/настройки, отрисовка полосы потока; `scrollToStation` — делегат `Pult.scrollToStation` | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream`, `openGroupEditor`, `openPanel`, `closePanel`, `isPanelOpen`, `scrollToStation` |
+| `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): не поднимает чужую подсистему (её инициализирует `main.js`), замораживает/размораживает модули через `setActive`, сохраняет/восстанавливает навигацию `cards` в `ui.nav`, обслуживает `view:*`/`settings:*`/поиск; 3.17.29: `scrollToStation` — строка в открытой панели, иначе `setNav({scope:"all"})` + `setView("stations")` и прокрутка в кадре; 3.18.15: `activate()`/`deactivate()` включают/выключают Hover Proximity тепловой карты через `MR.statsHeat.setHoverProximity(...)` (guard: модуль может быть не загружен) | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `setActive`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream`, `scrollToStation` |
+| `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы при переключении, маршрутизация в панели/слой/настройки, отрисовка полосы потока; `scrollToStation` — делегат `Pult.scrollToStation`; в «Пульте» Hover Proximity тепловой карты выключен (`activate`/`deactivate` зовут `MR.statsHeat.setHoverProximity(false)`) | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream`, `openGroupEditor`, `openPanel`, `closePanel`, `isPanelOpen`, `scrollToStation` |
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
 | `js/ui/header.js` | Бейджи сети/плеера, прогресс проверки (fixed-полоса внизу экрана, B1), `document.title` | `init` |
 | `js/ui/player.js` | Карточка «сейчас играет», управление, громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции (`player:favorite`), `Space`; строка «Исполнитель — Трек» (`#station-track`, F1) по событию `nowplaying` — только для той же станции, пустая скрывается; 3.17.29: после `playback:random` при смене станции зовёт `MR.layouts.route("scrollToStation", stationId)` (прокрутка к выбранной строке, детали — §6) | `init`, `render` |
@@ -651,7 +652,7 @@ layouts/console → performance`.
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
-| `js/ui/stats-heatmap.js` | Календарная тепловая карта прослушивания на Canvas (S2): рисует годовую решётку 53 недели × 7 дней из модели `statsUI.buildHeatmapModel` — клетки-скруглённые квадраты (radius ~3–4px при клетке 11–13px), уровни акцента через `--accent-3` + прозрачность (0.38/0.58/0.8/1), off-дни — тонкая рамка; подписи месяцев сверху и дней недели слева (Пн/Ср/Пт) рисуются в canvas; геометрия без скролла: клетка = (ширина − подписи) / 53 недели, зажата 7–14px, высота canvas вычислена — вся карта видна целиком; DPR ≤2, `setTransform` после resize (ResizeObserver с fallback на window resize); интерактивность: клик по клетке → hit-test (координаты → клетка → dateKey) → `onSelect(dateKey)`; hit-test BUG[4] (3.17.44): клетка владеет всей ячейкой шага сетки (cell+gap) — индекс `floor((x−gridX)/step)` с клампом в [0..52]/[0..6], клик в зазор/скруглённый угол выбирает клетку слева/сверху, клик в поле рамки за правым/нижним краем сетки (RING_PAD внутри canvas) прижимается к крайней клетке, null — только подписи слева/сверху и точки за краем canvas; canvas — единственная точка Tab (`tabindex="0"`, `role="grid"`), стрелки двигают выделение, Enter — детали, Esc — `onEscape`; выбранная клетка рисуется с рамкой акцента, сегодня — пунктиром; цвета читаются из CSS-переменных через `getComputedStyle` (светлая тема по `html[data-theme]`); рисование по событию, без rAF-цикла | `init`, `dispose`, `render(model, {selected, onSelect, onEscape})`, `computeLayout(availableWidth)`, `getLayout`, `hitTest(x, y)`, `hitCell`, `cellCenter`, `cellDateKey`, `findCellByKey`, `moveSelection(step)`, `onKeydown`, `onPointer`, `readThemeColors`, `isLightTheme`, `WEEKS`, `DAYS`, `CELL_MIN`, `CELL_MAX` |
+| `js/ui/stats-heatmap.js` | Календарная тепловая карта прослушивания на Canvas (S2): рисует годовую решётку 53 недели × 7 дней из модели `statsUI.buildHeatmapModel` — клетки-скруглённые квадраты (radius ~3–4px при клетке 11–13px), уровни акцента через `--accent-3` + прозрачность (0.38/0.58/0.8/1), off-дни — тонкая рамка; подписи месяцев сверху и дней недели слева (Пн/Ср/Пт) рисуются в canvas; геометрия без скролла: клетка = (ширина − подписи) / 53 недели, зажата 7–14px, высота canvas вычислена — вся карта видна целиком; DPR ≤2, `setTransform` после resize (ResizeObserver с fallback на window resize); интерактивность: клик по клетке → hit-test (координаты → клетка → dateKey) → `onSelect(dateKey)`; hit-test BUG[4] (3.17.44): клетка владеет всей ячейкой шага сетки (cell+gap) — индекс `floor((x−gridX)/step)` с клампом в [0..52]/[0..6], клик в зазор/скруглённый угол выбирает клетку слева/сверху, клик в поле рамки за правым/нижним краем сетки (RING_PAD внутри canvas) прижимается к крайней клетке, null — только подписи слева/сверху и точки за краем canvas; canvas — единственная точка Tab (`tabindex="0"`, `role="grid"`), стрелки двигают выделение, Enter — детали, Esc — `onEscape`; выбранная клетка рисуется с рамкой акцента, сегодня — пунктиром; цвета читаются из CSS-переменных через `getComputedStyle` (светлая тема по `html[data-theme]`); рисование по событию, без постоянного rAF-цикла; 3.18.15 — Hover Proximity Effect (только «Карточки», включает адаптер компоновки через `setHoverProximity(true)`): клетка под указателем плавно увеличивается на `HOVER_SCALE` (16%) вокруг центра за `HOVER_MS` (130 мс), tween идёт на requestAnimationFrame и сам останавливается (не постоянный цикл), при `prefers-reduced-motion` — без анимации; hit-test/выделение/клавиатура и выбор клетки не меняются, увеличенная клетка рисуется последней и может быть off-днем (рамка тоже растёт); touch не подсвечивается; при resize/смене модели/`dispose` hover сбрасывается, литералов названий компоновок в модуле нет | `init`, `dispose`, `render(model, {selected, onSelect, onEscape})`, `computeLayout(availableWidth)`, `getLayout`, `hitTest(x, y)`, `hitCell`, `cellCenter`, `cellDateKey`, `findCellByKey`, `moveSelection(step)`, `onKeydown`, `onPointer`, `onPointerMove`, `onPointerLeave`, `setHoverProximity(enabled)`, `hoverState()`, `readThemeColors`, `isLightTheme`, `WEEKS`, `DAYS`, `CELL_MIN`, `CELL_MAX`, `HOVER_SCALE`, `HOVER_MS` |
 | `js/ui/stats.js` | Панель статистики (модалка «Статистика»; B21 в «Пульте» — состояние навигации `scope "stats"`: `open()` маршрутизирует `MR.layouts.route("openView","stats")`, контент слоя готовит `mountPanel(body)` через `MR.domHost`, возврат — `unmountPanel`), экспорт JSON/CSV в файлы `multiradio-stats-YYYY-MM-DD.*`; календарная тепловая карта прослушивания (S2): модель `buildHeatmapModel(days, todayMs)` строит полную годовую решётку из 53 недель (как год активности GitHub, столбец-неделя с понедельника), рисование делегирует в `MR.statsHeat.render(model, {selected, onSelect, onEscape})` — клетки, подписи и выделение на canvas, клик мапится в dateKey hit-test'ом модуля (клетка владеет всей ячейкой шага сетки — зазоры/углы выбирают ближайшую клетку, см. `stats-heatmap.js`); детали дня по клику/Enter (итог `days`, станции по `lastAt`, жанры станций дня) в `#stats-heatmap-detail` (aria-live); 4 уровня акцента (0 / до 15 мин / 15–59 мин / 1–3 ч / от 3 ч), дни до начала учёта и будущее — off-клетки с тонкой рамкой; клавиатура (стрелки/Enter/Esc) обслуживает canvas через колбэки `onSelect`/`onEscape`; пересборка по подписи `days` только при открытой панели; сводка за период (S3): сегмент «7/30/всё время», показатели, сравнение при полной базе, неполный охват помечен, жанры только за «всё время» (поминутной разбивки нет), клик по живой строке рейтинга включает станцию (`playStation`/`toggle`), удалённые — без ссылки | `init`, `render`, `open`, `mountPanel`, `unmountPanel`, `refreshPanel`, `exportJson`, `exportCsv`, `buildHeatmapModel(days, todayMs)`, `heatLevelOf`, `renderHeatmap(force?)`, `selectHeatmapDay(dateKey)`, `renderSummary()`, `setSummaryPeriod()`, `playPeriodStation()` |
 | `js/ui/theme.js` | Тема: тёмная/светлая/«как в системе» (`auto` из `prefers-color-scheme`); фактическая тема — атрибут `data-theme` на `<html>`, слушатель `matchMedia` переключает на лету (и пересчитывает акценты фона через `MR.wallpaper.apply`); кнопка в шапке переключает ровно 2 режима (dark ↔ light, `ORDER = ["dark", "light"]`; из `auto` уходит в `dark`), `auto` выбирается только в настройках; `colorScheme` и `meta theme-color` следуют фактической теме. Переключение (кнопка шапки, `#pult-theme`, сегмент темы в настройках «Пульта» через `setMode(mode, source)`) анимируется круговой волной View Transitions: `startViewTransition` + `clip-path: circle` из центра нажатого контрола (`payload.source` шины команд; fallback — центр видимой кнопки темы/экрана); на `<html>` ставятся `--theme-reveal-x/y/r`, после `finished` снимаются. На время волны `revealing`: повторные `toggle`/`setMode` возвращают `false` и не запускают второй переход, на `<html>` класс `is-theme-revealing`, у `#theme-toggle`/`#pult-theme` `aria-disabled="true"` (CSS — `pointer-events: none`); блокировка снимается один раз по `finished`, при исключении `startViewTransition` и страховочным `setTimeout(REVEAL_MS + 400)`, `dispose()` тоже снимает. Без API, при `prefers-reduced-motion`, при ошибке — мгновенная смена, как раньше (CSS: `@keyframes theme-reveal` от `circle(0px)`, базовый клип `::view-transition-new(root)` — полный круг по `--theme-reveal-r`, `animation-fill-mode: both`; синхронно с `REVEAL_MS = 560`) | `init`, `apply`, `dispose`, `toggle(payload?)`, `setMode(mode, source?)`, `isRevealing()`, `mode()`, `effectiveTheme()`, `systemTheme()`, `REVEAL_MS` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
@@ -1634,6 +1635,28 @@ hue-rotate(180deg)`). Фильтр сохраняет alpha, поэтому фо
 «Жанр»/«Битрейт»; 600px — без подписи бренда и без битрейта в строке состояния;
 420px — без счётчика станций.
 
+### Эффекты наведения: Hover Proximity тепловой карты (3.18.15)
+
+В компоновке «Карточки» наведение на квадратик дня в календарной карте
+плавно увеличивает его на 16% (`HOVER_SCALE`) вокруг центра за 130 мс
+(`HOVER_MS`). В «Пульте» эффекта нет. Включением владеет адаптер компоновки:
+`layouts/cards.js` зовёт `MR.statsHeat.setHoverProximity(true)` в `activate()`
+и `false` в `deactivate()`, `layouts/console.js` — только `false`. Сам
+`ui/stats-heatmap.js` названий компоновок не знает (контракт проверяется
+тестом), поэтому эффект можно включать и в тестах напрямую.
+
+Увеличение — только отрисовка: hit-test, клик, стрелки/Enter/Esc, выделение,
+DPR и `computeLayout()` работают по исходной сетке. Увеличенная клетка
+рисуется последней (может перекрывать соседние) и поддерживает off-дни
+(рамка тоже растёт); тач-наведение не подсвечивается. Анимация — короткий
+tween на `requestAnimationFrame`, который планирует следующий кадр только
+пока `t < 1`, и останавливается; постоянного rAF-цикла нет. При
+`prefers-reduced-motion` и без rAF — сразу конечный размер. При
+resize/смене модели/`dispose` hover сбрасывается, повторный `init()` начинает
+с выключенного эффекта (адаптер включит его при активации).
+`hoverState()` возвращает `{enabled, key, progress, target}` для тестов;
+цвета/светлая тема берутся из прежних `readThemeColors()`/`cellFill()`.
+
 ---
 
 ## 8. Аудио: как устроено и что не сломать
@@ -2206,7 +2229,7 @@ VPN точно определить нельзя — не обещать это�
 | Режим визуализации (шапка) | `visualizer/index.js`, `index.html` (header), `css/layouts/base.css` | те же | клик туда/обратно, `Esc`, скрытие панелей |
 | Таймер сна | `ui/sleep-timer.js`, меню в шапке, `services/audio.js` (`fadeOut`/`cancelFade`) | `sleep-timer.js`, `index.html`, `audio.js`, `main.js` | `tests/sleep-timer.test.js`, `tests/audio.test.js`, запуск/отмена, затухание 12 с, `Затухание…` |
 | Голосовой подбор станции | `ui/voice-search.js`, `index.html` (toolbar) | те же | `MR.voiceSearch.match()`, микрофон, fallback |
-| Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `ui/stats-heatmap.js` (canvas карты), `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс, экспорт JSON/CSV (`tests/stats.test.js`); тепловая карта (`tests/stats-heatmap.test.js`, `tests/stats-heatmap-canvas.test.js`) — клик/Enter/стрелки/Esc, hit-test, геометрия без скролла |
+| Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `ui/stats-heatmap.js` (canvas карты), `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс, экспорт JSON/CSV (`tests/stats.test.js`); тепловая карта (`tests/stats-heatmap.test.js`, `tests/stats-heatmap-canvas.test.js`, `tests/stats-heatmap-hover.test.js`) — клик/Enter/стрелки/Esc, hit-test, геометрия без скролла, Hover Proximity в «Карточках» |
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
 | Передача станции/группы | `services/share.js`, `services/qr.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубль → предложение «Добавить источники» (по имени и по URL, лимит 6, группа/★ сохраняются, отказ без изменений при конфликте), QR-код кнопкой, длинная ссылка → warning-тост, группа, битая ссылка → тост, `clearLocation()` сохраняет остальной query (`tests/share.test.js`) |
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
@@ -3033,7 +3056,7 @@ Windows с обратными слэшами в headless иногда видит
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
 Актуальные числа после рефакторинга компоновок: **73 JS-файла**,
-**94 набора** `*.test.js`, синтаксис `73/73`, тесты `94/94` (эталон —
+**95 наборов** `*.test.js`, синтаксис `73/73`, тесты `95/95` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -3105,6 +3128,7 @@ node tests/stats-undo.test.js           # 4 passed — отмена удален
 node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)
 node tests/stats-heatmap.test.js        # 16 passed — S2: модель недель/29 февраля/границы года, пороги легенды, off-дни ≠ нулевые, клик/Enter со станциями по lastAt, Esc/стрелки, светлая пара
 node tests/stats-heatmap-canvas.test.js # 15 passed — S2 canvas: геометрия (клетка 7–14px, высота без скролла, DPR), модель → пиксели (уровни по секундам, off-рамки), hit-test (координаты → dateKey, зазоры), выбор/Esc/стрелки, resize, dispose
+node tests/stats-heatmap-hover.test.js  # 10 passed — 3.18.15 Hover Proximity: выключен по умолчанию, плавное увеличение клетки (tween без постоянного rAF), hit-test/клик без изменений, уход/уменьшение, off-клетки, reduced-motion, touch, resize, включение только адаптером «Карточек», отсутствие литералов компоновок
 node tests/stats-summary.test.js        # 15 passed — S3: сводка 7/30/всё (30+90 мин → 2 ч/2 дня/1 ч), база сравнения/без базы, охват, жанры только «всё время», клик по станции рейтинга
 node tests/timemachine.test.js          # 19/19 — экспорт буфера в WAV, границы и режимы, одиночный повтор PCMTap
 node tests/t3-worklet.test.js           # 16/16 — T3: AudioWorklet-захват PCM (worklet-узел через Blob-URL,
@@ -3397,6 +3421,7 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   сегодня — пунктир; рисование по событию, без rAF; DPR ≤2. Тесты:
   `tests/stats-heatmap-canvas.test.js` (геометрия/пиксели/hit-test/выбор/resize),
   обновлён `tests/stats-heatmap.test.js` (модель + детали через canvas-модуль).
+  3.18.15: Hover Proximity в «Карточках» — `tests/stats-heatmap-hover.test.js`.
 
 #### UX-баги интерфейса (от владельца)
 
