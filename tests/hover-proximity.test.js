@@ -8,16 +8,19 @@
  *  2. Масштаб задаётся отдельным свойством `scale` (не `transform`) и
  *     дополняет существующие transition-списки: transform-анимации
  *     (active, reorder, модалки, меню) и focus-visible не трогаются.
- *  3. Сильные цели: .quick-action (кнопки «Быстрых действий»), .card
- *     (секции), .station-row (карточки станций), .group-card/.group-station
+ *  3. Сильные цели: .quick-action (кнопки «Быстрых действий»),
+ *     .station-row (карточки станций), .group-card/.group-station
  *     (плитки и станции групп), .record-card, .search-card.
+ *     Панели-контейнеры (.card, .view-panel, .modal__panel, .stats-panel,
+ *     .stats-block, .settings-section) масштабироваться не должны.
  *  4. Остальные кнопки «Карточек» получают мягкий коэффициент
  *     --cards-hover-prox-button через :where(button:not(:disabled)…):hover;
  *     кнопки-владельцы масштабируемой карточки исключены (нет двойного scale).
  *  5. prefers-reduced-motion и reorder-жест отключают scale; списки с
  *     overflow-y:auto получают горизонтальный запас, чтобы увеличение не
  *     рождало полосу прокрутки.
- *  6. Разметка «Карточек»: 4 кнопки .quick-action и 5 секций .card.
+ *  6. panels.css (подключается позже) не возвращает панелям scale.
+ *  7. Разметка «Карточек»: 4 кнопки .quick-action и 5 секций .card.
  */
 "use strict";
 
@@ -173,7 +176,6 @@ const scopeRule = allRules.filter(function (rule) {
 const PROX_VARS = [
   "--cards-hover-prox-duration",
   "--cards-hover-prox-ease",
-  "--cards-hover-prox-section",
   "--cards-hover-prox-record",
   "--cards-hover-prox-search",
   "--cards-hover-prox-station",
@@ -237,12 +239,21 @@ test("Масштаб идёт через свойство scale, а не transfo
 
 const PRIMARY_TARGETS = [
   [".quick-action", "кнопки «Быстрых действий»"],
-  [".card", "секции-карточки"],
   [".station-row", "карточки станций"],
   [".group-card", "плитки групп"],
   [".group-station", "станции внутри плитки группы"],
   [".record-card", "карточки записей"],
   [".search-card", "карточки результатов поиска"],
+];
+
+/* Панели-контейнеры: эффект на них не распространяется. */
+const PANEL_CLASSES = [
+  [".card", "секции-карточки"],
+  [".view-panel", "панели вкладок («Станции», «Записи», …)"],
+  [".modal__panel", "панели модальных окон (поиск, статистика, настройки)"],
+  [".stats-panel", "панель статистики"],
+  [".stats-block", "секции статистики"],
+  [".settings-section", "секции настроек"],
 ];
 
 function hoverScaleRule(cls) {
@@ -312,7 +323,7 @@ test("Кнопки без собственного transition получают �
 /* --- 4. Плавность и сохранение чужих анимаций ------------------------- */
 
 const ANIMATED_CLASSES = [
-  ".quick-action", ".card", ".station-row", ".group-card", ".group-station",
+  ".quick-action", ".station-row", ".group-card", ".group-station",
   ".record-card", ".search-card", ".btn", ".icon-btn", ".chip--action",
   ".nav-btn", ".nav-item", ".view-tab", ".view-switch__btn",
   ".settings-scope__tab", ".perf-badge", ".btn-play", ".toast__action",
@@ -353,20 +364,43 @@ test("Дополняя transition, правила сохраняют исход�
   });
 });
 
-test("data-panels: .card сохраняет transition panels.css и получает scale", () => {
-  const panelCard = allRules.filter(function (rule) {
-    return !isReducedMotion(rule) && !isReorder(rule) &&
-      rule.selector.indexOf('html[data-layout="cards"][data-panels] .card') !== -1 &&
-      typeof rule.decls.transition === "string";
-  })[0];
-  assert.ok(panelCard,
-    "нет html[data-layout=\"cards\"][data-panels] .card — panels.css (позже) перебьёт transition");
-  ["background", "border-color", "box-shadow", "scale"].forEach(function (property) {
-    assert.ok(panelCard.decls.transition.indexOf(property) !== -1,
-      "data-panels .card потерял transition " + property + ": " + panelCard.decls.transition);
+test("Панели-контейнеры не получают hover-scale", () => {
+  PANEL_CLASSES.forEach(function (pair) {
+    assert.strictEqual(hoverScaleRule(pair[0].slice(1)), undefined,
+      pair[0] + " (" + pair[1] + ") не должен масштабироваться при hover");
   });
-  assert.ok(panelCard.decls.transition.indexOf("var(--cards-hover-prox-duration)") !== -1,
-    "data-panels .card: scale-переход без --cards-hover-prox-duration");
+  assert.strictEqual(scopeRule.decls["--cards-hover-prox-section"], undefined,
+    "лишняя переменная --cards-hover-prox-section: панели больше не цель эффекта");
+
+  const panelGuard = allRules.filter(function (rule) {
+    return !isReducedMotion(rule) && !isReorder(rule) &&
+      rule.selector.indexOf('html[data-layout="cards"]') === 0 &&
+      /:hover\b/.test(rule.selector) && scaleOf(rule) === "none" &&
+      PANEL_CLASSES.every(function (pair) { return hasClass(rule.selector, pair[0].slice(1)); });
+  })[0];
+  assert.ok(panelGuard,
+    "нет явного scale: none для панелей — каскад panels.css может вернуть масштаб");
+});
+
+test("panels.css не возвращает панелям scale и их transition", () => {
+  const panelsCss = readCss("panels.css");
+  const panelsRules = withDeclarations(parseRules(panelsCss, []));
+  const panelScale = panelsRules.filter(function (rule) {
+    return typeof rule.decls.scale === "string";
+  });
+  assert.strictEqual(panelScale.length, 0,
+    "в panels.css появился scale: " + panelScale.map(function (r) { return r.selector; }).join(" | "));
+
+  const panelCard = panelsRules.filter(function (rule) {
+    return rule.selector.trim() === "html[data-panels] .card";
+  })[0];
+  assert.ok(panelCard, "нет правила html[data-panels] .card в panels.css");
+  ["background", "border-color", "box-shadow"].forEach(function (property) {
+    assert.ok(panelCard.decls.transition.indexOf(property) !== -1,
+      "panels.css .card потерял transition " + property + ": " + panelCard.decls.transition);
+  });
+  assert.strictEqual(panelCard.decls.transition.indexOf("scale"), -1,
+    "panels.css .card не должен анимировать scale: " + panelCard.decls.transition);
 });
 
 test("Hover-scale не трогает focus-visible, outline, cursor и pointer-events", () => {
@@ -390,7 +424,7 @@ const reducedRule = allRules.filter(function (rule) {
 
 test("prefers-reduced-motion отключает scale у всех целей «Карточек»", () => {
   assert.ok(reducedRule, "нет @media (prefers-reduced-motion: reduce) с scale: none");
-  [".quick-action", ".card", ".station-row", ".group-card", ".group-station",
+  [".quick-action", ".station-row", ".group-card", ".group-station",
     ".record-card", ".search-card"].forEach(function (cls) {
     assert.ok(hasClass(reducedRule.selector, cls.slice(1)),
       "reduced-motion не отключает " + cls);
@@ -404,7 +438,7 @@ test("Во время reorder-жеста scale выключен (призрак 
     return isReorder(rule) && scaleOf(rule) === "none";
   })[0];
   assert.ok(reorderRule, "нет правила body.is-reordering с scale: none");
-  [".quick-action", ".card", ".station-row", ".group-card", ".group-station"].forEach(function (cls) {
+  [".quick-action", ".station-row", ".group-card", ".group-station"].forEach(function (cls) {
     assert.ok(hasClass(reorderRule.selector, cls.slice(1)),
       "reorder-правило не отключает " + cls);
   });

@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.19.0** · обновлено: 2026-12-27 (архитектура компоновок
+> Версия проекта: **3.19.1** · обновлено: 2026-12-27 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -1616,7 +1616,7 @@ ArrowLeft/ArrowRight/Home/End); выбранная область — локал
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]`, `.repair-replace`, `.repair-old`, `.repair-old__item[.is-selected]`, `.repair-old__input/__body/__url/__bitrate` |
 | Перетаскивание | `.reorder-ghost`, `--station/--group/--tile/--denied/--over-group`, `.reorder-ghost__float/__shadow/__card/__emoji/__body/__head/__name/__meta/__meta-text/__chip/__dot`, `.reorder-ghost__target[.is-current]`, `.reorder-gap[--grid]`, `.is-dragging`, `body.is-reordering`, `body.is-reordering--denied`, `body.is-reordering--over-group`, `.group-card.is-reorder-target[--current]` |
-| Hover Proximity | `html[data-layout="cards"]`, `--cards-hover-prox-{duration,ease,section,record,search,station,group,quick,group-station,button}`; `.quick-action:hover`, `.card:hover`, `.station-row:hover`, `.group-card:hover`, `.group-station:hover`, `.record-card:hover`, `.search-card:not(.search-card--skeleton):hover`; мягкая шкала остальных кнопок — `html[data-layout="cards"] :where(button:not(:disabled):not(.quick-action):not(.station-row__main):not(.group-card__toggle)):hover`; отключения — `body.is-reordering …:hover` и `@media (prefers-reduced-motion: reduce)` (оба `scale: none`); список-запас — `padding-inline`/`margin-inline` у `.stations-list`, `.groups-list`, `.recordings-list`, `.search-results` |
+| Hover Proximity | `html[data-layout="cards"]`, `--cards-hover-prox-{duration,ease,record,search,station,group,quick,group-station,button}`; `.quick-action:hover`, `.station-row:hover`, `.group-card:hover`, `.group-station:hover`, `.record-card:hover`, `.search-card:not(.search-card--skeleton):hover`; панели-контейнеры — не цели (`scale: none`): `.card`, `.view-panel`, `.modal__panel`, `.stats-panel`, `.stats-block`, `.settings-section`; мягкая шкала остальных кнопок — `html[data-layout="cards"] :where(button:not(:disabled):not(.quick-action):not(.station-row__main):not(.group-card__toggle)):hover`; отключения — `body.is-reordering …:hover` и `@media (prefers-reduced-motion: reduce)` (оба `scale: none`); список-запас — `padding-inline`/`margin-inline` у `.stations-list`, `.groups-list`, `.recordings-list`, `.search-results` |
 | Минималистичный режим | `body.is-perf-mode`, `html[data-perf="on"]`, `.perf-badge`, `.perf-badge__dot/__label`, `.view-perf-toggle`, `.perf-favorites-label` |
 | Горячие клавиши | `#modal-shortcuts`, `.shortcuts-grid`, `.shortcuts-group`, `.shortcuts-group__title`, `.shortcuts-list`, `.shortcut-row`, `.kbd` |
 | Командная палитра | `#modal-palette`, `.modal__panel--palette`, `.palette__header/__body/__input/__list/__empty`, `.palette-item[.is-active]`, `.palette-item__button/__icon/__body/__title/__hint/__kind` |
@@ -1629,30 +1629,36 @@ reorder-призрак, модалки, меню), `focus-visible`/`outline`/`cu
 Все правила — в `css/layouts/cards.css` под `html[data-layout="cards"]`;
 «Пульт» коэффициенты не наследует. Переменные на `html[data-layout="cards"]`:
 `--cards-hover-prox-quick` 1.035 (`.quick-action` — кнопки «Быстрых действий»),
-`--cards-hover-prox-section` 1.006 (`.card` — секции), `--cards-hover-prox-station`
-1.014 (`.station-row` — карточки станций, включая `.stations-list--grid`),
+`--cards-hover-prox-station` 1.014 (`.station-row` — карточки станций, включая
+`.stations-list--grid`),
 `--cards-hover-prox-group` 1.02 (`.group-card` — плитки групп),
 `--cards-hover-prox-group-station` 1.03 (`.group-station`),
 `--cards-hover-prox-record`/`--cards-hover-prox-search` 1.006/1.008
 (`.record-card`/`.search-card`), `--cards-hover-prox-button` 1.012 — остальные
 кнопки «Карточек» через hover-селектор `:where(button:not(:disabled):not(.quick-action):not(.station-row__main):not(.group-card__toggle))`.
-У крупных поверхностей доля меньше, чтобы абсолютный прирост был в пределах
-нескольких пикселей; у остальных кнопок — тот же эффект мягче. Длительность и
-кривая: `--cards-hover-prox-duration` (180ms), `--cards-hover-prox-ease`
-(`var(--ease-out)`). У классов с собственным transition (`.btn`, `.icon-btn`,
+Панели-контейнеры эффект не получают: у `.card` (карточка «сейчас играет» и
+секции), `.view-panel` (вкладки «Станции/Избранное/Эквалайзер/Записи»),
+`.modal__panel` (поиск, статистика, настройки), `.stats-panel`, `.stats-block`
+и `.settings-section` нет hover-коэффициента, а явный `scale: none` фиксирует
+контракт; `panels.css` (подключается позже) scale панелям не возвращает —
+это проверяет тест. Масштабируются только компактные цели: кнопки, карточки
+станций/групп и строки записей/поиска; у остальных кнопок — тот же эффект
+мягче. Длительность и кривая: `--cards-hover-prox-duration` (180ms),
+`--cards-hover-prox-ease` (`var(--ease-out)`). У классов с собственным
+transition (`.btn`, `.icon-btn`,
 `.chip--action`, `.quick-action`, `.group-card`, `.station-row`, `.record-card`,
 `.search-card`, `.eq-preset`, `.nav-btn`, `.nav-item`, `.perf-badge`,
 `.view-tab`, `.view-switch__btn`, `.settings-scope__tab`, `.btn-play`,
 `.toast__action`, `.timemachine-clip/__export`, `.bg-tile__actions button`,
 `.search-dropdown__option`, `.search-add-menu__item`, `button.input`)
 transition-списки дополнены `scale` в scoped-правилах с сохранением исходных
-свойств; `.card`/`.group-station` получили transition только на `scale`;
+свойств; `.group-station` получил transition только на `scale`;
 кнопки без своего transition — через `:where(html[data-layout="cards"] button)`.
 `prefers-reduced-motion: reduce` и `body.is-reordering` выключают scale
 (`scale: none`). У `.stations-list`, `.groups-list`, `.recordings-list`,
 `.search-results` (overflow-y:auto) стоят `padding-inline` и компенсирующий
 `margin-inline`, чтобы transform-увеличение не рождало горизонтальную
-прокрутку. Тест: `tests/hover-proximity.test.js` (17 проверок).
+прокрутку. Тест: `tests/hover-proximity.test.js` (18 проверок).
 
 **CSS-файлы:** базовые токены (`--bg-0`, `--surface`, `--accent`, `--danger`,
 `--radius-*`, `--header-height`) — только `base.css`. Не хардкодить цвета в
@@ -2388,7 +2394,7 @@ VPN точно определить нельзя — не обещать это�
 | Громкость колесом | `ui/player.js`, `css/layouts/cards.css` | те же | колесо над `.volume-control`, шаг 5%, preventDefault, подсказка, mute |
 | Подвал / ссылки проекта | `index.html` (footer), `css/layouts/base.css` | те же | ссылка, `rel`, 390/1440, светлая тема |
 | Тема, цвета, отступы | `css/base.css` + конкретный css | css | визуальный просмотр |
-| Hover Proximity «Карточек» (3.19.0) | `css/layouts/cards.css` (блок `Hover Proximity`), `tests/hover-proximity.test.js` | `css/layouts/cards.css`, `AI_PROMPT.md` | `tests/hover-proximity.test.js` (17): только `html[data-layout="cards"]`, `scale` без `transform`, `--cards-hover-prox-*`, сохранение transition-списков, `prefers-reduced-motion`, reorder, запас списков |
+| Hover Proximity «Карточек» (3.19.0) | `css/layouts/cards.css` (блок `Hover Proximity`), `tests/hover-proximity.test.js` | `css/layouts/cards.css`, `AI_PROMPT.md` | `tests/hover-proximity.test.js` (18): только `html[data-layout="cards"]`, панели без `scale`, `scale` без `transform`, `--cards-hover-prox-*`, сохранение transition-списков, `prefers-reduced-motion`, reorder, запас списков |
 | Адаптив | `css/layouts/base.css`, `css/layouts/cards.css`, `css/player.css`, `css/components.css` | css | 390/768/1440 |
 | Тесты логики | `tests/store.test.js` + `tests/{autocheck,search,share,recordings}.test.js` | тест + код | 48/48, 20/20, 23/23, 41/41, 10/10 (store, autocheck, search, share, recordings) |
 
@@ -3343,9 +3349,10 @@ node tests/quality.test.js      # 15 passed — F2: 320/128/64 при лимит
 node tests/canvas-quality.test.js # 9 passed — P0: профиль качества canvas (2 / 1.5 / 1.25 DPR, 1 / 0.6 / 0.5 масштаб), согласованность MR.bg и MR.mini
 node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
-node tests/hover-proximity.test.js      # 17 passed — Hover Proximity «Карточек»: только cards,
-                                        #   scale вместо transform, --cards-hover-prox-*,
-                                        #   transition-списки, reduced-motion, reorder, запас списков
+node tests/hover-proximity.test.js      # 18 passed — Hover Proximity «Карточек»: только cards,
+                                        #   панели без scale, scale вместо transform,
+                                        #   --cards-hover-prox-*, transition-списки, reduced-motion,
+                                        #   reorder, запас списков
 node tests/boot-t6.test.js              # 11 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
 node tests/ui-drawer-inert.test.js      # 6 passed — inert/focus-trap drawer, fallback, возврат фокуса на #nav-toggle
 node tests/ui-fixes.test.js             # 45 passed — B1–B3 (CSS-контракт): fixed-полоса прогресса

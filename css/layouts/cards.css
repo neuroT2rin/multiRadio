@@ -1180,16 +1180,17 @@ html[data-theme="light"] .mini-visualizer.is-focused {
    transition-списки. Второй rAF/слушатели pointermove не нужны.
 
    Все коэффициенты живут в --cards-hover-prox-* на html[data-layout="cards"],
-   поэтому «Пульт» эффект не получает. У крупных поверхностей (секции .card)
-   доля меньше: абсолютный прирост остаётся в пределах нескольких пикселей.
-   У остальных кнопок «Карточек» — свой, чуть менее заметный коэффициент
+   поэтому «Пульт» эффект не получает. Панели-контейнеры (.card, .view-panel,
+   .modal__panel, .stats-panel, .stats-block, .settings-section) — не цели
+   эффекта: они не «приближаются» при наведении. Масштабируются только
+   компактные цели — кнопки, карточки станций/групп, строки записей и поиска;
+   у остальных кнопок «Карточек» — свой, чуть менее заметный коэффициент
    (--cards-hover-prox-button) и то же плавное увеличение.
    ========================================================================== */
 
 html[data-layout="cards"] {
   --cards-hover-prox-duration: 180ms;
   --cards-hover-prox-ease: var(--ease-out);
-  --cards-hover-prox-section: 1.006;
   --cards-hover-prox-record: 1.006;
   --cards-hover-prox-search: 1.008;
   --cards-hover-prox-station: 1.014;
@@ -1337,21 +1338,9 @@ html[data-layout="cards"] button.input {
     scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
 }
 
-/* Карточки секций и плитки групп не имели собственного transition. */
-html[data-layout="cards"] .card,
+/* Плитки станций групп не имели собственного transition. */
 html[data-layout="cards"] .group-station {
   transition: scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
-}
-
-/* panels.css (подключается позже) задаёт .card с data-panels transition
-   фона/кромки/тени — та же специфичность, поэтому без этого правила наш
-   scale не анимировался бы. Сохраняем исходные свойства panels.css. */
-html[data-layout="cards"][data-panels] .card {
-  transition:
-    background 0.24s var(--ease),
-    border-color 0.24s var(--ease),
-    box-shadow 0.24s var(--ease),
-    scale var(--cards-hover-prox-duration) var(--cards-hover-prox-ease);
 }
 
 /* Кнопки без своего transition-списка получают только плавный scale;
@@ -1363,10 +1352,6 @@ html[data-layout="cards"][data-panels] .card {
 
 html[data-layout="cards"] .quick-action:hover {
   scale: var(--cards-hover-prox-quick);
-}
-
-html[data-layout="cards"] .card:hover {
-  scale: var(--cards-hover-prox-section);
 }
 
 html[data-layout="cards"] .station-row:hover {
@@ -1389,6 +1374,20 @@ html[data-layout="cards"] .search-card:not(.search-card--skeleton):hover {
   scale: var(--cards-hover-prox-search);
 }
 
+/* Панели-контейнеры не приближаются: эффект остаётся у кнопок и компактных
+   карточек/строк. Явный scale: none фиксирует контракт и страхует от
+   случайного возврата scale в каскаде panels.css (подключается позже). */
+html[data-layout="cards"] :is(
+  .card,
+  .view-panel,
+  .modal__panel,
+  .stats-panel,
+  .stats-block,
+  .settings-section
+):hover {
+  scale: none;
+}
+
 /* Остальные кнопки «Карточек»: тот же эффект, но мягче. Кнопки, у которых
    масштабируется вся карточка-владелец, исключены, чтобы не масштабироваться
    дважды; disabled-кнопки не реагируют. */
@@ -1398,12 +1397,12 @@ html[data-layout="cards"] :where(button:not(:disabled):not(.quick-action):not(.s
 
 /* Во время перетаскивания reorder эффект выключен: призрак и подсветка
    цели не должны «плыть» из-за увеличения строк/карточек под указателем. */
-html[data-layout="cards"] body.is-reordering :is(.quick-action, .card, .station-row, .group-card, .group-station, .record-card, .search-card, button):hover {
+html[data-layout="cards"] body.is-reordering :is(.quick-action, .station-row, .group-card, .group-station, .record-card, .search-card, button):hover {
   scale: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html[data-layout="cards"] :is(.quick-action, .card, .station-row, .group-card, .group-station, .record-card, .search-card, button):hover {
+  html[data-layout="cards"] :is(.quick-action, .station-row, .group-card, .group-station, .record-card, .search-card, button):hover {
     scale: none;
   }
 }
