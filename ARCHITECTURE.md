@@ -5,7 +5,7 @@
 > глубокое описание потоков данных и инвариантов; к нему обращаются при
 > изменении архитектуры.
 >
-> Версия: **3.18.15** · обновлено: 2026-12-27.
+> Версия: **3.19.0** · обновлено: 2026-12-27.
 
 Документ для людей и нейросетей: где что лежит, кто за что отвечает,
 как модули общаются и куда добавлять новое.
@@ -43,11 +43,11 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → network → health → radio-search → playlist → stats → recordings → recorder
 → now-playing → timemachine → share → qr
 → toast → modal → commands → shared/dom-host → views → nav → header → player → stations → groups
-→ reorder → equalizer → station-form → station-search → station-repair → settings
+→ reorder → equalizer → station-form → station-search → station-repair → settings → newyear
 → info → stats-heatmap → stats → sleep-timer → voice-search → recorder → recordings → timemachine
 → theme → panels → wallpaper → performance → pip → command-palette → shortcuts
 → visualizer/mini → visualizer/background → visualizer/index
-→ layouts/manager → layouts/cards → layouts/console
+→ layouts/transition → layouts/manager → layouts/cards → layouts/console
 → pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus
 → pult/group-edit → pult/panels → pult/sidebar → pult/index
 → main
@@ -55,10 +55,13 @@ utils → config/app → config/stations → config/equalizer → config/search-
 
 CSS подключается в порядке `base → layouts/base → components → palette → player →
 layouts/cards → visualizer → wallpaper → panels → nav-view → repair → reorder →
-layouts/console → performance`.
+layouts/console → layout-transition → performance → newyear`.
 Порядок важен для перекрытия: `palette.css` после `components.css` (модалка
 палитры), `panels.css` перекрывает `.card` из `components.css`,
-`wallpaper.css` идёт после `visualizer.css`, `performance.css` — последним.
+`wallpaper.css` идёт после `visualizer.css`; `layout-transition.css` — после
+обеих компоновок (переход перекрывает их раскладку), `performance.css` — после
+перехода, `newyear.css` — последним (сезонные правила перекрывают оформление
+плеера и шапки, но не сам минималистичный режим).
 `css/layouts/base.css` — базовое представление (бывший `layout.css`),
 `css/layouts/cards.css` — deck «Карточек» (плеер, волна, вкладки, станции,
 адаптив; layout-правила под `html[data-layout="cards"]`), а
@@ -177,9 +180,11 @@ Esc (возврат в прежнюю категорию). Плавающие п
 | `js/ui/toast.js` | Уведомления; подписан на `store.on('notice')`; `show(message, {action:{label,onClick}})` рисует кнопку действия (например, «Вернуть»). |
 | `js/ui/modal.js` | Открытие/закрытие, Escape, backdrop, focus trap, стек модалок (`z-index` по глубине), `confirm()` через Promise. |
 | `js/ui/views.js` | Вкладки «Станции / Избранные / Эквалайзер / Записи», `aria-selected`, клавиши ←/→; в минималистичном режиме пропускает скрытые; T13: `view:*` идут через `MR.layouts.route("openView", view)` — активный адаптер решает, вести в категории библиотеки и панели «Пульта» или в вкладки «Карточек»; fallback `store.setView`. |
-| `js/ui/layouts/manager.js` | `MR.layouts` (T03/T14): реестр адаптеров, `apply()` по `ui.layout` (сохранить навигацию → `deactivate` → владелец health → восстановить навигацию → `activate` → `data-layout`), откат при ошибке активации, отмена переключения через `deactivate() === false`, `capabilities()`, `route()`, `onChange()`, `_reset()`. |
-| `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): `init` не поднимает подсистему (её инициализирует `main.js`), `setActive` замораживает/размораживает модули, навигация `cards` в `ui.nav`, `openView`/`openSettings`/`focusSearch`/`isOverlayOpen`/`drawStream`, `scrollToStation` (BUG[6/BUG[0]] 3.17.29–3.17.33): случай А — строка `.station-row[data-station-id]` открытой панели, один `scrollIntoView({block:"nearest"})` в кадре; случай Б — `setNav({scope:"all",…})`+`setView("stations")`, затем прокрутка. |
-| `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы, маршруты в панели/слой/настройки, `drawStream`, `scrollToStation` — делегат `Pult.scrollToStation`; `init` пуст — модули «Пульта» поднимает `MR.pult.init()`. |
+| `js/ui/layouts/manager.js` | `MR.layouts` (T03/T14): реестр адаптеров, `apply()` по `ui.layout` (сохранить навигацию → `deactivate` → владелец health → восстановить навигацию → `activate` → `data-layout`), откат при ошибке активации, отмена переключения через `deactivate() === false`, `capabilities()`, `route()`, `onChange()`, `_reset()`. 3.19.0: `apply()` оборачивает смену в `MR.layoutTransition.run(performSwap)`, `pendingId` не даёт второму событию `ui` запустить параллельный цикл; первичная активация — `apply({instant:true})`; `data-layout` пишет только менеджер. |
+| `js/ui/layouts/transition.js` | `MR.layoutTransition` — плавный пространственный переход компоновки: out 160 мс (scale 1 → 0.95, opacity 1 → 0.9), commit менеджера в нижней точке, in 200 мс; активная поверхность — `[data-layout-surface="<id>"]`, origin — центр видимой области, классы `html.is-layout-transition`/`.is-layout-zooming-out`/`.is-layout-zooming-in`, `aria-busy`; `prefers-reduced-motion`, отсутствие CSS и `document.hidden` — мгновенный путь; `cancel()`/`whenIdle()` и страховочные таймеры снимают классы. Модуль не знает названий компоновок и не пишет `data-layout`. |
+| `js/ui/newyear.js` | `MR.newyear` — сезонное новогоднее оформление (локальная дата 1 декабря – 15 января включительно): в сезон создаёт `#newyear-snow` (24 снежинки) и `#newyear-garland` (8 дуг × 3 лампочки), ставит на `<html>` `data-newyear` и `data-newyear-snow/garland/player`; вне сезона нет DOM, подписки и таймеров. Настройки `ui.newyear` и `store.setNewyearPrefs`; `createSettings({idPrefix, hint})` строит сезонную главу для «Карточек» (`setting-newyear-*`) и «Пульта» (`pult-newyear-*`); граница сезона проверяется таймером ≤6 ч, 16 января всё снимается. |
+| `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): `init` не поднимает подсистему (её инициализирует `main.js`), `setActive` замораживает/размораживает модули, навигация `cards` в `ui.nav`, `openView`/`openSettings`/`focusSearch`/`isOverlayOpen`/`drawStream`, `scrollToStation` (BUG[6/BUG[0]] 3.17.29–3.17.33): случай А — строка `.station-row[data-station-id]` открытой панели, один `scrollIntoView({block:"nearest"})` в кадре; случай Б — `setNav({scope:"all",…})`+`setView("stations")`, затем прокрутка. 3.19.0: `activate()`/`deactivate()` включают и выключают Hover Proximity тепловой карты через `MR.statsHeat.setHoverProximity(...)`. |
+| `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы, маршруты в панели/слой/настройки, `drawStream`, `scrollToStation` — делегат `Pult.scrollToStation`; `init` пуст — модули «Пульта» поднимает `MR.pult.init()`. 3.19.0: в «Пульте» Hover Proximity тепловой карты выключен (`activate`/`deactivate` зовут `setHoverProximity(false)`). |
 | `js/ui/nav.js` | Выпадающие меню, клавиатура, мобильный drawer (inert/focus-trap контента при открытом drawer), компактное меню «Вид», синхронизация галочек/`aria-checked`. |
 | `js/ui/header.js` | Бейджи сети/плеера, fixed-полоса прогресса проверки внизу экрана (B1), класс `body.is-checking` (отступ футера под полосу) и версия в `#footer-version` (B4), `document.title`. |
 | `js/ui/player.js` | Карточка «сейчас играет», управление (включая случайную станцию: после выбора зовёт `MR.layouts.route("scrollToStation", id)`, если станция сменилась — 3.17.29), громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции, `Space`. |
@@ -192,7 +197,7 @@ Esc (возврат в прежнюю категорию). Плавающие п
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия поверх формы; при заполненной станции — режим замены выбранной строки (F11). |
 | `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями — табы `.settings-scope` «Общие»/«Компоновка» (`#settings-panel-general`/`#settings-panel-layout`, стрелки/Home/End): общие — компоновка, тема (`#setting-theme`), compat, буфер, качество, автопроверка, данные, «О приложении»; компоновка «Карточек» — фоновая визуализация, режимы, полоса потока, минималистичный режим, прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); export/import JSON с выбором «Заменить/Объединить», импорт плейлистов M3U/M3U8/PLS и экспорт M3U, глобальный drag-and-drop, сброс; `open()` возвращает `#settings-panel-general` из плавающей панели «Пульта» (`MR.domHost`); в «Пультах» `settings:open` открывает собственные настройки, старое окно — `settings:open-legacy`; вкладка «Фон» настроек «Пульта» временно переносит галерею. BUG[2] (3.17.48): подпись дефолтной плитки галереи зависит от `capabilities().backgroundVisualizer` — `«Без фона»` в «Пульте», `«Визуализация»` в «Карточках» (`bgDefaultLabel`, `MR.settingsUI.syncBackgrounds`, перерисовка на смену компоновки). |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции с битрейтами, ручная проверка, относительное время. |
-| `js/ui/stats-heatmap.js` | `MR.statsHeat` — календарная тепловая карта на Canvas (S2): рисует модель из `statsUI.buildHeatmapModel` (53 недели × 7 дней), клетки-скруглённые квадраты без скролла (геометрия 7–14 px, высота canvas вычислена), подписи месяцев/дней в canvas, hit-test координат → dateKey, клавиатура (стрелки/Enter/Esc) на canvas (`tabindex="0"`, `role="grid"`), цвета из CSS-переменных обеих тем; рисование по событию, без rAF. Грузится до `ui/stats.js`. BUG[4] (3.17.44): клетка владеет всей ячейкой шага сетки — `hitCell` берёт `floor((x−gridX)/step)` с клампом в `[0..52]/[0..6]`, поэтому клик в зазор/скруглённый угол выбирает ближайшую (левую-верхнюю) клетку; `null` — только подписи и область за canvas. |
+| `js/ui/stats-heatmap.js` | `MR.statsHeat` — календарная тепловая карта на Canvas (S2): рисует модель из `statsUI.buildHeatmapModel` (53 недели × 7 дней), клетки-скруглённые квадраты без скролла (геометрия 7–14 px, высота canvas вычислена), подписи месяцев/дней в canvas, hit-test координат → dateKey, клавиатура (стрелки/Enter/Esc) на canvas (`tabindex="0"`, `role="grid"`), цвета из CSS-переменных обеих тем; рисование по событию, без rAF. Грузится до `ui/stats.js`. BUG[4] (3.17.44): клетка владеет всей ячейкой шага сетки — `hitCell` берёт `floor((x−gridX)/step)` с клампом в `[0..52]/[0..6]`, поэтому клик в зазор/скруглённый угол выбирает ближайшую (левую-верхнюю) клетку; `null` — только подписи и область за canvas. 3.19.0: Hover Proximity клетки (`setHoverProximity(true)` включает адаптер «Карточек», в «Пульте» выключено) — увеличение на 16% за 130 мс коротким rAF-tween без постоянного цикла; hit-test и клавиатура идут по исходной сетке; hover-подсказка `#stats-heat-tooltip` — fixed-портал в `body`, только длительность дня или «Нет прослушивания», кламп к краям viewport, скрытие на leave/scroll/resize/blur/pointerdown/keydown/render/dispose. |
 | `js/ui/stats.js` | Панель статистики: топ станций и жанров, календарная тепловая карта за год — первая секция панели (S2/B7), рисование делегировано `MR.statsHeat` из модели `buildHeatmapModel`; сводка за период 7/30/всё (S3), экспорт JSON/CSV/CSV-по-дням, импорт своей статистики (S4), сброс; B21: в «Пульте» `open()` маршрутизирует `route("openView","stats")`, контент слоя — `mountPanel`/`unmountPanel` через `MR.domHost`. |
 | `js/ui/recordings.js` | Вкладка «Записи»: список архива с поиском/сортировкой по метаданным без чтения blob-ов (F12), прослушивание с перемоткой (через арбитраж A1), переименование ✎ (Enter/blur — сохранить, Esc — отмена), скачивание, удаление; окно «Архив заполнен» при квоте (D3). |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, обратный отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость. |
@@ -269,6 +274,7 @@ state = {
     },
     nav: { console: NavState, cards: NavState }, // память навигации компоновок (T04)
     quality: { mode: 'auto'|'limit'|'manual', limitKbps, manualUrl },  // F2
+    newyear: { snow: true, garland: true, player: true }, // сезонное оформление (1 дек – 15 янв)
   },
 }
 ```
@@ -1380,8 +1386,8 @@ strict TypeError). Смена режима/интервала пересозда
 ## Тесты
 
 **Единый прогон:** `node tests/run-all.js` — `node --check` для
-всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 92 набора,
-73 JS-файла) и затем браузерный smoke: скрипт сам находит Chrome
+всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 99 наборов,
+75 JS-файлов) и затем браузерный smoke: скрипт сам находит Chrome
 (стандартные пути Windows, затем PATH), поднимает headless-экземпляр со
 свободным CDP-портом и запускает `tests/browser-smoke.js` (T4). Chrome не
 найден — блок пропускается с отчётом «chrome not found», прогон не падает;
@@ -1418,6 +1424,19 @@ strict TypeError). Смена режима/интервала пересозда
 - `tests/stats-heatmap.test.js` — годовая тепловая карта (S2) (16).
 - `tests/stats-heatmap-canvas.test.js` — canvas карты: геометрия без скролла,
   пиксели уровней, hit-test, клавиатура, resize (S2) (15).
+- `tests/stats-heatmap-hover.test.js` — Hover Proximity клеток карты в
+  «Карточках»: tween без постоянного rAF, hit-test/клик без изменений,
+  reduced-motion, touch, resize (10).
+- `tests/stats-heatmap-tooltip.test.js` — hover-подсказка `#stats-heat-tooltip`:
+  портал в `body`, только длительность дня, позиция и скрытие (30).
+- `tests/hover-proximity.test.js` — Hover Proximity «Карточек»: только
+  `html[data-layout="cards"]`, `scale` без `transform`, `--cards-hover-prox-*`,
+  сохранение transition-списков, reduced-motion, reorder (17).
+- `tests/layout-transition.test.js` — переход компоновки: out → swap → in,
+  очистка классов и `aria-busy`, частые клики, reduced-motion, `whenIdle` (10).
+- `tests/newyear.test.js` — сезон 1 декабря – 15 января, `ui.newyear`
+  persist/hydrate, независимые выключатели, отсутствие DOM/таймеров вне
+  сезона, снятие 16 января, CSS/perf/reduced-motion (23).
 - `tests/auto-theme.test.js` — тема: цикл dark ↔ light, `matchMedia` на лету,
   persist, сброс мусора; волна View Transitions — переменные точки/радиуса,
    мигание, блокировка кнопок на время перехода (29).
