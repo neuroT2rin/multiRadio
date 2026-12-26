@@ -554,11 +554,6 @@
   }
 
   function open() {
-    // Общая панель могла быть перенесена во вкладку «Общие» «Пульта»
-    // (MR.domHost); окну «Карточек» она нужна на своём месте.
-    if (MR.domHost && MR.domHost.isMounted("settings-general")) {
-      MR.domHost.unmount("settings-general");
-    }
     applyScope("general");
     syncControls();
     syncBackupButton();

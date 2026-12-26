@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.18.5** · обновлено: 2026-12-26 (архитектура компоновок
+> Версия проекта: **3.18.6** · обновлено: 2026-12-26 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -209,10 +209,11 @@ MultiRadio — одностраничное интернет-радио **без
 - **Две компоновки интерфейса (U3):** «Пульт» — основной вид и значение по
   умолчанию; «Карточки» — прежний интерфейс. Переключаются в
   «Настройки → Внешний вид → Компоновка» (`ui.layout`), а у «Пульта» есть
-  собственное окно настроек (вкладки
-  «Интерфейс / Панели / Таблица / Фон / Акцент»; во вкладке «Акцент», кроме
-  палитр, живёт сегмент «Плеер» (№2) — цвет нижних панелей: «Цвет акцента»
-  (производный насыщенный, дефолт) или «Цвет основного фона»). «Пульт» — отдельное
+  собственные настройки (вкладки «Панели / Таблица / Фон / Акцент»; во
+  вкладке «Акцент», кроме палитр, живёт сегмент «Плеер» (№2) — цвет нижних
+  панелей: «Цвет акцента» (производный насыщенный, дефолт) или «Цвет основного
+  фона»). Общие настройки открывает пункт «Пульт → Общие настройки…» — та же
+  общая модалка `#modal-settings` (область «Общие»). «Пульт» — отдельное
   представление `#pult-root` с другой разметкой, меню, панелями, таблицей,
   плеером и настройками: сверху тонкая строка меню, слева библиотека
   (Все станции / Избранные / Недавние / группы), справа поиск и настоящая
@@ -639,7 +640,7 @@ layouts/console → performance`.
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы; №18: при compat-режиме и звучащей станции, для которой EQ потенциально доступен (compat не включён авто-фолбэком по CORS именно для неё — `MR.audio.autoCompatStationId`), слушатель `playback` (status `playing`) показывает info-тост «Для этой станции доступен эквалайзер» с кнопкой «Включить поддержку» → `store.setCompatMode(false)` (путь B21), audio.js пересобирает граф и перезапускает станцию тем же источником; один тост на станцию (`eqOfferStationId`), в `perfMode` не показывается; `dispose()` снимает подписку | `init`, `dispose`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки», «Ссылка» и «⌗ Радиокнопка» (3.17.35: `#station-hotkey` — назначение цифры 1–9 для существующей станции, только режим правки, показывает назначенную цифру, подпись обновляется по событию `ui`); `replaceSource(index, {url, bitrate})` меняет ровно одну строку черновика без перестановки остальных (F11, режим замены «Найти потоки») | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)`, `replaceSource(index, source)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп; BUG[3] (3.17.47/3.17.51): фильтры «Страна» и «Язык» — собственный компонент `createSearchDropdown(spec)` (триггеры `#search-country-trigger`/`#search-language-trigger`, списки `#search-country-list`/`#search-language-list` роль `listbox`, классы `.search-dropdown*`), 15 видимых строк с прокруткой, скрытые нативные `<select>` — носители значения (`value`/`change`/`collectFilters`/`resetFilters` не менялись), одновременно открыт один список, `Esc` закрывает список, не панель | `init`, `dispose`, `openPanel`, `createSearchDropdown` |
-| `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями (табы `.settings-scope` / `[data-settings-scope-tab]`, `aria-selected`, `hidden`, стрелки/Home/End; `activeScope` — локальная переменная модуля, при открытии «Общие»): `#settings-panel-general` (`data-settings-scope="general"`) — компоновка (`#setting-layout` → `store.setLayout`), тема (`#setting-theme` → `MR.themeUI.setMode`), compat, буфер, качество, проверка станций, данные, «О приложении»; `#settings-panel-layout` (`data-settings-scope="layout"`) — интерфейс «Карточек»: фоновая визуализация, `#setting-mode`, визуализация потока (`#setting-mini-mode` → `setMiniMode`, B13), минималистичный режим (`#setting-perf-mode`, 3.18.3 — в секции визуализации «Карточек», не в «Общих»), прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); вкладка «Общие» «Пульта» монтирует `#settings-panel-general` через `MR.domHost` (id `settings-general`) и возвращает её при уходе/закрытии/смене компоновки; export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); `settings:open` идёт через `MR.layouts.route("openSettings")`, старое окно — только по `settings:open-legacy` (открывается на «Общих»); вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии; подпись дефолтной плитки — по `capabilities().backgroundVisualizer` (BUG[2], 3.17.48): «Без фона» в «Пульте», «Визуализация» в «Карточках», пересборка по событию `ui` и `syncBackgrounds()` при переносе | `init`, `open`, `syncBackgrounds` |
+| `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями (табы `.settings-scope` / `[data-settings-scope-tab]`, `aria-selected`, `hidden`, стрелки/Home/End; `activeScope` — локальная переменная модуля, при открытии «Общие»): `#settings-panel-general` (`data-settings-scope="general"`) — компоновка (`#setting-layout` → `store.setLayout`), тема (`#setting-theme` → `MR.themeUI.setMode`), compat, буфер, качество, проверка станций, данные, «О приложении»; `#settings-panel-layout` (`data-settings-scope="layout"`) — интерфейс «Карточек»: фоновая визуализация, `#setting-mode`, визуализация потока (`#setting-mini-mode` → `setMiniMode`, B13), минималистичный режим (`#setting-perf-mode`, 3.18.3 — в секции визуализации «Карточек», не в «Общих»), прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); `settings:open` идёт через `MR.layouts.route("openSettings")`, старое окно — только по `settings:open-legacy` (открывается на «Общих»); вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии; подпись дефолтной плитки — по `capabilities().backgroundVisualizer` (BUG[2], 3.17.48): «Без фона» в «Пульте», «Визуализация» в «Карточках», пересборка по событию `ui` и `syncBackgrounds()` при переносе | `init`, `open`, `syncBackgrounds` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
@@ -656,8 +657,8 @@ layouts/console → performance`.
 | `js/ui/pult/library.js` | Левая библиотека: категории, счётчики, группы, активные состояния, заголовок/мета; клики по `data-pult-category`/`data-pult-group` | `MR.pult.library`: `init`, `render` |
 | `js/ui/pult/table.js` | Таблица станций: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием (`pult-empty-action`), без перетаскивания; фокус при перерисовке (`captureFocus`/`restoreFocus`) | `MR.pult.table`: `init`, `render`, `sortStations` |
 | `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; полоса потока рисуется в шести режимах (sparkle — частицы без свечения, №6: пул 96 объектов вне кадра, спавн на битах/уровне, idle-мерцание без спавна; aurora — «дышащий туман», №7: 3 вуали × 5 пятен, Float32Array-буферы, бас/mid×0.8/treble×0.65 кормят свою вуаль, бит — mistPulse с exp(-dt·2.6), в тишине порог 0.1+0.05·sin(t); радиальные градиенты в единичных координатах 0..1, кеш mistGradCache (24 шага альфы, ключ цвет·шаг, лимит 200), тон — parseMistColor из waveColor в measureWave; lighter, без shadowBlur/drawBaseline) `ui.pult.waveMode` (B13): базовые `wave`/`ribbon`/`sparkle` (те же имена, что у мини-визуализатора «Карточек») плюс `spectrum`/`aurora`/`tunnel`, переосмысленные под горизонтальную полосу в минималистичном стиле «Пульта» (адаптация математики mini.js: 72 точки, косинусная выборка, Catmull-Rom, ATTACK/RELEASE; буферы без аллокаций в кадре); режимы `orbit`/`spiral`/`voice` из полосы удалены (№5) и живут только в фоновой визуализации «Карточек»; без своего rAF; №26: `drawWave` замирает при классе `.pult-wave--paused` на `#pult-wave-wrap` (пауза визуализации из фокус-режима, звук не трогается) | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
-| `js/ui/pult/settings.js` | Собственные настройки «Пульта» (B04/B21): контент — единый узел `.pult-settings`, строится `buildDom(tab)` и переносится `mountInto(host)` в панельный слой (`MR.pult.panels.open` id `"settings"`) или в модалку-фолбэк `#pult-settings-modal`; вкладки «Общие/Панели/Таблица/Фон/Акцент» (`activeTab` по умолчанию и fallback — `"general"`; вкладка `interface` удалена) и контролы работают в обоих хостах. Вкладка «Общие» не дублирует контролы: она монтирует `#settings-panel-general` из `#modal-settings` через `MR.domHost` (id `"settings-general"`, className `pult-general`) в `div.pult-general-slot` (секция `data-section="general"`); `mountGeneral`/`releaseGeneral` возвращают панель при уходе с вкладки, в `unmount()`, `closeHost()`, `close()` и при смене компоновки, а без панели (FakeNode) — тихий no-op. «Фон» переносит `#bg-gallery` (и при переключении вкладки); вкладка «Панели» — сегмент «Полоса потока» с шестью режимами `ui.pult.waveMode` (B13, №5: orbit/spiral/voice удалены). Пункта «Дополнительные настройки…» и кнопки `#pult-settings-extra` нет (3.18.4). B21: слой настроек — состояние навигации `scope "settings"` (не разовая панель), «Назад» в шапке нет; открытие поверх него плавающих панелей не сбрасывает | `MR.pult.settings`: `init`, `buildDom(tab)`, `mountInto`, `unmount`, `selectTab`, `open(tab)` (фолбэк), `close`, `sync` |
-| `js/ui/pult/menus.js` | Верхние меню и меню строки: `app/view/playback/library/help/mobile`, подменю «Переместить в группу», фокус/стрелки/Esc/клик-вне, `aria-checked`; DOM только через `dom.el`/`textContent`, команды и стор | `MR.pult.menus`: `init`, `openTop`, `openRow`, `openMobile`, `closeAll`, `closeRow`, `isOpen`, `isRowOpen` |
+| `js/ui/pult/settings.js` | Собственные настройки «Пульта» (B04/B21): контент — единый узел `.pult-settings`, строится `buildDom(tab)` и переносится `mountInto(host)` в панельный слой (`MR.pult.panels.open` id `"settings"`) или в модалку-фолбэк `#pult-settings-modal`; 4 вкладки — «Панели», «Таблица», «Фон», «Акцент» (`activeTab` по умолчанию и fallback — `"panels"`; вкладки `general`/`interface` удалены) и контролы работают в обоих хостах. У «Пульта» нет вкладки/панели «Общие» и монтирования `#settings-panel-general` (нет `buildGeneral`/`mountGeneral`/`releaseGeneral`/`generalPanel`/`generalSlot`); общие настройки — только в `#modal-settings` (пункт «Общие настройки…»). «Фон» переносит `#bg-gallery` (и при переключении вкладки); вкладка «Панели» — сегмент «Полоса потока» с шестью режимами `ui.pult.waveMode` (B13, №5: orbit/spiral/voice удалены). Пункта «Дополнительные настройки…» и кнопки `#pult-settings-extra` нет (3.18.4). B21: слой настроек — состояние навигации `scope "settings"` (не разовая панель), «Назад» в шапке нет; открытие поверх него плавающих панелей не сбрасывает | `MR.pult.settings`: `init`, `buildDom(tab)`, `mountInto`, `unmount`, `selectTab`, `open(tab)` (фолбэк), `close`, `sync` |
+| `js/ui/pult/menus.js` | Верхние меню и меню строки: `app/view/playback/library/help/mobile`, подменю «Переместить в группу», фокус/стрелки/Esc/клик-вне, `aria-checked`; в верхнем меню «Пульт» — «Настройки пульта…», сразу под ним «Общие настройки…» → `openLegacySettings()` (общая модалка `#modal-settings` на области «Общие»; только верхнее меню); DOM только через `dom.el`/`textContent`, команды и стор | `MR.pult.menus`: `init`, `openTop`, `openRow`, `openMobile`, `closeAll`, `closeRow`, `isOpen`, `isRowOpen` |
 | `js/ui/pult/group-edit.js` | Редактор группы «Пульта» (B02/B08/B15/B21/B27): и редактирование, и СОЗДАНИЕ (`open(null)`) — контентным слоем `#pult-panel-layer` в `#pult-main` (замечание владельца: `Pult.panels.open({ id: "group-edit", wide: true, mount })`; шапка слоя с «Назад» — №4, плеер/статус не перекрываются); поверх открытой «страницы» (settings/stats, `Pult.isPageLayerOpen()`) — прежняя широкая плавающая модалка `#pult-panel-modal`, не сбрасывающая её scope; своя разметка со всеми станциями коллекции и чек-боксом слева от названия, поиск и сортировка по колонкам (общий `ui.pult.sort`), без звёзд/меню строки; у создания «Создать» без «Отмены», у правки «Сохранить/Отмена/Удалить группу»; контент монтируется через `MR.domHost` (id `"group-edit"`); B21: поверх настроек/статистики редактор открывается плавающей модалкой и не сбрасывает их scope; сортировка — общий `ui.pult.sort`; Esc/«Отмена»/переход в категорию — выход с подтверждением ТОЛЬКО при реальных правках (№22: имя с учётом пробелов или состав как множество — `sameIdSet`; порядок строк — сортировка таблицы, правкой не считается; успешное «Сохранить» сбрасывает dirty — закрытие после него без вопросов; при создании baseline = пустое имя + пустой состав, «Сохранить» с пустым именем — валидация стора, ошибка в строке, слой остаётся открытым; внешние правки состава, например «Переместить в группу», обновляют точку отсчёта, пока форма чиста); сохранение — `store.updateGroup(id, {name, stationIds})`/`store.addGroup` полным списком (ручной порядок хранит стор, D7) | `MR.pult.groupEdit`: `init`, `dispose`, `open(groupId)`, `close()`, `isOpen(groupId?)`, `buildDom(groupId, {onDone})`, `requestClose(reason)` |
 | `js/ui/pult/panels.js` | Контентный слой основной панели (T11): `openPanelLayer/closePanelLayer`, слой `#pult-panel-layer` в `#pult-main` (создаётся JS: `#pult-layer-title/subtitle/body/actions`), шапка «Назад» без крестика (№4), `.pult-main--layered`, подсветка `[data-pult-open]`, возврат фокуса и `MR.domHost.returnAll()` при закрытии. B21: слой страниц настроек/статистики открывается с `closable:false` — «Назад» скрыт, закрывают другая категория библиотеки или Esc | `MR.pult.panels`: `init`, `dispose`, `open`, `close`, `isOpen`, `ensureNodes`, `highlight`, `state` |
 | `js/ui/pult/sidebar.js` | Мобильная библиотека «Пульта» (T11): оверлей на ≤900 px, `inert`/focus trap на топбаре/`main`/плеере/статусе, scrim, Esc и выбор закрывают, фокус возвращается на `#pult-sidebar-toggle` | `MR.pult.sidebar`: `init`, `open`, `close`, `isOpen`, `toggle` |
@@ -1205,7 +1206,6 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           setting-buffer, setting-buffer-minutes, setting-auto-health, import-file,
           restore-backup, settings-version, settings-storage,
           bg-gallery, bg-url, bg-name, bg-hint
-          (.pult-general-slot без id — слот вкладки «Общие» «Пульта»)
 Поделиться: modal-share, share-title, share-subtitle, share-preview, share-warning,
           share-link-row, share-link, share-hint, share-qr, share-qr-canvas,
           share-copy, share-add, share-cancel
@@ -1262,11 +1262,11 @@ compat, буфер, качество, проверка станций, данн�
 `js/ui/settings.js` (делегирование на `#modal-settings`,
 ArrowLeft/ArrowRight/Home/End); выбранная область — локальная переменная
 модуля (в state/снимок не пишется), при каждом открытии окна — «Общие» (в том
-числе `settings:open-legacy`). В «Пульте» вкладка «Общие»
-(`#pult-settings-general`, `#pult-settings-tab-general`) монтирует эту же
-`#settings-panel-general` через `MR.domHost` (id `settings-general`, className
-`pult-general`) в `.pult-general-slot` — без копий контролов; при уходе с
-вкладки/закрытии/смене компоновки панель возвращается на место в модалку.
+числе `settings:open-legacy`). У настроек «Пульта» нет вкладки «Общие» и
+монтирования этой панели: только 4 вкладки «Панели / Таблица / Фон / Акцент».
+Пункт «Общие настройки…» верхнего меню «Пульт» (сразу под «Настройки
+пульта…») открывает `#modal-settings` на области «Общие»
+(`openLegacySettings()` → `settings:open-legacy`).
 
 **Раскладка:** `.content-main` — вкладки «Станции/Избранные/Эквалайзер/Записи»
 и «Источники и сеть»; `.content-side` — «Быстрые действия» (Станция → Поиск →
@@ -1422,19 +1422,17 @@ ArrowLeft/ArrowRight/Home/End); выбранная область — локал
 - `#pult-settings-modal` — модалка-фолбэк настроек «Пульта» (B04: основной
   путь — контентный слой `#pult-panel-layer` id `"settings"` через
   `MR.layouts.route("openSettings")` (реализация — `MR.pult.openSettings`);
-  вкладки/контент строятся JS в `.pult-settings`: «Общие», «Панели»,
-  «Таблица», «Фон», «Акцент» (`activeTab`/fallback — `"general"`); вкладка
-  «Общие» монтирует `#settings-panel-general` из `#modal-settings` через
-  `MR.domHost` (id `settings-general`, className `pult-general`) в
-  `.pult-general-slot` и возвращает её при уходе/закрытии/смене компоновки,
-  контролы не дублируются; общая панель адаптирована в
-  `css/layouts/console.css` под `html[data-layout="console"]`
-  и переносятся в слой `mountInto`, модалка открывается только при
-  недоступном слое). «Фон» переносит общий раздел `#bg-gallery`.
-  Пункта «Дополнительные настройки…» и кнопки `#pult-settings-extra`
-  нет (3.18.4); `settings:open-legacy` остаётся командой общей модалки.
-  Слой настроек открывается с `wide: true` (как статистика и редактор
-  группы): `.pult-panel-layer--wide`/`.pult-layer__body--wide` снимают
+  вкладки/контент строятся JS в `.pult-settings`: «Панели», «Таблица», «Фон»,
+  «Акцент» (`activeTab`/fallback — `"panels"`; вкладки и панели «Общие» нет,
+  `#settings-panel-general` в «Пульт» не монтируется). Контент переносится
+  в слой через `mountInto(host)`, модалка открывается только при недоступном
+  слое; «Фон» переносит общий раздел `#bg-gallery`. Пункта
+  «Дополнительные настройки…» и кнопки `#pult-settings-extra` нет (3.18.4).
+  Пункт верхнего меню «Пульт» «Общие настройки…» (сразу под «Настройки
+  пульта…») вызывает `openLegacySettings()` → `settings:open-legacy` и
+  открывает общую модалку `#modal-settings` на области «Общие». Слой
+  настроек открывается с `wide: true` (как статистика и редактор группы):
+  `.pult-panel-layer--wide`/`.pult-layer__body--wide` снимают
   `max-width: var(--pult-layer-width, 912px)`; токен `--pult-layer-width`
   остаётся для «летающих» панелей.
 - Поиск станций в «Пуль» (B10, №24) открывается контентным слоем
@@ -2370,20 +2368,20 @@ VPN точно определить нельзя — не обещать это�
   `group-edit.open` проверяют `Pult.isPageLayerOpen()`; в обычной навигации редактор группы открывается контентным слоем `#pult-panel-layer` (id `group-edit`), а поверх «страницы» — прежней модалкой. `ui.nav.console`
   обновляется на каждое изменение nav («Пульта»), иначе reload не восстановит
   состояние; `perfMode` выводит из `settings`/`stats` в `all`.
-- **Области настроек (3.18.0):** `#modal-settings` делит контролы на
+- **Области настроек (3.18.0/3.18.6):** `#modal-settings` делит контролы на
   `#settings-panel-general` (`data-settings-scope="general"`) и
   `#settings-panel-layout` — табы `#settings-scope-general-tab`/
   `#settings-scope-layout-tab`, выбор области — локальная переменная
-  `ui/settings.js`, при открытии всегда «Общие». Вкладка «Общие» «Пульта» не
-  копирует контролы: `mountGeneral()`/`releaseGeneral()` переносят
-  `#settings-panel-general` через `MR.domHost` (id `settings-general`,
-  className `pult-general`) в `.pult-general-slot`. Обязательно возвращай
-  панель (`unmount("settings-general")`, идемпотентно) при уходе с вкладки,
-  в `unmount()`/`closeHost()`/`close()` и при смене компоновки (смена
-  `#setting-layout` внутри панели деактивирует «Пульт»); `setTab` без панели
-  (FakeNode) должен тихо не падать. Контролы не дублировать: тема
-  `#setting-theme` и компоновка `#setting-layout` живут только в общей
-  панели.
+  `ui/settings.js`, при открытии всегда «Общие». У настроек «Пульта» только
+  4 вкладки (`panels`/`table`/`background`/`accent`, `activeTab`/fallback —
+  `"panels"`): вкладки и панели «Общие» нет, `#settings-panel-general` в
+  «Пульт» не монтируется (не возвращать `buildGeneral`/`mountGeneral`/
+  `releaseGeneral`/`generalPanel`/`generalSlot`). Общие настройки открывает
+  пункт верхнего меню «Пульт» «Общие настройки…» (сразу под «Настройки
+  пульта…», только верхнее меню): `openLegacySettings()` →
+  `settings:open-legacy` → `#modal-settings` на области «Общие». Контролы не
+  дублировать: тема `#setting-theme` и компоновка `#setting-layout` живут
+  только в общей панели.
 - **Компоновки (T03/T13/T14):** не завязывай общий модуль на название
   компоновки. Возможности — только `MR.layouts.capabilities()`
   (11 ключей: `backgroundVisualizer`, `fullscreenVisualizer`, `streamWave`,

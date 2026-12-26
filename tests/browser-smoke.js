@@ -1055,8 +1055,6 @@ async function main() {
     title: document.querySelector("#pult-layer-title").textContent,
     sidebarActive: document.querySelector('[data-pult-open="settings"]').classList.contains("is-active"),
     tabs: [...document.querySelectorAll("#pult-settings-tabs .pult-settings__tab")].map((node) => node.textContent),
-    generalMounted: Boolean(document.querySelector("#pult-settings-content #settings-panel-general")),
-    layoutButtons: [...document.querySelectorAll("#pult-settings-content #setting-layout option")].map((node) => node.textContent),
   }))()`);
   await evaluate(`document.querySelector('[data-pult-settings-tab="panels"]').click()`);
   await sleep(120);
@@ -1181,14 +1179,20 @@ async function main() {
   await evaluate(`MR.pult.panels.close()`);
   await sleep(140);
 
-  // Возврат в «Карточки» из настроек «Пульта» (B04: слой в основной панели).
+  // Возврат в «Карточки» через общую модалку настроек: верхнее меню «Пульт»
+  // → «Общие настройки…» → #setting-layout.
   await evaluate(`(() => {
     if (MR.pult.panels.isOpen()) MR.pult.panels.close();
-    document.querySelector('[data-pult-open="settings"]').click();
+    document.querySelector('[data-pult-menu="app"]').click();
   })()`);
-  await sleep(200);
-  await evaluate(`document.querySelector('[data-pult-settings-tab="general"]').click()`);
-  await sleep(100);
+  await sleep(160);
+  await evaluate(`(() => {
+    const item = [...document.querySelectorAll("#pult-menu .pult-menu__item")]
+      .find((node) => node.textContent.trim() === "Общие настройки…");
+    if (item) item.click();
+    return Boolean(item);
+  })()`);
+  await sleep(220);
   await evaluate(`(() => {
     MR.store.setPultPrefs({
       panels: { sidebar: true, player: true, wave: true, status: true, groups: true },
@@ -1196,11 +1200,13 @@ async function main() {
       sort: { key: "name", dir: "asc" },
       accent: "auto",
     });
-    const select = document.querySelector('#pult-settings-content #setting-layout');
+    const select = document.querySelector('#modal-settings #setting-layout');
     select.value = "cards";
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
   await sleep(450);
+  await evaluate(`MR.modal.close("#modal-settings")`);
+  await sleep(160);
   results.pultBack = await evaluate(`(() => {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
     return {
@@ -3305,15 +3311,12 @@ async function main() {
       results.pultSettings.modalHidden === true &&
       results.pultSettings.title === "Настройки пульта" &&
       results.pultSettings.sidebarActive === true &&
-      results.pultSettings.tabs.length === 5 &&
-      results.pultSettings.tabs.indexOf("Общие") !== -1 &&
+      results.pultSettings.tabs.length === 4 &&
+      results.pultSettings.tabs.indexOf("Общие") === -1 &&
       results.pultSettings.tabs.indexOf("Панели") !== -1 &&
       results.pultSettings.tabs.indexOf("Таблица") !== -1 &&
       results.pultSettings.tabs.indexOf("Фон") !== -1 &&
       results.pultSettings.tabs.indexOf("Акцент") !== -1 &&
-      results.pultSettings.generalMounted === true &&
-      results.pultSettings.layoutButtons[0] === "Пульт" &&
-      results.pultSettings.layoutButtons[1] === "Карточки" &&
       results.pultSettingsPanels &&
       results.pultSettingsPanels.found === true &&
       results.pultSettingsPanels.hiddenClass === true &&

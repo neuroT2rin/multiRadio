@@ -477,21 +477,31 @@ test("№1 статика: header.js гейтит fixed-полосу прове�
   assert.ok(headerJs.includes("requestAnimationFrame"));
 });
 
-test("настройки: 5 вкладок, панели, колонки, фон, акцент, общие", () => {
-  ["Общие", "Панели", "Таблица", "Фон", "Акцент"].forEach(function (label) {
+test("настройки: 4 вкладки без «Общих», панели, колонки, фон, акцент", () => {
+  ["Панели", "Таблица", "Фон", "Акцент"].forEach(function (label) {
     assert.ok(settingsJs.includes(label), "нет вкладки " + label);
   });
+  assert.ok(!settingsJs.includes('{ id: "general"'), "вкладка «Общие» не удалена");
+  assert.ok(!settingsJs.includes('label: "Общие"'), "осталась подпись вкладки «Общие»");
+  assert.ok(settingsJs.includes('let activeTab = "panels"'),
+    "activeTab по умолчанию не panels");
+  assert.ok(/TABS\.some\(function \(tab\) \{ return tab\.id === id; \}\) \? id : "panels"/.test(settingsJs),
+    "fallback setTab не на panels");
   assert.ok(!settingsJs.includes('id: "interface"'), "вкладка «Интерфейс» должна быть удалена");
   assert.ok(settingsJs.includes("setPultPrefs"));
   assert.ok(settingsJs.includes("data-pult-settings-tab"));
   assert.ok(!settingsJs.includes("openLegacySettings"),
     "в настройках «Пульта» не должно быть перехода в старое окно");
   assert.ok(settingsJs.includes("pult-checkbox"));
-  // «Общие» монтируют общую панель, а не дублируют её контролы.
-  assert.ok(settingsJs.includes("mountGeneral"));
-  assert.ok(settingsJs.includes("releaseGeneral"));
-  assert.ok(settingsJs.includes('"settings-general"'));
-  assert.ok(settingsJs.includes("#settings-panel-general"));
+  // 3.18.6: вкладки/панели «Общие» и монтирования общей панели больше нет.
+  assert.ok(!settingsJs.includes("buildGeneral"));
+  assert.ok(!settingsJs.includes("mountGeneral"));
+  assert.ok(!settingsJs.includes("releaseGeneral"));
+  assert.ok(!settingsJs.includes("generalPanel"));
+  assert.ok(!settingsJs.includes("generalSlot"));
+  assert.ok(!settingsJs.includes("settings-general"));
+  assert.ok(!settingsJs.includes("settings-panel-general"));
+  assert.ok(!settingsJs.includes("pult-general-slot"));
   assert.ok(settingsJs.includes("mountBackground"));
   assert.ok(settingsJs.includes("releaseBackground"));
   assert.ok(settingsJs.includes("backgroundSection"));
@@ -502,8 +512,21 @@ test("настройки: 5 вкладок, панели, колонки, фон
   assert.ok(!settingsJs.includes("extraButton"));
   assert.ok(!settingsJs.includes("extraNode"));
   assert.ok(!menusJs.includes("Дополнительные настройки"));
-  assert.ok(!menusJs.includes("openLegacySettings"));
+  assert.ok(menusJs.includes("openLegacySettings"));
   assert.ok(pultCss.includes(".pult-background"));
+  // 3.18.6: «Общие настройки…» — только в верхнем меню «Пульт», сразу под
+  // «Настройки пульта…» и перед разделителем; открывает общую модалку.
+  const appMenu = menusJs.slice(menusJs.indexOf('if (name === "app")'), menusJs.indexOf('if (name === "view")'));
+  const settingsItemAt = appMenu.indexOf('label: "Настройки пульта…"');
+  const generalItemAt = appMenu.indexOf('label: "Общие настройки…"');
+  assert.ok(settingsItemAt !== -1 && generalItemAt > settingsItemAt,
+    "пункта «Общие настройки…» нет под «Настройки пульта…»");
+  assert.ok(generalItemAt - settingsItemAt < 300,
+    "«Общие настройки…» стоит не сразу под «Настройки пульта…»");
+  assert.ok(/label: "Общие настройки…"[\s\S]{0,180}ctx\.actions\.openLegacySettings\(\)/.test(appMenu),
+    "«Общие настройки…» не открывает общую модалку");
+  assert.strictEqual((menusJs.match(/Общие настройки…/g) || []).length, 1,
+    "«Общие настройки…» должен быть только в верхнем меню «Пульт»");
 });
 
 test("меню: свои верхние меню, панели и меню строки", () => {
@@ -4569,7 +4592,7 @@ test("B04 статика: settings.js строит вкладки/контент
   assert.ok(!settingsJs.includes("Дополнительные настройки"));
   assert.ok(!settingsJs.includes("openLegacySettings"));
   assert.ok(!menusJs.includes("Дополнительные настройки"));
-  assert.ok(!menusJs.includes("openLegacySettings"));
+  assert.ok(menusJs.includes("openLegacySettings"));
   assert.ok(!pultIndexJs.includes("extraNode"), "index.js всё ещё строит extraNode");
   // Фон переносится как раньше.
   assert.ok(settingsJs.includes("mountBackground"));
@@ -4579,7 +4602,7 @@ test("B04 статика: settings.js строит вкладки/контент
     "модалка-фолбэк #pult-settings-modal не открывается");
 });
 
-test("3.18.0 статика: области настроек «Общие»/«Компоновка», тема и общая панель «Пульта»", () => {
+test("3.18.0/3.18.6 статика: области общей модалки и отсутствие вкладки «Общие» в «Пульте»", () => {
   // index.html: табы и две панели `data-settings-scope`, тема в общих.
   assert.ok(index.includes('data-settings-scope="general"'), "нет data-settings-scope=\"general\"");
   assert.ok(index.includes('data-settings-scope="layout"'), "нет data-settings-scope=\"layout\"");
@@ -4618,17 +4641,23 @@ test("3.18.0 статика: области настроек «Общие»/«К
     "syncControls не синхронизирует #setting-theme");
   assert.ok(/applyScope\("general"\)/.test(uiSettingsJs), "окно не открывается на «Общих»");
 
-  // js/ui/pult/settings.js: вкладка general, слот и монтирование общей панели.
-  assert.ok(settingsJs.includes('id: "general"'), "нет вкладки general");
-  assert.ok(settingsJs.includes("label: \"Общие\""), "нет подписи вкладки «Общие»");
+  // 3.18.6: у настроек «Пульта» нет вкладки/панели «Общие» и монтирования
+  // общей панели — она остаётся только в #modal-settings.
+  assert.ok(!settingsJs.includes('{ id: "general"'), "вкладка general не удалена");
+  assert.ok(!settingsJs.includes("label: \"Общие\""), "осталась подпись вкладки «Общие»");
   assert.ok(!settingsJs.includes('id: "interface"'), "вкладка interface не удалена");
-  assert.ok(settingsJs.includes("function mountGeneral("), "нет mountGeneral");
-  assert.ok(settingsJs.includes("function releaseGeneral("), "нет releaseGeneral");
-  assert.ok(settingsJs.includes('"settings-general"'), "нет id монтирования settings-general");
-  assert.ok(settingsJs.includes('dom.$("#settings-panel-general")'), "нет поиска общей панели в init");
-  assert.ok(settingsJs.includes("pult-general-slot"), "нет слота .pult-general-slot");
-  assert.ok(/TABS\.some\(function \(tab\) \{ return tab\.id === id; \}\) \? id : "general"/.test(settingsJs),
-    "fallback setTab не на general");
+  assert.ok(!settingsJs.includes("function buildGeneral("), "buildGeneral не удалена");
+  assert.ok(!settingsJs.includes("function mountGeneral("), "mountGeneral не удалена");
+  assert.ok(!settingsJs.includes("function releaseGeneral("), "releaseGeneral не удалена");
+  assert.ok(!settingsJs.includes("generalPanel"), "осталась generalPanel");
+  assert.ok(!settingsJs.includes("generalSlot"), "остался generalSlot");
+  assert.ok(!settingsJs.includes("settings-general"), "осталось монтирование settings-general");
+  assert.ok(!settingsJs.includes("settings-panel-general"), "остался поиск общей панели");
+  assert.ok(!settingsJs.includes("pult-general-slot"), "остался слот .pult-general-slot");
+  assert.ok(!settingsJs.includes("pult-settings-general"), "осталась панель pult-settings-general");
+  assert.ok(/TABS\.some\(function \(tab\) \{ return tab\.id === id; \}\) \? id : "panels"/.test(settingsJs),
+    "fallback setTab не на panels");
+  assert.ok(/let activeTab = "panels"/.test(settingsJs), "activeTab по умолчанию не panels");
   assert.ok(!/controls\.layout|controls\.theme/.test(settingsJs), "остались controls.layout/theme");
 
   // Стили: табы областей и адаптация общей панели в «Пульте».
@@ -4640,10 +4669,8 @@ test("3.18.0 статика: области настроек «Общие»/«К
   assert.ok(componentsCss.includes("var(--accent)"), "табы без токена акцента");
   assert.ok(componentsCss.includes('html[data-theme="light"] .settings-scope__tab'),
     "нет светлой пары табов");
-  assert.ok(pultCss.includes(".pult-general"), "нет адаптации общей панели в «Пульте»");
-  assert.ok(/html\[data-theme="light"\]\[data-layout="console"\][\s\S]{0,200}\.pult-general/.test(pultCss) ||
-    pultCss.includes('html[data-theme="light"][data-layout="console"] .pult-general'),
-    "нет светлой пары адаптации общей панели");
+  assert.ok(!pultCss.includes(".pult-general"), "остались стили .pult-general");
+  assert.ok(!pultCss.includes("pult-general-slot"), "остались стили слота .pult-general-slot");
 });
 
 test("3.18.3 статика: минималистичный режим — настройка «Карточек», в «Пульте» выключен", () => {

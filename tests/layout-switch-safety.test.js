@@ -10,10 +10,12 @@
  *     data-layout/владелец прежние, toast.error вызван, лишнего «ui» нет;
  *  2. deactivate() вернул false → переключения нет, ui.layout прежний;
  *  3. setLayout(v, {silent:true}) не эмитит «ui», но сохраняет снимок;
- *  4. смена темы в «Общих» настройках «Пульта» (#setting-theme) обновляет
- *     #theme-toggle aria-pressed;
- *  5. смена компоновки контролом «Карточек» (#setting-layout) обновляет
- *     #setting-layout в «Общих» настройках «Пульта».
+ *  4. смена темы в общей модалке настроек, открытой из «Пульта»
+ *     (#setting-theme), обновляет #theme-toggle aria-pressed;
+ *  5. смена компоновки в общей модалке (#setting-layout) обновляет
+ *     ui.layout/активный адаптер и синхронизирует контрол;
+ *  7. у настроек «Пульта» нет вкладки «Общие»; пункт «Общие настройки…»
+ *     верхнего меню открывает общую модалку.
  */
 "use strict";
 
@@ -254,14 +256,18 @@ test("3. setLayout(v, {silent:true}) не эмитит «ui», но вызыва
    4. Смена темы в «Пультах» обновляет #theme-toggle (aria-pressed)
    -------------------------------------------------------------------------- */
 
-test("4. смена темы в настройках «Пульта» обновляет #theme-toggle aria-pressed", function () {
+test("4. смена темы в общей модалке настроек, открытой в «Пульте», обновляет #theme-toggle aria-pressed", function () {
   const app = boot(harness.createStorage());
   const MR = app.MR;
 
-  const built = MR.pult.settings.buildDom("general");
-  assert.ok(built && built.root, "настройки «Пульта» не построены");
-  const theme = built.root.querySelector("#setting-theme");
-  assert.ok(theme, "нет выбора темы #setting-theme в «Общих» настройках «Пульта»");
+  assert.strictEqual(MR.store.state.ui.layout, "console", "предусловие: «Пульт» активен");
+  MR.settingsUI.open();
+  const modal = app.doc.querySelector("#modal-settings");
+  assert.ok(modal, "нет общей модалки #modal-settings");
+  assert.strictEqual(MR.modal.isOpen(modal), true,
+    "общая модалка настроек не открылась в «Пульте»");
+  const theme = modal.querySelector("#setting-theme");
+  assert.ok(theme, "нет выбора темы #setting-theme в общей модалке настроек");
 
   theme.value = "light";
   theme.dispatchEvent({ type: "change" });
@@ -270,33 +276,41 @@ test("4. смена темы в настройках «Пульта» обнов
   const toggle = app.doc.querySelector("#theme-toggle");
   assert.ok(toggle, "нет #theme-toggle");
   assert.strictEqual(toggle.getAttribute("aria-pressed"), "true",
-    "#theme-toggle не синхронизировался после смены темы в «Пультах»");
+    "#theme-toggle не синхронизировался после смены темы в общей модалке");
 });
 
 /* --------------------------------------------------------------------------
    5. Смена компоновки контролом «Карточек» обновляет сегмент «Пульта»
    -------------------------------------------------------------------------- */
 
-test("5. смена компоновки в «Карточках» обновляет #setting-layout в общих настройках «Пульта»", function () {
+test("5. смена компоновки в общей модалке настроек обновляет ui.layout и #setting-layout", function () {
   const app = boot(harness.createStorage());
   const MR = app.MR;
 
-  MR.store.setLayout("cards");
-  assert.strictEqual(MR.layouts.activeId(), "cards", "предусловие: не перешли в «Карточки»");
+  assert.strictEqual(MR.layouts.activeId(), "console", "предусловие: «Пульт» активен");
+  MR.settingsUI.open();
+  const modal = app.doc.querySelector("#modal-settings");
+  assert.strictEqual(MR.modal.isOpen(modal), true,
+    "общая модалка настроек не открылась в «Пульте»");
+  const selectInModal = modal.querySelector("#setting-layout");
+  assert.ok(selectInModal, "нет #setting-layout в общей модалке настроек");
+  assert.strictEqual(selectInModal.value, "console", "#setting-layout не показывает текущую компоновку");
 
-  const built = MR.pult.settings.buildDom("general");
-  assert.ok(built && built.root, "настройки «Пульта» не построены");
-  const selectInPult = built.root.querySelector("#setting-layout");
-  assert.ok(selectInPult, "нет #setting-layout в «Общих» настройках «Пульта»");
-  assert.strictEqual(selectInPult.value, "cards", "#setting-layout в «Пультах» не показывает «Карточки»");
+  selectInModal.value = "cards";
+  selectInModal.dispatchEvent({ type: "change" });
 
-  selectInPult.value = "console";
-  selectInPult.dispatchEvent({ type: "change" });
+  assert.strictEqual(MR.store.state.ui.layout, "cards", "контрол не переключил компоновку на «Карточки»");
+  assert.strictEqual(MR.layouts.activeId(), "cards", "«Карточки» не активировались");
+  assert.strictEqual(selectInModal.value, "cards",
+    "#setting-layout не обновился после перехода в «Карточки»");
 
-  assert.strictEqual(MR.store.state.ui.layout, "console", "контрол «Карточек» не переключил компоновку");
+  selectInModal.value = "console";
+  selectInModal.dispatchEvent({ type: "change" });
+
+  assert.strictEqual(MR.store.state.ui.layout, "console", "контрол не вернул компоновку «Пульт»");
   assert.strictEqual(MR.layouts.activeId(), "console", "«Пульт» не активировался");
-  assert.strictEqual(selectInPult.value, "console",
-    "#setting-layout в «Общих» настройках «Пульта» не обновился после смены в «Карточках»");
+  assert.strictEqual(selectInModal.value, "console",
+    "#setting-layout не обновился после возврата в «Пульт»");
 });
 
 /* --------------------------------------------------------------------------
@@ -385,7 +399,7 @@ test("6. редактор группы: отказ отменяет перекл
    7. Общая панель настроек «Пульта»: монтирование и обязательный возврат
    -------------------------------------------------------------------------- */
 
-test("7. общая панель настроек монтируется во вкладке «Общие» и возвращается", async function () {
+test("7. у настроек «Пульта» нет вкладки «Общие»; пункт меню открывает общую модалку", async function () {
   // Тест 6 асинхронный (подтверждение и flushMicrotasks) и работает с тем же
   // глобальным окружением: ждём его завершения, чтобы boot() не подменил DOM.
   await new Promise(function (resolve) { setImmediate(resolve); });
@@ -394,46 +408,49 @@ test("7. общая панель настроек монтируется во в
   const app = boot(harness.createStorage());
   const MR = app.MR;
   const doc = app.doc;
+  const modal = doc.querySelector("#modal-settings");
   const panel = doc.querySelector("#settings-panel-general");
-  assert.ok(panel, "нет #settings-panel-general");
+  assert.ok(modal && panel, "нет общей модалки/панели #settings-panel-general");
   const home = panel.parentNode;
   assert.ok(home, "у общей панели нет домашнего узла");
 
-  MR.pult.openSettings("general");
+  MR.pult.openSettings();
   assert.strictEqual(MR.pult.panels.isOpen("settings"), true, "слой настроек не открыт");
-  assert.strictEqual(MR.domHost.isMounted("settings-general"), true, "общая панель не смонтирована");
-  assert.ok(panel.classList.contains("pult-general"), "нет класса pult-general");
-  assert.ok(panel.parentNode && panel.parentNode.classList.contains("pult-general-slot"),
-    "панель не в слоте .pult-general-slot");
-
-  MR.pult.settings.selectTab("panels");
+  const layer = doc.querySelector("#pult-panel-layer");
+  assert.ok(layer, "нет контентного слоя #pult-panel-layer");
+  assert.ok(!layer.querySelector('[data-pult-settings-tab="general"]'),
+    "в настройках «Пульта» осталась вкладка «Общие»");
+  assert.ok(!layer.querySelector("#pult-settings-general"),
+    "в настройках «Пульта» осталась панель «Общие»");
+  assert.ok(!layer.querySelector("#settings-panel-general"),
+    "общая панель не должна монтироваться в настройки «Пульта»");
   assert.strictEqual(MR.domHost.isMounted("settings-general"), false,
-    "панель осталась смонтированной после ухода с вкладки");
-  assert.strictEqual(panel.parentNode, home, "панель не вернулась домой после ухода с вкладки");
+    "общая панель смонтирована в «Пульт»");
+  assert.strictEqual(panel.parentNode, home, "общая панель ушла со своего места в модалке");
 
-  MR.pult.settings.selectTab("general");
-  assert.strictEqual(MR.domHost.isMounted("settings-general"), true, "панель не смонтирована повторно");
-  MR.pult.panels.close();
-  assert.strictEqual(MR.domHost.isMounted("settings-general"), false, "панель осталась после закрытия слоя");
-  assert.strictEqual(panel.parentNode, home, "панель не вернулась после закрытия слоя");
+  // Пункт верхнего меню «Пульт»: сразу под «Настройки пульта…».
+  const anchor = doc.querySelector('[data-pult-menu="app"]');
+  assert.ok(anchor, "нет кнопки верхнего меню «Пульт»");
+  MR.pult.menus.openTop("app", anchor);
+  const items = Array.prototype.slice.call(doc.querySelectorAll("#pult-menu .pult-menu__item"));
+  const labels = items.map(function (node) { return node.textContent.trim(); });
+  const settingsIndex = labels.indexOf("Настройки пульта…");
+  const generalIndex = labels.indexOf("Общие настройки…");
+  assert.notStrictEqual(settingsIndex, -1, "нет пункта «Настройки пульта…»");
+  assert.notStrictEqual(generalIndex, -1, "нет пункта «Общие настройки…»");
+  assert.strictEqual(generalIndex, settingsIndex + 1,
+    "«Общие настройки…» должен идти сразу под «Настройки пульта…»");
 
-  // Переключение компоновки из смонтированной панели: «Пульт» закрывается,
-  // панель возвращается в модалку, а не остаётся в чужом хосте.
-  MR.pult.openSettings("general");
-  const layout = doc.querySelector("#setting-layout");
-  assert.ok(layout && panel.contains(layout), "нет #setting-layout внутри смонтированной общей панели");
-  layout.value = "cards";
-  layout.dispatchEvent({ type: "change" });
-  assert.strictEqual(MR.store.state.ui.layout, "cards", "компоновка не переключилась из общей панели");
-  assert.strictEqual(MR.pult.panels.isOpen("settings"), false, "слой настроек остался после смены компоновки");
-  assert.strictEqual(MR.domHost.isMounted("settings-general"), false, "панель осталась в хосте после смены компоновки");
-  assert.strictEqual(panel.parentNode, home, "панель не вернулась после смены компоновки");
-
-  // Окно «Карточек» снова показывает общие контролы на вкладке «Общие».
-  MR.settingsUI.open();
+  items[generalIndex].dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), true,
+    "пункт «Общие настройки…» не открыл общую модалку");
   const generalTab = doc.querySelector("#settings-scope-general-tab");
+  assert.ok(generalTab, "нет таба «Общие» общей модалки");
   assert.strictEqual(generalTab.getAttribute("aria-selected"), "true", "модалка открылась не на «Общих»");
-  assert.strictEqual(panel.hidden, false, "общая панель скрыта в модалке «Карточек»");
+  assert.strictEqual(MR.pult.panels.isOpen("settings"), false,
+    "слой настроек «Пульта» остался после перехода в общие настройки");
+  assert.strictEqual(panel.parentNode, home, "общая панель не на своём месте после открытия меню");
+  assert.strictEqual(panel.hidden, false, "общая панель скрыта в общей модалке");
 });
 
 /* --------------------------------------------------------------------------
