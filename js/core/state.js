@@ -214,6 +214,14 @@
           playerEdgeGlow: true,
         },
         /**
+         * Сезонное новогоднее оформление (1 декабря – 15 января, локальная
+         * дата): три независимых выключателя. Вне сезона модуль ui/newyear.js
+         * не показывает ни оформления, ни настроек; значения сохраняются в
+         * снимке и ждут следующего сезона. hydrate: только false выключает,
+         * мусор/старые снимки → все включены.
+         */
+        newyear: { snow: true, garland: true, player: true },
+        /**
          * Качество и экономия трафика (F2): режим «Лучшее» (как раньше,
          * по максимальному битрейту), лимит кбит/с или ручной выбор URL.
          * manualUrl — адрес конкретного источника; при смене станции или
@@ -813,6 +821,8 @@
     const quality = normalizeQuality(ui.quality, stations);
     // «Пульт» (U3): собственные настройки представления, старые снимки → defaults.
     const pult = normalizePultPrefs(ui.pult);
+    // Новогоднее оформление: отдельные выключатели снега/гирлянды/плеера.
+    const newyear = normalizeNewyearPrefs(ui.newyear);
 
     state.stations = stations;
     state.groups = groups;
@@ -848,6 +858,7 @@
       perfMode: Boolean(ui.perfMode),
       stationHotkeys: stationHotkeys,
       pult: pult,
+      newyear: newyear,
       quality: quality,
       nav: navMemory,
     };
@@ -1090,6 +1101,12 @@
         stationHotkeys: getStationHotkeys(),
         // Настройки «Пульта» (U3): панели, колонки, сортировка, акцент.
         pult: JSON.parse(JSON.stringify(state.ui.pult)),
+        // Сезонное новогоднее оформление: независимые выключатели.
+        newyear: {
+          snow: state.ui.newyear.snow !== false,
+          garland: state.ui.newyear.garland !== false,
+          player: state.ui.newyear.player !== false,
+        },
         // Качество и экономия трафика (F2).
         quality: {
           mode: state.ui.quality.mode,
@@ -3263,6 +3280,20 @@
   }
 
   /**
+   * Нормализация новогоднего оформления (ui.newyear): три независимых
+   * булевых выключателя. Старые снимки без поля и мусор → все включены;
+   * выключает только явное false (как и остальные булевы настройки ui).
+   */
+  function normalizeNewyearPrefs(raw) {
+    const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    return {
+      snow: source.snow !== false,
+      garland: source.garland !== false,
+      player: source.player !== false,
+    };
+  }
+
+  /**
    * Настройки представления «Пульт» (U3): принимает частичный патч
    * ({panels, columns, sort, accent, playerColor}), объединяет с текущими
    * и валидирует. Возвращает копию применённых настроек. Звук и «Карточки»
@@ -3288,6 +3319,30 @@
       return JSON.parse(JSON.stringify(current));
     }
     state.ui = Object.assign({}, state.ui, { pult: next });
+    emit("ui");
+    save();
+    return JSON.parse(JSON.stringify(next));
+  }
+
+  /**
+   * Новогоднее оформление: частичный патч { snow, garland, player }.
+   * Неизвестные ключи игнорируются, мусорные значения → true; другие
+   * настройки и звук не трогаются. Возвращает копию применённых значений,
+   * событие «ui» и save() — как у setPultPrefs.
+   */
+  function setNewyearPrefs(patch) {
+    const current = state.ui.newyear;
+    const source = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
+    const merged = {
+      snow: source.snow !== undefined ? source.snow : current.snow,
+      garland: source.garland !== undefined ? source.garland : current.garland,
+      player: source.player !== undefined ? source.player : current.player,
+    };
+    const next = normalizeNewyearPrefs(merged);
+    if (JSON.stringify(next) === JSON.stringify(current)) {
+      return JSON.parse(JSON.stringify(current));
+    }
+    state.ui = Object.assign({}, state.ui, { newyear: next });
     emit("ui");
     save();
     return JSON.parse(JSON.stringify(next));
@@ -4049,6 +4104,7 @@
     setAutocheckIntervalSec: setAutocheckIntervalSec,
     setPerfMode: setPerfMode,
     setPultPrefs: setPultPrefs,
+    setNewyearPrefs: setNewyearPrefs,
     setStationHotkey: setStationHotkey,
     getStationHotkeys: getStationHotkeys,
     setQuality: setQuality,

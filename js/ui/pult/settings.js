@@ -159,6 +159,18 @@
       text: "Скрытые панели можно вернуть здесь или в меню «Вид → Панели».",
     }));
 
+    // Сезонная глава «Новогоднее оформление» — только пока активен сезон
+    // (MR.newyear сам удалит секцию при его окончании). В «Пульте» эффекты
+    // приглушённые (CSS), но выключатели те же, что в общей модалке.
+    if (MR.newyear && typeof MR.newyear.createSettings === "function" &&
+        typeof MR.newyear.isActive === "function" && MR.newyear.isActive()) {
+      const newyear = MR.newyear.createSettings({
+        idPrefix: "pult-newyear",
+        hint: "Новогодние детали «Пульта» — сдержаннее, чем в «Карточках»: лёгкий снег, тонкая гирлянда и золотая кромка плеера. Доступно только с 1 декабря по 15 января.",
+      });
+      if (newyear) section.appendChild(newyear);
+    }
+
     return section;
   }
 

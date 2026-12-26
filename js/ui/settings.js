@@ -316,6 +316,25 @@
     renderGallery();
   }
 
+  /**
+   * Новогоднее оформление (сезон 1 декабря – 15 января): отдельная глава в
+   * конце области «Компоновка» — только пока сезон активен. Секцию создаёт
+   * MR.newyear; вне сезона он возвращает null, а прежнюю секцию снимает сам.
+   * Снег, гирлянда и плеер выключаются независимо (state.ui.newyear).
+   */
+  function ensureNewyearSettings() {
+    if (!MR.newyear || typeof MR.newyear.createSettings !== "function") return;
+    if (typeof MR.newyear.isActive === "function" && !MR.newyear.isActive()) return;
+    const host = dom.$("#settings-panel-layout");
+    if (!host) return;
+    if (dom.$("#setting-newyear-settings")) return;
+    const section = MR.newyear.createSettings({
+      idPrefix: "setting-newyear",
+      hint: "Праздничное оформление «Карточек»: снег, гирлянда под шапкой и украшение плеера. Доступно только с 1 декабря по 15 января.",
+    });
+    if (section) host.appendChild(section);
+  }
+
   /** Обновляет выделение плиток без пересборки DOM (событие ui). */
   function syncSelection() {
     if (!bgGallery) return;
@@ -563,6 +582,7 @@
     syncControls();
     syncBackupButton();
     renderGallery();
+    ensureNewyearSettings();
     syncQualityControls();
     notifyMemoryFallback();
     MR.modal.open(modal);
@@ -1428,6 +1448,7 @@
 
     initBackgrounds();
     initTabConflictListener();
+    ensureNewyearSettings();
     syncControls();
     applyScope(activeScope);
     syncQualityControls();

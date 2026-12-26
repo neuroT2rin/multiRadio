@@ -148,6 +148,7 @@
     MR.voiceSearch.dispose();
     if (MR.wallpaper) MR.wallpaper.dispose();
     if (MR.themeUI) MR.themeUI.dispose();
+    if (MR.newyear && typeof MR.newyear.dispose === "function") MR.newyear.dispose();
     if (MR.pip) MR.pip.dispose();
     if (MR.vizFocus) MR.vizFocus.dispose();
     if (MR.pult && typeof MR.pult.dispose === "function") MR.pult.dispose();
@@ -210,6 +211,9 @@
     MR.stationForm.init();
     MR.stationSearch.init();
     MR.stationRepair.init();
+    // Сезонное новогоднее оформление (1 декабря – 15 января, локальная дата).
+    // До настроек: их сезонная глава создаётся сразу при инициализации.
+    if (MR.newyear && typeof MR.newyear.init === "function") MR.newyear.init();
     MR.settingsUI.init();
     MR.infoUI.init();
     MR.statsUI.init();

@@ -1,0 +1,715 @@
+/**
+ * tests/newyear.test.js — сезонное новогоднее оформление (1 декабря – 15 января).
+ *
+ * Проверяется без браузера:
+ *  1. сезонность локальной даты: 30 ноября/16 января — нет, 1 декабря/15 января — да;
+ *  2. state.ui.newyear: значения по умолчанию, setNewyearPrefs, serialize, hydrate,
+ *     сохранение в localStorage и валидация мусора;
+ *  3. вне сезона модуль не создаёт DOM и таймеров; в сезон — снег, гирлянда и
+ *     data-атрибуты для CSS, без rAF; init идемпотентен, dispose всё убирает;
+ *  4. включение/выключение каждого из трёх пунктов по отдельности (store → DOM/атрибуты);
+ *  5. секция настроек createSettings: только в сезон, три чекбокса, события → стор,
+ *     стор → чекбоксы, снимается при окончании сезона;
+ *  6. граница сезона: таймер активен только в сезон и выключает оформление 16 января;
+ *  7. CSS/подключения: css/newyear.css, script после settings.js до main.js, init/dispose
+ *     в main.js, интеграция в общую модалку (область «Компоновка») и вкладку «Панели» «Пульта»,
+ *     prefers-reduced-motion, data-perf, приглушённые правила для console.
+ */
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+
+const root = path.join(__dirname, "..");
+
+function read(relative) {
+  return fs.readFileSync(path.join(root, relative), "utf8");
+}
+
+let passed = 0;
+const failures = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log("  ✓ " + name);
+  } catch (error) {
+    failures.push({ name, error });
+    console.log("  ✗ " + name + " — " + error.message);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Окружение: localStorage, подменяемые часы и FakeNode-DOM
+   -------------------------------------------------------------------------- */
+
+function createStorage() {
+  const map = new Map();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => { map.set(key, String(value)); },
+    removeItem: (key) => { map.delete(key); },
+    clear: () => map.clear(),
+    get size() { return map.size; },
+  };
+}
+
+global.window = global;
+global.localStorage = createStorage();
+global.Audio = function () {};
+
+[
+  "js/core/utils.js",
+  "js/config/app.js",
+  "js/config/stations.js",
+  "js/config/equalizer.js",
+  "js/config/backgrounds.js",
+  "js/core/storage.js",
+  "js/core/state.js",
+  "js/core/dom.js",
+  "js/core/lifecycle.js",
+].forEach((file) => require(path.join(root, file)));
+
+const MR = global.MR;
+const store = MR.store;
+
+/* Управляемые таймеры: модуль не должен оставлять их вне сезона. */
+const timers = [];
+let timerSeq = 0;
+
+global.setTimeout = function (fn, delay) {
+  timerSeq += 1;
+  const entry = { id: timerSeq, fn: fn, delay: delay || 0, cleared: false };
+  timers.push(entry);
+  return entry;
+};
+global.clearTimeout = function (handle) {
+  if (handle && typeof handle === "object") handle.cleared = true;
+};
+
+function resetTimers() {
+  timers.length = 0;
+}
+
+function liveTimers() {
+  return timers.filter(function (entry) { return !entry.cleared; });
+}
+
+/* --------------------------------------------------------------------------
+   FakeNode-DOM: минимальный набор для dom.el и newyear.js
+   -------------------------------------------------------------------------- */
+
+function camelToKebab(text) {
+  return String(text).replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+}
+
+class ClassList {
+  constructor() { this.set = new Set(); }
+  add(name) { this.set.add(String(name)); }
+  remove(name) { this.set.delete(String(name)); }
+  toggle(name, force) {
+    name = String(name);
+    const has = this.set.has(name);
+    const next = force === undefined ? !has : Boolean(force);
+    if (next) this.set.add(name); else this.set.delete(name);
+    return next;
+  }
+  contains(name) { return this.set.has(String(name)); }
+}
+
+function parseSelector(selector) {
+  return String(selector).split(",").map(function (part) {
+    const tokens = [];
+    const trimmed = part.trim();
+    const tagMatch = /^([A-Za-z][A-Za-z0-9-]*)/.exec(trimmed);
+    if (tagMatch) tokens.push({ type: "tag", value: tagMatch[1].toUpperCase() });
+    let match;
+    const idRe = /#([A-Za-z0-9_-]+)/g;
+    const classRe = /\.([A-Za-z0-9_-]+)/g;
+    while ((match = idRe.exec(part))) tokens.push({ type: "attr", name: "id", value: match[1] });
+    while ((match = classRe.exec(part))) tokens.push({ type: "class", value: match[1] });
+    return tokens;
+  });
+}
+
+function matchesTokens(node, tokens) {
+  return tokens.every(function (token) {
+    if (!token) return false;
+    if (token.type === "tag") return node.tagName === token.value;
+    if (token.type === "class") return node.classList.contains(token.value);
+    return node.getAttribute(token.name) === token.value;
+  });
+}
+
+class FakeNode {
+  constructor(tagName) {
+    this.tagName = String(tagName || "div").toUpperCase();
+    this.children = [];
+    this.parentNode = null;
+    this.classList = new ClassList();
+    this.attrs = {};
+    this.style = { setProperty: function () {} };
+    this.disabled = false;
+    this.hidden = false;
+    this.checked = false;
+    this.value = "";
+    this.title = "";
+    this._text = "";
+    this._listeners = {};
+
+    Object.defineProperty(this, "textContent", {
+      configurable: true,
+      get: function () {
+        if (this.children.length) {
+          return this.children.map(function (child) { return child.textContent; }).join("");
+        }
+        return this._text;
+      },
+      set: function (value) {
+        this._text = value == null ? "" : String(value);
+        if (this._text === "") {
+          this.children.forEach(function (child) { child.parentNode = null; });
+          this.children = [];
+        }
+      },
+    });
+
+    const self = this;
+    Object.defineProperty(this, "className", {
+      configurable: true,
+      get: function () { return Array.from(self.classList.set).join(" "); },
+      set: function (value) {
+        const names = String(value || "").trim().split(/\s+/).filter(Boolean);
+        self.classList.set = new Set(names);
+        self.attrs.class = names.join(" ");
+      },
+    });
+    this.dataset = new Proxy({}, {
+      get(target, prop) {
+        if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+        return self.getAttribute("data-" + camelToKebab(String(prop)));
+      },
+      set(target, prop, value) {
+        target[prop] = value;
+        self.setAttribute("data-" + camelToKebab(String(prop)), String(value));
+        return true;
+      },
+    });
+  }
+  appendChild(node) {
+    if (!node) return node;
+    if (node.parentNode) node.parentNode.removeChild(node);
+    node.parentNode = this;
+    this.children.push(node);
+    return node;
+  }
+  removeChild(node) {
+    const index = this.children.indexOf(node);
+    if (index !== -1) this.children.splice(index, 1);
+    node.parentNode = null;
+    return node;
+  }
+  contains(node) {
+    let current = node;
+    while (current) {
+      if (current === this) return true;
+      current = current.parentNode;
+    }
+    return false;
+  }
+  matches(selector) {
+    return parseSelector(selector).some((tokens) => matchesTokens(this, tokens));
+  }
+  querySelectorAll(selector) {
+    const found = [];
+    (function walk(node) {
+      node.children.forEach(function (child) {
+        if (child.matches(selector)) found.push(child);
+        walk(child);
+      });
+    })(this);
+    return found;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+  }
+  setAttribute(name, value) {
+    this.attrs[name] = String(value);
+    if (name === "class") {
+      const names = String(value).trim().split(/\s+/).filter(Boolean);
+      this.classList.set = new Set(names);
+    }
+  }
+  removeAttribute(name) { delete this.attrs[name]; }
+  addEventListener(type, handler) {
+    (this._listeners[type] = this._listeners[type] || []).push(handler);
+  }
+  removeEventListener(type, handler) {
+    const list = this._listeners[type] || [];
+    const index = list.indexOf(handler);
+    if (index !== -1) list.splice(index, 1);
+  }
+  dispatch(type, event) {
+    const list = (this._listeners[type] || []).slice();
+    event = event || {};
+    event.type = type;
+    event.target = event.target || this;
+    event.preventDefault = event.preventDefault || function () { this.defaultPrevented = true; };
+    list.forEach(function (handler) { handler(event); });
+    return event;
+  }
+  focus() { /* noop */ }
+}
+
+const html = new FakeNode("html");
+const body = new FakeNode("body");
+html.appendChild(body);
+
+global.document = {
+  documentElement: html,
+  body: body,
+  querySelector: function (selector) { return html.querySelector(selector); },
+  querySelectorAll: function (selector) { return html.querySelectorAll(selector); },
+  createElement: function (tag) { return new FakeNode(tag); },
+  createTextNode: function (text) {
+    const node = new FakeNode("#text");
+    node._text = text == null ? "" : String(text);
+    return node;
+  },
+};
+global.Node = FakeNode;
+
+/* Модуль грузится после подмены документа и стора. */
+require(path.join(root, "js/ui/newyear.js"));
+const newyear = MR.newyear;
+
+store.init();
+
+/* --------------------------------------------------------------------------
+   Вспомогательные функции
+   -------------------------------------------------------------------------- */
+
+const ROOT_ATTRS = ["data-newyear", "data-newyear-snow", "data-newyear-garland", "data-newyear-player"];
+
+function resetEnvironment() {
+  newyear.dispose();
+  while (body.children.length) body.removeChild(body.children[0]);
+  ROOT_ATTRS.forEach(function (name) { html.removeAttribute(name); });
+  store.hydrate({});
+  resetTimers();
+  global.localStorage.clear();
+}
+
+function htmlAttr(name) {
+  return html.getAttribute(name);
+}
+
+function initAt(date) {
+  return newyear.init({ now: function () { return date; } });
+}
+
+function clockAt(initial) {
+  let current = initial;
+  newyear.init({ now: function () { return current; } });
+  return {
+    get: function () { return current; },
+    set: function (next) { current = next; },
+  };
+}
+
+function findById(scope, id) {
+  return scope.querySelector("#" + id);
+}
+
+/* --------------------------------------------------------------------------
+   1. Сезонность
+   -------------------------------------------------------------------------- */
+
+test("сезон: 30 ноября — нет, 1 декабря — да", () => {
+  assert.strictEqual(newyear.isInSeason(new Date(2026, 10, 30, 23, 59, 59)), false,
+    "30 ноября не должно быть сезона");
+  assert.strictEqual(newyear.isInSeason(new Date(2026, 11, 1, 0, 0, 0)), true,
+    "1 декабря сезон должен начинаться");
+});
+
+test("сезон: 31 декабря и 1 января активны, 15 января включительно, 16 января — нет", () => {
+  assert.strictEqual(newyear.isInSeason(new Date(2026, 11, 31, 23, 59, 59)), true);
+  assert.strictEqual(newyear.isInSeason(new Date(2027, 0, 1, 0, 0, 0)), true);
+  assert.strictEqual(newyear.isInSeason(new Date(2027, 0, 15, 23, 59, 59)), true);
+  assert.strictEqual(newyear.isInSeason(new Date(2027, 0, 16, 0, 0, 0)), false);
+});
+
+test("сезон: принимает timestamp и не падает на мусоре", () => {
+  assert.strictEqual(newyear.isInSeason(new Date(2026, 11, 10, 12).getTime()), true);
+  assert.strictEqual(newyear.isInSeason(null), false);
+  assert.strictEqual(newyear.isInSeason("2026-12-10"), false);
+  assert.strictEqual(newyear.isInSeason(new Date(NaN)), false);
+});
+
+test("сезон: isInSeason() без аргумента использует инъекцию now", () => {
+  resetEnvironment();
+  let clock = new Date(2026, 11, 1, 10);
+  newyear.init({ now: function () { return clock; } });
+  assert.strictEqual(newyear.isInSeason(), true, "декабрь по часам модуля");
+  clock = new Date(2027, 0, 16, 0);
+  assert.strictEqual(newyear.isInSeason(), false, "после 15 января по часам модуля");
+  newyear.dispose();
+});
+
+/* --------------------------------------------------------------------------
+   2. Состояние и persist
+   -------------------------------------------------------------------------- */
+
+test("state: ui.newyear по умолчанию — все три пункта включены", () => {
+  resetEnvironment();
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: true, player: true });
+});
+
+test("setNewyearPrefs: частичный патч, событие ui и возврат копии", () => {
+  resetEnvironment();
+  let events = 0;
+  const off = store.on("ui", function () { events += 1; });
+  const applied = store.setNewyearPrefs({ snow: false });
+  off();
+  assert.strictEqual(events, 1, "setNewyearPrefs должен эмитить ui");
+  assert.deepStrictEqual(applied, { snow: false, garland: true, player: true });
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: false, garland: true, player: true });
+  // Чужие ключи и не-объектный патч ничего не ломают.
+  store.setNewyearPrefs({ bogus: false, garland: false });
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: false, garland: false, player: true });
+  store.setNewyearPrefs(null);
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: false, garland: false, player: true });
+});
+
+test("serialize/локальное хранилище/hydrate сохраняют выключатели", () => {
+  resetEnvironment();
+  store.setNewyearPrefs({ snow: false, player: false });
+  const snapshot = store.serialize();
+  assert.deepStrictEqual(snapshot.ui.newyear, { snow: false, garland: true, player: false });
+  store.saveNow();
+  const saved = JSON.parse(global.localStorage.getItem("multiradio:state:v2"));
+  assert.deepStrictEqual(saved.ui.newyear, { snow: false, garland: true, player: false });
+
+  store.hydrate(saved);
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: false, garland: true, player: false });
+});
+
+test("hydrate: мусор и старые снимки дают значения по умолчанию", () => {
+  resetEnvironment();
+  store.hydrate({ ui: { newyear: { snow: false, garland: "нет", player: 0 } } });
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: false, garland: true, player: true });
+  store.hydrate({ ui: { newyear: "мусор" } });
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: true, player: true });
+  store.hydrate({ ui: { newyear: [false, false, false] } });
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: true, player: true });
+  store.hydrate({});
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: true, player: true });
+});
+
+/* --------------------------------------------------------------------------
+   3. Сезонное включение и отсутствие вне сезона
+   -------------------------------------------------------------------------- */
+
+test("вне сезона: нет DOM, data-атрибутов и таймеров", () => {
+  resetEnvironment();
+  resetTimers();
+  const active = initAt(new Date(2026, 10, 30, 12));
+  assert.strictEqual(active, false);
+  assert.strictEqual(newyear.isActive(), false);
+  assert.strictEqual(body.querySelector("#newyear-snow"), null, "снег вне сезона");
+  assert.strictEqual(body.querySelector("#newyear-garland"), null, "гирлянда вне сезона");
+  assert.strictEqual(htmlAttr("data-newyear"), null, "data-newyear вне сезона");
+  assert.strictEqual(liveTimers().length, 0, "вне сезона не должно быть таймеров");
+  assert.strictEqual(newyear.createSettings({ idPrefix: "setting-newyear" }), null,
+    "настройки вне сезона не создаются");
+});
+
+test("в сезон: создаются снег/гирлянда и data-атрибуты, таймер границы один", () => {
+  resetEnvironment();
+  const active = initAt(new Date(2026, 11, 1, 0, 0, 0));
+  assert.strictEqual(active, true);
+  assert.strictEqual(htmlAttr("data-newyear"), "on");
+  assert.strictEqual(htmlAttr("data-newyear-snow"), "on");
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "on");
+  assert.strictEqual(htmlAttr("data-newyear-player"), "on");
+
+  const snow = body.querySelector("#newyear-snow");
+  const garland = body.querySelector("#newyear-garland");
+  assert.ok(snow, "нет слоя снега");
+  assert.ok(garland, "нет слоя гирлянды");
+  assert.strictEqual(snow.getAttribute("aria-hidden"), "true");
+  assert.strictEqual(garland.getAttribute("aria-hidden"), "true");
+  assert.strictEqual(snow.hidden, false);
+  assert.strictEqual(garland.hidden, false);
+  assert.strictEqual(snow.querySelectorAll(".newyear-snow__flake").length, newyear.SNOW_COUNT);
+  assert.strictEqual(newyear.SNOW_COUNT, 24, "небольшое фиксированное количество снежинок");
+  assert.strictEqual(garland.querySelectorAll(".newyear-garland__swag").length, newyear.GARLAND_SWAGS);
+  assert.strictEqual(garland.querySelectorAll(".newyear-garland__bulb").length,
+    newyear.GARLAND_SWAGS * 3, "в каждой дуге три лампочки");
+  assert.strictEqual(liveTimers().length, 1, "один таймер границы сезона");
+  assert.ok(liveTimers()[0].delay > 0 && liveTimers()[0].delay <= 6 * 60 * 60 * 1000,
+    "таймер границы не должен превышать безопасный интервал");
+});
+
+test("повторный init не плодит слои; dispose убирает всё и снимает подписку", () => {
+  resetEnvironment();
+  const date = new Date(2026, 11, 20, 12);
+  initAt(date);
+  initAt(date);
+  assert.strictEqual(body.querySelectorAll("#newyear-snow").length, 1);
+  assert.strictEqual(body.querySelectorAll("#newyear-garland").length, 1);
+
+  newyear.dispose();
+  assert.strictEqual(newyear.isActive(), false);
+  assert.strictEqual(body.querySelector("#newyear-snow"), null);
+  assert.strictEqual(body.querySelector("#newyear-garland"), null);
+  assert.strictEqual(htmlAttr("data-newyear"), null);
+  assert.strictEqual(htmlAttr("data-newyear-snow"), null);
+  assert.strictEqual(liveTimers().length, 0, "dispose снимает таймер границы");
+  // После dispose подписка снята: изменение настроек не возвращает атрибуты.
+  store.setNewyearPrefs({ snow: true });
+  assert.strictEqual(htmlAttr("data-newyear"), null);
+});
+
+/* --------------------------------------------------------------------------
+   4. Независимые выключатели
+   -------------------------------------------------------------------------- */
+
+test("каждый пункт отключается отдельно: снег, гирлянда, плеер", () => {
+  resetEnvironment();
+  initAt(new Date(2026, 11, 15, 12));
+  const snow = body.querySelector("#newyear-snow");
+  const garland = body.querySelector("#newyear-garland");
+
+  store.setNewyearPrefs({ snow: false });
+  assert.strictEqual(htmlAttr("data-newyear-snow"), "off");
+  assert.strictEqual(snow.hidden, true, "снег должен скрыться");
+  assert.strictEqual(garland.hidden, false, "гирлянда не должна выключиться вместе со снегом");
+  assert.strictEqual(htmlAttr("data-newyear-player"), "on");
+  assert.strictEqual(newyear.isEffectEnabled("snow"), false);
+  assert.strictEqual(newyear.isEffectEnabled("garland"), true);
+
+  store.setNewyearPrefs({ snow: true, garland: false });
+  assert.strictEqual(snow.hidden, false);
+  assert.strictEqual(garland.hidden, true);
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "off");
+
+  store.setNewyearPrefs({ player: false });
+  assert.strictEqual(htmlAttr("data-newyear-player"), "off");
+  assert.strictEqual(garland.hidden, true, "гирлянда остаётся выключенной");
+  assert.strictEqual(snow.hidden, false);
+
+  store.setNewyearPrefs({ player: true });
+  assert.strictEqual(htmlAttr("data-newyear-player"), "on");
+});
+
+test("getSettings и isEffectEnabled отражают стор; вне сезона выключены", () => {
+  resetEnvironment();
+  assert.deepStrictEqual(newyear.getSettings(), { snow: true, garland: true, player: true });
+  assert.strictEqual(newyear.isEffectEnabled("snow"), false, "вне сезона эффекты не активны");
+  initAt(new Date(2026, 11, 15, 12));
+  store.setNewyearPrefs({ garland: false });
+  assert.deepStrictEqual(newyear.getSettings(), { snow: true, garland: false, player: true });
+  assert.strictEqual(newyear.isEffectEnabled("garland"), false);
+  assert.strictEqual(newyear.isEffectEnabled("unknown"), false);
+  newyear.dispose();
+  assert.strictEqual(newyear.isActive(), false);
+});
+
+/* --------------------------------------------------------------------------
+   5. Настройки: секция, чекбоксы, синхронизация
+   -------------------------------------------------------------------------- */
+
+test("createSettings: три чекбокса, подписи и событие change → setNewyearPrefs", () => {
+  resetEnvironment();
+  initAt(new Date(2026, 11, 15, 12));
+  const host = new FakeNode("div");
+  body.appendChild(host);
+  const section = newyear.createSettings({
+    idPrefix: "setting-newyear",
+    hint: "Тестовая подсказка",
+  });
+  assert.ok(section, "секция настроек не создана в сезон");
+  host.appendChild(section);
+  assert.strictEqual(section.getAttribute("id"), "setting-newyear-settings");
+  assert.ok(section.classList.contains("newyear-settings"));
+  assert.ok(/Новогоднее оформление/.test(section.textContent));
+  assert.ok(/Тестовая подсказка/.test(section.textContent));
+  assert.strictEqual(section.querySelectorAll("input").length, 3);
+
+  const snowInput = findById(section, "setting-newyear-snow");
+  const garlandInput = findById(section, "setting-newyear-garland");
+  const playerInput = findById(section, "setting-newyear-player");
+  assert.ok(snowInput && garlandInput && playerInput, "нет трёх чекбоксов с id");
+  assert.strictEqual(snowInput.getAttribute("type"), "checkbox");
+  assert.strictEqual(snowInput.checked, true);
+  assert.strictEqual(snowInput.getAttribute("id"), "setting-newyear-snow");
+
+  // Пользователь снял галочку → стор обновился, остальные пункты целы.
+  garlandInput.checked = false;
+  garlandInput.dispatch("change", {});
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: false, player: true });
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "off");
+  assert.strictEqual(body.querySelector("#newyear-garland").hidden, true);
+  assert.strictEqual(snowInput.checked, true);
+
+  // Обратное направление: стор → чекбоксы (модуль слушает ui).
+  store.setNewyearPrefs({ snow: false, player: false });
+  assert.strictEqual(snowInput.checked, false);
+  assert.strictEqual(playerInput.checked, false);
+  assert.strictEqual(garlandInput.checked, false);
+  assert.strictEqual(htmlAttr("data-newyear-snow"), "off");
+  assert.strictEqual(htmlAttr("data-newyear-player"), "off");
+});
+
+test("createSettings: повторно тот же id не создаётся; вне сезона — null", () => {
+  resetEnvironment();
+  initAt(new Date(2026, 11, 15, 12));
+  const host = new FakeNode("div");
+  body.appendChild(host);
+  const first = newyear.createSettings({ idPrefix: "setting-newyear" });
+  assert.ok(first);
+  host.appendChild(first);
+  assert.strictEqual(newyear.createSettings({ idPrefix: "setting-newyear" }), null,
+    "дубль секции настроек в DOM");
+  newyear.dispose();
+  assert.strictEqual(host.children.length, 0, "dispose не снял секцию настроек");
+  assert.strictEqual(newyear.createSettings({ idPrefix: "setting-newyear" }), null);
+});
+
+test("окончание сезона убирает секцию настроек, снег, гирлянду и атрибуты", () => {
+  resetEnvironment();
+  const clock = clockAt(new Date(2026, 11, 31, 23, 50));
+  const host = new FakeNode("div");
+  body.appendChild(host);
+  host.appendChild(newyear.createSettings({ idPrefix: "pult-newyear" }));
+  assert.strictEqual(host.children.length, 1);
+  assert.strictEqual(liveTimers().length, 1);
+
+  clock.set(new Date(2027, 0, 16, 0, 0, 0));
+  const boundary = liveTimers()[0];
+  boundary.cleared = true;
+  boundary.fn();
+  assert.strictEqual(newyear.isActive(), false);
+  assert.strictEqual(body.querySelector("#newyear-snow"), null);
+  assert.strictEqual(body.querySelector("#newyear-garland"), null);
+  assert.strictEqual(host.children.length, 0, "секция настроек должна исчезнуть");
+  ROOT_ATTRS.forEach(function (name) {
+    assert.strictEqual(htmlAttr(name), null, name + " остался после окончания сезона");
+  });
+  assert.strictEqual(liveTimers().length, 0, "после сезона таймеров быть не должно");
+  // Настройки при этом сохранены в сторе для следующего сезона.
+  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: true, player: true });
+});
+
+test("15 января активен после refresh, а 16-е — уже нет (без таймера)", () => {
+  resetEnvironment();
+  let clock = new Date(2027, 0, 15, 23, 59, 59);
+  newyear.init({ now: function () { return clock; } });
+  assert.strictEqual(newyear.isActive(), true);
+  clock = new Date(2027, 0, 16, 0, 0, 0);
+  assert.strictEqual(newyear.refresh(), false);
+  assert.strictEqual(newyear.isActive(), false);
+  assert.strictEqual(htmlAttr("data-newyear"), null);
+  assert.strictEqual(liveTimers().length, 0);
+});
+
+/* --------------------------------------------------------------------------
+   6. CSS и подключения
+   -------------------------------------------------------------------------- */
+
+test("index.html подключает css/newyear.css после console/performance и js/ui/newyear.js до main.js", () => {
+  const index = read("index.html");
+  const consoleCss = index.indexOf('href="css/layouts/console.css"');
+  const perfCss = index.indexOf('href="css/performance.css"');
+  const newyearCss = index.indexOf('href="css/newyear.css"');
+  assert.ok(consoleCss !== -1 && perfCss !== -1, "нет базовых css-подключений");
+  assert.ok(newyearCss > consoleCss, "newyear.css должен идти после console.css");
+  assert.ok(/newyear\.css/.test(index));
+
+  const settingsJs = index.indexOf('src="js/ui/settings.js"');
+  const newyearJs = index.indexOf('src="js/ui/newyear.js"');
+  const mainJs = index.indexOf('src="js/main.js"');
+  assert.ok(settingsJs !== -1 && newyearJs !== -1 && mainJs !== -1,
+    "нет подключения settings/newyear/main");
+  assert.ok(newyearJs > settingsJs, "newyear.js должен идти после settings.js");
+  assert.ok(newyearJs < mainJs, "newyear.js должен идти до main.js");
+});
+
+test("main.js: init до настроек и dispose в cleanup", () => {
+  const main = read("js/main.js");
+  const initIdx = main.indexOf("MR.newyear.init()");
+  const settingsIdx = main.indexOf("MR.settingsUI.init()");
+  assert.ok(initIdx !== -1 && settingsIdx !== -1, "нет init-вызовов");
+  assert.ok(initIdx < settingsIdx, "newyear.init должен идти до settingsUI.init");
+  assert.ok(/MR\.newyear\.dispose\(\)/.test(main), "нет dispose в cleanup");
+});
+
+test("настройки интегрированы: общая модалка (область «Компоновка») и вкладка «Панели» «Пульта»", () => {
+  const settings = read("js/ui/settings.js");
+  assert.ok(/MR\.newyear\.createSettings/.test(settings), "settings.js не создаёт новогоднюю секцию");
+  assert.ok(/idPrefix:\s*"setting-newyear"/.test(settings), "нет idPrefix для «Карточек»");
+  assert.ok(/settings-panel-layout/.test(settings), "секция не привязана к области «Компоновка»");
+  assert.ok(/function ensureNewyearSettings/.test(settings));
+  assert.ok(/ensureNewyearSettings\(\)/.test(settings));
+
+  const pultSettings = read("js/ui/pult/settings.js");
+  assert.ok(/MR\.newyear\.createSettings/.test(pultSettings),
+    "настройки «Пульта» не создают новогоднюю секцию");
+  assert.ok(/idPrefix:\s*"pult-newyear"/.test(pultSettings), "нет idPrefix для «Пульта»");
+  assert.ok(/function buildPanels/.test(pultSettings), "секция должна быть в существующей вкладке «Панели»");
+  assert.ok(!/TABS\s*=\s*\[[^\]]*general/.test(pultSettings), "нельзя добавлять вкладку «Общие»");
+});
+
+test("css: сезонный гейт, три выключателя, темы, perfMode и reduced-motion", () => {
+  const css = read("css/newyear.css");
+  assert.ok(/#newyear-snow/.test(css) && /#newyear-garland/.test(css), "нет селекторов слоёв");
+  assert.ok(/data-newyear="on"/.test(css), "нет сезонного гейта");
+  ["data-newyear-snow", "data-newyear-garland", "data-newyear-player"].forEach(function (name) {
+    assert.ok(css.includes("[" + name + '="on"]'), "нет выключателя " + name);
+  });
+  assert.ok(/@keyframes newyear-snow-fall/.test(css), "нет CSS-анимации падения снега");
+  assert.ok(/@keyframes newyear-twinkle/.test(css), "нет мерцания гирлянды");
+  assert.ok(/prefers-reduced-motion:\s*reduce/.test(css), "нет prefers-reduced-motion");
+  assert.ok(/\[data-perf="on"\]/.test(css), "нет гейта минималистичного режима");
+  assert.ok(/data-layout="cards"/.test(css), "нет выразительного варианта для «Карточек»");
+  assert.ok(/data-layout="console"/.test(css), "нет приглушённого варианта для «Пульта»");
+  assert.ok(/html\[data-theme="light"\]/.test(css), "нет светлой темы");
+  assert.ok(/newyear-snow__flake:nth-child\(n \+ 13\)/.test(css), "в «Пульте» должно быть меньше снежинок");
+  assert.ok(/newyear-garland__swag:nth-child\(even\)/.test(css), "в «Пульте» гирлянда должна быть реже");
+});
+
+test("newyear.js: IIFE, без innerHTML/import/export/rAF/setInterval/console.log", () => {
+  const js = read("js/ui/newyear.js");
+  assert.ok(js.includes("(function (global) {") && js.includes("})(window);"), "модуль не IIFE");
+  assert.ok(!/innerHTML/.test(js), "innerHTML запрещён");
+  assert.ok(!/^\s*(import|export)\s/m.test(js), "ES-модули запрещены");
+  assert.ok(!/requestAnimationFrame/.test(js), "своих rAF быть не должно");
+  assert.ok(!/setInterval/.test(js), "интервалов быть не должно");
+  assert.ok(!/console\.log/.test(js), "console.log запрещён");
+  assert.ok(/store\.on\("ui"/.test(js), "модуль должен реагировать на ui");
+  assert.ok(/setNewyearPrefs/.test(js), "чекбоксы должны писать через стор");
+});
+
+test("модуль не знает названий компоновок (кроме CSS) и не пишет data-layout", () => {
+  const js = read("js/ui/newyear.js");
+  assert.ok(!/MR\.pult\./.test(js));
+  assert.ok(!/["']console["']|["']cards["']/.test(js));
+  assert.ok(!/dataset\.layout/.test(js));
+});
+
+/* --------------------------------------------------------------------------
+   Итог
+   -------------------------------------------------------------------------- */
+
+if (failures.length) {
+  console.error("\n" + failures.length + " failed, " + passed + " passed");
+  failures.forEach(function (entry) {
+    console.error(" - " + entry.name);
+  });
+  process.exit(1);
+}
+console.log("\n" + passed + " passed, 0 failed");
