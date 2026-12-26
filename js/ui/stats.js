@@ -402,6 +402,15 @@
    * недели и дни до начала учёта выводятся едва залитыми клетками.
    */
   const HEAT_WINDOW_WEEKS = 53;
+  /**
+   * Минимальная ширина контейнера «Пульта», при которой карта и описание
+   * дня стоят рядом (совпадает с @container в css/layouts/console.css).
+   * Уже — описание переносится под карту и оба блока занимают всю ширину:
+   * при 1024px карта в соседней колонке имеет высоту ~109px — ровно
+   * комфортную высоту текста деталей; ниже этого карта стала бы ниже
+   * описания, и равенство высот потребовало бы увеличивать один из блоков.
+   */
+  const HEAT_SPLIT_MIN_WIDTH = 1024;
 
   /** Подписи уровней легенды (пороги — в heatLevelOf). */
   const HEAT_LEVELS = [
@@ -682,7 +691,33 @@
       selected: heatSelectedKey,
       onSelect: selectHeatmapDay,
       onEscape: clearHeatSelection,
+      // «Пульт»: высота панели описания всегда равна высоте карты.
+      onLayout: syncHeatDetailHeight,
     };
+  }
+
+  /**
+   * Выравнивает высоту панели деталей по высоте карты. Работает только в
+   * широкой раскладке «Пульта» (>= HEAT_SPLIT_MIN_WIDTH): карта считается
+   * от ширины контейнера, поэтому её высота не зависит от выбранного дня
+   * (BUG[5] — смена дня не двигает геометрию), а описание получает ту же
+   * высоту. Если карта/описание не помещаются рядом, section возвращается
+   * к колонке (описание под картой на всю ширину), инлайновая высота
+   * снимается — блок снова растёт по содержимому.
+   */
+  function syncHeatDetailHeight(layout) {
+    if (!heatDetail || !heatDetail.parentElement) return;
+    const section = heatDetail.parentElement;
+    const sectionWidth = section.getBoundingClientRect
+      ? Number(section.getBoundingClientRect().width) || 0
+      : Number(section.clientWidth) || 0;
+    const split = sectionWidth >= HEAT_SPLIT_MIN_WIDTH && Boolean(layout);
+    section.classList.toggle("stats-heatmap--split", split);
+    if (!split) {
+      heatDetail.style.height = "";
+      return;
+    }
+    heatDetail.style.height = Math.round(Number(layout.height) || 0) + "px";
   }
 
   function buildHeatLegend() {

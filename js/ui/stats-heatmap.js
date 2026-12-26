@@ -43,6 +43,12 @@
  *
  * Рисование по событию (render/resize/selection), без постоянного rAF-цикла.
  * DPR ≤2, setTransform после изменения размеров.
+ *
+ * Связь с панелью деталей: после каждого measure() вызывается
+ * options.onLayout(layout) (если передан). ui/stats.js использует его,
+ * чтобы выровнять высоту блока описания дня по высоте карты (3.19.x,
+ * «Пульт»): сама карта о панели ничего не знает и её геометрия от
+ * содержимого деталей не зависит (BUG[5]).
  */
 (function (global) {
   "use strict";
@@ -248,6 +254,24 @@
   /** Актуальная раскладка (после measure). */
   function getLayout() {
     return layout;
+  }
+
+  /**
+   * Сообщает панели статистики актуальную раскладку карты. Колбэк
+   * необязательный: без него модуль работает как раньше. Ошибка панели
+   * не должна ломать отрисовку/хит-тест карты.
+   */
+  function notifyLayout() {
+    if (!layout) return;
+    const handler = options && typeof options.onLayout === "function"
+      ? options.onLayout
+      : null;
+    if (!handler) return;
+    try {
+      handler(layout);
+    } catch (error) {
+      console.error("[MultiRadio] statsHeat: onLayout:", error);
+    }
   }
 
   /** Пересчитывает размеры canvas по контейнеру; true при изменении. */
@@ -902,6 +926,9 @@
     if (!canvas) return;
     measure();
     draw();
+    // Панель деталей равна по высоте карте (раскладка «Пульт»): отдаём
+    // ей готовую геометрию. Карта при этом ничего не читает из деталей.
+    notifyLayout();
   }
 
   function onSelect(dateKey) {
@@ -1034,6 +1061,7 @@
       resizeObserver = new global.ResizeObserver(function () {
         hideTooltip();
         if (measure()) draw();
+        notifyLayout();
       });
       resizeObserver.observe(container);
       return;
@@ -1041,6 +1069,7 @@
     resizeHandler = function () {
       hideTooltip();
       if (measure()) draw();
+      notifyLayout();
     };
     global.addEventListener("resize", resizeHandler);
   }

@@ -3867,23 +3867,10 @@ html[data-layout="console"] .health-progress {
   }
 }
 
-/* --------------------------------------------------------------------------
-   №16: статистика в контентном слое «Пульта» — детали дня справа от
-   тепловой карты. Контейнер запроса — перенесённая панель .stats-panel:
-   её фактическая ширина и решает, хватает ли места (настройки «Пульта»
-   и мобильная библиотека меняют ширину области, а не вьюпорт). При
-   ширине ≥ 800px секция карты раскладывается в две колонки — canvas
-   слева, #stats-heatmap-detail (детали дня или плашка «Выберите
-   день…», №16) справа. Места нет (узкая панель) — раскладка остаётся
-   прежней колонкой: и детали, и плашка показываются под картой и не
-   пропадают. В «Карточках» секция прежняя (модалка, деталь внизу).
-   -------------------------------------------------------------------------- */
+/* №16: статистика «Пульта» — карта слева, детали дня/плашка справа; при
+   ширине ≥ 1024px две колонки, уже — обе под картой. */
 
-/* B23: T09 ставит .pult-embedded-panel display:block, из-за чего у
-   панели статистики пропадал собственный flex-gap 16px: шапка сводки с
-   переключателем «7/30/всё время» прилипала к нижней полосе списка
-   жанров (0px зазора) и визуально наезжала на неё. Возвращаем колонку
-   с зазором именно панели статистики. */
+/* B23: T09 (.pult-embedded-panel display:block) убирал flex-gap панели. */
 html[data-layout="console"] .pult-layer__body .stats-panel {
   display: flex;
   flex-direction: column;
@@ -3894,7 +3881,8 @@ html[data-layout="console"] .pult-layer__body .stats-panel {
   container-type: inline-size; background: var(--pult-main) !important; /* 3.18.9 */
 }
 
-@container (min-width: 800px) {
+/* Порог = HEAT_SPLIT_MIN_WIDTH в js/ui/stats.js. */
+@container (min-width: 1024px) {
   /* Карта слева, колонка деталей справа; шапка/подсказка/легенда —
      на всю ширину, заглушка «дней нет» — под картой. */
   html[data-layout="console"] .stats-heatmap {
@@ -3944,5 +3932,16 @@ html[data-layout="console"] .pult-layer__body .stats-panel {
     grid-area: side;
     align-self: start;
     width: 100%;
+    /* Высоту (= layout.height) ставит stats.js (onLayout) — высоты равны. */
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* Широкая панель: шкала упирается в CELL_MAX (≈932px), описание — остаток. */
+@container (min-width: 1268px) {
+  html[data-layout="console"] .stats-heatmap {
+    grid-template-columns: minmax(0, 932px) minmax(300px, 1fr);
   }
 }

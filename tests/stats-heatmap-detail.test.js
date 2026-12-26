@@ -8,12 +8,17 @@
  *     контейнер запроса (container-type: inline-size): раскладку решает
  *     фактическая ширина панели, а не вьюпорт (библиотека/настройки
  *     меняют ширину области).
- *  2. При достаточной ширине (@container min-width: 800px) секция карты —
+ *  2. При достаточной ширине (@container min-width: 1024px) секция карты —
  *     grid из двух колонок: canvas слева (grid-area: map),
  *     #stats-heatmap-detail справа (grid-area: side, колонка СТАБИЛЬНОЙ
  *     ширины с фиксированными границами, BUG[5]: без max-content — иначе
  *     смена дня меняет ширину колонки и геометрию карты). Шапка/подсказка/
- *     легенда — на всю ширину.
+ *     легенда — на всю ширину. 3.19.x: порог 1024px — при нём высота
+ *     карты в колонке 1fr ≈ высоте текста деталей; карта прижата влево,
+ *     описание растянуто по своей колонке и получает высоту карты через
+ *     onLayout() из ui/stats-heatmap.js. На очень широкой панели
+ *     (@container min-width: 1268px) шкала упирается в CELL_MAX (932px),
+ *     а описание забирает всё оставшееся место (minmax(300px, 1fr)).
  *  3. Места нет (узкая панель) — фолбэк: базовая раскладка секции не
  *     меняется (flex-колонка из components.css), деталь остаётся в потоке
  *     ПОД картой (никакого position: fixed/absolute у .stats-heat__detail).
@@ -103,12 +108,12 @@ test("№16: .stats-panel в слое «Пульта» — контейнер co
 /* --- 2. Раскладка «карта + колонка деталей» при достатке места --- */
 
 function extractContainerBlock() {
-  const start = pultCss.indexOf("@container (min-width: 800px)");
-  assert.ok(start !== -1, "нет @container (min-width: 800px) в console.css");
+  const start = pultCss.indexOf("@container (min-width: 1024px)");
+  assert.ok(start !== -1, "нет @container (min-width: 1024px) в console.css");
   return extractBlockAt(pultCss, start);
 }
 
-test("№16: @container (min-width: 800px) раскладывает секцию в две колонки", () => {
+test("№16: @container (min-width: 1024px) раскладывает секцию в две колонки", () => {
   const block = extractContainerBlock();
   const heat = block.body.indexOf(".stats-heatmap {");
   assert.ok(heat !== -1, "в @container нет правила .stats-heatmap");
@@ -129,6 +134,25 @@ test("№16: @container (min-width: 800px) раскладывает секцию
     "B22: узкая фиксированная колонка 236px больше не используется: " + columns);
   assert.ok(columns.includes("minmax(0, 1fr)"),
     "карта должна забирать остаток ширины: " + columns);
+});
+
+test("№16: очень широкая панель — шкала ≤932px слева, описание забирает остаток", () => {
+  const start = pultCss.indexOf("@container (min-width: 1268px)");
+  assert.ok(start !== -1, "нет @container (min-width: 1268px) в console.css");
+  const block = extractBlockAt(pultCss, start);
+  const heat = block.body.indexOf(".stats-heatmap {");
+  assert.ok(heat !== -1, "в @container(1268px) нет правила .stats-heatmap");
+  const columns = findLine(declarations(extractBlockAt(block.body, heat).body), "grid-template-columns:");
+  assert.ok(columns, "нет grid-template-columns в широком контейнере");
+  /* Шкала прижата влево и не растягивается выше CELL_MAX (932px), а
+     описание получает всё оставшееся место — прежняя фиксированная
+     колонка 300–320px оставляла справа от карты пустую полосу. */
+  assert.ok(/minmax\(0,\s*932px\)/.test(columns),
+    "шкала должна упираться в 932px (CELL_MAX): " + columns);
+  assert.ok(/minmax\(300px,\s*1fr\)/.test(columns),
+    "описание должно забирать остаток ширины: " + columns);
+  assert.ok(!/max-content|min-content|fit-content/.test(columns),
+    "BUG[5]: ширина колонок не зависит от содержимого: " + columns);
 });
 
 test("№16: карта — grid-area: map, детали — grid-area: side (справа)", () => {
@@ -200,6 +224,51 @@ test("BUG[5]: колонка деталей — стабильная ширин�
     assert.ok(!lines.some((line) => line.includes(keyword)),
       "BUG[5]: контентно-зависимая ширина (" + keyword + ") возвращает «дыхание» колонки");
   });
+});
+
+test("3.19.x: описание дня получает высоту карты (равные высоты) в «Пульте»", () => {
+  /* Карта отдаёт раскладку через onLayout, stats.js выставляет высоту
+     панели деталей. Карта при этом остаётся источником геометрии:
+     смена дня не меняет её ширину/высоту (BUG[5]). */
+  assert.ok(statsJs.includes("function syncHeatDetailHeight"),
+    "stats.js: нет syncHeatDetailHeight");
+  assert.ok(statsJs.includes("onLayout: syncHeatDetailHeight"),
+    "stats.js: render карты не получает onLayout");
+  assert.ok(/heatDetail\.style\.height\s*=\s*Math\.round\(Number\(layout\.height\)/.test(statsJs),
+    "stats.js: высота деталей не берётся из layout.height");
+  assert.ok(/HEAT_SPLIT_MIN_WIDTH\s*=\s*1024/.test(statsJs),
+    "порог соседней раскладки должен совпадать с @container (1024px)");
+  assert.ok(statsJs.includes('stats-heatmap--split'),
+    "нет класса состояния соседней раскладки");
+  assert.ok(/if \(!split\) \{\s*heatDetail\.style\.height = "";/.test(statsJs),
+    "при переносе под карту инлайновая высота должна сниматься");
+
+  /* CSS: в соседней раскладке деталь прокручивается внутри, не растягивая
+     строку grid и не меняя высоту карты. */
+  const block = extractContainerBlock();
+  const detail = block.body.indexOf(".stats-heat__detail {");
+  const detailLines = declarations(extractBlockAt(block.body, detail).body);
+  assert.ok(findLine(detailLines, "overflow-y: auto"),
+    "деталь должна прокручиваться внутри своей высоты");
+  assert.ok(findLine(detailLines, "min-height: 0"),
+    "min-height: 0 нужен, чтобы grid-строка не раздувалась от текста");
+
+  /* Модуль карты уведомляет панель после measure/ResizeObserver. */
+  const heatJs = fs.readFileSync(path.join(root, "js", "ui", "stats-heatmap.js"), "utf8");
+  assert.ok(/function notifyLayout\(\)/.test(heatJs), "stats-heatmap.js: нет notifyLayout");
+  assert.ok(/notifyLayout\(\);/.test(heatJs), "notifyLayout не вызывается");
+  assert.ok(/options\.onLayout/.test(heatJs), "stats-heatmap.js не читает onLayout");
+});
+
+test("3.19.x: фолбэк ниже 1024px — описание под картой, без фиксированной высоты", () => {
+  const block = extractContainerBlock();
+  assert.ok(block.body.includes('"map  side"'),
+    "широкая раскладка должна оставаться двумя колонками");
+  /* Ниже порога @container не применяется — базовая flex-колонка
+     components.css: карта и описание на всю ширину, высота деталей auto. */
+  const base = extractBaseBlock(componentsCss, ".stats-heatmap");
+  assert.ok(findLine(declarations(base.body), "flex-direction: column"),
+    "фолбэк остаётся колонкой");
 });
 
 test("B22: строки деталей — пара «подпись — значение» в двух колонках", () => {

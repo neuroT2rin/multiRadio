@@ -319,6 +319,46 @@ try {
     global.devicePixelRatio = 1;
   });
 
+  test("onLayout: панель получает геометрию карты после render (равные высоты)", () => {
+    const seen = [];
+    wrapNode.clientWidth = 700;
+    const model = buildModel({}, Date.now());
+    heat.render(model, {
+      onLayout: (layout) => seen.push({ width: layout.width, height: layout.height }),
+    });
+    assert.ok(seen.length >= 1, "onLayout не вызван при render");
+    const last = seen[seen.length - 1];
+    assert.strictEqual(last.width, heat.getLayout().width,
+      "onLayout получает ту же ширину, что getLayout()");
+    assert.strictEqual(last.height, heat.getLayout().height,
+      "onLayout получает ту же высоту, что getLayout()");
+
+    // Смена ширины контейнера — панель снова получает размеры.
+    const before = seen.length;
+    wrapNode.clientWidth = 420;
+    heat.render(model, {
+      onLayout: (layout) => seen.push({ width: layout.width, height: layout.height }),
+    });
+    assert.ok(seen.length > before, "onLayout не вызван после resize");
+    assert.ok(seen[seen.length - 1].height <= last.height,
+      "высота карты уменьшилась вместе с шириной");
+
+    // Сбой панели не ломает отрисовку и хит-тест карты.
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      heat.render(model, {
+        onLayout: () => { throw new Error("panel failure"); },
+      });
+    } finally {
+      console.error = originalError;
+    }
+    assert.ok(heat.getLayout(), "раскладка сохранилась после ошибки onLayout");
+    const center = heat.cellCenter(10, 2);
+    assert.ok(heat.hitTest(center.x, center.y), "хит-тест работает после ошибки onLayout");
+    wrapNode.clientWidth = 600;
+  });
+
   console.log("\nS2 heatmap canvas: модель → пиксели");
 
   test("цвет клетки: уровни по секундам дня через readThemeColors", () => {
