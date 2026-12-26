@@ -589,7 +589,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-          <span id="footer-version" class="footer-version">v3.18.2</span>
+          <span id="footer-version" class="footer-version">v3.18.3</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -777,16 +777,6 @@
               <option value="auto">Как в системе</option>
             </select>
           </label>
-          <label class="settings-row" for="setting-perf-mode">
-            <span class="settings-row__text">
-              <span class="settings-row__title">Минималистичный режим</span>
-              <span class="settings-row__hint">Только плеер и избранные станции: без визуализации, проверок, буфера, записи и статистики. Максимальная отзывчивость.</span>
-            </span>
-            <span class="switch switch--inline">
-              <input type="checkbox" id="setting-perf-mode" />
-              <span class="switch__track" aria-hidden="true"><span class="switch__knob"></span></span>
-            </span>
-          </label>
           <label class="settings-row" for="setting-compat">
             <span class="settings-row__text">
               <span class="settings-row__title">Режим совместимости</span>
@@ -911,7 +901,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-              <div><dt>Версия</dt><dd id="settings-version">3.18.2</dd></div>
+              <div><dt>Версия</dt><dd id="settings-version">3.18.3</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -957,6 +947,16 @@
               <option value="ribbon">Ленты</option>
               <option value="sparkle">Искры</option>
             </select>
+          </label>
+          <label class="settings-row" for="setting-perf-mode">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Минималистичный режим</span>
+              <span class="settings-row__hint">Только плеер и избранные станции: без визуализации, проверок, буфера, записи и статистики. Доступно только в компоновке «Карточки»; в «Пульте» режим не применяется.</span>
+            </span>
+            <span class="switch switch--inline">
+              <input type="checkbox" id="setting-perf-mode" />
+              <span class="switch__track" aria-hidden="true"><span class="switch__knob"></span></span>
+            </span>
           </label>
           <label class="settings-row" for="setting-panel-opacity">
             <span class="settings-row__text">

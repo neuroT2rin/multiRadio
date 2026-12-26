@@ -45,8 +45,8 @@ const LAYOUT_MODULES = [
 
 /**
  * Контракт capabilities §11.2. В плане T15 сказано «9 ключей», фактический
- * контракт (EMPTY_CAPS менеджера и оба адаптера) содержит 10: восемь
- * булевых флагов + settingsSurface/iconSet. Проверяются все 10.
+ * контракт (EMPTY_CAPS менеджера и оба адаптера) содержит 11: девять
+ * булевых флагов + settingsSurface/iconSet. Проверяются все 11.
  */
 const CAPABILITY_TYPES = {
   backgroundVisualizer: "boolean",
@@ -57,6 +57,7 @@ const CAPABILITY_TYPES = {
   voiceSearch: "boolean",
   panelHost: "boolean",
   inlineHealthProgress: "boolean",
+  perfMode: "boolean",
   settingsSurface: "string",
   iconSet: "string",
 };
@@ -175,12 +176,12 @@ test("3. адаптер cards: id, label, init/activate/deactivate, опцион
   assertAdapterContract(app.MR.layouts.get("cards"), "cards", app.MR.config);
 });
 
-test("4. capabilities обоих адаптеров: все 10 ключей с типами, без лишних", function () {
+test("4. capabilities обоих адаптеров: все 11 ключей с типами, без лишних", function () {
   const app = boot();
   ["console", "cards"].forEach(function (id) {
     const adapter = app.MR.layouts.get(id);
     const keys = Object.keys(adapter.capabilities);
-    assert.strictEqual(keys.length, 10, id + ": ожидалось 10 ключей, найдено " + keys.length);
+    assert.strictEqual(keys.length, 11, id + ": ожидалось 11 ключей, найдено " + keys.length);
     Object.keys(CAPABILITY_TYPES).forEach(function (key) {
       assert.strictEqual(typeof adapter.capabilities[key], CAPABILITY_TYPES[key],
         id + ": тип capabilities." + key);
@@ -199,6 +200,7 @@ test("5. capabilities() заморожен, не бросает и отдаёт 
   assert.strictEqual(caps.panelHost, true, "console.panelHost потерян");
   assert.strictEqual(caps.settingsSurface, "console", "console.settingsSurface потерян");
   assert.strictEqual(caps.rowReorder, false, "console.rowReorder должен быть false");
+  assert.strictEqual(caps.perfMode, false, "console.perfMode должен быть false (минималистичный режим — «Карточки»)");
   assert.throws(function () { caps.panelHost = false; }, TypeError,
     "запись в capabilities() не бросила TypeError");
   assert.doesNotThrow(function () { app.MR.layouts.capabilities(); },
@@ -214,6 +216,7 @@ test("6. capabilities() отражает активные cards и не разд
   assert.strictEqual(first.iconSet, "emoji", "cards.iconSet потерян");
   assert.strictEqual(first.settingsSurface, "cards", "cards.settingsSurface потерян");
   assert.strictEqual(first.panelHost, false, "cards.panelHost должен быть false");
+  assert.strictEqual(first.perfMode, true, "cards.perfMode должен быть true");
 });
 
 /* --------------------------------------------------------------------------
@@ -381,6 +384,61 @@ test("15. поздняя регистрация после init() сразу п�
     deactivate: function () {},
   }), false, "повторная регистрация позднего id accepted");
   assert.strictEqual(seen.length, 1, "повторная регистрация повторно вызвала init()");
+});
+
+/* --------------------------------------------------------------------------
+   15b. Минималистичный режим — только «Карточки» (3.18.3)
+   -------------------------------------------------------------------------- */
+
+test("15b. perfMode: в «Карточках» включается, в «Пульте» авто-выключается и не включается", function () {
+  const app = boot({ layout: "cards" });
+  const MR = app.MR;
+
+  // Чекбокс строки настроек: проверяем и режим, и disabled/класс строки.
+  const row = app.doc.createElement("div");
+  row.className = "settings-row";
+  const checkbox = app.doc.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.setAttribute("id", "setting-perf-mode");
+  row.appendChild(checkbox);
+  app.doc.body.appendChild(row);
+
+  const notices = [];
+  app.store.on("notice", function (detail) { notices.push(detail); });
+
+  harness.loadModules(["js/ui/performance.js"], { fresh: true });
+  MR.performance.init();
+
+  // «Карточки»: режим включается как раньше.
+  assert.strictEqual(MR.performance.toggle(), true, "в «Карточках» режим не включился");
+  assert.strictEqual(app.store.state.ui.perfMode, true, "ui.perfMode не выставлен");
+  assert.strictEqual(checkbox.disabled, false, "в «Карточках» чекбокс заблокирован");
+  assert.strictEqual(row.classList.contains("is-disabled"), false,
+    "в «Карточках» на строке остался .is-disabled");
+
+  // «Пульт»: режим выключается автоматически, чекбокс заблокирован.
+  app.store.setLayout("console");
+  assert.strictEqual(app.store.state.ui.perfMode, false,
+    "при входе в «Пульт» режим остался включённым");
+  assert.strictEqual(checkbox.disabled, true, "в «Пульте» чекбокс не заблокирован");
+  assert.strictEqual(row.classList.contains("is-disabled"), true,
+    "в «Пульте» на строке нет .is-disabled");
+  assert.strictEqual(app.doc.body.classList.contains("is-perf-mode"), false,
+    "в «Пульте» остался body.is-perf-mode");
+
+  // Команда/переключатель в «Пульте» — info-тост, режим не включается.
+  const before = notices.length;
+  assert.strictEqual(MR.performance.toggle(), false, "toggle() в «Пульте» вернул true");
+  assert.strictEqual(app.store.state.ui.perfMode, false, "toggle() включил режим в «Пульте»");
+  assert.strictEqual(notices.length, before + 1, "в «Пульте» нет info-тоста");
+  assert.strictEqual(notices[notices.length - 1].level, "info", "тост не info");
+  assert.ok(notices[notices.length - 1].message.indexOf("только в компоновке «Карточки»") !== -1,
+    "тост не объясняет ограничение «Карточками»");
+
+  // Возврат в «Карточки»: переключатель снова доступен и включает режим.
+  app.store.setLayout("cards");
+  assert.strictEqual(checkbox.disabled, false, "после возврата в «Карточки» чекбокс заблокирован");
+  assert.strictEqual(MR.performance.toggle(), true, "после возврата в «Карточки» режим не включился");
 });
 
 /* --------------------------------------------------------------------------
