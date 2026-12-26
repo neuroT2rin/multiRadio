@@ -3871,6 +3871,7 @@ html[data-layout="console"] .health-progress {
    ширине ≥ 1024px две колонки, уже — обе под картой. */
 
 /* B23: T09 (.pult-embedded-panel display:block) убирал flex-gap панели. */
+html[data-layout="console"] .pult-layer__body:has(.stats-panel) { scrollbar-gutter: stable; }
 html[data-layout="console"] .pult-layer__body .stats-panel {
   display: flex;
   flex-direction: column;

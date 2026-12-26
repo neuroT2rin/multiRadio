@@ -277,8 +277,18 @@
   /** Пересчитывает размеры canvas по контейнеру; true при изменении. */
   function measure() {
     if (!canvas || !container) return false;
-    const rect = container.getBoundingClientRect();
-    const available = Math.max(1, Math.round(rect.width)) - LEFT_LABEL - LABEL_GAP - RING_PAD;
+    // clientWidth — ЛЕЙАУТНАЯ ширина, без transform. getBoundingClientRect
+    // возвращает масштабированный размер: при открытии модалки статистики
+    // («Карточки») идёт анимация scale, и первый measure() во время неё
+    // запоминал уменьшенную ширину. До следующего render (клик по дню)
+    // карта оставалась уже, а в момент выбора «прыгала» вправо/шире —
+    // ровно баг «шкала сдвигается при выборе дня». Fallback на rect —
+    // для тестовых/урезанных DOM без clientWidth.
+    const layoutWidth = Number(container.clientWidth);
+    const boxWidth = layoutWidth > 0
+      ? layoutWidth
+      : container.getBoundingClientRect().width;
+    const available = Math.max(1, Math.round(boxWidth)) - LEFT_LABEL - LABEL_GAP - RING_PAD;
     const nextLayout = computeLayout(available);
     const nextWidth = nextLayout.width;
     const nextHeight = nextLayout.height;

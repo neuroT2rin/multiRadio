@@ -359,6 +359,29 @@ try {
     wrapNode.clientWidth = 600;
   });
 
+  test("measure: ширина — clientWidth, transform открытия модалки не влияет", () => {
+    // Баг «шкала сдвигается при выборе дня»: getBoundingClientRect во время
+    // анимации scale у модалки даёт уменьшенную ширину; measure запоминал
+    // её, а следующий render (клик по дню) «прыгал» на полный размер.
+    const model = buildModel({}, Date.now());
+    const originalRect = wrapNode.getBoundingClientRect;
+    wrapNode.clientWidth = 700;
+    wrapNode.getBoundingClientRect = () => ({ width: 630, height: 100, left: 0, top: 0 });
+    heat.render(model, {});
+    const expected = heat.computeLayout(700 - 22 - 4 - 3);
+    assert.strictEqual(heat.getLayout().cell, expected.cell,
+      "клетка посчитана по clientWidth, а не по масштабированному rect");
+    assert.strictEqual(heat.getLayout().width, expected.width,
+      "ширина canvas посчитана по clientWidth");
+    assert.strictEqual(heat.getLayout().cell,
+      heat.computeLayout(700 - 29).cell,
+      "transform 0.9 не уменьшил карту");
+
+    wrapNode.getBoundingClientRect = originalRect;
+    wrapNode.clientWidth = 600;
+    heat.render(model, {});
+  });
+
   console.log("\nS2 heatmap canvas: модель → пиксели");
 
   test("цвет клетки: уровни по секундам дня через readThemeColors", () => {
