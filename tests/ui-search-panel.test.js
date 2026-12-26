@@ -115,6 +115,18 @@ test("панель поиска в слое без модального max-heig
     "прокрутку должен держать .pult-layer__body, а не сама панель");
 });
 
+test("3.18.15: фон панели поиска в слое — вторая заливка как у таблицы", () => {
+  const block = extractBlock(pultCss, LAYER_PANEL);
+  const lines = declarations(block.body);
+  const background = findLine(lines, "background:");
+  assert.ok(background, "у панели поиска в слое нет фона");
+  assert.ok(/background:\s*var\(--pult-main\)\s*!important/.test(background),
+    "3.18.15: фон панели поиска не повторяет вторую заливку --pult-main " +
+    "таблицы «Все станции» (получится светлее/прозрачнее списка)");
+  assert.ok(findLine(lines, "min-height: 100%"),
+    "3.18.15: панель поиска не занимает всю высоту слоя — под ней будет полоса");
+});
+
 test("B09: слой поиска wide снимает общее ограничение 912px", () => {
   const block = extractBlock(pultCss, ".pult-main .pult-layer__body.pult-layer__body--wide");
   assert.notStrictEqual(block, null, "нет правила .pult-layer__body--wide");

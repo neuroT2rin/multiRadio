@@ -3415,7 +3415,11 @@ html[data-layout="console"] .health-progress {
   padding: 0 !important;
   overflow: visible;
   color: var(--pult-text);
-  background: transparent;
+  /* 3.18.15: как у настроек/статистики/редактора — вторая заливка
+     --pult-main, иначе панель поиска прозрачнее таблицы «Все станции».
+     !important: общее правило T09 .pult-embedded-panel задаёт transparent. */
+  background: var(--pult-main) !important;
+  min-height: 100%;
   border: 0;
   border-radius: 0;
   /* BUG[13]: карточный backdrop-filter (panels.css: blur/saturate/
