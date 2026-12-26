@@ -4513,17 +4513,24 @@ test("T10: dispose возвращает все узлы, перенесённы�
    -------------------------------------------------------------------------- */
 
 test("B21/B04 статика: настройки — состояние навигации, слой без «Назад»", () => {
+  const settingsLayerSrc = pultIndexJs.slice(
+    pultIndexJs.indexOf("function openSettingsLayer"),
+    pultIndexJs.indexOf("function openStatsLayer")
+  );
+  assert.ok(settingsLayerSrc, "не найдена функция openSettingsLayer");
   // Контроллер: настройки идут в scope "settings" и контентный слой id "settings".
   assert.ok(/function openSettings[\s\S]{0,700}syncFilters\(\{ scope: "settings"/.test(pultIndexJs),
     "openSettings не переводит state.nav в scope settings");
   assert.ok(/function openSettings[\s\S]{0,900}syncPageLayer\(\)/.test(pultIndexJs),
     "openSettings не синхронизирует слой с состоянием навигации");
-  assert.ok(/function openSettingsLayer[\s\S]{0,600}Pult\.panels\.open\(\{[\s\S]{0,120}id: "settings"/.test(pultIndexJs),
+  assert.ok(/Pult\.panels\.open\(\{[\s\S]{0,200}id: "settings"/.test(settingsLayerSrc),
     "слой настроек не регистрируется с id \"settings\"");
-  assert.ok(/function openSettingsLayer[\s\S]{0,500}closable: false/.test(pultIndexJs),
+  assert.ok(/closable:\s*false/.test(settingsLayerSrc),
     "у слоя настроек осталась кнопка «Назад» (B21)");
   assert.ok(pultIndexJs.includes('title: "Настройки пульта"'),
     "нет заголовка слоя «Настройки пульта»");
+  assert.ok(/wide:\s*true/.test(settingsLayerSrc),
+    "слой настроек не открывается полноширинным (wide: true)");
   // Контент строится в mount через существующую логику pult/settings.js.
   assert.ok(/mount: function[\s\S]{0,300}Pult\.settings\.buildDom\(tab\)/.test(pultIndexJs),
     "mount слоя не строит контент через Pult.settings.buildDom");
@@ -5485,6 +5492,8 @@ test("B04 поведение: openSettings открывает слой наст�
   assert.strictEqual(layer.hidden, false);
   assert.strictEqual(envS.main.classList.contains("pult-main--layered"), true,
     "шапка/таблица не скрыты классом .pult-main--layered");
+  assert.strictEqual(layer.classList.contains("pult-panel-layer--wide"), true,
+    "слой настроек не получил полноширинный модификатор");
 
   const title = layer.querySelector("#pult-layer-title");
   assert.ok(title, "нет заголовка слоя");
@@ -5492,6 +5501,8 @@ test("B04 поведение: openSettings открывает слой наст�
 
   const layerBody = layer.querySelector("#pult-layer-body");
   assert.ok(layerBody, "нет тела слоя");
+  assert.strictEqual(layerBody.classList.contains("pult-layer__body--wide"), true,
+    "тело слоя настроек не получило wide-модификатор");
   const tabs = layerBody.querySelector("#pult-settings-tabs");
   assert.ok(tabs, "вкладки #pult-settings-tabs не построены в слое");
 
