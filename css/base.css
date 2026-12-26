@@ -357,6 +357,13 @@ kbd {
    тема меняется мгновенно (прежнее поведение).
    -------------------------------------------------------------------------- */
 
+/* Пока идёт волна, кнопки темы не принимают нажатия. Внешний вид не
+   меняется — только блокировка повторного запуска перехода. */
+html.is-theme-revealing #theme-toggle,
+html.is-theme-revealing #pult-theme {
+  pointer-events: none;
+}
+
 @keyframes theme-reveal {
   from {
     clip-path: circle(0px at var(--theme-reveal-x, 50%) var(--theme-reveal-y, 50%));

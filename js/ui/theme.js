@@ -50,6 +50,10 @@
   let media = null;
   let mediaListener = null;
   let offUi = null;
+  /** Идёт волна View Transition: повторные toggle/setMode не запускают вторую. */
+  let revealing = false;
+  /** Страховочный таймер снятия блокировки, если `finished` не придёт. */
+  let revealTimer = null;
 
   /** Точка старта волны по умолчанию: центр видимой кнопки темы или экрана. */
   function elementCenter(node) {
@@ -104,12 +108,47 @@
     style.removeProperty("--theme-reveal-r");
   }
 
+  /** Включает блокировку кнопок темы на время волны. */
+  function lockReveal() {
+    revealing = true;
+    const root = document.documentElement;
+    if (root && root.classList && typeof root.classList.add === "function") {
+      root.classList.add("is-theme-revealing");
+    }
+    [button, pultButton].forEach(function (node) {
+      if (node) node.setAttribute("aria-disabled", "true");
+    });
+  }
+
+  /**
+   * Снимает блокировку строго один раз: таймер, флаг, класс на <html> и
+   * `aria-disabled` у обеих кнопок. Повторный вызов (поздний `finished`
+   * после страховочного таймера) безопасен — он ничего не оставляет.
+   */
+  function cleanupReveal() {
+    if (revealTimer !== null) {
+      global.clearTimeout(revealTimer);
+      revealTimer = null;
+    }
+    clearRevealVars();
+    if (!revealing) return;
+    revealing = false;
+    const root = document.documentElement;
+    if (root && root.classList && typeof root.classList.remove === "function") {
+      root.classList.remove("is-theme-revealing");
+    }
+    [button, pultButton].forEach(function (node) {
+      if (node) node.removeAttribute("aria-disabled");
+    });
+  }
+
   /**
    * Применяет изменение темы (мутацию стора), по возможности — волной
    * View Transitions из точки нажатия. Любая ошибка/отсутствие API даёт
    * мгновенное применение, поэтому тема меняется всегда.
    */
   function revealTheme(mutate, source) {
+    if (revealing) return;
     const doc = global.document;
     if (!doc || typeof doc.startViewTransition !== "function" || prefersReducedMotion()) {
       mutate();
@@ -132,23 +171,26 @@
     root.style.setProperty("--theme-reveal-y", origin.y + "px");
     root.style.setProperty("--theme-reveal-r", Math.ceil(radius) + "px");
 
+    // Блокируем кнопки до старта: во время волны повторное нажатие не должно
+    // запускать второй переход. Класс не меняет внешний вид — только клики.
+    lockReveal();
     let transition = null;
     try {
       transition = doc.startViewTransition(function () {
         mutate();
       });
     } catch (error) {
-      clearRevealVars();
+      cleanupReveal();
       mutate();
       return;
     }
 
-    const done = function () { clearRevealVars(); };
+    // Страховка на случай, если `finished` не разрешится (отмена перехода,
+    // скрытие вкладки): блокировка не должна остаться навсегда.
+    revealTimer = global.setTimeout(cleanupReveal, REVEAL_MS + 400);
     const finished = transition && transition.finished;
     if (finished && typeof finished.then === "function") {
-      finished.then(done, done);
-    } else {
-      global.setTimeout(done, REVEAL_MS + 120);
+      finished.then(cleanupReveal, cleanupReveal);
     }
   }
 
@@ -215,10 +257,12 @@
   }
 
   function toggle(payload) {
+    if (revealing) return false;
     const mode = store.state.ui.theme;
     const index = ORDER.indexOf(mode);
     const next = ORDER[(index + 1) % ORDER.length];
     revealTheme(function () { store.setTheme(next); }, payload && payload.source);
+    return true;
   }
 
   /**
@@ -226,9 +270,11 @@
    * нажатого контрола (source необязателен).
    */
   function setMode(mode, source) {
-    if (mode !== "dark" && mode !== "light" && mode !== "auto") return;
-    if (store.state.ui.theme === mode) return;
+    if (mode !== "dark" && mode !== "light" && mode !== "auto") return false;
+    if (revealing) return false;
+    if (store.state.ui.theme === mode) return false;
     revealTheme(function () { store.setTheme(mode); }, source);
+    return true;
   }
 
   /**
@@ -282,6 +328,7 @@
 
   /** Снимает подписки стора и matchMedia; повторный init не удваивает их. */
   function dispose() {
+    cleanupReveal();
     if (offUi) {
       offUi();
       offUi = null;
@@ -308,5 +355,7 @@
     effectiveTheme: effectiveTheme,
     /** Фактическая тема по системной схеме (без учёта режима). */
     systemTheme: systemTheme,
+    /** Идёт ли сейчас волна смены темы (кнопки заблокированы). */
+    isRevealing: function () { return revealing; },
   };
 })(window);
