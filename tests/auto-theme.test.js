@@ -42,10 +42,16 @@ class FakeNode {
     this.attributes = {};
     this.dataset = {};
     this.style = { removeProperty() {}, setProperty() {} };
+    const classes = new Set();
     this.classList = {
-      add() {},
-      remove() {},
-      toggle() {},
+      add(name) { classes.add(String(name)); },
+      remove(name) { classes.delete(String(name)); },
+      contains(name) { return classes.has(String(name)); },
+      toggle(name) {
+        if (classes.has(String(name))) classes.delete(String(name));
+        else classes.add(String(name));
+        return classes.has(String(name));
+      },
     };
     this.listeners = {};
     this.hidden = false;
@@ -178,6 +184,8 @@ const themeButton = new FakeNode("button");
 themeButton.setAttribute("id", "theme-toggle");
 const themeIcon = new FakeNode("span");
 themeIcon.setAttribute("id", "theme-icon");
+const pultThemeButton = new FakeNode("button");
+pultThemeButton.setAttribute("id", "pult-theme");
 
 const fakeDocument = {
   documentElement: html,
@@ -224,6 +232,7 @@ MR.dom = {
   $: (selector) => {
     if (selector === "#theme-toggle") return themeButton;
     if (selector === "#theme-icon") return themeIcon;
+    if (selector === "#pult-theme") return pultThemeButton;
     return null;
   },
   $$: () => [],
@@ -610,6 +619,135 @@ test("prefers-reduced-motion отключает волну", () => {
   reduceMotion = false;
   delete fakeDocument.startViewTransition;
   store.setTheme("dark");
+});
+
+/* --------------------------------------------------------------------------
+   Блокировка кнопок темы на время волны: пока View Transition не завершён,
+   повторный toggle/setMode не меняет тему и не запускает второй переход;
+   блокировка снимается ровно один раз (finished или страховочный таймер).
+   -------------------------------------------------------------------------- */
+
+test("во время волны повторный setMode/toggle не меняет тему и не запускает переход", () => {
+  let transitions = 0;
+  let finish = null;
+  fakeDocument.startViewTransition = (callback) => {
+    transitions += 1;
+    callback();
+    return {
+      finished: {
+        then(resolve) { finish = resolve; },
+      },
+    };
+  };
+  store.setTheme("dark");
+  MR.themeUI.apply();
+
+  assert.strictEqual(MR.themeUI.setMode("light", themeButton), true,
+    "первый setMode должен примениться");
+  assert.strictEqual(transitions, 1, "первый View Transition не запущен");
+  assert.strictEqual(dataTheme(), "light");
+  assert.strictEqual(MR.themeUI.isRevealing(), true, "isRevealing() должен быть true");
+  assert.strictEqual(html.classList.contains("is-theme-revealing"), true,
+    "на <html> нет класса is-theme-revealing");
+  assert.strictEqual(themeButton.getAttribute("aria-disabled"), "true",
+    "кнопка шапки не заблокирована");
+  assert.strictEqual(pultThemeButton.getAttribute("aria-disabled"), "true",
+    "кнопка «Пульта» не заблокирована");
+
+  assert.strictEqual(MR.themeUI.setMode("dark", themeButton), false,
+    "второй setMode должен вернуть false");
+  assert.strictEqual(dataTheme(), "light", "тема изменилась во время волны");
+  assert.strictEqual(transitions, 1, "второй View Transition запущен");
+
+  assert.strictEqual(MR.themeUI.toggle({ source: themeButton }), false,
+    "toggle во время волны должен вернуть false");
+  assert.strictEqual(dataTheme(), "light", "toggle изменил тему во время волны");
+  assert.strictEqual(transitions, 1, "toggle запустил второй переход");
+
+  finish();
+  assert.strictEqual(MR.themeUI.isRevealing(), false, "cleanup не снял флаг");
+  assert.strictEqual(html.classList.contains("is-theme-revealing"), false,
+    "cleanup не снял класс с <html>");
+  assert.strictEqual(themeButton.getAttribute("aria-disabled"), null,
+    "cleanup не снял aria-disabled у кнопки шапки");
+  assert.strictEqual(pultThemeButton.getAttribute("aria-disabled"), null,
+    "cleanup не снял aria-disabled у кнопки «Пульта»");
+
+  assert.strictEqual(MR.themeUI.setMode("dark", themeButton), true,
+    "после cleanup setMode должен снова работать");
+  assert.strictEqual(transitions, 2, "после cleanup переход не запустился");
+  assert.strictEqual(dataTheme(), "dark");
+  finish();
+
+  delete fakeDocument.startViewTransition;
+});
+
+test("без View Transitions API блокировки нет — тема меняется сразу", () => {
+  delete fakeDocument.startViewTransition;
+  reduceMotion = false;
+  store.setTheme("dark");
+  MR.themeUI.apply();
+
+  assert.strictEqual(MR.themeUI.setMode("light", themeButton), true,
+    "без API setMode должен применяться сразу");
+  assert.strictEqual(dataTheme(), "light");
+  assert.strictEqual(MR.themeUI.isRevealing(), false, "без API блокировки быть не должно");
+  assert.strictEqual(html.classList.contains("is-theme-revealing"), false,
+    "без API не должно быть класса is-theme-revealing");
+  assert.strictEqual(themeButton.getAttribute("aria-disabled"), null);
+  assert.strictEqual(pultThemeButton.getAttribute("aria-disabled"), null);
+});
+
+test("исключение startViewTransition не оставляет блокировку", () => {
+  fakeDocument.startViewTransition = () => {
+    throw new Error("view transitions недоступны");
+  };
+  store.setTheme("dark");
+  MR.themeUI.apply();
+
+  assert.doesNotThrow(() => MR.themeUI.setMode("light", themeButton));
+  assert.strictEqual(dataTheme(), "light", "тема не сменилась при ошибке API");
+  assert.strictEqual(MR.themeUI.isRevealing(), false, "блокировка осталась после исключения");
+  assert.strictEqual(html.classList.contains("is-theme-revealing"), false,
+    "класс остался после исключения");
+  assert.strictEqual(themeButton.getAttribute("aria-disabled"), null);
+
+  delete fakeDocument.startViewTransition;
+});
+
+test("страховочный таймер снимает блокировку, если finished не приходит", () => {
+  const realSetTimeout = global.setTimeout;
+  let delay = 0;
+  let fire = null;
+  global.setTimeout = (callback, ms) => {
+    delay = ms;
+    fire = callback;
+    return 1;
+  };
+  try {
+    fakeDocument.startViewTransition = (callback) => {
+      callback();
+      return { finished: { then() {} } };
+    };
+    store.setTheme("dark");
+    MR.themeUI.apply();
+    MR.themeUI.setMode("light", themeButton);
+
+    assert.strictEqual(delay, MR.themeUI.REVEAL_MS + 400,
+      "страховочный таймер не на REVEAL_MS + 400");
+    assert.strictEqual(typeof fire, "function", "страховочный таймер не запланирован");
+    assert.strictEqual(MR.themeUI.isRevealing(), true);
+
+    fire();
+    assert.strictEqual(MR.themeUI.isRevealing(), false, "таймер не снял флаг");
+    assert.strictEqual(html.classList.contains("is-theme-revealing"), false,
+      "таймер не снял класс с <html>");
+    assert.strictEqual(themeButton.getAttribute("aria-disabled"), null,
+      "таймер не снял aria-disabled");
+  } finally {
+    global.setTimeout = realSetTimeout;
+    delete fakeDocument.startViewTransition;
+  }
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
