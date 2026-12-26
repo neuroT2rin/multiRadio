@@ -453,7 +453,7 @@ test("разметка: #panel-favorites содержит view-switch с ком�
 });
 
 test("CSS: вид «плиткой» — общий класс .stations-list--grid, не привязан к #stations-list", () => {
-  const css = fs.readFileSync(path.join(root, "css/player.css"), "utf8");
+  const css = fs.readFileSync(path.join(root, "css/layouts/cards.css"), "utf8");
   assert.ok(/\.stations-list--grid\s*\{/.test(css), "правило .stations-list--grid существует");
   assert.ok(!/#stations-list\s+\.stations-list--grid/.test(css), "нет привязки grid-вида к #stations-list");
 });

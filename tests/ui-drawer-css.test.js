@@ -2,8 +2,9 @@
  * tests/ui-drawer-css.test.js — CSS-контракт мобильного drawer и safe-area.
  * Запуск: node tests/ui-drawer-css.test.js
  *
- * Проверяется текст css/layout.css без браузера:
- *  1. брейкпоинты 1080/980/720/520 не удалены;
+ * Проверяется текст css/layouts/base.css без браузера:
+ *  1. брейкпоинты 1080/720/520 не удалены (980 — раскладка «Карточек»,
+ *     вынесена в css/layouts/cards.css);
  *  2. высота drawer: строка с dvh идёт ПОСЛЕ vh-фолбэка в том же правиле;
  *  3. каждое 100vh в файле имеет dvh-пару ниже в том же правиле;
  *  4. env(safe-area-inset-*) есть в шапке, drawer и футере, причём
@@ -18,8 +19,12 @@ const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 
-const cssPath = path.join(__dirname, "..", "css", "layout.css");
+const cssPath = path.join(__dirname, "..", "css", "layouts", "base.css");
 const css = fs.readFileSync(cssPath, "utf8");
+/* Сетка «Карточек» (.content-grid/.content-side) живёт в своём файле
+   представления; её брейкпоинт 980 проверяется там. */
+const cardsCss = fs.readFileSync(
+  path.join(__dirname, "..", "css", "layouts", "cards.css"), "utf8");
 
 /* --- Разбор CSS-текста --- */
 
@@ -88,15 +93,16 @@ function test(name, fn) {
 
 console.log("\nUI drawer CSS");
 
-test("брейкпоинты 1080/980/720/520 не удалены", () => {
+test("брейкпоинты 1080/720/520 (каркас) и 980 (Карточки) не удалены", () => {
   [
     "@media (max-width: 1080px)",
-    "@media (max-width: 980px)",
     "@media (max-width: 720px)",
     "@media (max-width: 520px)",
   ].forEach((query) => {
     assert.ok(css.includes(query), "нет " + query);
   });
+  assert.ok(cardsCss.includes("@media (max-width: 980px)"),
+    "нет @media (max-width: 980px) в css/layouts/cards.css");
   /* Светлая тема drawer не потеряна (блок не переносили между файлами). */
   assert.ok(css.includes('html[data-theme="light"] .main-nav'), "нет светлой темы drawer");
 });

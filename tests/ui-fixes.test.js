@@ -3,11 +3,12 @@
  * Запуск: node tests/ui-fixes.test.js
  *
  * Проверяется текст CSS без браузера:
- *  B1. `.health-progress` (css/layout.css) закреплён fixed внизу экрана
+ *  B1. `.health-progress` (css/layouts/base.css) закреплён fixed внизу экрана
  *      (position/bottom/left/right), z-index выше контента и ниже модалок,
  *      pointer-events: none, скрытие через visibility/transform (не height),
  *      а не через сдвиг layout; безопасный отступ снизу (safe-area).
- *  B2. Счётчик станций `#stations-count` (`.toolbar__count`, css/player.css)
+ *  B2. Счётчик станций `#stations-count` (`.toolbar__count`,
+ *      css/layouts/cards.css)
  *      занимает стабильную ячейку: min-width + высота строки, текст не меняет
  *      геометрию тулбара (кнопки и чипы не двигаются).
  *  B3. Активная кнопка периода статистики
@@ -52,8 +53,9 @@ const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 
-const layoutPath = path.join(__dirname, "..", "css", "layout.css");
+const layoutPath = path.join(__dirname, "..", "css", "layouts", "base.css");
 const playerPath = path.join(__dirname, "..", "css", "player.css");
+const cardsPath = path.join(__dirname, "..", "css", "layouts", "cards.css");
 const componentsPath = path.join(__dirname, "..", "css", "components.css");
 const navViewPath = path.join(__dirname, "..", "css", "nav-view.css");
 const performancePath = path.join(__dirname, "..", "css", "performance.css");
@@ -61,6 +63,7 @@ const htmlPath = path.join(__dirname, "..", "index.html");
 
 const layoutCss = fs.readFileSync(layoutPath, "utf8");
 const playerCss = fs.readFileSync(playerPath, "utf8");
+const cardsCss = fs.readFileSync(cardsPath, "utf8");
 const componentsCss = fs.readFileSync(componentsPath, "utf8");
 const navViewCss = fs.readFileSync(navViewPath, "utf8");
 const performanceCss = fs.readFileSync(performancePath, "utf8");
@@ -209,7 +212,7 @@ test("B1: режим визуализации и perf-режим по-прежн
 /* --- B2: стабильная геометрия тулбара --- */
 
 test("B2: счётчик станций — стабильная ячейка (min-width + высота)", () => {
-  const block = extractBaseBlock(playerCss, ".toolbar__count");
+  const block = extractBaseBlock(cardsCss, ".toolbar__count");
   assert.notStrictEqual(block, null, "нет правила .toolbar__count");
   const lines = declarations(block.body);
   assert.ok(findLine(lines, "min-width:"), "нет min-width у счётчика");
@@ -223,8 +226,8 @@ test("B2: счётчик станций — стабильная ячейка (m
 });
 
 test("B2: у списка станций есть запас под fixed-полосу прогресса", () => {
-  const list = extractBaseBlock(playerCss, ".stations-list");
-  const grid = extractBaseBlock(playerCss, ".stations-list--grid");
+  const list = extractBaseBlock(cardsCss, ".stations-list");
+  const grid = extractBaseBlock(cardsCss, ".stations-list--grid");
   [list, grid].forEach((block, i) => {
     assert.notStrictEqual(block, null, "не найден блок списка №" + i);
     const lines = declarations(block.body);
@@ -396,9 +399,9 @@ test("B5 (3.17.35): в строке списка нет 🔗 и ⌗ — толь
 });
 
 test("B5: grid-вид не ломает строку (действия остаются flex)", () => {
-  const start = playerCss.indexOf(".stations-list--grid .station-row__actions");
+  const start = cardsCss.indexOf(".stations-list--grid .station-row__actions");
   assert.ok(start !== -1, "нет правила действий в grid-виде");
-  const block = extractBlockAt(playerCss, start);
+  const block = extractBlockAt(cardsCss, start);
   const lines = declarations(block.body);
   assert.ok(findLine(lines, "display: flex") || findLine(lines, "justify-content:"),
     "действия в grid-виде должны оставаться flex-контейнером");
@@ -406,11 +409,11 @@ test("B5: grid-вид не ломает строку (действия оста�
 
 /* --- B8: sticky-footer (подвал прижат к низу окна) --- */
 
-/* Базовое правило body из layout.css (с новой строки, без префиксов) —
+/* Базовое правило body из layouts/base.css (с новой строки, без префиксов) —
    не путается с body.nav-open и body.modal-open из других файлов. */
 function extractBaseBodyBlock() {
   const block = extractBaseBlock(layoutCss, "body");
-  assert.notStrictEqual(block, null, "нет базового правила body в layout.css");
+  assert.notStrictEqual(block, null, "нет базового правила body в layouts/base.css");
   return block;
 }
 
@@ -469,9 +472,10 @@ test("B8: viz-режим по-прежнему скрывает подвал и 
 
 /* --- B18: у радиокнопки не остаётся дублирующей надписи --- */
 
-test("B18: стилей бейджа .station-row__hotkey нет в player.css", () => {
-  assert.ok(!playerCss.includes(".station-row__hotkey"),
-    "в player.css остались стили бейджа .station-row__hotkey");
+test("B18: стилей бейджа .station-row__hotkey нет в player.css/cards.css", () => {
+  assert.ok(!playerCss.includes(".station-row__hotkey") &&
+    !cardsCss.includes(".station-row__hotkey"),
+    "в player.css/cards.css остались стили бейджа .station-row__hotkey");
 });
 
 test("B18: stations.js не показывает отдельную надпись «#N»", () => {
@@ -694,7 +698,7 @@ test("B19-settings: включённое состояние и фокус тум
 /* --- B10: равная высота рядов сетки «Карточек» --- */
 
 test("B10: имя в grid-виде — резерв двух строк и clamp 2", () => {
-  const block = extractRuleAt(playerCss,
+  const block = extractRuleAt(cardsCss,
     ".stations-list--grid .station-row__name {");
   const lines = declarations(block.body);
   const min = findLine(lines, "min-height:");
@@ -704,7 +708,7 @@ test("B10: имя в grid-виде — резерв двух строк и clamp
   assert.ok(Number(em[1]) >= 3, "резерв меньше двух строк (2 × 1.55 = 3.1em): " + min);
   assert.ok(findLine(lines, "line-height:"), "нет фиксации line-height у имени");
   /* Clamp на внутреннем span: группа (.station-row__group) не усекается. */
-  const span = extractRuleAt(playerCss,
+  const span = extractRuleAt(cardsCss,
     ".stations-list--grid .station-row__name > span:not(.station-row__group) {");
   const spanLines = declarations(span.body);
   assert.ok(findLine(spanLines, "display: -webkit-box"),
@@ -714,7 +718,7 @@ test("B10: имя в grid-виде — резерв двух строк и clamp
 });
 
 test("B10: мета в grid-виде — те же две строки (box + clamp 2)", () => {
-  const block = extractRuleAt(playerCss,
+  const block = extractRuleAt(cardsCss,
     ".stations-list--grid .station-row__meta {");
   const lines = declarations(block.body);
   /* Мета inline по умолчанию — min-height не действует без display. */
@@ -734,7 +738,7 @@ test("B10: list-вид не наследует стабилизаторы grid-�
   /* Базовые правила .station-row__name/__meta (без префикса --grid)
      остаются компактными строками: nowrap + ellipsis, без min-height. */
   ["__name", "__meta"].forEach((part) => {
-    const block = extractBaseBlock(playerCss, ".station-row" + part);
+    const block = extractBaseBlock(cardsCss, ".station-row" + part);
     assert.notStrictEqual(block, null, "нет базового правила .station-row" + part);
     const lines = declarations(block.body);
     assert.ok(!lines.some((line) => line.startsWith("min-height:")),

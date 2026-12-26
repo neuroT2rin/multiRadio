@@ -1,10 +1,11 @@
 /**
  * tests/ui-drawer-timer-align.test.js — №30: CSS-контракт выравнивания
  * пункта «Таймер» (кнопка .timer-btn, #sleep-timer) в мобильном drawer
- * представления «Карточки» (media-блок max-width: 1080px в css/layout.css).
+ * представления «Карточки» (media-блок max-width: 1080px в
+ * css/layouts/base.css).
  * Запуск: node tests/ui-drawer-timer-align.test.js
  *
- * Проверяется текст css/layout.css без браузера:
+ * Проверяется текст css/layouts/base.css без браузера:
  *  1. в мобильном блоке 1080px у .timer-btn задано justify-content:
  *     flex-start (подпись «Таймер»/отсчёт не выбивается в центр drawer,
  *     где .nav-btn получает justify-content: space-between);
@@ -25,7 +26,7 @@ const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 
-const cssPath = path.join(__dirname, "..", "css", "layout.css");
+const cssPath = path.join(__dirname, "..", "css", "layouts", "base.css");
 const htmlPath = path.join(__dirname, "..", "index.html");
 const css = fs.readFileSync(cssPath, "utf8");
 const html = fs.readFileSync(htmlPath, "utf8");

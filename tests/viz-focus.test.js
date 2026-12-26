@@ -12,7 +12,7 @@
  *  5. hint-таймер: подсказка появляется по таймеру долгого наведения
  *     (заглушка часов), исчезает при уходе/клике; у «Карточек» текст
  *     «Двойной клик — управление», у «Пульта» — «Двойной клик — выделить»;
- *  6. CSS-контракт: player.css скрывает элементы тайм-машины вне фокуса,
+ *  6. CSS-контракт: layouts/cards.css скрывает элементы тайм-машины вне фокуса,
  *     console.css содержит акцентную рамку и .viz-hint, но не содержит
  *     стилей кнопок/паузы;
  *  7. BUG[8]: LIVE-исключение — .is-buffer-live (звучит буфер) показывает
@@ -584,8 +584,8 @@ test("js/ui/viz-focus.js: механизм выделения есть, кноп
     "модуль всё ещё меняет режим волны");
 });
 
-test("css/player.css: вне фокуса элементы тайм-машины скрыты, .is-focused и .viz-hint есть", () => {
-  const css = read("css/player.css");
+test("css/layouts/cards.css: вне фокуса элементы тайм-машины скрыты, .is-focused и .viz-hint есть", () => {
+  const css = read("css/layouts/cards.css");
   assert.ok(css.indexOf(".mini-visualizer:not(.is-focused) .timemachine") !== -1,
     "нет скрытия ползунка вне фокуса");
   assert.ok(css.indexOf(".mini-visualizer:not(.is-focused) .timemachine-live-wrap") !== -1,
@@ -601,8 +601,8 @@ test("css/player.css: вне фокуса элементы тайм-машины
     "нет светлой пары подсказки");
 });
 
-test("css/player.css: BUG[8] — LIVE видна при звучании буфера и вне фокуса", () => {
-  const css = read("css/player.css");
+test("css/layouts/cards.css: BUG[8] — LIVE видна при звучании буфера и вне фокуса", () => {
+  const css = read("css/layouts/cards.css");
   // Исключение №26 для LIVE: класс-модификатор от ui/timemachine.js.
   assert.ok(css.indexOf(".mini-visualizer.is-buffer-live .timemachine-live") !== -1,
     "нет правила .is-buffer-live для LIVE");

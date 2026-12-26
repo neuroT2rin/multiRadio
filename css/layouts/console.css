@@ -1643,7 +1643,7 @@ html[data-layout="console"] .pult-player__wave .viz-hint {
 
 /* --------------------------------------------------------------------------
    №10: громкость колесом мыши — подсказка и обратная связь в плеере «Пульта»
-   (паттерн .volume-wheel-hint из player.css, переосмысленный под токены
+   (паттерн .volume-wheel-hint из layouts/cards.css, переосмысленный под токены
    «Пульта»: тонкая строка, акцент, кромка --pult-line).
    -------------------------------------------------------------------------- */
 
@@ -2108,7 +2108,7 @@ html[data-layout="console"] .btn-sm {
 
 html[data-layout="console"] .input,
 html[data-layout="console"] .search input {
-  background: var(--pult-input);
+  background-color: var(--pult-input); /* не shorthand: select.input теряет стрелку */
   border-radius: 2px;
 }
 
