@@ -123,7 +123,7 @@
       nodes.push(item({
         label: "Общие настройки…",
         icon: "settings",
-        onClick: function () { ctx.actions.openLegacySettings(); },
+        onClick: function () { ctx.actions.openGeneralSettings(); },
       }));
       nodes.push(separator());
       nodes.push(item({

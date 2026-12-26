@@ -15,7 +15,7 @@
  *  5. смена компоновки в общей модалке (#setting-layout) обновляет
  *     ui.layout/активный адаптер и синхронизирует контрол;
  *  7. у настроек «Пульта» нет вкладки «Общие»; пункт «Общие настройки…»
- *     верхнего меню открывает общую модалку.
+ *     верхнего меню открывает плавающую панель с #settings-panel-general.
  */
 "use strict";
 
@@ -396,10 +396,10 @@ test("6. редактор группы: отказ отменяет перекл
 });
 
 /* --------------------------------------------------------------------------
-   7. Общая панель настроек «Пульта»: монтирование и обязательный возврат
+   7. «Общие настройки…» — плавающая панель, обязательный возврат общей панели
    -------------------------------------------------------------------------- */
 
-test("7. у настроек «Пульта» нет вкладки «Общие»; пункт меню открывает общую модалку", async function () {
+test("7. у настроек «Пульта» нет вкладки «Общие»; пункт меню открывает плавающую панель", async function () {
   // Тест 6 асинхронный (подтверждение и flushMicrotasks) и работает с тем же
   // глобальным окружением: ждём его завершения, чтобы boot() не подменил DOM.
   await new Promise(function (resolve) { setImmediate(resolve); });
@@ -410,7 +410,9 @@ test("7. у настроек «Пульта» нет вкладки «Общие
   const doc = app.doc;
   const modal = doc.querySelector("#modal-settings");
   const panel = doc.querySelector("#settings-panel-general");
-  assert.ok(modal && panel, "нет общей модалки/панели #settings-panel-general");
+  const panelModal = doc.querySelector("#pult-panel-modal");
+  assert.ok(modal && panel && panelModal,
+    "нет общей модалки/панели #settings-panel-general или #pult-panel-modal");
   const home = panel.parentNode;
   assert.ok(home, "у общей панели нет домашнего узла");
 
@@ -442,15 +444,31 @@ test("7. у настроек «Пульта» нет вкладки «Общие
     "«Общие настройки…» должен идти сразу под «Настройки пульта…»");
 
   items[generalIndex].dispatchEvent({ type: "click" });
-  assert.strictEqual(MR.modal.isOpen(modal), true,
-    "пункт «Общие настройки…» не открыл общую модалку");
-  const generalTab = doc.querySelector("#settings-scope-general-tab");
-  assert.ok(generalTab, "нет таба «Общие» общей модалки");
-  assert.strictEqual(generalTab.getAttribute("aria-selected"), "true", "модалка открылась не на «Общих»");
-  assert.strictEqual(MR.pult.panels.isOpen("settings"), false,
-    "слой настроек «Пульта» остался после перехода в общие настройки");
-  assert.strictEqual(panel.parentNode, home, "общая панель не на своём месте после открытия меню");
-  assert.strictEqual(panel.hidden, false, "общая панель скрыта в общей модалке");
+  assert.strictEqual(MR.modal.isOpen(panelModal), true,
+    "пункт «Общие настройки…» не открыл плавающую панель");
+  assert.strictEqual(MR.modal.isOpen(modal), false,
+    "пункт «Общие настройки…» не должен открывать #modal-settings");
+  assert.strictEqual(doc.querySelector("#pult-panel-title").textContent, "Общие настройки");
+  const floatingBody = doc.querySelector("#pult-panel-body");
+  assert.ok(floatingBody, "нет тела плавающей панели #pult-panel-body");
+  assert.strictEqual(panel.parentNode, floatingBody,
+    "общая панель не смонтирована в плавающую панель «Пульта»");
+  assert.strictEqual(panel.hidden, false, "общая панель скрыта в плавающей панели");
+  assert.ok(floatingBody.querySelector("#setting-layout"),
+    "в плавающей панели нет выбора компоновки #setting-layout");
+  assert.strictEqual(floatingBody.querySelector("#settings-panel-layout"), null,
+    "в плавающую панель попала #settings-panel-layout");
+  assert.strictEqual(MR.pult.panels.isOpen("settings"), true,
+    "плавающая панель не должна закрывать страницу настроек «Пульта» (B21)");
+
+  MR.modal.close(panelModal);
+  assert.strictEqual(MR.modal.isOpen(panelModal), false, "плавающая панель не закрылась");
+  assert.strictEqual(panel.parentNode, home,
+    "после закрытия общая панель не вернулась в #modal-settings");
+  assert.strictEqual(MR.domHost.isMounted("settings-general"), false,
+    "после закрытия settings-general осталась смонтированной");
+  if (MR.pult.panels.isOpen()) MR.pult.panels.close();
+  assert.strictEqual(MR.pult.panels.isOpen(), false, "слой настроек «Пульта» не закрыт");
 });
 
 /* --------------------------------------------------------------------------

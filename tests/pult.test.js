@@ -512,10 +512,11 @@ test("настройки: 4 вкладки без «Общих», панели, 
   assert.ok(!settingsJs.includes("extraButton"));
   assert.ok(!settingsJs.includes("extraNode"));
   assert.ok(!menusJs.includes("Дополнительные настройки"));
-  assert.ok(menusJs.includes("openLegacySettings"));
+  assert.ok(menusJs.includes("openGeneralSettings"));
+  assert.ok(!menusJs.includes("openLegacySettings"));
   assert.ok(pultCss.includes(".pult-background"));
-  // 3.18.6: «Общие настройки…» — только в верхнем меню «Пульт», сразу под
-  // «Настройки пульта…» и перед разделителем; открывает общую модалку.
+  // 3.18.6/3.18.8: «Общие настройки…» — только в верхнем меню «Пульт», сразу
+  // под «Настройки пульта…»; открывает плавающую панель с общей панелью.
   const appMenu = menusJs.slice(menusJs.indexOf('if (name === "app")'), menusJs.indexOf('if (name === "view")'));
   const settingsItemAt = appMenu.indexOf('label: "Настройки пульта…"');
   const generalItemAt = appMenu.indexOf('label: "Общие настройки…"');
@@ -523,8 +524,8 @@ test("настройки: 4 вкладки без «Общих», панели, 
     "пункта «Общие настройки…» нет под «Настройки пульта…»");
   assert.ok(generalItemAt - settingsItemAt < 300,
     "«Общие настройки…» стоит не сразу под «Настройки пульта…»");
-  assert.ok(/label: "Общие настройки…"[\s\S]{0,180}ctx\.actions\.openLegacySettings\(\)/.test(appMenu),
-    "«Общие настройки…» не открывает общую модалку");
+  assert.ok(/label: "Общие настройки…"[\s\S]{0,180}ctx\.actions\.openGeneralSettings\(\)/.test(appMenu),
+    "«Общие настройки…» не открывает плавающую панель общих настроек");
   assert.strictEqual((menusJs.match(/Общие настройки…/g) || []).length, 1,
     "«Общие настройки…» должен быть только в верхнем меню «Пульт»");
 });
@@ -553,6 +554,7 @@ test("контроллер: активность, связка фильтров,
     "openPanelModal",
     "restorePanel",
     "openLegacySettings",
+    "openGeneralSettings",
     "pult-sidebar-scrim",
     "applyLayout",
     "openView",
@@ -2077,7 +2079,7 @@ menus.init({
   actions: {
     selectCategory() {}, selectGroup() {}, syncFilters() {}, sortBy() {},
     toggleFavorite() {}, playStation() {}, openRowMenu() {}, openSettings() {},
-    openLegacySettings() {}, openPanel() {}, closeSidebar() {},
+    openLegacySettings() {}, openGeneralSettings() {}, openPanel() {}, closeSidebar() {},
   },
 });
 
@@ -4606,7 +4608,8 @@ test("B04 статика: settings.js строит вкладки/контент
   assert.ok(!settingsJs.includes("Дополнительные настройки"));
   assert.ok(!settingsJs.includes("openLegacySettings"));
   assert.ok(!menusJs.includes("Дополнительные настройки"));
-  assert.ok(menusJs.includes("openLegacySettings"));
+  assert.ok(menusJs.includes("openGeneralSettings"));
+  assert.ok(!menusJs.includes("openLegacySettings"));
   assert.ok(!pultIndexJs.includes("extraNode"), "index.js всё ещё строит extraNode");
   // Фон переносится как раньше.
   assert.ok(settingsJs.includes("mountBackground"));
@@ -5648,6 +5651,168 @@ test("Ё/Backquote открывает палитру в «Пульте» пов�
     MR.commands = savedCommands;
     MR.pult.groupEdit = savedGroupEdit;
     if (pult.panels.isOpen()) pult.panels.close();
+  }
+});
+
+test("3.18.8: «Общие настройки…» — плавающая панель с общей панелью", function () {
+  // --- статика: маршрут меню, публичный API и содержимое функции ---
+  const generalSrc = pultIndexJs.slice(
+    pultIndexJs.indexOf("function openGeneralSettings"),
+    pultIndexJs.indexOf("function openRowMenu")
+  );
+  assert.ok(generalSrc, "нет function openGeneralSettings");
+  assert.ok(pultIndexJs.includes("openGeneralSettings: openGeneralSettings"),
+    "openGeneralSettings не в ctx.actions");
+  assert.ok(pultIndexJs.includes("Pult.openGeneralSettings = openGeneralSettings"),
+    "openGeneralSettings не в публичном API Pult");
+  assert.ok(pultIndexJs.includes("Pult.openLegacySettings = openLegacySettings"),
+    "openLegacySettings не оставлен в публичном API");
+  assert.ok(/id:\s*"settings-general"/.test(generalSrc), "неверный id монтирования");
+  assert.ok(/host:\s*body/.test(generalSrc), "панель не монтируется в #pult-panel-body");
+  assert.ok(/className:\s*"pult-embedded-panel"/.test(generalSrc),
+    "нет класса pult-embedded-panel");
+  assert.ok(!/settings-panel-layout/.test(generalSrc),
+    "общая плавающая панель не должна трогать #settings-panel-layout");
+  assert.ok(pultIndexJs.includes('title.textContent = "Общие настройки"'),
+    "нет заголовка «Общие настройки»");
+  assert.ok(pultIndexJs.includes('"Параметры приложения, не зависящие от компоновки"'),
+    "нет подзаголовка плавающей панели");
+  const uiSettingsJs = read("js/ui/settings.js");
+  assert.ok(/function open\(\)[\s\S]{0,300}isMounted\("settings-general"\)[\s\S]{0,200}unmount\("settings-general"\)/.test(uiSettingsJs),
+    "settings.js::open не возвращает общую панель из плавающей панели «Пульта»");
+
+  // --- поведение на FakeNode-DOM ---
+  const panelModal = new envS.FakeNode("div");
+  panelModal.setAttribute("id", "pult-panel-modal");
+  panelModal.hidden = true;
+  const panelTitle = new envS.FakeNode("h2");
+  panelTitle.setAttribute("id", "pult-panel-title");
+  const panelSubtitle = new envS.FakeNode("p");
+  panelSubtitle.setAttribute("id", "pult-panel-subtitle");
+  const panelActions = new envS.FakeNode("div");
+  panelActions.setAttribute("id", "pult-panel-actions");
+  panelActions.hidden = false;
+  const panelBody = new envS.FakeNode("div");
+  panelBody.setAttribute("id", "pult-panel-body");
+  panelModal.appendChild(panelTitle);
+  panelModal.appendChild(panelSubtitle);
+  panelModal.appendChild(panelActions);
+  panelModal.appendChild(panelBody);
+  envS.root.appendChild(panelModal);
+
+  const pult = bootSettingsUI();
+
+  const settingsHome = new envS.FakeNode("div");
+  settingsHome.setAttribute("id", "modal-settings");
+  const general = new envS.FakeNode("div");
+  general.setAttribute("id", "settings-panel-general");
+  general.setAttribute("class", "settings-scope-panel");
+  general.hidden = true;
+  const layout = new envS.FakeNode("div");
+  layout.setAttribute("id", "settings-panel-layout");
+  settingsHome.appendChild(general);
+  settingsHome.appendChild(layout);
+  envS.doc.body.appendChild(settingsHome);
+
+  const savedModal = MR.modal;
+  const savedWarning = MR.toast && MR.toast.warning;
+  const warnings = [];
+  const modalState = { open: false, onClose: null };
+  MR.modal = {
+    open: function (target, options) {
+      if (target !== panelModal) return;
+      modalState.open = true;
+      panelModal.hidden = false;
+      modalState.onClose = options && options.onClose;
+    },
+    close: function (target) {
+      if (target !== panelModal) return;
+      modalState.open = false;
+      panelModal.hidden = true;
+      const handler = modalState.onClose;
+      modalState.onClose = null;
+      if (typeof handler === "function") handler();
+    },
+    isOpen: function (target) { return target === panelModal && modalState.open; },
+    get hasOpen() { return modalState.open; },
+  };
+  MR.toast.warning = function (message) { warnings.push(String(message)); };
+
+  try {
+    assert.strictEqual(typeof pult.openGeneralSettings, "function",
+      "Pult.openGeneralSettings не опубликован");
+
+    // Прежний обычный контентный слой закрывается (как в openPanelModal).
+    assert.strictEqual(pult.panels.open({
+      id: "verify-content-layer",
+      title: "Проверка",
+      mount: function () {},
+    }), true, "не удалось открыть прежний контентный слой");
+    assert.strictEqual(pult.panels.isOpen(), true, "контентный слой не открыт");
+
+    assert.strictEqual(pult.openGeneralSettings(), true,
+      "openGeneralSettings не открыл плавающую панель");
+    assert.strictEqual(pult.panels.isOpen(), false,
+      "прежний контентный слой не закрыт");
+    assert.strictEqual(modalState.open, true, "MR.modal не открыл #pult-panel-modal");
+    assert.strictEqual(panelModal.hidden, false);
+    assert.strictEqual(panelTitle.textContent, "Общие настройки");
+    assert.strictEqual(panelSubtitle.textContent, "Параметры приложения, не зависящие от компоновки");
+    assert.strictEqual(panelActions.hidden, true, "#pult-panel-actions не скрыты");
+    assert.strictEqual(general.parentNode, panelBody,
+      "#settings-panel-general не смонтирована в #pult-panel-body");
+    assert.strictEqual(general.hidden, false, "общая панель осталась hidden");
+    assert.ok(general.classList.contains("pult-embedded-panel"),
+      "нет класса pult-embedded-panel");
+    assert.strictEqual(MR.domHost.isMounted("settings-general"), true,
+      "domHost не считает settings-general смонтированной");
+    assert.strictEqual(panelBody.querySelector("#settings-panel-general"), general);
+    assert.strictEqual(panelBody.querySelector("#settings-panel-layout"), null,
+      "#settings-panel-layout попала в плавающую панель");
+    assert.strictEqual(warnings.length, 0);
+
+    // Повторный вызов при открытой панели — no-op.
+    pult.openGeneralSettings();
+    assert.strictEqual(panelBody.children.length, 1, "повторный вызов пересобрал панель");
+    assert.strictEqual(general.parentNode, panelBody);
+    assert.strictEqual(panelTitle.textContent, "Общие настройки");
+    assert.strictEqual(modalState.open, true);
+
+    // Закрытие: domHost возвращает узел в #modal-settings и прежний hidden.
+    MR.modal.close(panelModal);
+    assert.strictEqual(MR.domHost.isMounted("settings-general"), false,
+      "settings-general осталась смонтированной после закрытия");
+    assert.strictEqual(general.parentNode, settingsHome,
+      "общая панель не вернулась в #modal-settings");
+    assert.strictEqual(general.hidden, true, "прежний hidden общей панели не восстановлен");
+    assert.strictEqual(general.classList.contains("pult-embedded-panel"), false,
+      "класс pult-embedded-panel не снят");
+    assert.strictEqual(panelBody.children.length, 0, "тело панели не очищено");
+    assert.strictEqual(modalState.open, false);
+
+    // Нет панели — warning-тост, без исключения.
+    settingsHome.removeChild(general);
+    warnings.length = 0;
+    assert.strictEqual(pult.openGeneralSettings(), false,
+      "без #settings-panel-general должен быть false");
+    assert.ok(warnings.length > 0, "нет warning-тоста при отсутствии общей панели");
+    assert.ok(warnings[0].indexOf("Общие настройки") !== -1,
+      "warning-тост не про общие настройки: " + warnings[0]);
+    assert.strictEqual(modalState.open, false, "модалка открылась без панели");
+  } finally {
+    if (modalState.open) {
+      modalState.open = false;
+      panelModal.hidden = true;
+      const handler = modalState.onClose;
+      modalState.onClose = null;
+      if (typeof handler === "function") handler();
+    }
+    MR.modal = savedModal;
+    if (MR.toast && savedWarning !== undefined) MR.toast.warning = savedWarning;
+    if (MR.domHost.isMounted("settings-general")) MR.domHost.unmount("settings-general");
+    if (pult.panels.isOpen()) pult.panels.close(false);
+    if (panelModal.parentNode) panelModal.parentNode.removeChild(panelModal);
+    if (settingsHome.parentNode) settingsHome.parentNode.removeChild(settingsHome);
   }
 });
 

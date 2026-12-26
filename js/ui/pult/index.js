@@ -369,6 +369,43 @@
     Pult.sidebar.close(false);
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false });
     MR.commands.run("settings:open-legacy"); }
+  /**
+   * 3.18.8: «Общие настройки…» — плавающая панель «Пульта» (не модалка
+   * «Карточек»). Переносим в неё только #settings-panel-general через
+   * MR.domHost; при закрытии/деактивации узел вернётся в #modal-settings.
+   */
+  function openGeneralSettings() {
+    if (panelKind === "general" && MR.modal.isOpen(panelModal)) return;
+    const general = dom.$("#settings-panel-general");
+    if (!general) { MR.toast.warning("Общие настройки недоступны."); return false; }
+    const body = dom.$("#pult-panel-body", root);
+    if (!panelModal || !body || !MR.domHost) return false;
+    // B21: страницы настроек/статистики плавающая панель не закрывает;
+    // обычный контентный слой и прежнюю плавающую панель — закрываем.
+    if (Pult.panels.isOpen() && !isPageScope(nav().scope)) Pult.panels.close(false);
+    if (panelHandle) { if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "switch-panel" }); else restorePanel(); }
+    if (Pult.settings && !isPageScope(nav().scope)) Pult.settings.close();
+    const legacySettings = dom.$("#modal-settings");
+    if (legacySettings && MR.modal.isOpen(legacySettings)) MR.modal.close(legacySettings, { reason: "pult-general" });
+    const title = dom.$("#pult-panel-title", root);
+    const subtitle = dom.$("#pult-panel-subtitle", root);
+    const actions = dom.$("#pult-panel-actions", root);
+    if (title) title.textContent = "Общие настройки";
+    if (subtitle) subtitle.textContent = "Параметры приложения, не зависящие от компоновки";
+    if (actions) actions.hidden = true;
+    // hidden не передаём: domHost сам снимет hidden на время показа и вернёт
+    // прежнее значение при unmount (descriptor.hidden === false отключает показ).
+    panelHandle = MR.domHost.mount({
+      id: "settings-general",
+      nodeOrFactory: general,
+      host: body,
+      className: "pult-embedded-panel",
+    });
+    if (!panelHandle) { MR.toast.warning("Не удалось открыть общие настройки."); return false; }
+    panelKind = "general";
+    MR.modal.open(panelModal, { onClose: restorePanel });
+    return true;
+  }
   function openRowMenu(button, stationId) { if (Pult.menus) Pult.menus.openRow(button, stationId); }
   function closePultModals() { if (Pult.settings) Pult.settings.close(); closePanelModal(); }
   function openPanel(kind) {
@@ -730,6 +767,7 @@
         selectCategory: selectCategory, selectGroup: selectGroup, syncFilters: syncFilters,
         sortBy: sortBy, toggleFavorite: toggleFavorite, playStation: playStation,
         openRowMenu: openRowMenu, openSettings: openSettings, openLegacySettings: openLegacySettings,
+        openGeneralSettings: openGeneralSettings,
         openPanel: openPanel,
         closeSidebar: function (restoreFocus) { return Pult.sidebar.close(restoreFocus); },
         menuClosed: flushDeferredTableRender,
@@ -802,6 +840,8 @@
   Pult.render = renderZones;
   Pult.openView = openView;
   Pult.openSettings = openSettings;
+  Pult.openGeneralSettings = openGeneralSettings;
+  Pult.openLegacySettings = openLegacySettings;
   Pult.selectCategory = selectCategory;
   /** B28: прокрутка таблицы к строке станции (маршрут layouts/console.js). */
   Pult.scrollToStation = scrollToStation;

@@ -554,6 +554,11 @@
   }
 
   function open() {
+    // 3.18.8: общая панель могла быть открыта плавающей панелью «Пульта»
+    // (MR.domHost, id settings-general); общей модалке она нужна на месте.
+    if (MR.domHost && MR.domHost.isMounted("settings-general")) {
+      MR.domHost.unmount("settings-general");
+    }
     applyScope("general");
     syncControls();
     syncBackupButton();

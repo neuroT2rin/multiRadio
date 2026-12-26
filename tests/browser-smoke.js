@@ -1179,8 +1179,8 @@ async function main() {
   await evaluate(`MR.pult.panels.close()`);
   await sleep(140);
 
-  // Возврат в «Карточки» через общую модалку настроек: верхнее меню «Пульт»
-  // → «Общие настройки…» → #setting-layout.
+  // Возврат в «Карточки» из плавающей панели «Общие настройки» (3.18.8):
+  // верхнее меню «Пульт» → «Общие настройки…» → #pult-panel-body #setting-layout.
   await evaluate(`(() => {
     if (MR.pult.panels.isOpen()) MR.pult.panels.close();
     document.querySelector('[data-pult-menu="app"]').click();
@@ -1192,7 +1192,12 @@ async function main() {
     if (item) item.click();
     return Boolean(item);
   })()`);
-  await sleep(220);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const generalPanelOpen = await evaluate(`!document.querySelector("#pult-panel-modal").hidden`);
+    if (generalPanelOpen) break;
+    await sleep(50);
+  }
+  await sleep(120);
   await evaluate(`(() => {
     MR.store.setPultPrefs({
       panels: { sidebar: true, player: true, wave: true, status: true, groups: true },
@@ -1200,13 +1205,11 @@ async function main() {
       sort: { key: "name", dir: "asc" },
       accent: "auto",
     });
-    const select = document.querySelector('#modal-settings #setting-layout');
+    const select = document.querySelector('#pult-panel-body #setting-layout');
     select.value = "cards";
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
   await sleep(450);
-  await evaluate(`MR.modal.close("#modal-settings")`);
-  await sleep(160);
   results.pultBack = await evaluate(`(() => {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
     return {
@@ -1216,6 +1219,7 @@ async function main() {
       oldMain: style(".app-container").display,
       oldTabs: document.querySelector("#tab-stations").getClientRects().length,
       oldSettingsHidden: document.querySelector("#modal-settings").hidden,
+      panelTitle: document.querySelector("#pult-panel-title").textContent,
       view: MR.store.state.view,
       filters: MR.store.state.filters,
     };
@@ -3376,6 +3380,7 @@ async function main() {
       results.pultBack.oldMain !== "none" &&
       results.pultBack.oldTabs > 0 &&
       results.pultBack.oldSettingsHidden === true &&
+      results.pultBack.panelTitle === "Общие настройки" &&
       results.pultBack.view === "stations" &&
       results.pultBack.filters.favoritesOnly === false &&
       results.pultBack.filters.recentOnly === false &&

@@ -3,6 +3,29 @@
 История архитектурных изменений MultiRadio. Версии ведутся по правилам из
 `AI_PROMPT.md` (мажор — по запросу владельца, минор — релиз, патч — исправление).
 
+## 3.18.8 — 2026-12-26
+
+- «Пульт»: пункт «Общие настройки…» теперь открывает отдельную плавающую
+  панель `#pult-panel-modal` (`MR.pult.openGeneralSettings()`), а не общую
+  модалку «Карточек». В неё через `MR.domHost` (id `settings-general`, класс
+  `pult-embedded-panel`) монтируется ровно `#settings-panel-general` — всё
+  содержимое бывшей вкладки «Общие», включая выбор компоновки;
+  `#settings-panel-layout` в панель не попадает. Заголовок — «Общие
+  настройки», подзаголовок — «Параметры приложения, не зависящие от
+  компоновки», `#pult-panel-actions` скрыт; повторный вызов — no-op,
+  отсутствие панели даёт warning-тост. `settings:open-legacy` и
+  `openLegacySettings` оставлены для совместимости, меню на них не ссылается.
+- Закрытие/деактивация/смена категории возвращают `#settings-panel-general`
+  в `#modal-settings` (domHost восстанавливает узел, hidden и класс);
+  `js/ui/settings.js::open()` снова страхует возврат панели перед показом
+  общей модалки. Верхнее меню «Пульт» вызывает `openGeneralSettings()`.
+- Тесты: `tests/pult.test.js` — статика и FakeNode-поведение (панель,
+  заголовок, только general, возврат в модалку, warning без панели);
+  `tests/layout-switch-safety.test.js` — тест 7 переведён на плавающую
+  панель; `tests/browser-smoke.js` — `pultBack` меняет компоновку через
+  `#pult-panel-body #setting-layout`, без `MR.modal.close("#modal-settings")`,
+  137 проверок сохранены. CSS не менялся (console.css — 3949 строк).
+
 ## 3.18.7 — 2026-12-26
 
 - «Пульт»: фон контентного слоя `.pult-panel-layer` в

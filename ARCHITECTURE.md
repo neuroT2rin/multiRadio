@@ -5,7 +5,7 @@
 > глубокое описание потоков данных и инвариантов; к нему обращаются при
 > изменении архитектуры.
 >
-> Версия: **3.18.7** · обновлено: 2026-12-26.
+> Версия: **3.18.8** · обновлено: 2026-12-26.
 
 Документ для людей и нейросетей: где что лежит, кто за что отвечает,
 как модули общаются и куда добавлять новое.
@@ -105,6 +105,14 @@ canvas — ResizeObserver переезжает вместе с контейне�
 `.pult-layer__body` своих плотных фонов нет; панели-поверхности
 (`.pult-search-panel`, `#info-card`, `.stats-panel`) сохраняют свои.
 
+3.18.8: «Общие настройки…» в верхнем меню «Пульт» — отдельная плавающая
+панель `#pult-panel-modal` (`Pult.openGeneralSettings()`), а не модалка
+`#modal-settings`. В её `#pult-panel-body` через `MR.domHost` (id
+`settings-general`, class `pult-embedded-panel`) переносится ровно
+`#settings-panel-general` (без `#settings-panel-layout`); закрытие,
+деактивация «Пульта» и смена категории возвращают узел в `#modal-settings`.
+`openLegacySettings()`/`settings:open-legacy` остаются для совместимости.
+
 B21: «Настройки пульта» и «Статистика» — не одноразовые панели, а состояния
 навигации `state.nav.scope` (`settings`/`stats`), равноправные категориям
 `all`/`favorites`/`recent`: `Pult.syncPageLayer()` открывает/закрывает слой по
@@ -112,7 +120,7 @@ scope, `ui.nav.console` обновляется на каждое изменен�
 переключение компоновок восстанавливают раздел). Слой этих страниц создаётся с
 `closable:false` — кнопки «Назад» нет, выход — другая категория библиотеки или
 Esc (возврат в прежнюю категорию). Плавающие панели (эквалайзер, записи,
-«Источники и сеть») и редактор группы открываются модалкой поверх слоя и не
+«Источники и сеть», «Общие настройки») и редактор группы открываются модалкой поверх слоя и не
 сбрасывают scope (`Pult.isPageLayerOpen()`); в обычной навигации редактор
 группы живёт контентным слоем `#pult-panel-layer` (id `group-edit`) в
 `#pult-main`, как «Все станции»; остальные контентные слои (поиск станций)
@@ -187,12 +195,12 @@ Esc (возврат в прежнюю категорию). Плавающие п
 | `js/ui/pult/library.js` | Левая библиотека «Пульта»: категории «Все станции / Избранные / Недавние», счётчики, группы, активные состояния, заголовок и meta; клики по `data-pult-category`/`data-pult-group`. |
 | `js/ui/pult/table.js` | Таблица «Пульта»: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием, без drag/reorder; сохранение фокуса при перерисовке (`captureFocus`/`restoreFocus`). |
 | `js/ui/pult/player.js` | Закреплённый плеер и строка состояния «Пульта»: станция/жанр/трек, транспорт, запись, canvas `#pult-wave`, громкость, часы, таймер сна, сеть/битрейт/счётчик; своего rAF нет. |
-| `js/ui/pult/settings.js` | Собственные настройки «Пульта»: 4 вкладки «Панели / Таблица / Фон / Акцент»; вкладки/панели «Общие» и монтирования `#settings-panel-general` нет, «Фон» временно переносит общую галерею и возвращает её при закрытии; общие настройки — пункт верхнего меню «Пульт → Общие настройки…» (общая модалка `#modal-settings`, область «Общие»); B25: на десктопе вкладки — колонка слева, на ≤760 px — строка сверху без боковой полосы. |
+| `js/ui/pult/settings.js` | Собственные настройки «Пульта»: 4 вкладки «Панели / Таблица / Фон / Акцент»; вкладки/панели «Общие» в них нет, «Фон» временно переносит общую галерею и возвращает её при закрытии; общие настройки — отдельная плавающая панель по пункту верхнего меню «Пульт → Общие настройки…» (`Pult.openGeneralSettings()` → `#pult-panel-modal` с `#settings-panel-general`, не модалка `#modal-settings`); B25: на десктопе вкладки — колонка слева, на ≤760 px — строка сверху без боковой полосы. |
 | `js/ui/pult/group-edit.js` | Редактирование и создание группы в контентном слое `#pult-panel-layer` основной панели (B02/B08/B15/B27; замечание владельца): все станции с чекбоксами, поле имени, поиск и сортировка по колонкам, без ★/⋯, «Отмена» только при правке, `store.updateGroup`/`addGroup` полным списком; поверх открытой «страницы» (settings/stats, `Pult.isPageLayerOpen()`) — фолбэк-модалка `#pult-panel-modal` без сброса её scope (B21) |
-| `js/ui/pult/menus.js` | Верхние меню «Пульт / Вид / Плеер / Библиотека / Справка / mobile» и меню строки с подменю «Переместить в группу»; в верхнем меню «Пульт» — «Настройки пульта…» и сразу под ним «Общие настройки…» (общая модалка `#modal-settings` на области «Общие»); фокус, стрелки, Esc, клик-вне, `aria-checked`; DOM через `dom.el`/`textContent`. |
+| `js/ui/pult/menus.js` | Верхние меню «Пульт / Вид / Плеер / Библиотека / Справка / mobile» и меню строки с подменю «Переместить в группу»; в верхнем меню «Пульт» — «Настройки пульта…» и сразу под ним «Общие настройки…» (плавающая панель `#pult-panel-modal` с `#settings-panel-general`); фокус, стрелки, Esc, клик-вне, `aria-checked`; DOM через `dom.el`/`textContent`. |
 | `js/ui/pult/panels.js` | Контентный слой `#pult-panel-layer` (T11): создаёт `#pult-layer-title/subtitle/body/actions` в `#pult-main`, `.pult-main--layered`, «Назад» без крестика (№4), подсветка `[data-pult-open]`, возврат фокуса, `MR.domHost.returnAll()` при закрытии. |
 | `js/ui/pult/sidebar.js` | Мобильная библиотека «Пульта» (T11): оверлей на ≤900 px, scrim, `inert`/focus trap, Esc и выбор закрывают, фокус возвращается на `#pult-sidebar-toggle`. |
-| `js/ui/pult/index.js` | Контроллер «Пульта»: `Pult.init/activate/deactivate/dispose`, навигация через `store.getNav`/`setNav` (категории ↔ `scope`/`groupId`/`query`), память `ui.nav.console` (обновляется на каждое изменение навигации), мобильная библиотека (`inert`/focus trap), маршрутизация `view:*`, перенос общих панелей/модалок, команды `pult:show-all`/`pult:clear-search`; B21: `syncPageLayer()` держит `scope settings/stats` ↔ слой без «Назад», `returnFromPage` по Esc возвращает прежнюю категорию, `isPageLayerOpen()` защищает страницы от закрытия плавающими панелями. T17: переходный фасад `MR.pultUI` удалён; прямые точки входа — `MR.pult.openView`/`openSettings`/`focusSearch`/`isOverlayOpen` (их зовёт адаптер `console`), панели — `MR.pult.panels`, мобильная библиотека — `MR.pult.sidebar`, волна — `MR.pult.player.drawWave`; активность — `MR.layouts.isActive("console")`. |
+| `js/ui/pult/index.js` | Контроллер «Пульта»: `Pult.init/activate/deactivate/dispose`, навигация через `store.getNav`/`setNav` (категории ↔ `scope`/`groupId`/`query`), память `ui.nav.console` (обновляется на каждое изменение навигации), мобильная библиотека (`inert`/focus trap), маршрутизация `view:*`, перенос общих панелей/модалок, команды `pult:show-all`/`pult:clear-search`; B21: `syncPageLayer()` держит `scope settings/stats` ↔ слой без «Назад», `returnFromPage` по Esc возвращает прежнюю категорию, `isPageLayerOpen()` защищает страницы от закрытия плавающими панелями. T17: переходный фасад `MR.pultUI` удалён; прямые точки входа — `MR.pult.openView`/`openSettings`/`openGeneralSettings`/`focusSearch`/`isOverlayOpen` (их зовёт адаптер `console`; `openGeneralSettings` — плавающая панель с `#settings-panel-general`), панели — `MR.pult.panels`, мобильная библиотека — `MR.pult.sidebar`, волна — `MR.pult.player.drawWave`; активность — `MR.layouts.isActive("console")`. |
 | `js/main.js` | Инициализация в правильном порядке (включая `mediaSession.init()`, `MR.pult.init()` → `MR.layouts.init()` → визуализатор, `MR.pip.init()` — после performance, до command-palette — и `shortcuts.init()`), uptime, один `boot()` без повторов, восстановление после bfcache (`pageshow.persisted` — T6), предупреждение `beforeunload` при незавершённой записи (D10), очистка при фактическом `pagehide` (включая `MR.pult.dispose()` и `MR.pip.dispose()`). |
 
 ## Модель состояния
