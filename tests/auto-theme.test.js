@@ -15,6 +15,7 @@
 
 const path = require("path");
 const assert = require("assert");
+const fs = require("fs");
 
 /* --------------------------------------------------------------------------
    Минимальное окружение браузера (по образцу store.test.js / ui-space-modal).
@@ -486,6 +487,58 @@ test("отсутствие matchMedia — auto даёт светлую тему 
 
 test("config.themes содержит все три режима", () => {
   assert.deepStrictEqual(MR.config.themes, ["dark", "light", "auto"]);
+});
+
+/* --------------------------------------------------------------------------
+   Статические проверки CSS круговой волны: анимация начинается с circle(0px),
+   а базовый clip-path нового снимка — уже полный круг. Иначе по завершении
+   анимации (до удаления view-transition-псевдоэлементов) клип возвращается
+   к circle(0) и на кадр видна прежняя тема — «мигание» экрана.
+   -------------------------------------------------------------------------- */
+
+/** Возвращает тело CSS-блока после первого вхождения selector (с учётом вложенности). */
+function cssBlock(css, selector) {
+  const start = css.indexOf(selector);
+  assert.notStrictEqual(start, -1, "в css/base.css нет " + selector);
+  const open = css.indexOf("{", start);
+  assert.notStrictEqual(open, -1, "у " + selector + " нет открывающей скобки");
+  let depth = 0;
+  for (let index = open; index < css.length; index += 1) {
+    if (css[index] === "{") {
+      depth += 1;
+    } else if (css[index] === "}") {
+      depth -= 1;
+      if (depth === 0) return css.slice(open + 1, index);
+    }
+  }
+  throw new Error("блок " + selector + " не закрыт");
+}
+
+const baseCss = fs.readFileSync(path.join(root, "css", "base.css"), "utf8");
+
+test("CSS волны: @keyframes theme-reveal идёт от circle(0px) к радиусу", () => {
+  const keyframes = cssBlock(baseCss, "@keyframes theme-reveal");
+  assert.ok(/from\s*\{[^{}]*clip-path:\s*circle\(0px/.test(keyframes),
+    "from должен начинаться с circle(0px) — иначе нет раскрытия");
+  assert.ok(/to\s*\{[^{}]*--theme-reveal-r/.test(keyframes),
+    "to должен использовать радиус --theme-reveal-r");
+});
+
+test("CSS волны: у ::view-transition-new(root) базовый клип — полный круг + fill-mode both", () => {
+  const fresh = cssBlock(baseCss, "::view-transition-new(root)");
+  const clip = /clip-path:\s*([^;]+);/.exec(fresh);
+  assert.ok(clip, "у нового снимка нет clip-path");
+  assert.ok(clip[1].indexOf("--theme-reveal-r") !== -1,
+    "базовый клип должен использовать --theme-reveal-r (полный круг), а не 0");
+  assert.strictEqual(clip[1].indexOf("circle(0px"), -1,
+    "базовый клип не должен быть circle(0px) — это и даёт мигание");
+  assert.ok(/animation-fill-mode:\s*both/.test(fresh) || /animation:[^;]*\bboth\b/.test(fresh),
+    "нужен animation-fill-mode: both — иначе клип сбрасывается до конца перехода");
+});
+
+test("CSS волны: старый снимок без собственной анимации", () => {
+  const old = cssBlock(baseCss, "::view-transition-old(root)");
+  assert.ok(/animation:\s*none/.test(old), "у ::view-transition-old(root) должна быть animation: none");
 });
 
 /* --------------------------------------------------------------------------
