@@ -153,9 +153,14 @@ const schemeMedia = {
 };
 
 let matchMediaAvailable = true;
+/* Ограничение движения для проверки волны темы (ui/theme.js). */
+let reduceMotion = false;
 global.matchMedia = function (query) {
   if (!matchMediaAvailable) return null;
   if (query === "(prefers-color-scheme: dark)") return schemeMedia;
+  if (query === "(prefers-reduced-motion: reduce)") {
+    return { matches: reduceMotion, addEventListener() {}, removeEventListener() {} };
+  }
   return { matches: false, addEventListener() {}, removeEventListener() {} };
 };
 
@@ -481,6 +486,77 @@ test("отсутствие matchMedia — auto даёт светлую тему 
 
 test("config.themes содержит все три режима", () => {
   assert.deepStrictEqual(MR.config.themes, ["dark", "light", "auto"]);
+});
+
+/* --------------------------------------------------------------------------
+   Переключение темы волной (View Transitions): источник — нажатый контрол,
+   радиус считается до дальнего угла окна, переменные снимаются после волны.
+   -------------------------------------------------------------------------- */
+
+test("смена темы запускает View Transition из точки нажатия и снимает переменные", () => {
+  const props = {};
+  const realStyle = html.style;
+  html.style = {
+    setProperty(name, value) { props[name] = String(value); },
+    removeProperty(name) { delete props[name]; },
+  };
+  themeButton.getBoundingClientRect = () => ({ left: 100, top: 40, width: 20, height: 20 });
+  let transitions = 0;
+  let finish = null;
+  fakeDocument.startViewTransition = (callback) => {
+    transitions += 1;
+    callback();
+    return {
+      finished: {
+        then(resolve) { finish = resolve; },
+      },
+    };
+  };
+
+  store.setTheme("dark");
+  MR.themeUI.apply();
+  MR.themeUI.setMode("light", themeButton);
+
+  assert.strictEqual(transitions, 1, "View Transition не запущен");
+  assert.strictEqual(dataTheme(), "light", "тема не сменилась внутри перехода");
+  assert.strictEqual(props["--theme-reveal-x"], "110px", "X волны не в центре кнопки");
+  assert.strictEqual(props["--theme-reveal-y"], "50px", "Y волны не в центре кнопки");
+  assert.ok(Number.parseFloat(props["--theme-reveal-r"]) > 0, "радиус волны не задан");
+  assert.strictEqual(typeof finish, "function", "нет ожидания завершения волны");
+
+  finish();
+  assert.strictEqual(props["--theme-reveal-x"], undefined, "X не снят после волны");
+  assert.strictEqual(props["--theme-reveal-r"], undefined, "радиус не снят после волны");
+
+  delete fakeDocument.startViewTransition;
+  html.style = realStyle;
+  delete themeButton.getBoundingClientRect;
+});
+
+test("без View Transitions API тема меняется мгновенно", () => {
+  delete fakeDocument.startViewTransition;
+  reduceMotion = false;
+  store.setTheme("light");
+  MR.themeUI.apply();
+  assert.doesNotThrow(() => MR.themeUI.setMode("dark", themeButton));
+  assert.strictEqual(dataTheme(), "dark", "тема не сменилась без API");
+});
+
+test("prefers-reduced-motion отключает волну", () => {
+  reduceMotion = true;
+  let transitions = 0;
+  fakeDocument.startViewTransition = () => {
+    transitions += 1;
+    return { finished: { then() {} } };
+  };
+  store.setTheme("dark");
+  MR.themeUI.apply();
+  MR.themeUI.setMode("light", themeButton);
+  assert.strictEqual(transitions, 0, "волна запущена при reduced-motion");
+  assert.strictEqual(dataTheme(), "light", "тема не сменилась");
+  reduceMotion = false;
+  delete fakeDocument.startViewTransition;
+  store.setTheme("dark");
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
