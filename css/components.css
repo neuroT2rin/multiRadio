@@ -1505,6 +1505,35 @@ body.modal-open {
   color: var(--text-dim);
 }
 
+/* Подсказка при наведении на клетку тепловой карты: отдельный элемент
+   в body (portal, position: fixed), поэтому overflow: hidden у
+   .stats-heat__wrap/модалки/слоя её не режет у краёв. Позицию (центр
+   над клеткой, клэмп к краям viewport, разворот под клетку, если сверху
+   места нет) считает js/ui/stats-heatmap.js. pointer-events: none —
+   подсказка не перехватывает hit-test/клики/выделение canvas.
+   Цвета — токены темы, поэтому светлая тема работает без дублей. */
+.stats-heat__tooltip {
+  position: fixed;
+  z-index: 1200;
+  max-width: min(240px, calc(100vw - 16px));
+  padding: 4px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  color: var(--text);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Авторский display не должен перебивать hidden: без этого правила
+   подсказка оставалась бы видимой после hideTooltip(). */
+.stats-heat__tooltip[hidden] {
+  display: none;
+}
+
 /* --------------------------------------------------------------------------
    Сводка за период (S3): сегмент периодов, показатели, сравнение, жанры
    -------------------------------------------------------------------------- */
@@ -2874,6 +2903,12 @@ html[data-theme="light"] .stats-heat__legend-swatch--off {
 
 html[data-theme="light"] .stats-heat__detail {
   background: rgba(255, 255, 255, 0.62);
+}
+
+html[data-theme="light"] .stats-heat__tooltip {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(24, 42, 70, 0.16);
+  box-shadow: 0 4px 14px rgba(24, 42, 70, 0.16);
 }
 
 /* Сводка за период (S3): светлая пара плиток и кнопок рейтинга. */

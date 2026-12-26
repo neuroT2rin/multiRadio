@@ -31,6 +31,16 @@
  * адаптер компоновки через setHoverProximity(), поэтому общий модуль не
  * знает названий компоновок.
  *
+ * Подсказка при наведении: `pointermove`/`mousemove` (по поддержке
+ * PointerEvent) находит клетку тем же hit-test'ом и показывает отдельный
+ * DOM-элемент #stats-heat-tooltip (class .stats-heat__tooltip) в body —
+ * fixed-портал, поэтому overflow панели/модалки её не режет. Текст —
+ * только длительность дня либо «Нет прослушивания». Подсказка появляется
+ * сразу (без таймера/rAF), центрируется над клеткой по горизонтали,
+ * прижимается к краям вьюпорта (при нехватке места сверху — под клеткой).
+ * Скрывается при уходе курсора, scroll, resize, blur, любом pointerdown/
+ * keydown, перерисовке и dispose; touch-события подсказку не открывают.
+ *
  * Рисование по событию (render/resize/selection), без постоянного rAF-цикла.
  * DPR ≤2, setTransform после изменения размеров.
  */
@@ -92,6 +102,18 @@
   /** Длительность увеличения/уменьшения клетки, мс. */
   const HOVER_MS = 130;
 
+  /* --- Подсказка при наведении --- */
+  /** id/класс подсказки (элемент живёт в body, вне overflow-предков canvas). */
+  const TOOLTIP_ID = "stats-heat-tooltip";
+  const TOOLTIP_CLASS = "stats-heat__tooltip";
+  /** Текст дня без прослушивания (ровно эта фраза — см. задачу). */
+  const TOOLTIP_EMPTY = "Нет прослушивания";
+  /** Отступ подсказки от края вьюпорта и от клетки, CSS-пиксели. */
+  const TOOLTIP_EDGE = 8;
+  const TOOLTIP_OFFSET = 6;
+  /** После touch mousemove-эмуляция не открывает подсказку, мс. */
+  const TOUCH_GRACE_MS = 800;
+
   let container = null;
   let canvas = null;
   let ctx = null;
@@ -116,6 +138,12 @@
   let hoverStart = 0;
   /** Единственный запланированный кадр tween (не постоянный цикл). */
   let hoverFrame = null;
+  let tooltip = null;
+  /** Показанная клетка {weekIndex, dayIndex} или null. */
+  let tooltipCell = null;
+  let hoverPointerEvents = false;
+  let lastTouchAt = 0;
+  let dismissBound = false;
 
   /* --- Утилиты --- */
 
@@ -407,6 +435,276 @@
     draw();
   }
 
+  /* --- Подсказка при наведении --- */
+
+  /**
+   * Секунды → человеческая длительность в том же виде, что formatMinutes
+   * в ui/stats.js: «< 1 мин» / «45 мин» / «2 ч» / «2 ч 15 мин».
+   */
+  function formatTipDuration(seconds) {
+    const minutes = Math.round(Math.max(0, Number(seconds) || 0) / 60);
+    if (minutes < 1) return "< 1 мин";
+    if (minutes < 60) return minutes + " мин";
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return hours + " ч" + (rest ? " " + rest + " мин" : "");
+  }
+
+  /**
+   * Текст подсказки: ТОЛЬКО длительность прослушивания дня либо фраза
+   * об отсутствии. Даты/станции/жанры сюда не попадают (они — в деталях
+   * дня по клику). Будущее и дни до начала учёта прослушивания не имеют.
+   */
+  function tipTextForCell(cell) {
+    if (!cell || cell.kind !== "tracked") return TOOLTIP_EMPTY;
+    const seconds = Number(cell.seconds) || 0;
+    if (seconds <= 0) return TOOLTIP_EMPTY;
+    return formatTipDuration(seconds);
+  }
+
+  /**
+   * Создаёт (лениво) и возвращает подсказку. Она всегда — прямой ребёнок
+   * body: fixed-позиционирование считает viewport, а не плавающую панель,
+   * поэтому её не обрезает overflow: hidden у .stats-heat__wrap/модалки.
+   */
+  function ensureTooltip() {
+    const doc = global.document;
+    if (!doc || !doc.body || typeof doc.createElement !== "function") return null;
+    if (!tooltip) {
+      tooltip = doc.createElement("div");
+      tooltip.id = TOOLTIP_ID;
+      tooltip.className = TOOLTIP_CLASS;
+      tooltip.setAttribute("role", "tooltip");
+      tooltip.setAttribute("aria-hidden", "true");
+      tooltip.hidden = true;
+    }
+    if (tooltip.parentNode !== doc.body) doc.body.appendChild(tooltip);
+    return tooltip;
+  }
+
+  /** Убирает узел подсказки из body (с запасом для урезанных DOM-стабов). */
+  function removeTooltipNode() {
+    if (!tooltip) return;
+    const parent = tooltip.parentNode;
+    if (parent && typeof parent.removeChild === "function") {
+      parent.removeChild(tooltip);
+    } else if (parent && Array.isArray(parent.children)) {
+      const index = parent.children.indexOf(tooltip);
+      if (index !== -1) parent.children.splice(index, 1);
+      tooltip.parentNode = null;
+    }
+    tooltip = null;
+  }
+
+  /** Прямоугольник клетки в координатах viewport (для позиции подсказки). */
+  function cellViewportRect(weekIndex, dayIndex) {
+    if (!canvas || !layout) return null;
+    const rect = canvas.getBoundingClientRect();
+    const stepX = layout.cell + layout.gap;
+    const stepY = layout.cell + layout.gap;
+    const left = rect.left + layout.gridX + weekIndex * stepX;
+    const top = rect.top + layout.gridY + dayIndex * stepY;
+    return {
+      left: left,
+      top: top,
+      right: left + layout.cell,
+      bottom: top + layout.cell,
+      width: layout.cell,
+      height: layout.cell,
+    };
+  }
+
+  /** Фактический размер подсказки (offset* или getBoundingClientRect). */
+  function tooltipSizeOrZero(node) {
+    if (!node) return { width: 0, height: 0 };
+    let boxWidth = 0;
+    let boxHeight = 0;
+    if (typeof node.getBoundingClientRect === "function") {
+      const rect = node.getBoundingClientRect();
+      boxWidth = rect && Number(rect.width) ? rect.width : 0;
+      boxHeight = rect && Number(rect.height) ? rect.height : 0;
+    }
+    return {
+      width: Number(node.offsetWidth) || boxWidth || 0,
+      height: Number(node.offsetHeight) || boxHeight || 0,
+    };
+  }
+
+  /**
+   * Ставит подсказку ровно над клеткой по центру (горизонтальный центр
+   * клетки = центр подсказки) и прижимает к краям viewport с отступом
+   * TOOLTIP_EDGE. Если сверху места нет — раскрывает под клеткой; если
+   * подсказка не влезает по высоте — клампит в viewport.
+   */
+  function positionTooltip(cellRect) {
+    if (!tooltip || !cellRect) return null;
+    const doc = global.document;
+    const root = doc && doc.documentElement ? doc.documentElement : null;
+    const viewportWidth = Number(global.innerWidth) ||
+      (root && Number(root.clientWidth)) || 0;
+    const viewportHeight = Number(global.innerHeight) ||
+      (root && Number(root.clientHeight)) || 0;
+    const size = tooltipSizeOrZero(tooltip);
+    const centerX = cellRect.left + cellRect.width / 2;
+
+    let left = centerX - size.width / 2;
+    if (viewportWidth > 0) {
+      left = clamp(left, TOOLTIP_EDGE,
+        Math.max(TOOLTIP_EDGE, viewportWidth - TOOLTIP_EDGE - size.width));
+    }
+    let top = cellRect.top - size.height - TOOLTIP_OFFSET;
+    if (top < TOOLTIP_EDGE) top = cellRect.bottom + TOOLTIP_OFFSET;
+    if (viewportHeight > 0) {
+      top = clamp(top, TOOLTIP_EDGE,
+        Math.max(TOOLTIP_EDGE, viewportHeight - TOOLTIP_EDGE - size.height));
+    }
+
+    const leftPx = Math.round(left);
+    const topPx = Math.round(top);
+    if (tooltip.style) {
+      tooltip.style.left = leftPx + "px";
+      tooltip.style.top = topPx + "px";
+    }
+    return { left: leftPx, top: topPx, width: size.width, height: size.height };
+  }
+
+  /**
+   * Показать подсказку для клетки. Возвращает true, если она показана.
+   * Без таймеров/rAF — синхронно, сразу после наведения.
+   */
+  function showTooltip(weekIndex, dayIndex) {
+    if (disposed || !canvas || !layout || !model) return false;
+    const cell = cellAt(weekIndex, dayIndex);
+    if (!cell) return false;
+    const node = ensureTooltip();
+    if (!node) return false;
+    // Только textContent: содержимое — доверенный текст, без innerHTML.
+    node.textContent = tipTextForCell(cell);
+    node.hidden = false;
+    node.setAttribute("aria-hidden", "false");
+    tooltipCell = { weekIndex: weekIndex, dayIndex: dayIndex };
+    positionTooltip(cellViewportRect(weekIndex, dayIndex));
+    return true;
+  }
+
+  /** Скрыть подсказку. Повторный вызов безопасен. */
+  function hideTooltip() {
+    tooltipCell = null;
+    if (!tooltip) return;
+    tooltip.hidden = true;
+    tooltip.setAttribute("aria-hidden", "true");
+  }
+
+  /** Подсказка видима прямо сейчас? */
+  function isTooltipVisible() {
+    return Boolean(tooltip && !tooltip.hidden);
+  }
+
+  /** Наведение: тот же hit-test, что и у клика; мимо клетки — скрыть. */
+  function onHoverMove(event) {
+    if (!event || !canvas || !layout || !model) return;
+    // Touch/pen hover не существует — подсказку не открываем.
+    if (event.pointerType && event.pointerType !== "mouse") {
+      hideTooltip();
+      return;
+    }
+    // Старые браузеры без PointerEvent: после tap mousemove-эмуляция
+    // не должна оставлять подсказку на тач-устройстве.
+    if (lastTouchAt && Date.now() - lastTouchAt < TOUCH_GRACE_MS) {
+      hideTooltip();
+      return;
+    }
+    // Перетаскивание (зажата кнопка мыши) — не hover.
+    if (event.buttons && event.buttons !== 0) {
+      hideTooltip();
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const grid = hitCell(event.clientX - rect.left, event.clientY - rect.top);
+    if (!grid) {
+      hideTooltip();
+      return;
+    }
+    if (tooltipCell && tooltipCell.weekIndex === grid.weekIndex &&
+        tooltipCell.dayIndex === grid.dayIndex) return;
+    showTooltip(grid.weekIndex, grid.dayIndex);
+  }
+
+  function onHoverLeave() {
+    hideTooltip();
+  }
+
+  function onTouchStart() {
+    lastTouchAt = Date.now();
+    hideTooltip();
+  }
+
+  function onDismiss() {
+    hideTooltip();
+  }
+
+  function bindTooltipEvents() {
+    if (!canvas) return;
+    hoverPointerEvents = typeof global.PointerEvent === "function" ||
+      "onpointermove" in canvas;
+    if (hoverPointerEvents) {
+      canvas.addEventListener("pointermove", onHoverMove);
+      canvas.addEventListener("pointerleave", onHoverLeave);
+    } else {
+      canvas.addEventListener("mousemove", onHoverMove);
+      canvas.addEventListener("mouseleave", onHoverLeave);
+    }
+    canvas.addEventListener("touchstart", onTouchStart, { passive: true });
+  }
+
+  function unbindTooltipEvents() {
+    if (!canvas) return;
+    if (hoverPointerEvents) {
+      canvas.removeEventListener("pointermove", onHoverMove);
+      canvas.removeEventListener("pointerleave", onHoverLeave);
+    } else {
+      canvas.removeEventListener("mousemove", onHoverMove);
+      canvas.removeEventListener("mouseleave", onHoverLeave);
+    }
+    canvas.removeEventListener("touchstart", onTouchStart);
+  }
+
+  /**
+   * Глобальные причины закрыть подсказку: scroll любого контейнера
+   * (capture), resize/blur окна, pointerdown/keydown в документе (кнопка
+   * закрытия модалки/слоя), а также явный hideTooltip из stats.js при
+   * закрытии панели.
+   */
+  function bindTooltipDismiss() {
+    if (dismissBound) return;
+    const doc = global.document;
+    if (doc && typeof doc.addEventListener === "function") {
+      doc.addEventListener("scroll", onDismiss, true);
+      doc.addEventListener("pointerdown", onDismiss, true);
+      doc.addEventListener("keydown", onDismiss, true);
+    }
+    if (typeof global.addEventListener === "function") {
+      global.addEventListener("resize", onDismiss);
+      global.addEventListener("blur", onDismiss);
+    }
+    dismissBound = true;
+  }
+
+  function unbindTooltipDismiss() {
+    if (!dismissBound) return;
+    const doc = global.document;
+    if (doc && typeof doc.removeEventListener === "function") {
+      doc.removeEventListener("scroll", onDismiss, true);
+      doc.removeEventListener("pointerdown", onDismiss, true);
+      doc.removeEventListener("keydown", onDismiss, true);
+    }
+    if (typeof global.removeEventListener === "function") {
+      global.removeEventListener("resize", onDismiss);
+      global.removeEventListener("blur", onDismiss);
+    }
+    dismissBound = false;
+  }
+
   /* --- Отрисовка --- */
 
   function roundRect(c, x, y, w, h, r) {
@@ -589,6 +887,8 @@
 
   /** Данные для отрисовки: {model, selected, onSelect}. */
   function render(nextModel, opts) {
+    // Новая модель/раскладка — старая подсказка уже не про эту клетку.
+    hideTooltip();
     model = nextModel || null;
     options = opts || {};
     // Новая модель могла не содержать прежнюю клетку под указателем.
@@ -732,12 +1032,14 @@
     detachResize();
     if (container && typeof global.ResizeObserver === "function") {
       resizeObserver = new global.ResizeObserver(function () {
+        hideTooltip();
         if (measure()) draw();
       });
       resizeObserver.observe(container);
       return;
     }
     resizeHandler = function () {
+      hideTooltip();
       if (measure()) draw();
     };
     global.addEventListener("resize", resizeHandler);
@@ -755,6 +1057,9 @@
   }
 
   function init() {
+    // main.js зовёт statsHeat.init() до statsUI.init(), а тот — ещё раз:
+    // повторный init не должен плодить слушатели/подсказку.
+    if (!disposed && canvas && container) return;
     const doc = global.document;
     if (!doc || typeof doc.querySelector !== "function") return;
     container = doc.querySelector("#stats-heat-canvas-wrap");
@@ -775,6 +1080,9 @@
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerleave", onPointerLeave);
     canvas.addEventListener("keydown", onKeydown);
+    ensureTooltip();
+    bindTooltipEvents();
+    bindTooltipDismiss();
 
     attachResize();
     disposed = false;
@@ -784,12 +1092,16 @@
   function dispose() {
     if (disposed) return;
     disposed = true;
+    hideTooltip();
     if (canvas) {
       canvas.removeEventListener("click", onPointer);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerleave", onPointerLeave);
       canvas.removeEventListener("keydown", onKeydown);
     }
+    unbindTooltipEvents();
+    unbindTooltipDismiss();
+    removeTooltipNode();
     detachResize();
     cancelHoverFrame();
     container = null;
@@ -819,6 +1131,11 @@
     cellCenter: cellCenter,
     cellDateKey: cellDateKey,
     findCellByKey: findCellByKey,
+    showTooltip: showTooltip,
+    hideTooltip: hideTooltip,
+    isTooltipVisible: isTooltipVisible,
+    tipTextForCell: tipTextForCell,
+    formatTipDuration: formatTipDuration,
     moveSelection: moveSelection,
     onKeydown: onKeydown,
     onPointer: onPointer,
@@ -834,5 +1151,8 @@
     CELL_MAX: CELL_MAX,
     HOVER_SCALE: HOVER_SCALE,
     HOVER_MS: HOVER_MS,
+    TOOLTIP_ID: TOOLTIP_ID,
+    TOOLTIP_CLASS: TOOLTIP_CLASS,
+    TOOLTIP_EMPTY: TOOLTIP_EMPTY,
   };
 })(window);

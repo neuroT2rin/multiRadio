@@ -2661,7 +2661,8 @@ test("B21/B05 контракт: статистика — состояние на
   // Маршрутизация команды: «Пульт» → состояние навигации, «Карточки» → модалка.
   assert.ok(/function open\(\)[\s\S]{0,200}openStatsPanel\(\)/.test(statsJs),
     "open() не маршрутизирует в слой статистики");
-  assert.ok(statsJs.includes('MR.modal.open("#modal-stats")'), "фолбэк-модалка потеряна");
+  assert.ok(/MR\.modal\.open\("#modal-stats",\s*\{\s*onClose:\s*hideHeatTooltip\s*\}\)/.test(statsJs),
+    "фолбэк-модалка потеряна (или не скрывает hover-подсказку карты при закрытии)");
   assert.ok(statsJs.includes("mountStatsPanel") || statsJs.includes("pultPanelApi"),
     "stats.js не проверяет доступность панельного хоста");
   // Гейт тепловой карты учитывает открытый слой (не только модалку).

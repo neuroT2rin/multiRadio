@@ -336,6 +336,7 @@
 
   /** B21: вернуть .stats-panel на место (T10: hidden тоже восстанавливается). */
   function unmountPanel() {
+    hideHeatTooltip();
     if (MR.domHost) MR.domHost.unmount("stats");
   }
 
@@ -343,6 +344,17 @@
   function refreshPanel() {
     render();
     renderHeatmap(true);
+  }
+
+  /**
+   * Скрыть hover-подсказку тепловой карты: панель закрывается/закрыта.
+   * Подсказка живёт в body, поэтому сама собой с закрытием модалки или
+   * возвратом .stats-panel из слоя «Пульта» не исчезает.
+   */
+  function hideHeatTooltip() {
+    if (MR.statsHeat && typeof MR.statsHeat.hideTooltip === "function") {
+      MR.statsHeat.hideTooltip();
+    }
   }
 
   /** Открывает панель со свежими данными. */
@@ -354,7 +366,7 @@
     render();
     // Модалка ещё закрыта — открываем окно и пересобираем календарь
     // принудительно (canvas меряет контейнер уже видимым).
-    MR.modal.open("#modal-stats");
+    MR.modal.open("#modal-stats", { onClose: hideHeatTooltip });
     renderHeatmap(true);
   }
 
