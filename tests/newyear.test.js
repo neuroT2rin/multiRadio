@@ -364,50 +364,118 @@ test("сезон: isInSeason() без аргумента использует и
    2. Состояние и persist
    -------------------------------------------------------------------------- */
 
-test("state: ui.newyear по умолчанию — все три пункта включены", () => {
+const ALL_ON = { enabled: true, snow: true, garland: true, player: true };
+
+test("state: ui.newyear по умолчанию — у каждой компоновки свой профиль, всё включено", () => {
   resetEnvironment();
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: true, player: true });
+  assert.deepStrictEqual(store.state.ui.newyear, {
+    layouts: { console: Object.assign({}, ALL_ON), cards: Object.assign({}, ALL_ON) },
+  });
 });
 
-test("setNewyearPrefs: частичный патч, событие ui и возврат копии", () => {
+test("setNewyearPrefs: патч своей компоновки, соседняя не меняется, событие ui", () => {
   resetEnvironment();
   let events = 0;
   const off = store.on("ui", function () { events += 1; });
-  const applied = store.setNewyearPrefs({ snow: false });
+  const applied = store.setNewyearPrefs({ snow: false }, "cards");
   off();
   assert.strictEqual(events, 1, "setNewyearPrefs должен эмитить ui");
-  assert.deepStrictEqual(applied, { snow: false, garland: true, player: true });
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: false, garland: true, player: true });
+  assert.deepStrictEqual(applied, { enabled: true, snow: false, garland: true, player: true });
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"), applied);
+  assert.deepStrictEqual(store.getNewyearPrefs("console"), ALL_ON,
+    "настройка «Карточек» не должна менять «Пульт»");
+  assert.deepStrictEqual(store.state.ui.newyear.layouts.console, ALL_ON);
   // Чужие ключи и не-объектный патч ничего не ломают.
-  store.setNewyearPrefs({ bogus: false, garland: false });
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: false, garland: false, player: true });
-  store.setNewyearPrefs(null);
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: false, garland: false, player: true });
+  store.setNewyearPrefs({ bogus: false, garland: false }, "cards");
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"),
+    { enabled: true, snow: false, garland: false, player: true });
+  store.setNewyearPrefs(null, "cards");
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"),
+    { enabled: true, snow: false, garland: false, player: true });
+  // Без layoutId патч получает активная (текущая) компоновка.
+  store.setNewyearPrefs({ player: false });
+  assert.deepStrictEqual(store.getNewyearPrefs("console"),
+    { enabled: true, snow: true, garland: true, player: false });
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"),
+    { enabled: true, snow: false, garland: false, player: true });
 });
 
-test("serialize/локальное хранилище/hydrate сохраняют выключатели", () => {
+test("setNewyearLayoutPrefs: явный id и валидация чужого id", () => {
   resetEnvironment();
-  store.setNewyearPrefs({ snow: false, player: false });
+  const applied = store.setNewyearLayoutPrefs("console", { garland: false, player: false });
+  assert.deepStrictEqual(applied, { enabled: true, snow: true, garland: false, player: false });
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"), ALL_ON);
+  // Неизвестная компоновка — не сохраняется, применяется к активной.
+  const fallback = store.setNewyearLayoutPrefs("unknown", { snow: false });
+  assert.deepStrictEqual(fallback, { enabled: true, snow: false, garland: false, player: false });
+  assert.deepStrictEqual(store.getNewyearPrefs("console"), fallback);
+});
+
+test("serialize/локальное хранилище/hydrate сохраняют профили компоновок", () => {
+  resetEnvironment();
+  store.setNewyearPrefs({ snow: false, player: false }, "console");
+  store.setNewyearPrefs({ garland: false }, "cards");
   const snapshot = store.serialize();
-  assert.deepStrictEqual(snapshot.ui.newyear, { snow: false, garland: true, player: false });
+  assert.deepStrictEqual(snapshot.ui.newyear, {
+    layouts: {
+      console: { enabled: true, snow: false, garland: true, player: false },
+      cards: { enabled: true, snow: true, garland: false, player: true },
+    },
+  });
   store.saveNow();
   const saved = JSON.parse(global.localStorage.getItem("multiradio:state:v2"));
-  assert.deepStrictEqual(saved.ui.newyear, { snow: false, garland: true, player: false });
+  assert.deepStrictEqual(saved.ui.newyear, snapshot.ui.newyear);
 
   store.hydrate(saved);
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: false, garland: true, player: false });
+  assert.deepStrictEqual(store.state.ui.newyear, snapshot.ui.newyear,
+    "профили должны пережить reload");
 });
 
-test("hydrate: мусор и старые снимки дают значения по умолчанию", () => {
+test("hydrate: мусор и отсутствие поля дают значения по умолчанию", () => {
   resetEnvironment();
-  store.hydrate({ ui: { newyear: { snow: false, garland: "нет", player: 0 } } });
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: false, garland: true, player: true });
+  store.hydrate({ ui: { newyear: { layouts: {
+    console: { enabled: false, snow: false, garland: "нет", player: 0 },
+    cards: { enabled: "да", snow: false, garland: [], player: null },
+  } } } });
+  assert.deepStrictEqual(store.getNewyearPrefs("console"),
+    { enabled: false, snow: false, garland: true, player: true });
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"),
+    { enabled: true, snow: false, garland: true, player: true });
   store.hydrate({ ui: { newyear: "мусор" } });
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: true, player: true });
+  assert.deepStrictEqual(store.getNewyearPrefs("console"), ALL_ON);
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"), ALL_ON);
   store.hydrate({ ui: { newyear: [false, false, false] } });
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: true, player: true });
+  assert.deepStrictEqual(store.getNewyearPrefs("console"), ALL_ON);
+  store.hydrate({ ui: { newyear: { layouts: { console: "мусор" } } } });
+  assert.deepStrictEqual(store.getNewyearPrefs("console"), ALL_ON);
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"), ALL_ON);
   store.hydrate({});
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: true, player: true });
+  assert.deepStrictEqual(store.getNewyearPrefs("console"), ALL_ON);
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"), ALL_ON);
+});
+
+test("hydrate: старый плоский снимок {snow,garland,player} → одинаковые профили обеих компоновок", () => {
+  resetEnvironment();
+  store.hydrate({ ui: { newyear: { snow: false, garland: true, player: false } } });
+  const migrated = { enabled: true, snow: false, garland: true, player: false };
+  assert.deepStrictEqual(store.getNewyearPrefs("console"), migrated);
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"), Object.assign({}, migrated));
+  assert.deepStrictEqual(store.state.ui.newyear.layouts.console, migrated);
+  assert.deepStrictEqual(store.state.ui.newyear.layouts.cards, migrated);
+  assert.deepStrictEqual(Object.keys(store.state.ui.newyear.layouts).sort(), ["cards", "console"]);
+});
+
+test("мастер enabled: выключение сохраняет три эффекта и не затирает их", () => {
+  resetEnvironment();
+  store.setNewyearPrefs({ snow: false, player: false }, "cards");
+  store.setNewyearPrefs({ enabled: false }, "cards");
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"),
+    { enabled: false, snow: false, garland: true, player: false });
+  assert.deepStrictEqual(store.getNewyearPrefs("console"), ALL_ON,
+    "мастер «Карточек» не влияет на «Пульт»");
+  store.setNewyearPrefs({ enabled: true }, "cards");
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"),
+    { enabled: true, snow: false, garland: true, player: false });
 });
 
 /* --------------------------------------------------------------------------
@@ -543,28 +611,90 @@ test("каждый пункт отключается отдельно: снег,
 
 test("getSettings и isEffectEnabled отражают стор; вне сезона выключены", () => {
   resetEnvironment();
-  assert.deepStrictEqual(newyear.getSettings(), { snow: true, garland: true, player: true });
+  assert.deepStrictEqual(newyear.getSettings(), ALL_ON);
   assert.strictEqual(newyear.isEffectEnabled("snow"), false, "вне сезона эффекты не активны");
   initAt(new Date(2026, 11, 15, 12));
   store.setNewyearPrefs({ garland: false });
-  assert.deepStrictEqual(newyear.getSettings(), { snow: true, garland: false, player: true });
+  assert.deepStrictEqual(newyear.getSettings(),
+    { enabled: true, snow: true, garland: false, player: true });
   assert.strictEqual(newyear.isEffectEnabled("garland"), false);
   assert.strictEqual(newyear.isEffectEnabled("unknown"), false);
   newyear.dispose();
   assert.strictEqual(newyear.isActive(), false);
 });
 
+test("смена компоновки переключает профиль оформления (store.setLayout → ui)", () => {
+  resetEnvironment();
+  initAt(new Date(2026, 11, 15, 12));
+  store.setNewyearPrefs({ snow: false, player: false }, "console");
+  store.setNewyearPrefs({ garland: false }, "cards");
+
+  // Активная по умолчанию — console.
+  assert.strictEqual(htmlAttr("data-newyear"), "on");
+  assert.strictEqual(htmlAttr("data-newyear-snow"), "off");
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "on");
+  assert.strictEqual(htmlAttr("data-newyear-player"), "off");
+
+  store.setLayout("cards");
+  assert.strictEqual(htmlAttr("data-newyear-snow"), "on", "в «Карточках» снег включён");
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "off", "в «Карточках» гирлянда выключена");
+  assert.strictEqual(htmlAttr("data-newyear-player"), "on");
+  assert.strictEqual(newyear.getSettings().snow, true);
+
+  store.setLayout("console");
+  assert.strictEqual(htmlAttr("data-newyear-snow"), "off");
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "on");
+  assert.strictEqual(htmlAttr("data-newyear-player"), "off");
+});
+
+test("newyear.js: активный профиль — по MR.layouts.activeId() и onChange, без литералов", () => {
+  resetEnvironment();
+  const saved = MR.layouts;
+  let active = "cards";
+  let handlers = [];
+  MR.layouts = {
+    activeId: function () { return active; },
+    onChange: function (handler) {
+      handlers.push(handler);
+      return function () {
+        handlers = handlers.filter(function (item) { return item !== handler; });
+      };
+    },
+  };
+  try {
+    initAt(new Date(2026, 11, 15, 12));
+    store.setNewyearPrefs({ snow: false }, "cards");
+    store.setNewyearPrefs({ player: false }, "console");
+    assert.strictEqual(htmlAttr("data-newyear-snow"), "off", "активны настройки cards");
+    assert.strictEqual(htmlAttr("data-newyear-player"), "on");
+
+    active = "console";
+    assert.strictEqual(handlers.length, 1, "нет подписки на смену компоновки");
+    handlers.slice().forEach(function (handler) { handler(active); });
+    assert.strictEqual(htmlAttr("data-newyear-snow"), "on", "при activeId=console — его профиль");
+    assert.strictEqual(htmlAttr("data-newyear-player"), "off");
+
+    newyear.dispose();
+    assert.strictEqual(handlers.length, 0, "dispose должен снимать подписку на компоновку");
+  } finally {
+    newyear.dispose();
+    if (saved) MR.layouts = saved;
+    else delete MR.layouts;
+  }
+});
+
 /* --------------------------------------------------------------------------
    5. Настройки: секция, чекбоксы, синхронизация
    -------------------------------------------------------------------------- */
 
-test("createSettings: три чекбокса, подписи и событие change → setNewyearPrefs", () => {
+test("createSettings: мастер + три эффекта, подписи и change → профиль своей компоновки", () => {
   resetEnvironment();
   initAt(new Date(2026, 11, 15, 12));
   const host = new FakeNode("div");
   body.appendChild(host);
   const section = newyear.createSettings({
     idPrefix: "setting-newyear",
+    layoutId: "cards",
     hint: "Тестовая подсказка",
   });
   assert.ok(section, "секция настроек не создана в сезон");
@@ -573,12 +703,16 @@ test("createSettings: три чекбокса, подписи и событие 
   assert.ok(section.classList.contains("newyear-settings"));
   assert.ok(/Новогоднее оформление/.test(section.textContent));
   assert.ok(/Тестовая подсказка/.test(section.textContent));
-  assert.strictEqual(section.querySelectorAll("input").length, 3);
+  assert.strictEqual(section.querySelectorAll("input").length, 4);
+  assert.strictEqual(section.getAttribute("data-newyear-layout"), "cards");
 
+  const enabledInput = findById(section, "setting-newyear-enabled");
   const snowInput = findById(section, "setting-newyear-snow");
   const garlandInput = findById(section, "setting-newyear-garland");
   const playerInput = findById(section, "setting-newyear-player");
+  assert.ok(enabledInput, "нет мастера #setting-newyear-enabled");
   assert.ok(snowInput && garlandInput && playerInput, "нет трёх чекбоксов с id");
+  assert.strictEqual(enabledInput.checked, true);
   assert.strictEqual(snowInput.getAttribute("type"), "checkbox");
   assert.strictEqual(snowInput.checked, true);
   assert.strictEqual(snowInput.getAttribute("id"), "setting-newyear-snow");
@@ -586,18 +720,90 @@ test("createSettings: три чекбокса, подписи и событие 
   // Пользователь снял галочку → стор обновился, остальные пункты целы.
   garlandInput.checked = false;
   garlandInput.dispatch("change", {});
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: false, player: true });
-  assert.strictEqual(htmlAttr("data-newyear-garland"), "off");
-  assert.strictEqual(body.querySelector(".newyear-garland").hidden, true);
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"),
+    { enabled: true, snow: true, garland: false, player: true });
+  assert.deepStrictEqual(store.getNewyearPrefs("console"), ALL_ON,
+    "секция «Карточек» не должна менять профиль «Пульта»");
+  // Активна console: её профиль не изменился, значит и оформление на экране цело.
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "on");
+  assert.strictEqual(body.querySelector(".newyear-garland").hidden, false);
   assert.strictEqual(snowInput.checked, true);
 
   // Обратное направление: стор → чекбоксы (модуль слушает ui).
-  store.setNewyearPrefs({ snow: false, player: false });
+  store.setNewyearPrefs({ snow: false, player: false }, "cards");
   assert.strictEqual(snowInput.checked, false);
   assert.strictEqual(playerInput.checked, false);
   assert.strictEqual(garlandInput.checked, false);
+  // Переключились на «Карточки» — там уже действует их профиль.
+  store.setLayout("cards");
   assert.strictEqual(htmlAttr("data-newyear-snow"), "off");
   assert.strictEqual(htmlAttr("data-newyear-player"), "off");
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "off");
+});
+
+test("мастер off → три эффекта disabled и неактивны; on → прежние значения", () => {
+  resetEnvironment();
+  initAt(new Date(2026, 11, 15, 12));
+  const host = new FakeNode("div");
+  body.appendChild(host);
+  const section = newyear.createSettings({ idPrefix: "setting-newyear", layoutId: "cards" });
+  host.appendChild(section);
+  store.setNewyearPrefs({ snow: false, player: false }, "cards");
+  store.setLayout("cards");
+  const enabledInput = findById(section, "setting-newyear-enabled");
+  const effectInputs = ["snow", "garland", "player"].map(function (key) {
+    return findById(section, "setting-newyear-" + key);
+  });
+  assert.strictEqual(enabledInput.checked, true);
+  assert.ok(effectInputs.every(function (input) { return input.disabled === false; }));
+
+  // Выключаем мастера через UI.
+  enabledInput.checked = false;
+  enabledInput.dispatch("change", {});
+  assert.strictEqual(store.getNewyearPrefs("cards").enabled, false);
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"),
+    { enabled: false, snow: false, garland: true, player: false },
+    "мастер не должен затирать значения эффектов");
+  effectInputs.forEach(function (input, index) {
+    assert.strictEqual(input.disabled, true, "эффект должен стать disabled");
+    assert.strictEqual(input.checked, [false, true, false][index],
+      "сохранённая галочка эффекта не должна теряться");
+  });
+  assert.strictEqual(section.querySelectorAll(".newyear-settings__row.is-disabled").length, 3,
+    "три строки эффектов должны получить .is-disabled");
+
+  // Фактического оформления нет: data-newyear off, слои hidden.
+  assert.strictEqual(htmlAttr("data-newyear"), "off");
+  ["snow", "garland", "player"].forEach(function (key) {
+    assert.strictEqual(htmlAttr("data-newyear-" + key), "off", key + " при мастере off");
+  });
+  assert.strictEqual(body.querySelector("#newyear-snow").hidden, true);
+  assert.ok(body.querySelectorAll(".newyear-garland").every(function (node) {
+    return node.hidden === true;
+  }));
+  assert.strictEqual(newyear.isEnabled(), false);
+  assert.strictEqual(newyear.isEffectEnabled("garland"), false,
+    "эффект выключен мастером, хотя его галочка сохранена");
+
+  // API-патч эффекта при выключенном мастере сохраняется, но не рисуется.
+  store.setNewyearPrefs({ garland: false }, "cards");
+  assert.strictEqual(store.getNewyearPrefs("cards").garland, false);
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "off");
+
+  // Включаем мастера → прежние (уже изменённые) значения возвращаются.
+  enabledInput.checked = true;
+  enabledInput.dispatch("change", {});
+  assert.strictEqual(store.getNewyearPrefs("cards").enabled, true);
+  assert.deepStrictEqual(store.getNewyearPrefs("cards"),
+    { enabled: true, snow: false, garland: false, player: false });
+  effectInputs.forEach(function (input) {
+    assert.strictEqual(input.disabled, false);
+    assert.strictEqual(input.checked, false);
+  });
+  assert.strictEqual(htmlAttr("data-newyear"), "on");
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "off");
+  assert.strictEqual(htmlAttr("data-newyear-player"), "off");
+  assert.strictEqual(body.querySelector("#newyear-snow").hidden, true, "снег оставался выключенным");
 });
 
 test("createSettings: повторно тот же id не создаётся; вне сезона — null", () => {
@@ -605,14 +811,14 @@ test("createSettings: повторно тот же id не создаётся; �
   initAt(new Date(2026, 11, 15, 12));
   const host = new FakeNode("div");
   body.appendChild(host);
-  const first = newyear.createSettings({ idPrefix: "setting-newyear" });
+  const first = newyear.createSettings({ idPrefix: "setting-newyear", layoutId: "cards" });
   assert.ok(first);
   host.appendChild(first);
-  assert.strictEqual(newyear.createSettings({ idPrefix: "setting-newyear" }), null,
+  assert.strictEqual(newyear.createSettings({ idPrefix: "setting-newyear", layoutId: "cards" }), null,
     "дубль секции настроек в DOM");
   newyear.dispose();
   assert.strictEqual(host.children.length, 0, "dispose не снял секцию настроек");
-  assert.strictEqual(newyear.createSettings({ idPrefix: "setting-newyear" }), null);
+  assert.strictEqual(newyear.createSettings({ idPrefix: "setting-newyear", layoutId: "cards" }), null);
 });
 
 test("окончание сезона убирает секцию настроек, снег, гирлянду и атрибуты", () => {
@@ -637,7 +843,9 @@ test("окончание сезона убирает секцию настрое
   });
   assert.strictEqual(liveTimers().length, 0, "после сезона таймеров быть не должно");
   // Настройки при этом сохранены в сторе для следующего сезона.
-  assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: true, player: true });
+  assert.deepStrictEqual(store.state.ui.newyear, {
+    layouts: { console: Object.assign({}, ALL_ON), cards: Object.assign({}, ALL_ON) },
+  });
 });
 
 test("15 января активен после refresh, а 16-е — уже нет (без таймера)", () => {

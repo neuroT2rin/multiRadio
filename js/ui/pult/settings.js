@@ -90,6 +90,20 @@
       MR.newyear.isActive());
   }
 
+  /**
+   * Профиль новогоднего оформления для «Пульта»: активная компоновка из
+   * реестра, иначе — сохранённая в сторе. Литерал «console» не нужен.
+   */
+  function currentLayoutId() {
+    if (MR.layouts && typeof MR.layouts.activeId === "function") {
+      const id = MR.layouts.activeId();
+      if (id) return String(id);
+    }
+    return ctx && ctx.store && ctx.store.state && ctx.store.state.ui
+      ? ctx.store.state.ui.layout
+      : "";
+  }
+
   /** Вкладки, доступные сейчас: базовые + сезонная «Новогоднее». */
   function visibleTabs() {
     return TABS.filter(function (tab) {
@@ -185,8 +199,8 @@
 
   /**
    * Сезонная вкладка «Новогоднее»: та же секция, что и раньше, но отдельным
-   * tabpanel. Выключатели/состояние общие с «Карточками» —
-   * MR.newyear.createSettings({idPrefix:"pult-newyear"}).
+   * tabpanel. Секция редактирует только профиль «Пульта» —
+   * MR.newyear.createSettings({idPrefix:"pult-newyear", layoutId}).
    */
   function buildNewyear() {
     const section = dom.el("section", {
@@ -197,7 +211,11 @@
       hidden: true,
     });
     const settings = MR.newyear && typeof MR.newyear.createSettings === "function"
-      ? MR.newyear.createSettings({ idPrefix: "pult-newyear", hint: NEWYEAR_HINT })
+      ? MR.newyear.createSettings({
+        idPrefix: "pult-newyear",
+        layoutId: currentLayoutId(),
+        hint: NEWYEAR_HINT,
+      })
       : null;
     if (settings) {
       section.appendChild(settings);

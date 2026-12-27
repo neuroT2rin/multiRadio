@@ -588,6 +588,38 @@ html[data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-lay
   max-width: 62ch;
 }
 
+/* Мастер-галочка «Новогоднее оформление»: выключает все эффекты своей
+   компоновки. Зависимые строки остаются видимыми, но неактивными. */
+.newyear-settings__row--master {
+  border-bottom: 1px solid var(--border-soft, rgba(255, 255, 255, 0.08));
+  margin-bottom: 2px;
+}
+
+.newyear-settings__row--master .settings-row__title,
+.newyear-settings__row--master .settings-row__hint {
+  font-weight: 600;
+}
+
+.newyear-settings__row.is-disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.newyear-settings__row.is-disabled .settings-row__text,
+.newyear-settings__row.is-disabled .settings-row__title,
+.newyear-settings__row.is-disabled .settings-row__hint {
+  color: var(--text-dim, #94a3b8);
+}
+
+.newyear-settings .switch input:disabled + .switch__track {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.newyear-settings.is-newyear-off .newyear-settings__row:not(.newyear-settings__row--master) {
+  opacity: 0.55;
+}
+
 html[data-layout="console"] .newyear-settings {
   margin-top: 16px;
   padding-top: 12px;

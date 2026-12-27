@@ -5404,16 +5404,18 @@ function withNewyearStub(isActiveFn, run) {
     isActive: function () { return Boolean(isActiveFn()); },
     createSettings: function (options) {
       calls.push(options || {});
+      const layoutId = options && options.layoutId;
       const section = new envS.FakeNode("section");
       section.setAttribute("id", "pult-newyear-settings");
       section.className = "settings-section newyear-settings";
+      section.setAttribute("data-newyear-layout", layoutId || "");
       ["snow", "garland", "player"].forEach(function (key) {
         const input = new envS.FakeNode("input");
         input.setAttribute("type", "checkbox");
         input.setAttribute("id", "pult-newyear-" + key);
-        input.checked = store.state.ui.newyear[key] !== false;
+        input.checked = store.getNewyearPrefs(layoutId)[key] !== false;
         input.addEventListener("change", function () {
-          store.setNewyearPrefs({ [key]: Boolean(input.checked) });
+          store.setNewyearPrefs({ [key]: Boolean(input.checked) }, layoutId);
         });
         section.appendChild(input);
       });
@@ -5425,7 +5427,9 @@ function withNewyearStub(isActiveFn, run) {
   } finally {
     if (saved) MR.newyear = saved;
     else delete MR.newyear;
-    store.setNewyearPrefs({ snow: true, garland: true, player: true });
+    ["console", "cards"].forEach(function (layoutId) {
+      store.setNewyearPrefs({ enabled: true, snow: true, garland: true, player: true }, layoutId);
+    });
   }
 }
 
@@ -5492,13 +5496,24 @@ test("B04 newyear: вкладка «Новогоднее» в сезон — 5-�
     // Возвращаемся на «Новогоднее» для проверки выключателей.
     envS.fire(tabsHost.querySelector('[data-pult-settings-tab="newyear"]'), "click");
 
-    // Значение сохраняется через общий стор.
+    // Секция обязана редактировать профиль активной компоновки («Пульта»).
+    const activeLayout = MR.layouts && typeof MR.layouts.activeId === "function"
+      ? MR.layouts.activeId()
+      : store.state.ui.layout;
+    assert.strictEqual(calls[0].layoutId, activeLayout || store.state.ui.layout,
+      "createSettings не получил layoutId активной компоновки");
+
+    // Значение сохраняется через общий стор — только в профиль своей компоновки.
     const snow = layerBody.querySelector("#pult-newyear-snow");
     snow.checked = false;
     envS.fire(snow, "change");
-    assert.strictEqual(store.state.ui.newyear.snow, false, "значение не сохранено");
-    assert.strictEqual(store.state.ui.newyear.garland, true);
-    assert.strictEqual(store.state.ui.newyear.player, true);
+    assert.strictEqual(store.getNewyearPrefs(calls[0].layoutId).snow, false,
+      "значение не сохранено");
+    assert.strictEqual(store.getNewyearPrefs(calls[0].layoutId).garland, true);
+    assert.strictEqual(store.getNewyearPrefs(calls[0].layoutId).player, true);
+    const otherLayout = calls[0].layoutId === "console" ? "cards" : "console";
+    assert.strictEqual(store.getNewyearPrefs(otherLayout).snow, true,
+      "настройка «Пульта» не должна менять соседнюю компоновку");
 
     pult.panels.close();
   });

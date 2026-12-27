@@ -215,12 +215,22 @@
         },
         /**
          * Сезонное новогоднее оформление (1 декабря – 15 января, локальная
-         * дата): три независимых выключателя. Вне сезона модуль ui/newyear.js
-         * не показывает ни оформления, ни настроек; значения сохраняются в
-         * снимке и ждут следующего сезона. hydrate: только false выключает,
-         * мусор/старые снимки → все включены.
+         * дата): отдельный профиль для каждой компоновки. Настройки,
+         * находящиеся в настройках компоновки, действуют только на неё:
+         * enabled — мастер-выключатель оформления, snow/garland/player —
+         * три эффекта (их значения сохраняются и при выключенном мастере).
+         * Вне сезона модуль ui/newyear.js не показывает ни оформления, ни
+         * настроек; значения сохраняются в снимке и ждут следующего сезона.
+         * hydrate: только false выключает, мусор/старые снимки → всё включено;
+         * старый плоский снимок {snow,garland,player} разворачивается в
+         * одинаковые профили обеих компоновок.
          */
-        newyear: { snow: true, garland: true, player: true },
+        newyear: {
+          layouts: {
+            console: { enabled: true, snow: true, garland: true, player: true },
+            cards: { enabled: true, snow: true, garland: true, player: true },
+          },
+        },
         /**
          * Качество и экономия трафика (F2): режим «Лучшее» (как раньше,
          * по максимальному битрейту), лимит кбит/с или ручной выбор URL.
@@ -1028,6 +1038,21 @@
      Сохранение
      ------------------------------------------------------------------------ */
 
+  /** Новогодние профили всех компоновок в форме снимка. */
+  function serializeNewyearPrefs() {
+    const layouts = {};
+    config.layouts.forEach(function (id) {
+      const profile = getNewyearPrefs(id);
+      layouts[id] = {
+        enabled: profile.enabled,
+        snow: profile.snow,
+        garland: profile.garland,
+        player: profile.player,
+      };
+    });
+    return { layouts: layouts };
+  }
+
   function serialize() {
     return {
       app: "MultiRadio",
@@ -1101,12 +1126,8 @@
         stationHotkeys: getStationHotkeys(),
         // Настройки «Пульта» (U3): панели, колонки, сортировка, акцент.
         pult: JSON.parse(JSON.stringify(state.ui.pult)),
-        // Сезонное новогоднее оформление: независимые выключатели.
-        newyear: {
-          snow: state.ui.newyear.snow !== false,
-          garland: state.ui.newyear.garland !== false,
-          player: state.ui.newyear.player !== false,
-        },
+        // Сезонное новогоднее оформление: профиль на каждую компоновку.
+        newyear: serializeNewyearPrefs(),
         // Качество и экономия трафика (F2).
         quality: {
           mode: state.ui.quality.mode,
@@ -3279,17 +3300,55 @@
     };
   }
 
-  /**
-   * Нормализация новогоднего оформления (ui.newyear): три независимых
-   * булевых выключателя. Старые снимки без поля и мусор → все включены;
-   * выключает только явное false (как и остальные булевы настройки ui).
-   */
-  function normalizeNewyearPrefs(raw) {
+  /** Профиль одной компоновки: мастер-выключатель + три эффекта. */
+  function normalizeNewyearProfile(raw) {
     const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
     return {
+      enabled: source.enabled !== false,
       snow: source.snow !== false,
       garland: source.garland !== false,
       player: source.player !== false,
+    };
+  }
+
+  /**
+   * Нормализация новогоднего оформления (ui.newyear): профиль на каждую
+   * компоновку из config.layouts. Понимает и новый формат
+   * `{ layouts: { [id]: {enabled, snow, garland, player} } }`, и старый
+   * плоский `{snow, garland, player}`: старый снимок разворачивается в
+   * одинаковые профили обеих компоновок (enabled = true). Мусор, отсутствие
+   * поля и мусорные значения → всё включено: выключает только явное false.
+   */
+  function normalizeNewyearPrefs(raw) {
+    const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null;
+    const nested = source && source.layouts &&
+      typeof source.layouts === "object" && !Array.isArray(source.layouts)
+      ? source.layouts
+      : null;
+    const layouts = {};
+    config.layouts.forEach(function (id) {
+      layouts[id] = normalizeNewyearProfile(nested ? nested[id] : source);
+    });
+    return { layouts: layouts };
+  }
+
+  /** Валидный id компоновки: явный, иначе текущая ui.layout, иначе первая. */
+  function resolveNewyearLayoutId(layoutId) {
+    if (typeof layoutId === "string" && config.layouts.indexOf(layoutId) !== -1) {
+      return layoutId;
+    }
+    const current = state.ui && state.ui.layout;
+    if (config.layouts.indexOf(current) !== -1) return current;
+    return config.layouts[0];
+  }
+
+  function copyNewyearProfile(profile) {
+    const source = normalizeNewyearProfile(profile);
+    return {
+      enabled: source.enabled,
+      snow: source.snow,
+      garland: source.garland,
+      player: source.player,
     };
   }
 
@@ -3325,27 +3384,52 @@
   }
 
   /**
-   * Новогоднее оформление: частичный патч { snow, garland, player }.
+   * Текущий профиль новогоднего оформления компоновки (копия).
+   * layoutId не задан — берётся активная компоновка (state.ui.layout).
+   * @returns {{enabled:boolean, snow:boolean, garland:boolean, player:boolean}}
+   */
+  function getNewyearPrefs(layoutId) {
+    const id = resolveNewyearLayoutId(layoutId);
+    const layouts = state.ui.newyear && state.ui.newyear.layouts;
+    return copyNewyearProfile(layouts ? layouts[id] : null);
+  }
+
+  /**
+   * Новогоднее оформление одной компоновки: частичный патч
+   * { enabled, snow, garland, player }; настройки соседней компоновки не
+   * меняются. Второй аргумент layoutId не задан — активная компоновка.
    * Неизвестные ключи игнорируются, мусорные значения → true; другие
-   * настройки и звук не трогаются. Возвращает копию применённых значений,
+   * настройки и звук не трогаются. Возвращает копию применённого профиля,
    * событие «ui» и save() — как у setPultPrefs.
    */
-  function setNewyearPrefs(patch) {
-    const current = state.ui.newyear;
+  function setNewyearPrefs(patch, layoutId) {
+    const id = resolveNewyearLayoutId(layoutId);
+    const current = getNewyearPrefs(id);
     const source = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
     const merged = {
+      enabled: source.enabled !== undefined ? source.enabled : current.enabled,
       snow: source.snow !== undefined ? source.snow : current.snow,
       garland: source.garland !== undefined ? source.garland : current.garland,
       player: source.player !== undefined ? source.player : current.player,
     };
-    const next = normalizeNewyearPrefs(merged);
+    const next = normalizeNewyearProfile(merged);
     if (JSON.stringify(next) === JSON.stringify(current)) {
-      return JSON.parse(JSON.stringify(current));
+      return copyNewyearProfile(current);
     }
-    state.ui = Object.assign({}, state.ui, { newyear: next });
+    const layouts = Object.assign({}, state.ui.newyear.layouts);
+    layouts[id] = next;
+    state.ui = Object.assign({}, state.ui, { newyear: { layouts: layouts } });
     emit("ui");
     save();
-    return JSON.parse(JSON.stringify(next));
+    return copyNewyearProfile(next);
+  }
+
+  /**
+   * Явный вариант для настроек конкретной компоновки:
+   * setNewyearLayoutPrefs("cards", { snow: false }).
+   */
+  function setNewyearLayoutPrefs(layoutId, patch) {
+    return setNewyearPrefs(patch, layoutId);
   }
 
   /**
@@ -4105,6 +4189,8 @@
     setPerfMode: setPerfMode,
     setPultPrefs: setPultPrefs,
     setNewyearPrefs: setNewyearPrefs,
+    setNewyearLayoutPrefs: setNewyearLayoutPrefs,
+    getNewyearPrefs: getNewyearPrefs,
     setStationHotkey: setStationHotkey,
     getStationHotkeys: getStationHotkeys,
     setQuality: setQuality,

@@ -317,19 +317,32 @@
   }
 
   /**
+   * Компоновка для секции новогодних настроек — из стора (общий модуль не
+   * спрашивает активный адаптер и не знает названий компоновок). Секция
+   * создаётся при открытии общей модалки, когда ui.layout уже актуален.
+   */
+  function currentLayoutId() {
+    return store.state.ui.layout || "";
+  }
+
+  /**
    * Новогоднее оформление (сезон 1 декабря – 15 января): отдельная глава в
    * конце области «Компоновка» — только пока сезон активен. Секцию создаёт
    * MR.newyear; вне сезона он возвращает null, а прежнюю секцию снимает сам.
-   * Снег, гирлянда и плеер выключаются независимо (state.ui.newyear).
+   * Секция редактирует только профиль своей компоновки
+   * (state.ui.newyear.layouts[layoutId]): мастер + снег/гирлянда/плеер.
    */
   function ensureNewyearSettings() {
     if (!MR.newyear || typeof MR.newyear.createSettings !== "function") return;
     if (typeof MR.newyear.isActive === "function" && !MR.newyear.isActive()) return;
     const host = dom.$("#settings-panel-layout");
     if (!host) return;
-    if (dom.$("#setting-newyear-settings")) return;
+    const layoutId = currentLayoutId();
+    const existing = dom.$("#setting-newyear-settings");
+    if (existing && existing.getAttribute("data-newyear-layout") === layoutId) return;
     const section = MR.newyear.createSettings({
       idPrefix: "setting-newyear",
+      layoutId: layoutId,
       hint: "Праздничное оформление «Карточек»: снег, гирлянда под шапкой и украшение плеера. Доступно только с 1 декабря по 15 января.",
     });
     if (section) host.appendChild(section);
@@ -1460,7 +1473,6 @@
 
     initBackgrounds();
     initTabConflictListener();
-    ensureNewyearSettings();
     syncControls();
     applyScope(activeScope);
     syncQualityControls();

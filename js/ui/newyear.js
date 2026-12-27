@@ -12,14 +12,22 @@
  *     компоновок модуль не знает; если слотов нет — кладёт слой в body;
  *   • украшение плеера — только CSS по data-атрибутам <html>.
  *
- * Настройки — store.state.ui.newyear { snow, garland, player } (булевы,
- * по умолчанию true): store.setNewyearPrefs({ ... }). При выключенном пункте
+ * Настройки — store.state.ui.newyear.layouts[layoutId]
+ * { enabled, snow, garland, player } (булевы, по умолчанию true): у каждой
+ * компоновки свой профиль, поэтому переключатели в «Карточках» не меняют
+ * «Пульт» (и наоборот). enabled — мастер-выключатель оформления компоновки;
+ * при нём три эффекта сохраняются, но неактивны и не рисуются. Активный
+ * профиль берётся по MR.layouts.activeId() (fallback — state.ui.layout).
+ * Запись: store.setNewyearPrefs(patch, layoutId) /
+ * store.setNewyearLayoutPrefs(layoutId, patch); при выключенном пункте
  * элемент остаётся в DOM сезона, но скрыт (hidden) и CSS-гейт его не рисует.
  * Вне сезона модуль удаляет и оформление, и созданные им секции настроек.
  *
  * Настройки поверхностей («Карточки»/«Пульт») создают секцию через
- * createSettings({ idPrefix, hint }) — общий модуль названий компоновок
- * не знает; различия оформления заданы в css/newyear.css по data-layout.
+ * createSettings({ idPrefix, hint, layoutId, control, controlClass }) —
+ * общий модуль названий компоновок не знает; различия оформления заданы
+ * в css/newyear.css по data-layout. layoutId определяет, какой профиль
+ * редактирует секция (не задан — активная компоновка).
  *
  * Дата тестируема: MR.newyear.init({ now: () => new Date(...) }) и чистая
  * MR.newyear.isInSeason(date). refresh() перепроверяет сезон вручную.
@@ -32,6 +40,7 @@
   const store = MR.store;
 
   const KEYS = ["snow", "garland", "player"];
+  const MASTER_KEY = "enabled";
   const LABELS = {
     snow: "Снег",
     garland: "Гирлянда",
@@ -44,6 +53,8 @@
   };
   const DEFAULT_HINT =
     "Праздничное оформление интерфейса. Доступно только с 1 декабря по 15 января.";
+  const MASTER_HINT =
+    "Полностью включает или выключает новогоднее оформление этой компоновки. Выключение не сбрасывает значения снега, гирлянды и плеера.";
 
   /* Количество декоративных узлов — небольшие, фиксированные значения. */
   const SNOW_COUNT = 24;
@@ -65,6 +76,7 @@
   let boundaryScheduled = false;
   let settingsRegistry = [];
   let seasonListeners = [];
+  let offLayoutChange = null;
 
   function defaultClock() {
     return new Date();
@@ -110,21 +122,81 @@
     return new Date(year, 0, 16, 0, 0, 0, 0);
   }
 
-  /** Копия настроек из стора (чужие/битые значения → включено). */
-  function readSettings() {
-    const raw = store && store.state && store.state.ui ? store.state.ui.newyear : null;
-    const source = raw && typeof raw === "object" ? raw : {};
+  /**
+   * Активная компоновка: MR.layouts.activeId() (реестр), иначе ui.layout
+   * из стора. Названий компоновок модуль не знает.
+   */
+  function activeLayoutId() {
+    const layouts = MR.layouts;
+    if (layouts && typeof layouts.activeId === "function") {
+      try {
+        const id = layouts.activeId();
+        if (id) return String(id);
+      } catch (error) {
+        // Реестр ещё не инициализирован — безопасный fallback ниже.
+      }
+    }
+    const ui = store && store.state ? store.state.ui : null;
+    if (ui && typeof ui.layout === "string" && ui.layout) return ui.layout;
+    return "";
+  }
+
+  /** Профиль компоновки как есть (мастер + сохранённые значения эффектов). */
+  function readProfile(layoutId) {
+    const id = typeof layoutId === "string" && layoutId ? layoutId : activeLayoutId();
+    if (store && typeof store.getNewyearPrefs === "function") {
+      try {
+        const profile = store.getNewyearPrefs(id || undefined);
+        if (profile && typeof profile === "object") {
+          return {
+            enabled: profile.enabled !== false,
+            snow: profile.snow !== false,
+            garland: profile.garland !== false,
+            player: profile.player !== false,
+          };
+        }
+      } catch (error) {
+        // Ниже — терпимый разбор старого плоского снимка.
+      }
+    }
+    const ui = store && store.state ? store.state.ui : null;
+    const raw = ui ? ui.newyear : null;
+    const layouts = raw && typeof raw === "object" ? raw.layouts : null;
+    const source = layouts && typeof layouts === "object"
+      ? (layouts[id] || {})
+      : (raw && typeof raw === "object" ? raw : {});
+    const profile = source && typeof source === "object" ? source : {};
     return {
-      snow: source.snow !== false,
-      garland: source.garland !== false,
-      player: source.player !== false,
+      enabled: profile.enabled !== false,
+      snow: profile.snow !== false,
+      garland: profile.garland !== false,
+      player: profile.player !== false,
     };
+  }
+
+  /**
+   * Фактические значения для рендера: мастер выключен → все эффекты
+   * выключены, хотя сохранённые значения профиля остаются нетронутыми.
+   */
+  function effectiveSettings(profile) {
+    const enabled = profile.enabled !== false;
+    return {
+      enabled: enabled,
+      snow: enabled && profile.snow !== false,
+      garland: enabled && profile.garland !== false,
+      player: enabled && profile.player !== false,
+    };
+  }
+
+  /** Настройки активной/заданной компоновки для рендера. */
+  function readSettings(layoutId) {
+    return effectiveSettings(readProfile(layoutId));
   }
 
   function setRootState(settings) {
     const root = document.documentElement;
     if (!root) return;
-    root.setAttribute("data-newyear", "on");
+    root.setAttribute("data-newyear", settings.enabled ? "on" : "off");
     KEYS.forEach(function (key) {
       root.setAttribute("data-newyear-" + key, settings[key] ? "on" : "off");
     });
@@ -146,12 +218,24 @@
     });
   }
 
-  function syncSettingsInputs(settings) {
+  function syncSettingsInputs() {
     settingsRegistry.forEach(function (record) {
+      const profile = readProfile(record.layoutId);
+      const off = profile.enabled === false;
+      if (record.enabledInput) record.enabledInput.checked = !off;
       KEYS.forEach(function (key) {
         const input = record.inputs[key];
-        if (input) input.checked = Boolean(settings[key]);
+        if (!input) return;
+        input.checked = profile[key] !== false;
+        input.disabled = off;
+        const row = record.rows[key];
+        if (row) {
+          row.classList.toggle("is-disabled", off);
+          if (input.disabled) row.setAttribute("aria-disabled", "true");
+          else row.removeAttribute("aria-disabled");
+        }
       });
+      if (record.section) record.section.classList.toggle("is-newyear-off", off);
     });
   }
 
@@ -159,7 +243,7 @@
     const settings = readSettings();
     setRootState(settings);
     syncVisibility(settings);
-    syncSettingsInputs(settings);
+    syncSettingsInputs();
     return settings;
   }
 
@@ -276,6 +360,75 @@
      Секции настроек для поверхностей. Тексты про компоновки задаёт вызывающий.
      ------------------------------------------------------------------------ */
 
+  /** Запись профиля компоновки: явный API → общий setNewyearPrefs. */
+  function writePrefs(layoutId, patch) {
+    if (!store) return null;
+    if (layoutId && typeof store.setNewyearLayoutPrefs === "function") {
+      return store.setNewyearLayoutPrefs(layoutId, patch);
+    }
+    if (typeof store.setNewyearPrefs === "function") {
+      return store.setNewyearPrefs(patch, layoutId || undefined);
+    }
+    return null;
+  }
+
+  /**
+   * Строка настройки: по умолчанию — `.settings-row` + тумблер `.switch`
+   * («Карточки»). opts.control === "checkbox" — нативный чекбокс с
+   * кастомной рамкой; префикс классов задаёт opts.controlClass (например,
+   * «Пульт» передаёт свои `pult-checkbox*` — общий модуль компоновок не
+   * называет). Возвращает { row, input }.
+   */
+  function createRow(options) {
+    const opts = options || {};
+    const input = dom.el("input", {
+      type: "checkbox",
+      id: opts.inputId,
+      checked: Boolean(opts.checked),
+    });
+    input.addEventListener("change", function () {
+      opts.onChange(Boolean(input.checked));
+    });
+
+    let row;
+    if (opts.control === "checkbox") {
+      const base = typeof opts.controlClass === "string" && opts.controlClass
+        ? opts.controlClass
+        : "newyear-checkbox";
+      row = dom.el("label", {
+        class: base + " newyear-settings__row newyear-settings__row--check",
+        attrs: { for: opts.inputId },
+      },
+        input,
+        dom.el("span", {
+          class: base + "__box",
+          attrs: { "aria-hidden": "true" },
+        }),
+        dom.el("span", { class: base + "__text" },
+          dom.el("span", { class: base + "__title", text: opts.title }),
+          dom.el("span", { class: base + "__hint", text: opts.hint })
+        )
+      );
+    } else {
+      row = dom.el("label", {
+        class: "settings-row newyear-settings__row",
+        attrs: { for: opts.inputId },
+      },
+        dom.el("span", { class: "settings-row__text" },
+          dom.el("span", { class: "settings-row__title", text: opts.title }),
+          dom.el("span", { class: "settings-row__hint", text: opts.hint })
+        ),
+        dom.el("span", { class: "switch switch--inline" },
+          input,
+          dom.el("span", { class: "switch__track", attrs: { "aria-hidden": "true" } },
+            dom.el("span", { class: "switch__knob" })
+          )
+        )
+      );
+    }
+    return { row: row, input: input };
+  }
+
   function createSettings(options) {
     if (!active) return null;
     const opts = options && typeof options === "object" ? options : {};
@@ -283,15 +436,41 @@
       /^[A-Za-z][A-Za-z0-9-]*$/.test(opts.idPrefix)
       ? opts.idPrefix
       : "newyear";
+    // Секция редактирует профиль конкретной компоновки. Названий компоновок
+    // модуль не знает: id передаёт вызывающая поверхность либо берётся активная.
+    const layoutId = typeof opts.layoutId === "string" && opts.layoutId
+      ? opts.layoutId
+      : activeLayoutId();
     const sectionId = prefix + "-settings";
-    if (document.querySelector && document.querySelector("#" + sectionId)) return null;
-
-    const settings = readSettings();
+    // Повторный вызов с тем же профилем — не дубль. Если секция осталась от
+    // другой компоновки (её открывали до смены), пересоздаём под текущую.
+    const existing = document.querySelector && document.querySelector("#" + sectionId)
+      ? document.querySelector("#" + sectionId)
+      : null;
+    if (existing) {
+      const existingLayout = existing.getAttribute("data-newyear-layout") || "";
+      if (existingLayout === layoutId) return null;
+      const recordIndex = settingsRegistry.findIndex(function (record) {
+        return record.section === existing;
+      });
+      if (recordIndex !== -1) {
+        settingsRegistry.splice(recordIndex, 1);
+      }
+      if (existing.parentNode && typeof existing.parentNode.removeChild === "function") {
+        existing.parentNode.removeChild(existing);
+      }
+    }
+    const profile = readProfile(layoutId);
+    const control = opts.control === "checkbox" ? "checkbox" : "switch";
+    const controlClass = typeof opts.controlClass === "string" ? opts.controlClass : "";
     const titleId = prefix + "-title";
     const section = dom.el("section", {
       id: sectionId,
       class: "settings-section newyear-settings",
-      attrs: { "aria-labelledby": titleId },
+      attrs: {
+        "aria-labelledby": titleId,
+        "data-newyear-layout": layoutId,
+      },
     });
     section.appendChild(dom.el("h3", {
       id: titleId,
@@ -303,37 +482,47 @@
       text: typeof opts.hint === "string" && opts.hint ? opts.hint : DEFAULT_HINT,
     }));
 
-    const inputs = {};
-    KEYS.forEach(function (key) {
-      const inputId = prefix + "-" + key;
-      const input = dom.el("input", {
-        type: "checkbox",
-        id: inputId,
-        checked: Boolean(settings[key]),
-      });
-      input.addEventListener("change", function () {
-        store.setNewyearPrefs({ [key]: Boolean(input.checked) });
-      });
-      inputs[key] = input;
-      section.appendChild(dom.el("label", {
-        class: "settings-row newyear-settings__row",
-        attrs: { for: inputId },
+    const master = createRow({
+      inputId: prefix + "-enabled",
+      title: "Новогоднее оформление",
+      hint: MASTER_HINT,
+      checked: profile.enabled !== false,
+      control: control,
+      controlClass: controlClass,
+      onChange: function (checked) {
+        writePrefs(layoutId, { enabled: checked });
       },
-        dom.el("span", { class: "settings-row__text" },
-          dom.el("span", { class: "settings-row__title", text: LABELS[key] }),
-          dom.el("span", { class: "settings-row__hint", text: HINTS[key] })
-        ),
-        dom.el("span", { class: "switch switch--inline" },
-          input,
-          dom.el("span", { class: "switch__track", attrs: { "aria-hidden": "true" } },
-            dom.el("span", { class: "switch__knob" })
-          )
-        )
-      ));
+    });
+    master.row.classList.add("newyear-settings__row--master");
+    section.appendChild(master.row);
+
+    const inputs = {};
+    const rows = {};
+    KEYS.forEach(function (key) {
+      const row = createRow({
+        inputId: prefix + "-" + key,
+        title: LABELS[key],
+        hint: HINTS[key],
+        checked: profile[key] !== false,
+        control: control,
+        controlClass: controlClass,
+        onChange: function (checked) {
+          writePrefs(layoutId, { [key]: checked });
+        },
+      });
+      inputs[key] = row.input;
+      rows[key] = row.row;
+      section.appendChild(row.row);
     });
 
-    settingsRegistry.push({ section: section, inputs: inputs });
-    syncSettingsInputs(settings);
+    settingsRegistry.push({
+      section: section,
+      inputs: inputs,
+      rows: rows,
+      layoutId: layoutId,
+      enabledInput: master.input,
+    });
+    syncSettingsInputs();
     return section;
   }
 
@@ -404,6 +593,12 @@
     applyPrefs();
   }
 
+  /** Смена компоновки: у каждой свой профиль — перерисовать атрибуты/слои. */
+  function onLayoutChange() {
+    if (!active) return;
+    applyPrefs();
+  }
+
   function activate() {
     if (active) return;
     active = true;
@@ -415,6 +610,12 @@
     } else if (store && typeof store.on === "function") {
       // Резерв для окружений без lifecycle (в приложении он загружен всегда).
       offUi = store.on("ui", onStoreUi);
+    }
+    // Реестр компоновок может быть ещё не инициализирован (newyear.init
+    // идёт до layouts.init), но подписка на onChange от этого не зависит.
+    const layouts = MR.layouts;
+    if (layouts && typeof layouts.onChange === "function") {
+      offLayoutChange = layouts.onChange(onLayoutChange);
     }
     boundaryScheduled = false;
     notifySeason(true);
@@ -429,6 +630,10 @@
     if (offUi) {
       try { offUi(); } catch (error) { /* подписка уже снята */ }
       offUi = null;
+    }
+    if (offLayoutChange) {
+      try { offLayoutChange(); } catch (error) { /* подписка уже снята */ }
+      offLayoutChange = null;
     }
     boundaryScheduled = false;
     removeDecorations();
@@ -483,9 +688,15 @@
     refresh: refresh,
     isInSeason: isInSeason,
     isActive: function () { return active; },
-    getSettings: readSettings,
-    isEffectEnabled: function (key) {
-      return active && KEYS.indexOf(key) !== -1 && readSettings()[key] !== false;
+    /** Сохранённый профиль активной/заданной компоновки (мастер + эффекты). */
+    getSettings: function (layoutId) { return readProfile(layoutId); },
+    /** Фактически включён ли мастер оформления компоновки. */
+    isEnabled: function (layoutId) {
+      return active && readProfile(layoutId).enabled !== false;
+    },
+    /** Фактически ли рисуется эффект (учитывает сезон и мастер). */
+    isEffectEnabled: function (key, layoutId) {
+      return active && KEYS.indexOf(key) !== -1 && readSettings(layoutId)[key] !== false;
     },
     createSettings: createSettings,
     onSeasonChange: onSeasonChange,

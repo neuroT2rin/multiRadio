@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.19.13** · обновлено: 2026-12-27 (архитектура компоновок
+> Версия проекта: **3.19.14** · обновлено: 2026-12-28 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -77,6 +77,14 @@ grep -n "function getOrderedStations\|function isStationWorking" js/core/state.j
 `streamWave`, `rowReorder`, `timeMachine`, `voiceSearch`, `panelHost`,
 `inlineHealthProgress`, `perfMode`, `settingsSurface`, `iconSet`). Исключение — `ui/stations.js`:
 owner-литералы `"cards"`/`"console"` закреплены контрактом health.
+
+**Новогодние настройки — по компоновкам.** `ui.newyear.layouts[id] =
+{ enabled, snow, garland, player }`: мастер + три эффекта, свой профиль у
+каждой компоновки; старый плоский снимок hydrate разворачивает в одинаковые
+профили. Общий `newyear.js` не называет компоновок: активный профиль — через
+`MR.layouts.activeId()` (fallback `ui.layout`) и `onChange`; секции настроек
+получают `layoutId` от своей поверхности и пишут через
+`store.setNewyearPrefs(patch, layoutId)`/`setNewyearLayoutPrefs(layoutId, patch)`.
 
 **Навигация.** Источник истины — `store.getNav()`; `state.nav` проецируется в
 `filters`/`view`; `setNav` эмитит `view` только для `equalizer|recordings`;
@@ -676,8 +684,8 @@ layouts/console → layout-transition → performance → newyear`.
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы; №18: при compat-режиме и звучащей станции, для которой EQ потенциально доступен (compat не включён авто-фолбэком по CORS именно для неё — `MR.audio.autoCompatStationId`), слушатель `playback` (status `playing`) показывает info-тост «Для этой станции доступен эквалайзер» с кнопкой «Включить поддержку» → `store.setCompatMode(false)` (путь B21), audio.js пересобирает граф и перезапускает станцию тем же источником; один тост на станцию (`eqOfferStationId`), в `perfMode` не показывается; `dispose()` снимает подписку | `init`, `dispose`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки», «Ссылка» и «⌗ Радиокнопка» (3.17.35: `#station-hotkey` — назначение цифры 1–9 для существующей станции, только режим правки, показывает назначенную цифру, подпись обновляется по событию `ui`); `replaceSource(index, {url, bitrate})` меняет ровно одну строку черновика без перестановки остальных (F11, режим замены «Найти потоки») | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)`, `replaceSource(index, source)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп; BUG[3] (3.17.47/3.17.51): фильтры «Страна» и «Язык» — собственный компонент `createSearchDropdown(spec)` (триггеры `#search-country-trigger`/`#search-language-trigger`, списки `#search-country-list`/`#search-language-list` роль `listbox`, классы `.search-dropdown*`), 15 видимых строк с прокруткой, скрытые нативные `<select>` — носители значения (`value`/`change`/`collectFilters`/`resetFilters` не менялись), одновременно открыт один список, `Esc` закрывает список, не панель | `init`, `dispose`, `openPanel`, `createSearchDropdown` |
-| `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями (табы `.settings-scope` / `[data-settings-scope-tab]`, `aria-selected`, `hidden`, стрелки/Home/End; `activeScope` — локальная переменная модуля, при открытии «Общие»): `#settings-panel-general` (`data-settings-scope="general"`) — компоновка (`#setting-layout` → `store.setLayout`; перед ним панель-хозяин — ближайший открытый `.modal`, общая модалка или плавающая «Общие настройки» — мгновенно закрывается `MR.modal.close`, чтобы не висеть поверх перехода), тема (`#setting-theme` → `MR.themeUI.setMode`), compat, буфер, качество, проверка станций, данные, «О приложении»; `#settings-panel-layout` (`data-settings-scope="layout"`) — интерфейс «Карточек»: фоновая визуализация, `#setting-mode`, визуализация потока (`#setting-mini-mode` → `setMiniMode`, B13), минималистичный режим (`#setting-perf-mode`, 3.18.3 — в секции визуализации «Карточек», не в «Общих»), прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); `settings:open` идёт через `MR.layouts.route("openSettings")`, старое окно — только по `settings:open-legacy` (открывается на «Общих»); `open()` перед показом модалки возвращает `#settings-panel-general` из плавающей панели «Пульта» через `MR.domHost.unmount("settings-general")`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии; подпись дефолтной плитки — по `capabilities().backgroundVisualizer` (BUG[2], 3.17.48): «Без фона» в «Пульте», «Визуализация» в «Карточках», пересборка по событию `ui` и `syncBackgrounds()` при переносе. В сезон `ensureNewyearSettings()` добавляет в конец области «Компоновка» сезонную главу `#setting-newyear-settings` (через `MR.newyear.createSettings`, idPrefix `setting-newyear`) | `init`, `open`, `syncBackgrounds` |
-| `js/ui/newyear.js` | Сезонное новогоднее оформление (локальная дата 1 декабря – 15 января включительно; вне сезона НЕТ ни элементов оформления, ни секций настроек, ни подписки, ни таймеров). В сезон создаёт `#newyear-snow` (24 снежинки `.newyear-snow__flake`, из них 6 резных `.newyear-snow__flake--crystal` с SVG-маской; CSS-keyframes, без rAF) и по копии `.newyear-garland` в каждый слот `.newyear-garland-host` разметки (шапка «Карточек», топбар «Пульта»; без слотов — резерв в `body`): 8 дуг `.newyear-garland__swag` × 3 лампочки `.newyear-garland__bulb`, мерцание CSS. Ставит на `<html>` `data-newyear="on"` + `data-newyear-snow|garland|player="on|off"`; плеер украшается только CSS. Слушает `ui` и синхронизирует чекбоксы; при выключенном пункте слой получает `hidden`. Секции настроек создают поверхности через `createSettings({idPrefix, hint})` — только в сезон, при окончании сезона модуль их снимает; подписка на `ui` и таймер границы (≤6 ч) живут в `MR.lifecycle.createScope("newyear")` и только при активном сезоне. `MR.newyear`: `init({now?})`, `onSeasonChange(listener)`, `dispose`, `refresh`, `isInSeason(date)`, `isActive`, `getSettings`, `isEffectEnabled(key)`, `createSettings`, `SNOW_COUNT=24`, `SNOW_CRYSTAL_EVERY=4`, `GARLAND_SWAGS=8`, `GARLAND_HOST_SELECTOR='.newyear-garland-host'`, `SETTINGS_KEYS=['snow','garland','player']`; `now` — инъекция часов для тестов, `isInSeason(NaN/мусор)` → false | `init` (в `main.js` до `settingsUI.init`), `dispose` (cleanup), `refresh`, `isInSeason`, `isActive`, `getSettings`, `isEffectEnabled`, `createSettings` |
+| `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями (табы `.settings-scope` / `[data-settings-scope-tab]`, `aria-selected`, `hidden`, стрелки/Home/End; `activeScope` — локальная переменная модуля, при открытии «Общие»): `#settings-panel-general` (`data-settings-scope="general"`) — компоновка (`#setting-layout` → `store.setLayout`; перед ним панель-хозяин — ближайший открытый `.modal`, общая модалка или плавающая «Общие настройки» — мгновенно закрывается `MR.modal.close`, чтобы не висеть поверх перехода), тема (`#setting-theme` → `MR.themeUI.setMode`), compat, буфер, качество, проверка станций, данные, «О приложении»; `#settings-panel-layout` (`data-settings-scope="layout"`) — интерфейс «Карточек»: фоновая визуализация, `#setting-mode`, визуализация потока (`#setting-mini-mode` → `setMiniMode`, B13), минималистичный режим (`#setting-perf-mode`, 3.18.3 — в секции визуализации «Карточек», не в «Общих»), прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); `settings:open` идёт через `MR.layouts.route("openSettings")`, старое окно — только по `settings:open-legacy` (открывается на «Общих»); `open()` перед показом модалки возвращает `#settings-panel-general` из плавающей панели «Пульта» через `MR.domHost.unmount("settings-general")`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии; подпись дефолтной плитки — по `capabilities().backgroundVisualizer` (BUG[2], 3.17.48): «Без фона» в «Пульте», «Визуализация» в «Карточках», пересборка по событию `ui` и `syncBackgrounds()` при переносе. В сезон `ensureNewyearSettings()` добавляет в конец области «Компоновка» сезонную главу `#setting-newyear-settings` (через `MR.newyear.createSettings`, idPrefix `setting-newyear`, `layoutId` из `store.state.ui.layout` — секция редактирует только профиль своей компоновки; при несовпадении прежняя секция пересоздаётся); открытие модалки вызывает его, `init` — нет (до `layouts.init` активная компоновка ещё не определена) | `init`, `open`, `syncBackgrounds` |
+| `js/ui/newyear.js` | Сезонное новогоднее оформление (локальная дата 1 декабря – 15 января включительно; вне сезона НЕТ ни элементов оформления, ни секций настроек, ни подписки, ни таймеров). В сезон создаёт `#newyear-snow` (24 снежинки `.newyear-snow__flake`, из них 6 резных `.newyear-snow__flake--crystal` с SVG-маской; CSS-keyframes, без rAF) и по копии `.newyear-garland` в каждый слот `.newyear-garland-host` разметки (шапка «Карточек», топбар «Пульта»; без слотов — резерв в `body`): 8 дуг `.newyear-garland__swag` × 3 лампочки `.newyear-garland__bulb`, мерцание CSS. Профиль активной компоновки берётся через `MR.layouts.activeId()` (fallback — `ui.layout`), подписка `MR.layouts.onChange` перерисовывает атрибуты/слои при смене компоновки; названий компоновок в модуле нет. Ставит на `<html>` `data-newyear="on|off"` (off при выключенном мастере компоновки) + `data-newyear-snow|garland|player="on|off"`; плеер украшается только CSS. Слушает `ui` и синхронизирует чекбоксы (они же — `disabled` у трёх эффектов при выключенном мастере, строки получают `.is-disabled`); при выключенном пункте слой получает `hidden`. Секции настроек создают поверхности через `createSettings({idPrefix, hint, layoutId, control?, controlClass?})` — только в сезон, при окончании сезона модуль их снимает. `layoutId` — какой профиль редактирует секция; `control:"checkbox"` рисует нативный чекбокс с кастомной рамкой (`controlClass` — префикс классов, «Пульт» передаёт `pult-checkbox`), по умолчанию тумблер `.switch` («Карточки»). Подписка на `ui`, `MR.layouts.onChange` и таймер границы (≤6 ч) живут в `MR.lifecycle.createScope("newyear")` и только при активном сезоне. `MR.newyear`: `init({now?})`, `onSeasonChange(listener)`, `dispose`, `refresh`, `isInSeason(date)`, `isActive`, `getSettings(layoutId?)` (сохранённый профиль: мастер + три эффекта), `isEnabled(layoutId?)`, `isEffectEnabled(key, layoutId?)` (фактически, с учётом сезона и мастера), `createSettings`, `SNOW_COUNT=24`, `SNOW_CRYSTAL_EVERY=4`, `GARLAND_SWAGS=8`, `GARLAND_HOST_SELECTOR='.newyear-garland-host'`, `SETTINGS_KEYS=['snow','garland','player']`; `now` — инъекция часов для тестов, `isInSeason(NaN/мусор)` → false | `init` (в `main.js` до `settingsUI.init`), `dispose` (cleanup), `refresh`, `isInSeason`, `isActive`, `getSettings`, `isEnabled`, `isEffectEnabled`, `createSettings` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
@@ -695,7 +703,7 @@ layouts/console → layout-transition → performance → newyear`.
 | `js/ui/pult/library.js` | Левая библиотека: категории, счётчики, группы, активные состояния, заголовок/мета; клики по `data-pult-category`/`data-pult-group` | `MR.pult.library`: `init`, `render` |
 | `js/ui/pult/table.js` | Таблица станций: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием (`pult-empty-action`), без перетаскивания; фокус при перерисовке (`captureFocus`/`restoreFocus`) | `MR.pult.table`: `init`, `render`, `sortStations` |
 | `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; полоса потока рисуется в шести режимах (sparkle — частицы без свечения, №6: пул 96 объектов вне кадра, спавн на битах/уровне, idle-мерцание без спавна; aurora — «дышащий туман», №7: 3 вуали × 5 пятен, Float32Array-буферы, бас/mid×0.8/treble×0.65 кормят свою вуаль, бит — mistPulse с exp(-dt·2.6), в тишине порог 0.1+0.05·sin(t); радиальные градиенты в единичных координатах 0..1, кеш mistGradCache (24 шага альфы, ключ цвет·шаг, лимит 200), тон — parseMistColor из waveColor в measureWave; lighter, без shadowBlur/drawBaseline) `ui.pult.waveMode` (B13): базовые `wave`/`ribbon`/`sparkle` (те же имена, что у мини-визуализатора «Карточек») плюс `spectrum`/`aurora`/`tunnel`, переосмысленные под горизонтальную полосу в минималистичном стиле «Пульта» (адаптация математики mini.js: 72 точки, косинусная выборка, Catmull-Rom, ATTACK/RELEASE; буферы без аллокаций в кадре); режимы `orbit`/`spiral`/`voice` из полосы удалены (№5) и живут только в фоновой визуализации «Карточек»; без своего rAF; №26: `drawWave` замирает при классе `.pult-wave--paused` на `#pult-wave-wrap` (пауза визуализации из фокус-режима, звук не трогается) | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
-| `js/ui/pult/settings.js` | Собственные настройки «Пульта» (B04/B21): контент — единый узел `.pult-settings`, строится `buildDom(tab)` и переносится `mountInto(host)` в панельный слой (`MR.pult.panels.open` id `"settings"`) или в модалку-фолбэк `#pult-settings-modal`; 4 базовые вкладки — «Панели», «Таблица», «Фон», «Акцент» + сезонная «Новогоднее» (`activeTab` по умолчанию и fallback — `"panels"`; вне сезона `visibleTabs()` не отдаёт `newyear`, вкладки `general`/`interface` удалены) и контролы работают в обоих хостах. У «Пульта» в самих настройках нет вкладки/панели «Общие» (нет `buildGeneral`/`mountGeneral`/`releaseGeneral`/`generalPanel`/`generalSlot`); общие настройки — отдельная плавающая панель `Pult.openGeneralSettings()` (см. §7), не вкладка настроек. «Фон» переносит `#bg-gallery` (и при переключении вкладки); вкладка «Панели» — сегмент «Полоса потока» с шестью режимами `ui.pult.waveMode` (B13, №5: orbit/spiral/voice удалены). Пункта «Дополнительные настройки…» и кнопки `#pult-settings-extra` нет (3.18.4). B21: слой настроек — состояние навигации `scope "settings"` (не разовая панель), «Назад» в шапке нет; открытие поверх него плавающих панелей не сбрасывает. В сезон отдельной пятой вкладкой (`#pult-settings-tab-newyear`, tabpanel `#pult-settings-newyear`) добавляется глава `#pult-newyear-settings` (`MR.newyear.createSettings`, idPrefix `pult-newyear`); окончание сезона снимает вкладку через `MR.newyear.onSeasonChange`, `activeTab` откатывается на `"panels"` | `MR.pult.settings`: `init`, `buildDom(tab)`, `mountInto`, `unmount`, `selectTab`, `open(tab)` (фолбэк), `close`, `sync` |
+| `js/ui/pult/settings.js` | Собственные настройки «Пульта» (B04/B21): контент — единый узел `.pult-settings`, строится `buildDom(tab)` и переносится `mountInto(host)` в панельный слой (`MR.pult.panels.open` id `"settings"`) или в модалку-фолбэк `#pult-settings-modal`; 4 базовые вкладки — «Панели», «Таблица», «Фон», «Акцент» + сезонная «Новогоднее» (`activeTab` по умолчанию и fallback — `"panels"`; вне сезона `visibleTabs()` не отдаёт `newyear`, вкладки `general`/`interface` удалены) и контролы работают в обоих хостах. У «Пульта» в самих настройках нет вкладки/панели «Общие» (нет `buildGeneral`/`mountGeneral`/`releaseGeneral`/`generalPanel`/`generalSlot`); общие настройки — отдельная плавающая панель `Pult.openGeneralSettings()` (см. §7), не вкладка настроек. «Фон» переносит `#bg-gallery` (и при переключении вкладки); вкладка «Панели» — сегмент «Полоса потока» с шестью режимами `ui.pult.waveMode` (B13, №5: orbit/spiral/voice удалены). Пункта «Дополнительные настройки…» и кнопки `#pult-settings-extra` нет (3.18.4). B21: слой настроек — состояние навигации `scope "settings"` (не разовая панель), «Назад» в шапке нет; открытие поверх него плавающих панелей не сбрасывает. В сезон отдельной пятой вкладкой (`#pult-settings-tab-newyear`, tabpanel `#pult-settings-newyear`) добавляется глава `#pult-newyear-settings` (`MR.newyear.createSettings`, idPrefix `pult-newyear`, `layoutId` активной компоновки — только её профиль); окончание сезона снимает вкладку через `MR.newyear.onSeasonChange`, `activeTab` откатывается на `"panels"` | `MR.pult.settings`: `init`, `buildDom(tab)`, `mountInto`, `unmount`, `selectTab`, `open(tab)` (фолбэк), `close`, `sync` |
 | `js/ui/pult/menus.js` | Верхние меню и меню строки: `app/view/playback/library/help/mobile`, подменю «Переместить в группу», фокус/стрелки/Esc/клик-вне, `aria-checked`; в верхнем меню «Пульт» — «Настройки пульта…», сразу под ним «Общие настройки…» → `openGeneralSettings()` (плавающая панель `#pult-panel-modal` с `#settings-panel-general`; только верхнее меню); DOM только через `dom.el`/`textContent`, команды и стор | `MR.pult.menus`: `init`, `openTop`, `openRow`, `openMobile`, `closeAll`, `closeRow`, `isOpen`, `isRowOpen` |
 | `js/ui/pult/group-edit.js` | Редактор группы «Пульта» (B02/B08/B15/B21/B27): и редактирование, и СОЗДАНИЕ (`open(null)`) — ЕДИНСТВЕННЫМ контентным слоем `#pult-panel-layer` в `#pult-main` (замечание владельца: `Pult.panels.open({ id: "group-edit", wide: true, mount })`; шапка слоя с «Назад» — №4, плеер/статус не перекрываются); 3.18.13: второй (модальной) поверхности нет — `openInModal`/`pult-group-edit-modal`/`Pult.isPageLayerOpen` в редакторе удалены, из «Статистики» и «Настроек» открывается тот же встроенный редактор, а после закрытия `restorePageLayer()` (микрозадача) зовёт `Pult.syncPageLayer()` и возвращает контент страницы; заголовок режима — только `#pult-layer-title` («Редактирование группы»/«Новая группа»), в контенте `#pult-ge-title`/`#pult-ge-hint` больше нет (надписи не дублируются, 3.18.11), подзаголовок слоя пуст; фон редактора — вторая заливка `--pult-main` (`.pult-layer__body .pult-group-edit`), как `.pult-tablewrap` у таблицы «Все станции» (3.18.12); своя разметка со всеми станциями коллекции и чек-боксом слева от названия, поиск и сортировка по колонкам (общий `ui.pult.sort`), без звёзд/меню строки; у создания «Создать» без «Отмены», у правки «Сохранить/Отмена/Удалить группу»; контент монтируется через `MR.domHost` (id `"group-edit"`); Esc/«Отмена»/переход в категорию — выход с подтверждением ТОЛЬКО при реальных правках (№22: имя с учётом пробелов или состав как множество — `sameIdSet`; порядок строк — сортировка таблицы, правкой не считается; успешное «Сохранить» сбрасывает dirty — закрытие после него без вопросов; при создании baseline = пустое имя + пустой состав, «Сохранить» с пустым именем — валидация стора, ошибка в строке, слой остаётся открытым; внешние правки состава, например «Переместить в группу», обновляют точку отсчёта, пока форма чиста); сохранение — `store.updateGroup(id, {name, stationIds})`/`store.addGroup` полным списком (ручной порядок хранит стор, D7) | `MR.pult.groupEdit`: `init`, `dispose`, `open(groupId)`, `close()`, `isOpen(groupId?)`, `buildDom(groupId, {onDone})`, `requestClose(reason)` |
 | `js/ui/pult/panels.js` | Контентный слой основной панели (T11): `openPanelLayer/closePanelLayer`, слой `#pult-panel-layer` в `#pult-main` (создаётся JS: `#pult-layer-title/subtitle/body/actions`), шапка «Назад» без крестика (№4), `.pult-main--layered`, подсветка `[data-pult-open]`, возврат фокуса и `MR.domHost.returnAll()` при закрытии. B21: слой страниц настроек/статистики открывается с `closable:false` — «Назад» скрыт, закрывают другая категория библиотеки или Esc. 3.18.13: смена слоя (`keepSource` в `closePanelLayer`) выставляет `layerState.switching`; `Pult.panels.isSwitching()` читает `Pult/index.js::schedulePageExit`, поэтому закрытие страницы «изнутри переключения» не сбрасывает `state.nav` | `MR.pult.panels`: `init`, `dispose`, `open`, `close`, `isOpen`, `isSwitching`, `ensureNodes`, `highlight`, `state` |
@@ -774,20 +782,33 @@ layouts/console → layout-transition → performance → newyear`.
                                       //   нейтральный фон; при hydrate мусор → 'accent'
         nav: { console: NavState, cards: NavState },  // память навигации компоновок (T04)
         quality,                      // выбор качества (F2): { mode: 'auto'|'limit'|'manual', limitKbps, manualUrl }
-        newyear }                     // сезонное новогоднее оформление: { snow, garland, player } — три булевых выключателя (по умолчанию true); вне сезона не показываются
+        newyear }                     // сезонное новогоднее оформление: { layouts: { console: Profile, cards: Profile } },
+                                      //   Profile = { enabled, snow, garland, player } — мастер + три эффекта
 }
 ```
 
-`ui.newyear` (3.19.0, новый модуль `js/ui/newyear.js`) — только сезонное
-`player` (украшение плеера). Сезон — **локальная дата с 1 декабря по 15 января
-включительно**; 30 ноября и 16 января эффектов/настроек/таймеров уже нет.
-`store.setNewyearPrefs({snow?, garland?, player?})` сливает частичный патч,
-эмитит `ui`, сохраняет снимок и возвращает копию; неизвестные ключи
-игнорируются. `hydrate`/`serialize` переносят поле в снимок; мусор и старые
-снимки без `ui.newyear` дают все `true`, выключает только явное `false`.
-`snow` — слой `#newyear-snow`, `garland` — копии `.newyear-garland` в слотах
-`.newyear-garland-host` (создаёт `newyear.js` только в сезон; слоты — в разметке),
-`player` — CSS-украшение `.player-card`/`.pult-player`.
+`ui.newyear.layouts[layoutId]` (3.19.x, новый модуль `js/ui/newyear.js`) —
+профиль **своей** компоновки: `{ enabled, snow, garland, player }` (булевы,
+по умолчанию `true`). `enabled` — мастер-галочка «Новогоднее оформление»:
+при `false` оформление компоновки полностью выключено, три эффекта неактивны,
+но их значения в профиле сохраняются и возвращаются при включении. Переключатели
+в настройках «Карточек» меняют только `layouts.cards`, в настройках «Пульта» —
+только `layouts.console`; общих новогодних параметров вне компоновок нет.
+Сезон — **локальная дата с 1 декабря по 15 января включительно**; 30 ноября и
+16 января эффектов/настроек/таймеров уже нет.
+`store.getNewyearPrefs(layoutId?)` возвращает копию профиля (без `layoutId` —
+активная `ui.layout`); `store.setNewyearPrefs(patch, layoutId?)` и
+`store.setNewyearLayoutPrefs(layoutId, patch)` сливают частичный патч
+`{enabled?, snow?, garland?, player?}`, эмитят `ui`, сохраняют снимок и
+возвращают копию профиля; неизвестные ключи игнорируются. `hydrate`/`serialize`
+переносят `{ layouts: { console: Profile, cards: Profile } }`; **старый плоский
+снимок** `{snow,garland,player}` разворачивается в одинаковые профили обеих
+компоновок (`enabled: true`), мусор/отсутствие поля → всё `true`, выключает
+только явное `false`. `snow` — слой `#newyear-snow`, `garland` — копии
+`.newyear-garland` в слотах `.newyear-garland-host` (создаёт `newyear.js` только
+в сезон; слоты — в разметке), `player` — CSS-украшение
+`.player-card`/`.pult-player`. Фактические атрибуты/слои считаются по профилю
+активной компоновки (`MR.layouts.activeId()`, fallback — `ui.layout`).
 Вне сезона модуль не создаёт DOM, не подписывается на `ui` и не держит
 таймеров; при активном сезоне один `setTimeout` (кусками ≤6 ч) проверяет
 границу и 16 января в 00:00 сам снимает всё. Подробности — §7 («Новый год»).
@@ -820,7 +841,7 @@ layouts/console → layout-transition → performance → newyear`.
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `setEqPreamp(value)` (P0: клампит в −12…0, событие `eq`, возвращает фактическое значение), `applyEqPreset(key)` (встроенный не трогает preamp, свой восстанавливает), `resetEq()` (обнуляет и preamp), `saveEqPreset(name) → {ok, preset?, updated?, errors}` (запоминает и preamp), `removeEqPreset(id)` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
-| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setLayout(value, options?)` (U3/T14: валидирует `config.layouts`, пишет `ui.layout`, emit `ui`, save; `{silent: true}` — тихий откат без эмита `ui`, чтобы не было повторного `apply`; по умолчанию и первым идёт `console`; не трогает звук), `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light'\|'auto')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setNewyearPrefs({snow?, garland?, player?})` → копия `ui.newyear` (сезонные выключатели; emit `ui`, save; мусор → true), `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
+| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setLayout(value, options?)` (U3/T14: валидирует `config.layouts`, пишет `ui.layout`, emit `ui`, save; `{silent: true}` — тихий откат без эмита `ui`, чтобы не было повторного `apply`; по умолчанию и первым идёт `console`; не трогает звук), `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light'\|'auto')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `getNewyearPrefs(layoutId?)` → копия профиля `{enabled, snow, garland, player}` (без id — активная `ui.layout`), `setNewyearPrefs({enabled?, snow?, garland?, player?}, layoutId?)` → копия применённого профиля (без id — активная компоновка; emit `ui`, save; мусор → true; соседние профили не меняются), `setNewyearLayoutPrefs(layoutId, patch)` — явный вариант для настроек компоновки, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
 | Данные | `exportData() → v2-объект`, `previewImport(obj)` и `importData(obj)` (replace и merge) проходят единую структурную проверку `validateSnapshot` до записи бэкапа и остановки звука: не-объект, неизвестная версия, `{version:2}` без списка станций и `stations:null` отклоняются; валидный v1 и пустой v2 (`stations:[]`) принимаются; `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null` (битая копия = отсутствие копии), `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
 ### 5.3 Входные данные
@@ -939,16 +960,19 @@ replace. Схема:
   ui: { bgEnabled, mode, miniMode, wallpaper, stationView, theme, layout, compatMode,
         bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode,
         stationHotkeys: { "1": stationId, … },
-        newyear: { snow, garland, player },
+        newyear: { layouts: { console: Profile, cards: Profile } },  // Profile = { enabled, snow, garland, player }
         quality: { mode: 'auto'|'limit'|'manual', limitKbps, manualUrl } }
 }
 ```
 
-`ui.newyear` (`{snow, garland, player}`, по умолчанию все `true`) пишется в
-снимок и переживает reload. При `hydrate` только явное `false` выключает
-пункт; мусор, не-объект и старые снимки без поля → все `true`. Настройки
-общие для обеих компоновок; вне сезона они не показываются, но сохранённые
-значения ждут следующего сезона (`tests/newyear.test.js`).
+`ui.newyear` (`{ layouts: { console: Profile, cards: Profile } }`,
+`Profile = { enabled, snow, garland, player }`, по умолчанию все `true`)
+пишется в снимок и переживает reload. При `hydrate` только явное `false`
+выключает пункт; мусор, не-объект и старые снимки без поля → все `true`.
+**Миграция:** старый плоский снимок `{snow, garland, player}` разворачивается
+в одинаковые профили обеих компоновок (`enabled: true`). Настройки не общие:
+профиль каждой компоновки независим; вне сезона они не показываются, но
+сохранённые значения ждут следующего сезона (`tests/newyear.test.js`).
 
 **Ревизии и вкладки (T2).** `rev` — положительное целое рядом с `savedAt`:
 монотонно растёт с каждой записью вкладки, случайный старт (2^31) при первом
@@ -1308,13 +1332,17 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           .newyear-garland-host (класс уже на .app-header и .pult-topbar;
           копии создаются JS только в сезон), newyear-garland__swag (8 дуг),
           newyear-garland__bulb (24 на копию);
-          setting-newyear-settings, setting-newyear-snow/-garland/-player
+          setting-newyear-settings, setting-newyear-enabled (мастер),
+          setting-newyear-snow/-garland/-player
           (секция в конце #settings-panel-layout, «Компоновка»);
           pult-settings-tab-newyear, pult-settings-newyear
           (сезонная вкладка-таб и её tabpanel; только в сезон),
-          pult-newyear-settings, pult-newyear-snow/-garland/-player
+          pult-newyear-settings, pult-newyear-enabled (мастер),
+          pult-newyear-snow/-garland/-player
           (секция в отдельной вкладке «Новогоднее» настроек «Пульта»,
-          id-префикс pult-newyear)
+          id-префикс pult-newyear);
+          у секций атрибут data-newyear-layout="<layoutId>", чей профиль она
+          редактирует (при несовпадении секция пересоздаётся)
           (все эти id существуют только в сезон)
 ```
 
@@ -1351,20 +1379,32 @@ ArrowLeft/ArrowRight/Home/End); выбранная область — локал
 **Новый год (сезон 1 декабря – 15 января).** Сезонная глава «Новогоднее
 оформление» создаётся JS только при активном сезоне (`MR.newyear.isActive()`):
 в «Карточках» — в конце `#settings-panel-layout` (`#setting-newyear-settings`,
-чекбоксы `#setting-newyear-snow|garland|player`), в «Пульте» — отдельной
+мастер `#setting-newyear-enabled` и чекбоксы `#setting-newyear-snow|garland|player`), в «Пульте» — отдельной
 пятой вкладкой «Новогоднее» (`#pult-settings-tab-newyear`,
-tabpanel `#pult-settings-newyear`, внутри `#pult-newyear-settings` и чекбоксы
-`#pult-newyear-snow|garland|player`; вкладка «Общие» не добавляется). Вне
+tabpanel `#pult-settings-newyear`, внутри `#pult-newyear-settings`, мастер
+`#pult-newyear-enabled` и чекбоксы `#pult-newyear-snow|garland|player`; вкладка «Общие» не добавляется). Вне
 сезона вкладки, её tabpanel и секции в DOM нет — `js/ui/pult/settings.js`
 фильтрует `visibleTabs()` по `MR.newyear.isActive()`, а `activeTab` при
 исчезновении вкладки откатывается на `"panels"` (и при reload вне сезона,
 и при окончании сезона на открытых настройках: `MR.newyear.onSeasonChange`).
-Обе поверхности используют `MR.newyear.createSettings({idPrefix, hint})` и
-общий `state.ui.newyear`/`store.setNewyearPrefs`. 16 января модуль снимает
+Обе поверхности используют `MR.newyear.createSettings({idPrefix, hint, layoutId})`,
+но редактируют **разные профили**: секция «Карточек» — `ui.newyear.layouts.cards`,
+секция «Пульта» — `ui.newyear.layouts.console` (layoutId передаётся из текущей
+компоновки; общий `newyear.js` названий компоновок не знает). Каждая секция
+начинается мастер-галочкой `#setting-newyear-enabled`/`#pult-newyear-enabled`
+«Новогоднее оформление», затем три эффекта (`…-snow|garland|player`). Мастер
+выключен → `data-newyear="off"` и `data-newyear-snow|garland|player="off"`,
+все три чекбокса `disabled`, их строки/секция получают `.is-disabled`
+(`.is-newyear-off`), фактического оформления нет; сохранённые значения трёх
+эффектов в профиле не затираются и возвращаются при включении мастера.
+`state.ui.newyear = { layouts: { console: {enabled,snow,garland,player}, cards: {…} } }`;
+старый плоский снимок при hydrate разворачивается в одинаковые профили.
+16 января модуль снимает
 секции, вкладку (через подписку), `#newyear-snow`/`#newyear-garland` и
 data-атрибуты.
-`<html>`: `data-newyear="on"`, `data-newyear-snow|garland|player="on|off"`
-(вне сезона атрибутов нет). Слоты гирлянды — общий класс `.newyear-garland-host`
+`<html>`: `data-newyear="on|off"` (`off` — мастер выключен), `data-newyear-snow|garland|player="on|off"`
+(вне сезона атрибутов нет); атрибуты отражают профиль активной компоновки и
+обновляются при её смене (`MR.layouts.onChange`). Слоты гирлянды — общий класс `.newyear-garland-host`
 на `.app-header` и `.pult-topbar` (index.html); `newyear.js` ищет слоты по этому
 классу (имён компоновок не знает) и монтирует в каждый копию `.newyear-garland`
 (если слотов нет — резервный слой в `body`). Снег: `#newyear-snow` (fixed,
@@ -2459,7 +2499,7 @@ VPN точно определить нельзя — не обещать это�
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
 | Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` | те же | плитка 3×2, сегменты, клавиатура, 390px drawer |
 | Минималистичный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное (порядок перетаскивается), вкладки заменены заголовком «Избранные», reload |
-| Сезонное новогоднее оформление (1 декабря – 15 января) | `js/ui/newyear.js` (`createSettings`, `onSeasonChange`), `css/newyear.css`, `core/state.js` (`ui.newyear`, `setNewyearPrefs`, hydrate/serialize), `ui/settings.js` (`ensureNewyearSettings` → `#setting-newyear-settings`), `ui/pult/settings.js` (сезонная вкладка «Новогоднее» → `#pult-newyear-settings`, `activeTab`/fallback), `index.html` (script после settings.js, css последним), `main.js` (init до settingsUI.init, dispose в cleanup) | те же | `tests/newyear.test.js` (24): сезонность (1 дек/15 янв да; 30 ноя/16 янв нет), persist/hydrate, независимые выключатели, отсутствие DOM/таймеров вне сезона, снятие 16 января, подписка на смену сезона, CSS/perf/reduced-motion; `tests/pult.test.js` (3 проверки вкладки: в сезон/после окончания/после reload); вручную 390/1440, обе темы, обе компоновки |
+| Сезонное новогоднее оформление (1 декабря – 15 января) | `js/ui/newyear.js` (`createSettings`, `onSeasonChange`, активный профиль по `MR.layouts.activeId()`/`onChange`), `css/newyear.css`, `core/state.js` (`ui.newyear.layouts[id]` = `{enabled,snow,garland,player}`, `getNewyearPrefs`, `setNewyearPrefs(patch, layoutId)`, `setNewyearLayoutPrefs`, hydrate/serialize/миграция плоского снимка), `ui/settings.js` (`ensureNewyearSettings` → `#setting-newyear-settings` для профиля своей компоновки, `layoutId` из `ui.layout`), `ui/pult/settings.js` (сезонная вкладка «Новогоднее» → `#pult-newyear-settings`, `layoutId` активной компоновки, `activeTab`/fallback), `index.html` (script после settings.js, css последним), `main.js` (init до settingsUI.init, dispose в cleanup) | те же | `tests/newyear.test.js` (31): сезонность (1 дек/15 янв да; 30 ноя/16 янв нет), persist/hydrate/миграция, профили компоновок и смена, мастер off/on, независимые выключатели, отсутствие DOM/таймеров вне сезона, снятие 16 января, подписка на смену сезона, CSS/perf/reduced-motion; `tests/pult.test.js` (3 проверки вкладки: в сезон/после окончания/после reload); вручную 390/1440, обе темы, обе компоновки |
 | Плавающий мини-плеер (PiP, U4) | `ui/pip.js`, `index.html` (меню «Вид», порядок script), `ui/command-palette.js` (пункт `ui:pip`), `main.js` | те же | `tests/pip.test.js` (13): скрытие пункта/тост без API, открытие и пульт, кнопки зовут toggle/next/setVolume/toggleMute, события стора обновляют PiP, закрытие чистит слушатели, повторное открытие без дублей, dispose, warning при NotAllowedError, тема light/dark, команда из шины |
 | «Только рабочие» | `state.js` (`isStationWorking`, `getVisibleStations`), `ui/stations.js` | те же | живая станция видна, мёртвая/непроверенная скрыта, обновление во время проверки |
 | Перетаскивание порядка | `js/ui/reorder.js`, `css/reorder.css`, `state.js` (`moveFavorite`/`moveGroupStation`/`moveGroup`/`assignStationToGroup`), `ui/stations.js`, `ui/groups.js` | те же | `tests/drag-visual.js` (`ok: true`): якорь, компактность, лаг/возврат, группы; touch; reload; `tests/perf-drag.test.js` — drag избранного в perf-режиме |
@@ -2614,15 +2654,22 @@ VPN точно определить нельзя — не обещать это�
    в `innerHTML`.
 8. Проверка: `tests/pult.test.js` + browser-smoke ключи `pult*`; обе темы,
    390/720/1440; переключение на ходу не должно менять `playback.status`.
-9. Сезонное новогоднее оформление: `ui.newyear` (`snow`/`garland`/`player`),
-   `store.setNewyearPrefs`; общий `js/ui/newyear.js` не знает названий
-   компоновок — секции настроек создаются через `createSettings({idPrefix,
-   hint})`: в «Пульте» это отдельная сезонная вкладка «Новогоднее»
+9. Сезонное новогоднее оформление: `ui.newyear.layouts[layoutId]` =
+   `{enabled, snow, garland, player}` — профиль на компоновку;
+   `store.getNewyearPrefs(layoutId?)`, `store.setNewyearPrefs(patch, layoutId?)`,
+   `store.setNewyearLayoutPrefs(layoutId, patch)`; общий `js/ui/newyear.js` не знает
+   названий компоновок — применяет профиль активной через
+   `MR.layouts.activeId()`/`onChange`, а секции настроек создаются через
+   `createSettings({idPrefix, hint, layoutId, control?, controlClass?})`:
+   в «Пульте» это отдельная сезонная вкладка «Новогоднее»
    (`pult-newyear-*`, tab `#pult-settings-tab-newyear`), которая существует
    только при `MR.newyear.isActive()`; `activeTab` вне сезона — `"panels"`.
    Приглушённые варианты снега/гирлянды/плеера — только в
    `css/newyear.css` по `html[data-layout="console"]`; в «Карточках» —
-   `setting-newyear-*` в конце `#settings-panel-layout`. Вне сезона (локальная
+   `setting-newyear-*` в конце `#settings-panel-layout`. Мастер-галочка
+   `…-enabled` («Новогоднее оформление») выключает оформление своей
+   компоновки: три эффекта `disabled`, `data-newyear="off"`, значения эффектов
+   сохраняются. Вне сезона (локальная
    дата вне 1 декабря – 15 января) ни узлов, ни data-атрибутов, ни таймеров.
    Гирлянда — не fixed-слой, а копии `.newyear-garland` внутри слотов
    `.newyear-garland-host` (шапка «Карточек» и топбар «Пульта»); модуль ищет
@@ -2655,11 +2702,17 @@ VPN точно определить нельзя — не обещать это�
   `body.is-viz-mode` скрывает снег и все `.newyear-garland` целиком и убирает
   сезонную отделку шапки (правила шапки ограничены `body:not(.is-viz-mode)`).
   Во время волны смены темы (`html.is-theme-revealing`) снег, мерцание и блик
-  на паузе — фазы декораций в снимках View Transitions совпадают. Три
-  выключателя независимы; настройки общие для компоновок, но DOM-секции
-  разные (`setting-newyear-*` в конце области «Компоновка»;
-  `pult-newyear-*` в отдельной сезонной вкладке «Новогоднее»). Общий
-  `newyear.js` не содержит названий компоновок — вариантность только в CSS.
+  на паузе — фазы декораций в снимках View Transitions совпадают. Три выключателя независимы,
+  но настройки — **профиль на компоновку** (`ui.newyear.layouts[id] =
+  {enabled,snow,garland,player}`): переключатели «Карточек» не меняют «Пульт».
+  Мастер `enabled` выключает оформление компоновки целиком (`data-newyear="off"`,
+  три эффекта `disabled`/`.is-disabled`), но их значения сохраняет; `newyear.js`
+  применяет профиль активной компоновки через `MR.layouts.activeId()`/`onChange`
+  (fallback — `ui.layout`), названий компоновок в модуле нет (только CSS по
+  `data-layout`), DOM-секции разные (`setting-newyear-*` в конце области
+  «Компоновка»; `pult-newyear-*` в отдельной сезонной вкладке «Новогоднее»),
+  у каждой `data-newyear-layout` = её layoutId. Старый плоский снимок при hydrate
+  мигрирует в одинаковые профили обеих компоновок.
 - **«Пульт» (U3):** старый экран остаётся в DOM, но скрыт CSS; бери данные и
   элементы из `#pult-*`, не дублируй стор/аудио. В `console` `#pult-root`
   показан, вне — скрыт. `css/layouts/console.css` идёт до `performance.css`; на ≤900 px
@@ -3497,13 +3550,16 @@ node tests/viz-light-theme.test.js      # 10 passed — BUG[9]: светлая �
                                         #   визуализации (hslaLight ×2.5 alpha, потолки,
                                         #   passthrough тёмной ветки, CSS opacity 0.9,
                                         #   сброс кешей при смене темы)
-node tests/newyear.test.js              # 24 passed — сезон 1 дек – 15 янв (30 ноя/16 янв
-                                        #   выключено), ui.newyear persist/hydrate/мусор,
+node tests/newyear.test.js              # 31 passed — сезон 1 дек – 15 янв (30 ноя/16 янв
+                                        #   выключено), ui.newyear.layouts[id] persist/hydrate,
+                                        #   миграция плоского снимка, мастер enabled/disabled,
+                                        #   независимые профили компоновок и смена по activeId,
                                         #   снег/гирлянда/плеер по отдельности, гирлянда по
                                         #   копии в слотах .newyear-garland-host, кристаллы
                                         #   снега (6 из 24), нет DOM и
                                         #   таймеров вне сезона, снятие 16 янв, секции
-                                        #   настроек setting-newyear-*/pult-newyear-*,
+                                        #   настроек setting-newyear-*/pult-newyear-* (мастер
+                                        #   + три эффекта, is-disabled),
                                         #   CSS: слоты шапки/топбара, reduced-motion,
                                         #   perfMode, console-тише, пауза на волне темы
 node tests/favorites-view-toggle.test.js # 8 passed — BUG[6]: переключатель вида
