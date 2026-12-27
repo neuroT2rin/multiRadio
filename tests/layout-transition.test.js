@@ -22,7 +22,7 @@
  *     в фазе in) и сохраняется при перехвате фазы in фазой out;
  *  9. CSS-правило возврата (in) специфичнее общего: IN_MS и ease-out,
  *     а не длительность/ease-in-out из правила out; CSS-дубли совпадают
- *     с OUT_MS/IN_MS, а цикл длиннее прежнего (900 мс).
+ *     с OUT_MS/IN_MS, а цикл длиннее прежнего (1400 мс).
  */
 "use strict";
 
@@ -467,9 +467,9 @@ test("CSS-правило in специфичнее общего: IN_MS и ease-o
   const inConst = /const IN_MS = (\d+);/.exec(TRANSITION_JS);
   const holdConst = /const HOLD_MS = (\d+);/.exec(TRANSITION_JS);
   assert.ok(outConst && inConst && holdConst, "в transition.js не найдены OUT_MS/HOLD_MS/IN_MS");
-  assert.ok(Number(holdConst[1]) > 0, "нет паузы-заморозки HOLD_MS в нижней точке");
-  assert.ok(Number(outConst[1]) >= 300 && Number(inConst[1]) >= 420,
-    "переход должен быть заметно длиннее прежних 360 мс (ожидается OUT_MS ≥ 300, IN_MS ≥ 420, плюс HOLD_MS), сейчас " +
+  assert.ok(Number(holdConst[1]) >= 260, "пауза-заморозка HOLD_MS в нижней точке короче 260 мс");
+  assert.ok(Number(outConst[1]) >= 420 && Number(inConst[1]) >= 720,
+    "переход должен быть ещё длиннее (ожидается OUT_MS ≥ 420, HOLD_MS ≥ 260, IN_MS ≥ 720 = 1400 мс), сейчас " +
     outConst[1] + " + " + holdConst[1] + " + " + inConst[1]);
   assert.ok(new RegExp("transition-duration:\\s*var\\(--mr-layout-out-ms,\\s*" + Number(outConst[1]) + "ms\\)").test(generic[1]),
     "CSS-дубль out-длительности не совпадает с OUT_MS = " + outConst[1]);

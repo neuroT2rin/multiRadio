@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.19.11** · обновлено: 2026-12-27 (архитектура компоновок
+> Версия проекта: **3.19.12** · обновлено: 2026-12-27 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -104,9 +104,9 @@ owner-литералы `"cards"`/`"console"` закреплены контрак
 переключение менеджера: рабочая поверхность (`data-layout-surface="<id>"`) плавно
 уезжает (scale 1 → 0.95, opacity 1 → 0.9) за OUT_MS, **замирает в нижней точке
 на HOLD_MS**, затем `manager.js` применяет новую компоновку, и поверхность
-возвращается к scale(1) за IN_MS. Полный цикл 900 мс:
-OUT_MS 300 → HOLD_MS 180 (заморозка) → swap → IN_MS 420 — специально дольше,
-чтобы переход успевали заметить. Панель, из которой переключили компоновку
+возвращается к scale(1) за IN_MS. Полный цикл 1400 мс:
+OUT_MS 420 → HOLD_MS 260 (заморозка) → swap → IN_MS 720 — специально дольше
+(спокойный «маковский» темп), чтобы переход успевали заметить. Панель, из которой переключили компоновку
 (общая модалка настроек или плавающая «Общие настройки» «Пульта»),
 `ui/settings.js` гасит мгновенно ещё до старта перехода (`MR.modal.close`
 ближайшего открытого `.modal`). Модуль не знает названий компоновок и
@@ -116,8 +116,8 @@ OUT_MS 300 → HOLD_MS 180 (заморозка) → swap → IN_MS 420 — сп�
 нетрансформированному rect (в фазе in — до inline `scale(0.95)`, при перехвате
 in → out origin сохраняется); CSS-правило возврата —
 `html.is-layout-transition [data-layout-surface].is-layout-zooming-in`
-(специфичность 0,3,1), иначе общее правило out (300 мс / ease-in-out)
-перебивает 420 мс / ease-out возврата.
+(специфичность 0,3,1), иначе общее правило out (420 мс / ease-in-out)
+перебивает 720 мс / ease-out возврата.
 
 **Порядок инициализации** (не менять): `MR.pult.init()` → `MR.layouts.init()` →
 `MR.visualizer.init()`.
@@ -656,7 +656,7 @@ layouts/console → layout-transition → performance → newyear`.
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()`; 3.17.36: Escape при открытом меню назначения радиокнопки уступает событие shortcuts.js (без preventDefault/close — слот снимает меню, повторный Esc закрывает окно) | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи»; T13: команды `view:*` сначала идут через `MR.layouts.route("openView", view)` (активный адаптер решает, куда вести: категории библиотеки «Пульта» или вкладки «Карточек»), fallback `store.setView` — для ранней загрузки | `init`, `apply`, `set(view)` |
 | `js/ui/layouts/manager.js` | Реестр компоновок (T03/T14): регистрация адаптеров, `apply()` по `ui.layout` (deactivate → activate), откат при ошибке активации, `data-layout` на `<html>` — только здесь, память навигации `ui.nav`, владелец набора видимых строк health до `activate()`; переход оборачивает `MR.layoutTransition.run(performSwap)`, первичная активация — `apply({instant:true})`; `pendingId` не даёт постороннему событию `ui` запустить второй цикл | `MR.layouts.register/get/list/active/activeId/isActive/capabilities/route/init/apply/onChange/_reset`; `LayoutAdapter` — `id, label, capabilities, init, activate, deactivate, dispose?, openView?, openSettings?, focusSearch?, isOverlayOpen?, drawStream?, scrollToStation?` |
-| `js/ui/layouts/transition.js` | Пространственный переход компоновки (`MR.layoutTransition`): out 300 мс (scale 1 → 0.95, opacity → 0.9) → заморозка `HOLD_MS` 180 мс в нижней точке → commit менеджера → in 420 мс (ease-out), итого 900 мс (панель с `#setting-layout` закрывается мгновенно до старта — `ui/settings.js`); активная поверхность — `[data-layout-surface="<id>"]` по `dataset.layout` (читает, не пишет), origin — центр видимой области по нетрансформированному rect (в `startIn` до inline `scale(0.95)`, при перехвате in → out сохраняется уже выставленный origin); `prefers-reduced-motion`/нет CSS/скрытая вкладка → мгновенно; частые клики перезапускают цикл, `cancel()` снимает классы, `whenIdle()` синхронизирует контролы после перехода | `MR.layoutTransition.run(commit)`, `cancel()`, `whenIdle(fn)`, `isAnimating()`, `OUT_MS`, `HOLD_MS`, `IN_MS`, `SCALE`, `OPACITY`; классы `<html>.is-layout-transition`, `.is-layout-zooming-out`, `.is-layout-zooming-in`, `aria-busy` на поверхности |
+| `js/ui/layouts/transition.js` | Пространственный переход компоновки (`MR.layoutTransition`): out 420 мс (scale 1 → 0.95, opacity → 0.9) → заморозка `HOLD_MS` 260 мс в нижней точке → commit менеджера → in 720 мс (ease-out), итого 1400 мс (панель с `#setting-layout` закрывается мгновенно до старта — `ui/settings.js`); активная поверхность — `[data-layout-surface="<id>"]` по `dataset.layout` (читает, не пишет), origin — центр видимой области по нетрансформированному rect (в `startIn` до inline `scale(0.95)`, при перехвате in → out сохраняется уже выставленный origin); `prefers-reduced-motion`/нет CSS/скрытая вкладка → мгновенно; частые клики перезапускают цикл, `cancel()` снимает классы, `whenIdle()` синхронизирует контролы после перехода | `MR.layoutTransition.run(commit)`, `cancel()`, `whenIdle(fn)`, `isAnimating()`, `OUT_MS`, `HOLD_MS`, `IN_MS`, `SCALE`, `OPACITY`; классы `<html>.is-layout-transition`, `.is-layout-zooming-out`, `.is-layout-zooming-in`, `aria-busy` на поверхности |
 | `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): не поднимает чужую подсистему (её инициализирует `main.js`), замораживает/размораживает модули через `setActive`, сохраняет/восстанавливает навигацию `cards` в `ui.nav`, обслуживает `view:*`/`settings:*`/поиск; 3.17.29: `scrollToStation` — строка в открытой панели, иначе `setNav({scope:"all"})` + `setView("stations")` и прокрутка в кадре; 3.19.0: `activate()`/`deactivate()` включают/выключают Hover Proximity тепловой карты через `MR.statsHeat.setHoverProximity(...)` (guard: модуль может быть не загружен) | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `setActive`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream`, `scrollToStation` |
 | `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы при переключении, маршрутизация в панели/слой/настройки, отрисовка полосы потока; `scrollToStation` — делегат `Pult.scrollToStation`; в «Пульте» Hover Proximity тепловой карты выключен (`activate`/`deactivate` зовут `MR.statsHeat.setHoverProximity(false)`) | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream`, `openGroupEditor`, `openPanel`, `closePanel`, `isPanelOpen`, `scrollToStation` |
 | `js/ui/nav.js` | Выпадающие меню, keyboard, mobile drawer, галочки; при открытом drawer контент `#main` получает `inert` (fallback: `aria-hidden` + `focusin`-возврат), Tab/Shift+Tab зациклены внутри drawer, при закрытии фокус возвращается на `#nav-toggle` | `init`, `closeAll`, `isContentInert`, `isFallbackActive` |
@@ -1751,18 +1751,18 @@ transition-списки дополнены `scale` в scoped-правилах с
 **Смена компоновки.** Вокруг `manager.apply()` работает
 `MR.layoutTransition.run(commit)` (см. §0.0): поверхность уходящей компоновки
 получает `.is-layout-zooming-out` (scale 1 → 0.95, opacity 1 → 0.9,
-`pointer-events: none`), через `OUT_MS = 300` мс отъезд завершается и
-поверхность **замирает на `HOLD_MS = 180` мс** в нижней точке; только после
+`pointer-events: none`), через `OUT_MS = 420` мс отъезд завершается и
+поверхность **замирает на `HOLD_MS = 260` мс** в нижней точке; только после
 этой паузы менеджер применяет новую компоновку (`deactivate → activate →
 data-layout`), затем новая поверхность `.is-layout-zooming-in` возвращается к
-scale(1)/opacity(1) за `IN_MS = 420` мс. Итого 900 мс — намеренно дольше
-прежних 360 мс, чтобы переход читался глазом (панель, из которой его
-запустили, к этому моменту уже мгновенно погашена). Кривые
-`cubic-bezier(0.4,0,0.2,1)` (out) и `cubic-bezier(0.22,1,0.36,1)` (in);
+scale(1)/opacity(1) за `IN_MS = 720` мс. Итого 1400 мс — намеренно дольше
+прежних 360/900 мс, спокойный «маковский» темп, чтобы переход читался глазом
+(панель, из которой его запустили, к этому моменту уже мгновенно погашена).
+Кривые `cubic-bezier(0.4,0,0.2,1)` (out) и `cubic-bezier(0.22,1,0.36,1)` (in);
 анимируются только `transform`/`opacity`. Правило возврата обязано быть
 специфичнее общего: `html.is-layout-transition [data-layout-surface].is-layout-zooming-in`
 (0,3,1) — иначе `html.is-layout-transition [data-layout-surface]` (0,2,1)
-подставит in-фазе 300 мс и `cubic-bezier(0.4,0,0.2,1)` из out. `transform-origin`
+подставит in-фазе 420 мс и `cubic-bezier(0.4,0,0.2,1)` из out. `transform-origin`
 считается JS от центра видимой области (`--mr-layout-origin-x/y`) **по
 нетрансформированному rect**: в `startIn` — до inline `scale(0.95)` (после
 `resetSurface`), в `startOut` при перехвате фазы in уже выставленный origin не
@@ -2406,7 +2406,7 @@ VPN точно определить нельзя — не обещать это�
 | Меню, пункты, mobile drawer | `ui/nav.js`, `index.html` (header), `css/layouts/base.css` | те же | клик/клавиатура, mobile resize |
 | «Пульт» — представление (U3) | `ui/layouts/console.js`, `ui/pult/*`, `css/layouts/console.css`, `index.html` (`#pult-root`, `#info-card`), `state.js` (`ui.layout`, `ui.pult`, `setLayout`, `setPultPrefs`), `ui/command-palette.js` (SVG-иконки), `ui/views.js`/`ui/settings.js` (маршрутизация `view:*`/`settings:*`), `ui/shortcuts.js` (`/`), `visualizer/index.js` (гейт + `drawStream`), `main.js` | те же | `tests/pult.test.js` (126: U3 + полоса потока 6 режимов + №5-миграция + меню строки + B03-слои + №1 индикатор проверки + №4 слой без крестика + сезонная вкладка «Новогоднее»); browser-smoke `pultDefault`/`pultLayout`/`pultSort`/`pultSearch`/`pultFavorite`/`pultRowMenu`/`pultRowEdit`/`pultPanelToggle`/`pultSettings`/`pultPanels`/`pultBackground`/`pultBackgroundRestored`/`pultSearchFocus`/`pultPalette`/`pultPaletteEqualizer`/`pultPaletteSettings`/`pultBack`/`pultAudio`/`pultMobile`/`pultZoom`; обе темы, 390/720/1440, смена на ходу без обрыва звука, reload |
 | Реестр компоновок и переключение (T03/T14) | `ui/layouts/manager.js`, `ui/layouts/transition.js`, `core/state.js` (`ui.layout`, `ui.nav`, `setLayout`), `core/lifecycle.js`, `main.js` (порядок `pult.init → layouts.init`), `index.html` (порядок скриптов) | те же + `config/app.js` (`layouts`, `layoutLabels`) + `index.html` (`data-layout-surface` у поверхностей) | `tests/layouts.test.js` (17), `tests/layout-baseline.test.js` (18), `tests/layout-freeze.test.js` (7), `tests/layout-routing.test.js` (7), `tests/layout-switch.test.js` (6), `tests/layout-switch-safety.test.js` (8), `tests/mock-layout.test.js` (6), `tests/layout-transition.test.js` (12); `data-layout` пишет только менеджер, откат при ошибке `activate` |
-| Переход при смене компоновки (анимация) | `ui/layouts/transition.js`, `ui/layouts/manager.js` (обёртка `run(performSwap)`, `pendingId`), `ui/settings.js` (мгновенное закрытие панели с `#setting-layout` до `store.setLayout` + `whenIdle` перед тостом), `css/layout-transition.css`, `index.html` (`data-layout-surface`, порядок css/script) | те же | `tests/layout-transition.test.js` (12): out → заморозка `HOLD_MS` → swap → in (900 мс), очистка классов/`aria-busy`, частые клики, `prefers-reduced-motion`, ошибка `activate`, `whenIdle`, origin по нетрансформированному rect и его сохранение при перехвате, специфичность CSS-правила in (420 мс / ease-out), синхронность CSS-дублей с `OUT_MS`/`IN_MS`, статический контракт; `tests/layout-switch-safety.test.js` (8): панель с `#setting-layout` закрывается мгновенно, переход стартует уже без неё, компоновка меняется после заморозки; вручную — 390/720/1440, обе темы, прокрутка, без горизонтального скролла, звук не прерывается |
+| Переход при смене компоновки (анимация) | `ui/layouts/transition.js`, `ui/layouts/manager.js` (обёртка `run(performSwap)`, `pendingId`), `ui/settings.js` (мгновенное закрытие панели с `#setting-layout` до `store.setLayout` + `whenIdle` перед тостом), `css/layout-transition.css`, `index.html` (`data-layout-surface`, порядок css/script) | те же | `tests/layout-transition.test.js` (12): out → заморозка `HOLD_MS` → swap → in (1400 мс), очистка классов/`aria-busy`, частые клики, `prefers-reduced-motion`, ошибка `activate`, `whenIdle`, origin по нетрансформированному rect и его сохранение при перехвате, специфичность CSS-правила in (720 мс / ease-out), синхронность CSS-дублей с `OUT_MS`/`IN_MS`, статический контракт; `tests/layout-switch-safety.test.js` (8): панель с `#setting-layout` закрывается мгновенно, переход стартует уже без неё, компоновка меняется после заморозки; вручную — 390/720/1440, обе темы, прокрутка, без горизонтального скролла, звук не прерывается |
 | Новая компоновка / представление | §23 плана, `ui/layouts/manager.js` (контракт), `ui/layouts/console.js` (пример), `core/lifecycle.js`, `ui/shared/dom-host.js`, `css/layouts/console.css` | новый `ui/layouts/<id>.js`, `index.html` (скрипт после manager), `config/app.js` (`layouts`), новый `css/layouts/<id>.css` | `tests/mock-layout.test.js`; чек-лист §23: 11 ключей capabilities, `init` без активации, подписки через scope, узлы только через domHost, `manager.js`/`state.js`/`main.js` не меняются |
 | Навигация и категории (T04) | `core/state.js` (`nav`, `getNav`, `setNav`, `deriveFilters`, `deriveView`, `getNavMemory`, `setNavMemory`), `ui/pult/index.js`, `ui/layouts/cards.js` | те же | `tests/nav-model.test.js` (49), `tests/layout-baseline.test.js`; `setNav` эмитит `filters` всегда, `view` — только для `equalizer`/`recordings`; память — `ui.nav.<layout>`; B21: `settings`/`stats` — равноправные scope, память «Пульта» обновляется на каждое изменение nav |
 | Панельные слои «Пульта» (B03/T11/B21) | `ui/pult/panels.js` (`open`/`close`/`isOpen`), `ui/pult/index.js` (`syncPageLayer`, `openSettings`/`openStatsPage`, `openGeneralSettings`, `Pult.isPageLayerOpen`), `ui/stats.js` (`mountPanel`/`unmountPanel`), `css/layouts/console.css` (`.pult-panel-layer`, `.pult-main--layered`, `.pult-layer__*`, `html[data-layout="console"] .toast-region` с `--pult-player-offset`), `ui/pult/icons.js` (`arrowLeft`), `index.html` (`#info-card`, `#pult-panel-modal`) | те же | `tests/pult-panels.test.js` (22), `tests/pult.test.js` (секции 8, 8.5, 8.7 + 3.18.8): API-контракт, CSS-контракт, open/close/reuse на FakeNode-DOM, `#pult-info` → слой, №4: слой без `.pult-layer__close`; B21: настройки/статистика — scope, без «Назад», плавающие панели не сбрасывают; «Общие настройки…» — плавающая панель с `#settings-panel-general` и возвратом узла; вручную — плеер кликабелен при открытом слое, тосты не наезжают на плеер/статус |
@@ -2752,9 +2752,9 @@ VPN точно определить нельзя — не обещать это�
   `transform-origin` считай только по нетрансформированному rect (в `startIn` до
   inline `scale(0.95)`; при перехвате in → out не пересчитывай); CSS-правило
   `.is-layout-zooming-in` должно включать `html.is-layout-transition` в селектор,
-  иначе общее правило 300 мс/ease-in-out перебьёт 420 мс/ease-out возврата.
-  Сценарий: `OUT_MS = 300` → `HOLD_MS = 180` (заморозка на scale(0.95), до
-  commit) → swap → `IN_MS = 420`, всего 900 мс. Длительности out/in
+  иначе общее правило 420 мс/ease-in-out перебьёт 720 мс/ease-out возврата.
+  Сценарий: `OUT_MS = 420` → `HOLD_MS = 260` (заморозка на scale(0.95), до
+  commit) → swap → `IN_MS = 720`, всего 1400 мс. Длительности out/in
   (`--mr-layout-out-ms/--mr-layout-in-ms`) продублированы в CSS — меняй
   синхронно; `HOLD_MS` живёт только в JS (`OUT_MS + HOLD_MS` — момент swap).
   Панель, из которой переключили компоновку, `ui/settings.js` закрывает
