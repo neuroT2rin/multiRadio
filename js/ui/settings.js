@@ -1249,6 +1249,16 @@
       });
       layoutSelect.addEventListener("change", function () {
         const requested = layoutSelect.value;
+        // Панель, из которой переключили компоновку, гаснет сразу — до старта
+        // пространственного перехода: иначе модалка/плавающая панель висит
+        // поверх уменьшающейся поверхности и затемняет эффект. Это либо
+        // #modal-settings, либо #pult-panel-modal с #settings-panel-general;
+        // берём ближайший открытый .modal, не завязываясь на его id.
+        const host = layoutSelect.closest ? layoutSelect.closest(".modal") : null;
+        if (host && MR.modal && typeof MR.modal.isOpen === "function" &&
+            MR.modal.isOpen(host)) {
+          MR.modal.close(host, { reason: "layout-switch" });
+        }
         const applied = store.setLayout(requested);
         // T14: адаптер может отменить переключение (например, редактор группы
         // не дал себя закрыть). Silent-откат не эмитит «ui», поэтому сам

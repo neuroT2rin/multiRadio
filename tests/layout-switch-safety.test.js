@@ -57,6 +57,7 @@ const MODULES = [
   "js/ui/station-form.js",
   "js/ui/settings.js",
   "js/ui/theme.js",
+  "js/ui/layouts/transition.js",
   "js/ui/layouts/manager.js",
   "js/ui/layouts/cards.js",
   "js/ui/layouts/console.js",
@@ -311,6 +312,61 @@ test("5. смена компоновки в общей модалке настр
   assert.strictEqual(MR.layouts.activeId(), "console", "«Пульт» не активировался");
   assert.strictEqual(selectInModal.value, "console",
     "#setting-layout не обновился после возврата в «Пульт»");
+});
+
+/* --------------------------------------------------------------------------
+   5b. Панель, из которой переключили компоновку, гаснет мгновенно — до старта
+       пространственного перехода (а не только в его нижней точке).
+   -------------------------------------------------------------------------- */
+
+test("5b. панель с #setting-layout закрывается сразу, переход начинается уже без неё", function () {
+  const app = boot(harness.createStorage());
+  const MR = app.MR;
+  const doc = app.doc;
+  global.CSS = {
+    supports: function (prop) { return prop === "transform" || prop === "transition"; },
+  };
+  try {
+    assert.strictEqual(MR.layouts.activeId(), "console", "предусловие: активен «Пульт»");
+    MR.settingsUI.open();
+    const modal = doc.querySelector("#modal-settings");
+    assert.strictEqual(MR.modal.isOpen(modal), true, "общая модалка настроек не открылась");
+    const select = modal.querySelector("#setting-layout");
+    assert.ok(select, "нет #setting-layout в модалке");
+
+    select.value = "cards";
+    select.dispatchEvent({ type: "change" });
+
+    // Панель погасла в том же тике, ещё до нижней точки перехода.
+    assert.strictEqual(MR.modal.isOpen(modal), false, "модалка осталась открытой на время перехода");
+    assert.strictEqual(modal.hidden, true, "модалка не скрыта мгновенно");
+    assert.strictEqual(doc.body.classList.contains("modal-open"), false,
+      "body.modal-open остался — подложка затемняет переход");
+    // Переход уже идёт: уходящая поверхность уменьшается, но компоновка ещё прежняя.
+    assert.strictEqual(doc.documentElement.dataset.layout, "console",
+      "data-layout сменился до нижней точки перехода");
+    assert.strictEqual(MR.layouts.activeId(), "console", "адаптер сменился до нижней точки");
+    assert.strictEqual(MR.layoutTransition.isAnimating(), true, "переход не начался");
+    assert.ok(doc.querySelector("#pult-main").classList.contains("is-layout-zooming-out"),
+      "уходящая поверхность не получила is-layout-zooming-out");
+    assert.strictEqual(select.value, "cards", "контрол не показывает запрошенную компоновку");
+
+    harness.flushTimers(MR.layoutTransition.OUT_MS);
+    assert.strictEqual(doc.documentElement.dataset.layout, "cards", "компоновка не применилась в нижней точке");
+    assert.strictEqual(MR.layouts.activeId(), "cards", "«Карточки» не активировались");
+    assert.ok(doc.querySelector("#main").classList.contains("is-layout-zooming-in"),
+      "новая поверхность не возвращается");
+    harness.flushTimers(MR.layoutTransition.IN_MS + 30);
+    assert.strictEqual(MR.layoutTransition.isAnimating(), false, "переход не завершился");
+    assert.deepStrictEqual(
+      Array.prototype.slice.call(doc.querySelectorAll("[data-layout-surface]")).filter(function (node) {
+        return /is-layout-zooming-/.test(node.className);
+      }),
+      [],
+      "после перехода остались transition-классы");
+  } finally {
+    delete global.CSS;
+  }
 });
 
 /* --------------------------------------------------------------------------
