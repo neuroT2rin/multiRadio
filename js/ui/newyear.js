@@ -56,6 +56,7 @@
   let scope = null;
   let boundaryScheduled = false;
   let settingsRegistry = [];
+  let seasonListeners = [];
 
   function defaultClock() {
     return new Date();
@@ -301,6 +302,36 @@
   }
 
   /* ------------------------------------------------------------------------
+     Подписка поверхностей на смену сезона. Нужна, чтобы вкладка
+     «Новогоднее» в настройках «Пульта» исчезала сразу 16 января, а не
+     после перезагрузки страницы.
+     ------------------------------------------------------------------------ */
+
+  function notifySeason(activeNow) {
+    seasonListeners.slice().forEach(function (listener) {
+      try {
+        listener(activeNow);
+      } catch (error) {
+        // Ошибка подписчика не должна ломать сезонное оформление.
+      }
+    });
+  }
+
+  /**
+   * Подписка на смену сезона: listener(active) вызывается только на
+   * переходах (появление/окончание сезона).
+   * @returns {Function} отписка
+   */
+  function onSeasonChange(listener) {
+    if (typeof listener !== "function") return function () {};
+    seasonListeners.push(listener);
+    return function () {
+      const index = seasonListeners.indexOf(listener);
+      if (index !== -1) seasonListeners.splice(index, 1);
+    };
+  }
+
+  /* ------------------------------------------------------------------------
      Сезон и таймер границы. Таймер живёт только пока сезон активен.
      ------------------------------------------------------------------------ */
 
@@ -340,9 +371,11 @@
       offUi = store.on("ui", onStoreUi);
     }
     boundaryScheduled = false;
+    notifySeason(true);
   }
 
   function deactivate() {
+    const wasActive = active;
     if (scope) {
       scope.dispose();
       scope = null;
@@ -356,6 +389,7 @@
     removeSettings();
     clearRootState();
     active = false;
+    if (wasActive) notifySeason(false);
   }
 
   /** Перепроверить сезон (например, после смены инъекции часов в тестах). */
@@ -403,6 +437,7 @@
       return active && KEYS.indexOf(key) !== -1 && readSettings()[key] !== false;
     },
     createSettings: createSettings,
+    onSeasonChange: onSeasonChange,
     SNOW_COUNT: SNOW_COUNT,
     GARLAND_SWAGS: GARLAND_SWAGS,
     SETTINGS_KEYS: KEYS.slice(),

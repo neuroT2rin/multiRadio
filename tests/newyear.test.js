@@ -12,7 +12,8 @@
  *     стор → чекбоксы, снимается при окончании сезона;
  *  6. граница сезона: таймер активен только в сезон и выключает оформление 16 января;
  *  7. CSS/подключения: css/newyear.css, script после settings.js до main.js, init/dispose
- *     в main.js, интеграция в общую модалку (область «Компоновка») и вкладку «Панели» «Пульта»,
+ *     в main.js, интеграция в общую модалку (область «Компоновка») и отдельную
+ *     сезонную вкладку «Новогоднее» «Пульта», подписка на смену сезона,
  *     prefers-reduced-motion, data-perf, приглушённые правила для console.
  */
 "use strict";
@@ -617,6 +618,34 @@ test("15 января активен после refresh, а 16-е — уже н�
   assert.strictEqual(liveTimers().length, 0);
 });
 
+test("onSeasonChange: сообщает о начале/окончании сезона, отписка работает", () => {
+  resetEnvironment();
+  const events = [];
+  const off = newyear.onSeasonChange(function (activeNow) { events.push(activeNow); });
+  let clock = new Date(2026, 11, 1, 12);
+  newyear.init({ now: function () { return clock; } });
+  assert.deepStrictEqual(events, [true], "начало сезона не объявлено");
+  clock = new Date(2027, 0, 16, 0, 0, 0);
+  newyear.refresh();
+  assert.deepStrictEqual(events, [true, false], "окончание сезона не объявлено");
+  off();
+  clock = new Date(2027, 11, 1, 12);
+  newyear.refresh();
+  assert.deepStrictEqual(events, [true, false], "после отписки событий быть не должно");
+  newyear.dispose();
+
+  // Подписчик с ошибкой не ломает сезон и не мешает остальным.
+  resetEnvironment();
+  const seen = [];
+  const offThrow = newyear.onSeasonChange(function () { throw new Error("boom"); });
+  const offSeen = newyear.onSeasonChange(function (activeNow) { seen.push(activeNow); });
+  assert.strictEqual(initAt(new Date(2026, 11, 5, 12)), true);
+  assert.deepStrictEqual(seen, [true]);
+  offThrow();
+  offSeen();
+  newyear.dispose();
+});
+
 /* --------------------------------------------------------------------------
    6. CSS и подключения
    -------------------------------------------------------------------------- */
@@ -648,7 +677,7 @@ test("main.js: init до настроек и dispose в cleanup", () => {
   assert.ok(/MR\.newyear\.dispose\(\)/.test(main), "нет dispose в cleanup");
 });
 
-test("настройки интегрированы: общая модалка (область «Компоновка») и вкладка «Панели» «Пульта»", () => {
+test("настройки интегрированы: общая модалка («Компоновка») и вкладка «Новогоднее» «Пульта»", () => {
   const settings = read("js/ui/settings.js");
   assert.ok(/MR\.newyear\.createSettings/.test(settings), "settings.js не создаёт новогоднюю секцию");
   assert.ok(/idPrefix:\s*"setting-newyear"/.test(settings), "нет idPrefix для «Карточек»");
@@ -660,7 +689,23 @@ test("настройки интегрированы: общая модалка (
   assert.ok(/MR\.newyear\.createSettings/.test(pultSettings),
     "настройки «Пульта» не создают новогоднюю секцию");
   assert.ok(/idPrefix:\s*"pult-newyear"/.test(pultSettings), "нет idPrefix для «Пульта»");
-  assert.ok(/function buildPanels/.test(pultSettings), "секция должна быть в существующей вкладке «Панели»");
+  assert.ok(/function buildNewyear/.test(pultSettings),
+    "нет отдельной секции вкладки «Новогоднее»");
+  assert.ok(/id: "newyear", label: "Новогоднее", seasonal: true/.test(pultSettings),
+    "нет сезонной вкладки «Новогоднее»");
+  assert.ok(/function isNewyearSeason\(\)[\s\S]{0,200}MR\.newyear\.isActive\(\)/.test(pultSettings),
+    "вкладка не гейтится MR.newyear.isActive()");
+  assert.ok(/function visibleTabs\(\)/.test(pultSettings), "нет фильтра видимых вкладок");
+  assert.ok(/visibleTabs\(\)\.some\(function \(tab\) \{ return tab\.id === id; \}\) \? id : "panels"/.test(pultSettings),
+    "fallback activeTab не на «panels»");
+  assert.ok(/id: "pult-settings-newyear"/.test(pultSettings),
+    "нет tabpanel #pult-settings-newyear");
+  // Секции новогоднего больше нет в «Панелях».
+  const createAt = pultSettings.lastIndexOf("MR.newyear.createSettings");
+  assert.ok(createAt > pultSettings.indexOf("function buildNewyear"),
+    "новогодняя секция осталась во вкладке «Панели»");
+  assert.ok(/MR\.newyear\.onSeasonChange/.test(pultSettings),
+    "вкладка не реагирует на окончание сезона без перезагрузки");
   assert.ok(!/TABS\s*=\s*\[[^\]]*general/.test(pultSettings), "нельзя добавлять вкладку «Общие»");
 });
 

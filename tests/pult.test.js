@@ -477,15 +477,22 @@ test("№1 статика: header.js гейтит fixed-полосу прове�
   assert.ok(headerJs.includes("requestAnimationFrame"));
 });
 
-test("настройки: 4 вкладки без «Общих», панели, колонки, фон, акцент", () => {
+test("настройки: 4 базовые вкладки + сезонная «Новогоднее», без «Общих»", () => {
   ["Панели", "Таблица", "Фон", "Акцент"].forEach(function (label) {
     assert.ok(settingsJs.includes(label), "нет вкладки " + label);
   });
+  // Сезонная пятая вкладка: только по MR.newyear.isActive(), не «Общие».
+  assert.ok(settingsJs.includes('{ id: "newyear", label: "Новогоднее", seasonal: true }'),
+    "нет сезонной вкладки «Новогоднее»");
+  assert.ok(/function isNewyearSeason\(\)[\s\S]{0,200}MR\.newyear\.isActive\(\)/.test(settingsJs),
+    "видимость вкладки не завязана на MR.newyear.isActive()");
+  assert.ok(/function visibleTabs\(\)[\s\S]{0,200}tab\.seasonal/.test(settingsJs),
+    "нет фильтра сезонных вкладок");
   assert.ok(!settingsJs.includes('{ id: "general"'), "вкладка «Общие» не удалена");
   assert.ok(!settingsJs.includes('label: "Общие"'), "осталась подпись вкладки «Общие»");
   assert.ok(settingsJs.includes('let activeTab = "panels"'),
     "activeTab по умолчанию не panels");
-  assert.ok(/TABS\.some\(function \(tab\) \{ return tab\.id === id; \}\) \? id : "panels"/.test(settingsJs),
+  assert.ok(/visibleTabs\(\)\.some\(function \(tab\) \{ return tab\.id === id; \}\) \? id : "panels"/.test(settingsJs),
     "fallback setTab не на panels");
   assert.ok(!settingsJs.includes('id: "interface"'), "вкладка «Интерфейс» должна быть удалена");
   assert.ok(settingsJs.includes("setPultPrefs"));
@@ -4716,7 +4723,7 @@ test("3.18.0/3.18.6 статика: области общей модалки и 
   assert.ok(!settingsJs.includes("settings-panel-general"), "остался поиск общей панели");
   assert.ok(!settingsJs.includes("pult-general-slot"), "остался слот .pult-general-slot");
   assert.ok(!settingsJs.includes("pult-settings-general"), "осталась панель pult-settings-general");
-  assert.ok(/TABS\.some\(function \(tab\) \{ return tab\.id === id; \}\) \? id : "panels"/.test(settingsJs),
+  assert.ok(/visibleTabs\(\)\.some\(function \(tab\) \{ return tab\.id === id; \}\) \? id : "panels"/.test(settingsJs),
     "fallback setTab не на panels");
   assert.ok(/let activeTab = "panels"/.test(settingsJs), "activeTab по умолчанию не panels");
   assert.ok(!/controls\.layout|controls\.theme/.test(settingsJs), "остались controls.layout/theme");
@@ -5383,6 +5390,172 @@ test("B04 поведение: вкладка «Фон» переносит се�
   assert.strictEqual(pult.panels.isOpen("settings"), false);
   assert.strictEqual(bgSection.classList.contains("pult-background"), false,
     "класс pult-background должен сниматься");
+});
+
+/* --------------------------------------------------------------------------
+   B04: сезонная вкладка «Новогоднее» (только в сезон 1 декабря – 15 января)
+   -------------------------------------------------------------------------- */
+
+/** Подменяет MR.newyear: pult/settings.js использует isActive/createSettings. */
+function withNewyearStub(isActiveFn, run) {
+  const saved = MR.newyear;
+  const calls = [];
+  MR.newyear = {
+    isActive: function () { return Boolean(isActiveFn()); },
+    createSettings: function (options) {
+      calls.push(options || {});
+      const section = new envS.FakeNode("section");
+      section.setAttribute("id", "pult-newyear-settings");
+      section.className = "settings-section newyear-settings";
+      ["snow", "garland", "player"].forEach(function (key) {
+        const input = new envS.FakeNode("input");
+        input.setAttribute("type", "checkbox");
+        input.setAttribute("id", "pult-newyear-" + key);
+        input.checked = store.state.ui.newyear[key] !== false;
+        input.addEventListener("change", function () {
+          store.setNewyearPrefs({ [key]: Boolean(input.checked) });
+        });
+        section.appendChild(input);
+      });
+      return section;
+    },
+  };
+  try {
+    run(calls);
+  } finally {
+    if (saved) MR.newyear = saved;
+    else delete MR.newyear;
+    store.setNewyearPrefs({ snow: true, garland: true, player: true });
+  }
+}
+
+function settingsLayerBody() {
+  const layers = envS.main.querySelectorAll("#pult-panel-layer");
+  const layer = layers[layers.length - 1];
+  return layer ? layer.querySelector("#pult-layer-body") : null;
+}
+
+/** Между boot'ами FakeNode-DOM копит старые слои — чистим перед проверкой. */
+function resetSettingsLayers() {
+  envS.main.querySelectorAll("#pult-panel-layer").forEach(function (node) {
+    if (node.parentNode) node.parentNode.removeChild(node);
+  });
+}
+
+test("B04 newyear: вкладка «Новогоднее» в сезон — 5-я, три id, сохранение", () => {
+  const season = { active: true };
+  withNewyearStub(function () { return season.active; }, function (calls) {
+    resetSettingsLayers();
+    const pult = bootSettingsUI();
+    pult.openSettings("newyear");
+    assert.strictEqual(pult.panels.isOpen("settings"), true);
+
+    const layerBody = settingsLayerBody();
+    assert.ok(layerBody, "нет слоя настроек");
+    assert.strictEqual(layerBody.querySelectorAll("[data-pult-settings-tab]").length, 5,
+      "в сезон должно быть 4 базовые вкладки + «Новогоднее»");
+
+    const tab = layerBody.querySelector('[data-pult-settings-tab="newyear"]');
+    assert.ok(tab, "нет вкладки «Новогоднее»");
+    assert.strictEqual(tab.textContent, "Новогоднее");
+    assert.strictEqual(tab.getAttribute("aria-selected"), "true", "вкладка не выбрана");
+    assert.strictEqual(tab.getAttribute("aria-controls"), "pult-settings-newyear");
+
+    const section = layerBody.querySelector('[data-section="newyear"]');
+    assert.ok(section, "нет секции новой вкладки");
+    assert.strictEqual(section.hidden, false, "секция «Новогоднее» не показана");
+    assert.strictEqual(section.getAttribute("role"), "tabpanel");
+    assert.strictEqual(section.getAttribute("aria-labelledby"), "pult-settings-tab-newyear");
+
+    // createSettings вызван с тем же idPrefix/подсказкой, что и раньше.
+    assert.ok(calls.length >= 1, "MR.newyear.createSettings не вызван");
+    assert.strictEqual(calls[0].idPrefix, "pult-newyear");
+    assert.ok(/1 декабря/.test(calls[0].hint), "нет сезонной подсказки");
+
+    ["snow", "garland", "player"].forEach(function (key) {
+      const input = layerBody.querySelector("#pult-newyear-" + key);
+      assert.ok(input, "нет выключателя #pult-newyear-" + key);
+      assert.strictEqual(input.getAttribute("type"), "checkbox");
+      assert.strictEqual(input.checked, true);
+    });
+
+    // Клавиатура: End уводит на последнюю (сезонную) вкладку, стрелка — по кругу.
+    const tabsHost = layerBody.querySelector("#pult-settings-tabs");
+    const firstTab = layerBody.querySelector('[data-pult-settings-tab="panels"]');
+    envS.fire(firstTab, "keydown", { key: "End" });
+    assert.strictEqual(layerBody.querySelector('[data-pult-settings-tab="newyear"]')
+      .getAttribute("aria-selected"), "true", "End не выбрал сезонную вкладку");
+    envS.fire(layerBody.querySelector('[data-pult-settings-tab="newyear"]'), "keydown",
+      { key: "ArrowRight" });
+    assert.strictEqual(tabsHost.querySelector('[data-pult-settings-tab="panels"]')
+      .getAttribute("aria-selected"), "true", "ArrowRight не замкнулся на «Панели»");
+    // Возвращаемся на «Новогоднее» для проверки выключателей.
+    envS.fire(tabsHost.querySelector('[data-pult-settings-tab="newyear"]'), "click");
+
+    // Значение сохраняется через общий стор.
+    const snow = layerBody.querySelector("#pult-newyear-snow");
+    snow.checked = false;
+    envS.fire(snow, "change");
+    assert.strictEqual(store.state.ui.newyear.snow, false, "значение не сохранено");
+    assert.strictEqual(store.state.ui.newyear.garland, true);
+    assert.strictEqual(store.state.ui.newyear.player, true);
+
+    pult.panels.close();
+  });
+});
+
+test("B04 newyear: окончание сезона убирает вкладку/секцию, activeTab → panels", () => {
+  const season = { active: true };
+  withNewyearStub(function () { return season.active; }, function () {
+    resetSettingsLayers();
+    const pult = bootSettingsUI();
+    pult.openSettings("newyear");
+    let layerBody = settingsLayerBody();
+    assert.ok(layerBody.querySelector('[data-pult-settings-tab="newyear"]'),
+      "вкладка не появилась в сезон");
+
+    // Сезон закончился (16 января): pult.settings.sync вызывается по ui/открытию.
+    season.active = false;
+    pult.settings.sync();
+    layerBody = settingsLayerBody();
+    assert.strictEqual(layerBody.querySelector('[data-pult-settings-tab="newyear"]'), null,
+      "вкладка «Новогоднее» осталась вне сезона");
+    assert.strictEqual(layerBody.querySelector('[data-section="newyear"]'), null,
+      "секция «Новогоднее» осталась вне сезона");
+    assert.strictEqual(layerBody.querySelectorAll("[data-pult-settings-tab]").length, 4);
+    const panels = layerBody.querySelector('[data-pult-settings-tab="panels"]');
+    assert.strictEqual(panels.getAttribute("aria-selected"), "true",
+      "activeTab не откатился на «Панели»");
+    assert.strictEqual(layerBody.querySelector('[data-section="panels"]').hidden, false);
+
+    pult.panels.close();
+  });
+});
+
+test("B04 newyear: вне сезона (reload) вкладки нет, открытие newyear даёт panels", () => {
+  withNewyearStub(function () { return false; }, function (calls) {
+    resetSettingsLayers();
+    const pult = bootSettingsUI();
+    // Как после перезагрузки 16 января: просят несуществующую вкладку.
+    const built = pult.settings.buildDom("newyear");
+    assert.ok(built && built.root, "buildDom не вернул контент");
+    const host = new envS.FakeNode("div");
+    assert.strictEqual(pult.settings.mountInto(host), true, "mountInto не смонтировал контент");
+    const layerBody = host;
+    assert.ok(layerBody, "нет слоя настроек");
+    assert.strictEqual(layerBody.querySelectorAll("[data-pult-settings-tab]").length, 4,
+      "вне сезона должно быть ровно 4 вкладки");
+    assert.strictEqual(layerBody.querySelector('[data-pult-settings-tab="newyear"]'), null);
+    assert.strictEqual(layerBody.querySelector('[data-section="newyear"]'), null);
+    const tabStates = layerBody.querySelectorAll("[data-pult-settings-tab]").map(function (node) {
+      return node.getAttribute("data-pult-settings-tab") + ":" + node.getAttribute("aria-selected");
+    }).join(", ");
+    assert.strictEqual(layerBody.querySelector('[data-pult-settings-tab="panels"]')
+      .getAttribute("aria-selected"), "true", "fallback не на «Панели»: " + tabStates);
+    assert.strictEqual(calls.length, 0, "вне сезона createSettings не вызывается");
+
+    pult.settings.unmount();
+  });
 });
 
 

@@ -2,9 +2,10 @@
  * ui/pult/settings.js — собственные настройки «Пульта».
  *
  * Это не старая модалка «Карточек»: здесь управляются параметры
- * представления (акцент, видимые панели и колонки) и фон. Вкладок
- * четыре — «Панели», «Таблица», «Фон», «Акцент»; общие настройки
- * живут в общей модалке #modal-settings.
+ * представления (акцент, видимые панели и колонки) и фон. Базовых вкладок
+ * четыре — «Панели», «Таблица», «Фон», «Акцент»; в сезон (1 декабря –
+ * 15 января) к ним добавляется пятая сезонная — «Новогоднее». Общие
+ * настройки живут в общей модалке #modal-settings.
  *
  * Контент — единый DOM-узел (.pult-settings), который строится buildDom()
  * и переносится либо в контентный слой основной панели (B04: mountInto
@@ -55,8 +56,12 @@
     { id: "table", label: "Таблица" },
     { id: "background", label: "Фон" },
     { id: "accent", label: "Акцент" },
+    // Сезонная вкладка: создаётся/показывается только при активном сезоне
+    // (MR.newyear.isActive()). Вне сезона её нет ни в списке вкладок, ни в DOM.
+    { id: "newyear", label: "Новогоднее", seasonal: true },
   ];
   const BACKGROUND_HINT = "Готовые фоны и свои ссылки. В «Пульте» фон остаётся за панелями и задаёт акцент в режиме «Из фона».";
+  const NEWYEAR_HINT = "Новогодние детали «Пульта» — сдержаннее, чем в «Карточках»: лёгкий снег, тонкая гирлянда и золотая кромка плеера. Доступно только с 1 декабря по 15 января.";
 
   let ctx = null;
   let modal = null;
@@ -70,11 +75,27 @@
   // (её текст меняется на время показа внутри «Пульта»).
   let backgroundHint = null;
   let backgroundHintText = "";
+  /** Последнее известное состояние сезона; null — ещё не проверяли. */
+  let seasonActive = null;
 
   /** Контент настроек: единый узел, переносимый в слой или модалку (B04). */
   let contentRoot = null;
   /** Куда контент смонтирован сейчас (узел-хост) или null. */
   let mountedHost = null;
+
+  /** Активен ли сезон новогоднего оформления (модуль может быть не загружен). */
+  function isNewyearSeason() {
+    return Boolean(MR.newyear &&
+      typeof MR.newyear.isActive === "function" &&
+      MR.newyear.isActive());
+  }
+
+  /** Вкладки, доступные сейчас: базовые + сезонная «Новогоднее». */
+  function visibleTabs() {
+    return TABS.filter(function (tab) {
+      return !tab.seasonal || isNewyearSeason();
+    });
+  }
 
   function segmented(options, value, onChange) {
     const wrap = dom.el("div", { class: "pult-segmented", role: "group" });
@@ -159,18 +180,33 @@
       text: "Скрытые панели можно вернуть здесь или в меню «Вид → Панели».",
     }));
 
-    // Сезонная глава «Новогоднее оформление» — только пока активен сезон
-    // (MR.newyear сам удалит секцию при его окончании). В «Пульте» эффекты
-    // приглушённые (CSS), но выключатели те же, что в общей модалке.
-    if (MR.newyear && typeof MR.newyear.createSettings === "function" &&
-        typeof MR.newyear.isActive === "function" && MR.newyear.isActive()) {
-      const newyear = MR.newyear.createSettings({
-        idPrefix: "pult-newyear",
-        hint: "Новогодние детали «Пульта» — сдержаннее, чем в «Карточках»: лёгкий снег, тонкая гирлянда и золотая кромка плеера. Доступно только с 1 декабря по 15 января.",
-      });
-      if (newyear) section.appendChild(newyear);
-    }
+    return section;
+  }
 
+  /**
+   * Сезонная вкладка «Новогоднее»: та же секция, что и раньше, но отдельным
+   * tabpanel. Выключатели/состояние общие с «Карточками» —
+   * MR.newyear.createSettings({idPrefix:"pult-newyear"}).
+   */
+  function buildNewyear() {
+    const section = dom.el("section", {
+      id: "pult-settings-newyear",
+      class: "pult-settings__section",
+      dataset: { section: "newyear" },
+      attrs: { role: "tabpanel", "aria-labelledby": "pult-settings-tab-newyear" },
+      hidden: true,
+    });
+    const settings = MR.newyear && typeof MR.newyear.createSettings === "function"
+      ? MR.newyear.createSettings({ idPrefix: "pult-newyear", hint: NEWYEAR_HINT })
+      : null;
+    if (settings) {
+      section.appendChild(settings);
+    } else {
+      section.appendChild(dom.el("p", {
+        class: "pult-settings__note",
+        text: "Новогодние настройки недоступны. Обновите страницу в сезон (1 декабря – 15 января).",
+      }));
+    }
     return section;
   }
 
@@ -338,7 +374,7 @@
           event.key !== "ArrowUp" && event.key !== "ArrowDown" &&
           event.key !== "Home" && event.key !== "End") return;
       event.preventDefault();
-      const tabs = TABS.map(function (tab) { return tab.id; });
+      const tabs = visibleTabs().map(function (tab) { return tab.id; });
       // Считаем от вкладки в фокусе (а не только от активной): клик мышью
       // переключает вкладку, но фокус может остаться на другой вкладке.
       const focused = event.target && typeof event.target.getAttribute === "function"
@@ -367,7 +403,7 @@
       attrs: { role: "tablist", "aria-label": "Разделы настроек" },
     });
 
-    TABS.forEach(function (tab) {
+    visibleTabs().forEach(function (tab) {
       const button = dom.el("button", {
         id: "pult-settings-tab-" + tab.id,
         type: "button",
@@ -398,14 +434,59 @@
     contentHost.appendChild(buildTable());
     contentHost.appendChild(buildBackground());
     contentHost.appendChild(buildAccent());
+    // Сезонная вкладка — только пока MR.newyear сообщает об активном сезоне.
+    if (isNewyearSeason()) contentHost.appendChild(buildNewyear());
 
     node.appendChild(tabsHost);
     node.appendChild(contentHost);
     return node;
   }
 
+  /**
+   * Пересобирает контент при смене сезона (появление/исчезновение вкладки
+   * «Новогоднее»). Сезон меняется редко, поэтому проще построить заново,
+   * чем точечно править список вкладок и секций.
+   */
+  function rebuildContent() {
+    if (!contentRoot) return false;
+    const host = mountedHost;
+    releaseBackground();
+    if (contentRoot.parentNode) contentRoot.parentNode.removeChild(contentRoot);
+    contentRoot = null;
+    controls = null;
+    mountedHost = null;
+    contentRoot = buildContentRoot();
+    if (host) {
+      host.textContent = "";
+      host.appendChild(contentRoot);
+      mountedHost = host;
+      bindTabsKeyboard(dom.$("#pult-settings-tabs", contentRoot));
+    }
+    return true;
+  }
+
+  /**
+   * Сверяет сохранённое состояние сезона с текущим. При смене:
+   *  • снимает/добавляет вкладку «Новогоднее» и её секцию;
+   *  • не даёт activeTab застрять на исчезнувшей вкладке (fallback «panels»).
+   * @returns {boolean} перестраивался ли DOM
+   */
+  function ensureSeason() {
+    const active = isNewyearSeason();
+    if (seasonActive === active) return false;
+    seasonActive = active;
+    if (!visibleTabs().some(function (tab) { return tab.id === activeTab; })) {
+      activeTab = "panels";
+    }
+    if (!rebuildContent()) return false;
+    // Новый DOM рождается со скрытыми секциями: применяем активную вкладку.
+    setTab(activeTab);
+    return true;
+  }
+
   function setTab(id) {
-    activeTab = TABS.some(function (tab) { return tab.id === id; }) ? id : "panels";
+    ensureSeason();
+    activeTab = visibleTabs().some(function (tab) { return tab.id === id; }) ? id : "panels";
     const tabsHost = contentRoot ? dom.$("#pult-settings-tabs", contentRoot) : null;
     const contentHost = contentRoot ? dom.$("#pult-settings-content", contentRoot) : null;
     if (!tabsHost || !contentHost) return;
@@ -425,6 +506,7 @@
   }
 
   function sync() {
+    ensureSeason();
     if (!ctx || !controls) return;
     const ui = ctx.store.state.ui;
 
@@ -470,6 +552,7 @@
    */
   function mountInto(host) {
     if (!contentRoot || !host) return false;
+    ensureSeason();
     if (mountedHost === host) {
       // Уже смонтирован здесь: только обновляем состояние.
       sync();
@@ -518,6 +601,7 @@
    */
   function buildDom(tab) {
     if (!ctx) return null;
+    ensureSeason();
     if (tab) activeTab = tab;
     if (!contentRoot) contentRoot = buildContentRoot();
     sync();
@@ -533,6 +617,7 @@
   /** Фолбэк: модалка #pult-settings-modal (слой недоступен). */
   function open(tab) {
     if (!modal || !modalBody) return;
+    ensureSeason();
     if (tab) activeTab = tab;
     buildDom(activeTab);
     // Контент переносится в тело модалки.
@@ -543,7 +628,8 @@
 
   /** Выбирает вкладку по имени (внешний вызов при открытом контенте). */
   function selectTab(id) {
-    if (!TABS.some(function (tab) { return tab.id === id; })) return;
+    ensureSeason();
+    if (!visibleTabs().some(function (tab) { return tab.id === id; })) return;
     activeTab = id;
     if (id === "background") mountBackground();
     setTab(id);
@@ -569,6 +655,18 @@
     backgroundSection = wallpaperHeading && wallpaperHeading.closest
       ? wallpaperHeading.closest(".settings-section")
       : null;
+
+    // Сезон может закончиться при открытых настройках (16 января): модуль
+    // newyear сообщает о смене, и вкладка исчезает без перезагрузки.
+    if (MR.newyear && typeof MR.newyear.onSeasonChange === "function") {
+      MR.newyear.onSeasonChange(function () {
+        const changed = ensureSeason();
+        if (!changed || !contentRoot) return;
+        sync();
+        setTab(activeTab);
+        applyOpenTab();
+      });
+    }
   }
 
   Pult.settings = {

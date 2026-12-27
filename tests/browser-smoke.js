@@ -1055,6 +1055,7 @@ async function main() {
     title: document.querySelector("#pult-layer-title").textContent,
     sidebarActive: document.querySelector('[data-pult-open="settings"]').classList.contains("is-active"),
     tabs: [...document.querySelectorAll("#pult-settings-tabs .pult-settings__tab")].map((node) => node.textContent),
+    newyearActive: Boolean(MR.newyear && MR.newyear.isActive && MR.newyear.isActive()),
   }))()`);
   await evaluate(`document.querySelector('[data-pult-settings-tab="panels"]').click()`);
   await sleep(120);
@@ -3315,7 +3316,10 @@ async function main() {
       results.pultSettings.modalHidden === true &&
       results.pultSettings.title === "Настройки пульта" &&
       results.pultSettings.sidebarActive === true &&
-      results.pultSettings.tabs.length === 4 &&
+      results.pultSettings.tabs.length === (results.pultSettings.newyearActive ? 5 : 4) &&
+      (results.pultSettings.newyearActive
+        ? results.pultSettings.tabs.indexOf("Новогоднее") !== -1
+        : results.pultSettings.tabs.indexOf("Новогоднее") === -1) &&
       results.pultSettings.tabs.indexOf("Общие") === -1 &&
       results.pultSettings.tabs.indexOf("Панели") !== -1 &&
       results.pultSettings.tabs.indexOf("Таблица") !== -1 &&
