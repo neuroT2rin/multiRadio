@@ -155,6 +155,21 @@
     return list[0];
   }
 
+  /** Origin уже зафиксирован на время текущего цикла (важно при перехвате). */
+  function hasOrigin(node) {
+    if (!node || !node.style) return false;
+    return Boolean(
+      node.style.getPropertyValue("--mr-layout-origin-x") &&
+      node.style.getPropertyValue("--mr-layout-origin-y")
+    );
+  }
+
+  /**
+   * Выставить origin по НЕтрансформированной геометрии: вызывать до
+   * inline-transform (startIn) либо у поверхности в покое (startOut).
+   * Если масштаб уже применён, getBoundingClientRect() вернёт сжатый rect,
+   * и точка уедет от центра видимой области.
+   */
   function setOrigin(node) {
     if (!node || !node.style) return;
     let rect;
@@ -282,7 +297,9 @@
     if (node.style) {
       node.style.removeProperty("transform");
       node.style.removeProperty("opacity");
-      setOrigin(node);
+      // При перехвате фазы in поверхность уже уменьшена: origin сохраняем,
+      // иначе rect сжатый и точка масштабирования сместится.
+      if (!hasOrigin(node)) setOrigin(node);
     }
     setRootClass(true);
     setBusy(node, true);
@@ -300,9 +317,12 @@
     setRootClass(true);
     if (node.style) {
       node.style.transition = "none";
+      // Сначала origin по натуральному rect (surface сброшена resetSurface),
+      // и только затем inline scale(0.95) — иначе точка считается по сжатому
+      // rect и новая поверхность растёт не из центра видимой области.
+      setOrigin(node);
       node.style.transform = "scale(" + SCALE + ")";
       node.style.opacity = String(OPACITY);
-      setOrigin(node);
       // Стартовое состояние зафиксировано — дальше Transition до scale(1).
       void node.offsetWidth;
       node.style.removeProperty("transition");

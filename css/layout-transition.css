@@ -40,12 +40,23 @@ html.is-layout-transition [data-layout-surface] {
   will-change: transform, opacity;
 }
 
-/* Возврат: новая компоновка мягко встаёт на место (ease-out). */
-[data-layout-surface].is-layout-zooming-in {
+/* Возврат: новая компоновка мягко встаёт на место (ease-out).
+   Длительность и кривая — в селекторе с той же специфичностью (0,3,1),
+   что и общее правило html.is-layout-transition [data-layout-surface]
+   (0,2,1): иначе побеждало бы «out»-правило 160 мс / ease-in-out. */
+html.is-layout-transition [data-layout-surface].is-layout-zooming-in {
   transform: none;
   opacity: 1;
   transition-duration: var(--mr-layout-in-ms, 200ms);
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+/* Запасное правило без html (на случай, если корневой класс уже снят):
+   только визуальное состояние, без переопределения длительности. */
+[data-layout-surface].is-layout-zooming-in {
+  transform: none;
+  opacity: 1;
   will-change: transform, opacity;
 }
 

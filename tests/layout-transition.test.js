@@ -16,7 +16,11 @@
  *  5. ошибка activate() — откат менеджера и чистая сцена;
  *  6. whenIdle/isAnimating и мгновенный вызов при простое;
  *  7. статический контракт: CSS/HTML/скрипты, data-layout пишет только
- *     менеджер, второго rAF/View Transitions нет.
+ *     менеджер, второго rAF/View Transitions нет;
+ *  8. origin считается по нетрансформированному rect (до inline scale(0.95)
+ *     в фазе in) и сохраняется при перехвате фазы in фазой out;
+ *  9. CSS-правило возврата (in) специфичнее общего: 200 мс и ease-out,
+ *     а не 160 мс/ease-in-out из правила out.
  */
 "use strict";
 
@@ -371,6 +375,92 @@ test("6. whenIdle в простое вызывается сразу, в пере
   assert.strictEqual(MR.layoutTransition.isAnimating(), false,
     "переход не завершился");
   disableCss();
+});
+
+/* --------------------------------------------------------------------------
+   5b. origin по нетрансформированной геометрии и его сохранение при перехвате
+   -------------------------------------------------------------------------- */
+
+/** Приближённая геометрия #main в «Карточках» (1280×800 из _harness.js). */
+function fakeCardsRect(options) {
+  const natural = { left: 95, top: 69, width: 1240, height: 1323 };
+  return function () {
+    const inline = String(this.style.transform || "");
+    const match = /scale\(([\d.]+)\)/.exec(inline);
+    let scale = match ? Number(match[1]) : 1;
+    if (!match && options.midIn) scale = 0.95; // имитация mid-in (класс in уже снят startOut)
+    const width = natural.width * scale;
+    const height = natural.height * scale;
+    const left = natural.left + (natural.width - width) / 2; // масштаб вокруг центра
+    const top = natural.top + (natural.height - height) / 2;
+    return { x: left, y: top, left: left, top: top, width: width, height: height,
+      right: left + width, bottom: top + height };
+  };
+}
+
+test("origin фазы in считается до inline scale(0.95): центр видимой области, а не сжатый rect", function () {
+  const app = boot();
+  const MR = app.MR;
+  const doc = app.document;
+  enableCss();
+  try {
+    const cardsMain = doc.querySelector("#main");
+    const options = { midIn: false };
+    cardsMain.getBoundingClientRect = fakeCardsRect(options);
+
+    MR.store.setLayout("cards");
+    flush(MR.layoutTransition.OUT_MS);
+
+    // 1280/2 - 95 = 545; 800/2 - 69 = 331. Старый расчёт по сжатому rect
+    // (scale 0.95 вокруг центра) дал бы 514px / 298px.
+    assert.strictEqual(cardsMain.style.getPropertyValue("--mr-layout-origin-x"), "545px",
+      "origin X посчитан по уже сжатому rect (или не от центра вьюпорта)");
+    assert.strictEqual(cardsMain.style.getPropertyValue("--mr-layout-origin-y"), "331px",
+      "origin Y посчитан по уже сжатому rect (или не от центра вьюпорта)");
+    assert.ok(cardsMain.classList.contains("is-layout-zooming-in"), "предусловие: идёт фаза in");
+    assert.strictEqual(cardsMain.style.transform, "", "inline transform не снят после старта in");
+
+    // Перехват фазы in новым переключением: origin не пересчитывается по сжатому rect.
+    options.midIn = true;
+    MR.store.setLayout("console");
+    assert.ok(cardsMain.classList.contains("is-layout-zooming-out"),
+      "прерванная поверхность не начала out");
+    assert.strictEqual(cardsMain.style.getPropertyValue("--mr-layout-origin-x"), "545px",
+      "origin X пересчитан по сжатому rect при перехвате фазы in");
+    assert.strictEqual(cardsMain.style.getPropertyValue("--mr-layout-origin-y"), "331px",
+      "origin Y пересчитан по сжатому rect при перехвате фазы in");
+    assert.strictEqual(cardsMain.style.transform, "", "inline transform остался на поверхности");
+
+    flush(MR.layoutTransition.OUT_MS);
+    flush(MR.layoutTransition.IN_MS + 30);
+    assert.strictEqual(MR.layoutTransition.isAnimating(), false, "переход не завершился");
+    assert.deepStrictEqual(pendingClasses(doc), [], "остались transition-классы");
+  } finally {
+    disableCss();
+  }
+});
+
+test("CSS-правило in специфичнее общего: 200 мс и ease-out не перебиваются правилом out", function () {
+  const css = stripCssComments(TRANSITION_CSS);
+  const generic = /html\.is-layout-transition\s+\[data-layout-surface\]\s*\{([^}]*)\}/.exec(css);
+  const inRule = /html\.is-layout-transition\s+\[data-layout-surface\]\.is-layout-zooming-in\s*\{([^}]*)\}/.exec(css);
+  assert.ok(generic, "нет общего правила transition для поверхностей");
+  assert.ok(inRule, "нет правила in с селектором html.is-layout-transition [data-layout-surface].is-layout-zooming-in " +
+    "(его специфичность (0,3,1) должна превышать общее (0,2,1))");
+  assert.ok(/transition-duration:\s*var\(--mr-layout-in-ms,\s*200ms\)/.test(inRule[1]),
+    "in-правило не задаёт transition-duration 200 мс");
+  assert.ok(/transition-timing-function:\s*cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)/.test(inRule[1]),
+    "in-правило не задаёт ease-out кривую cubic-bezier(0.22, 1, 0.36, 1)");
+  assert.ok(/transition-property:\s*transform,\s*opacity/.test(generic[1]),
+    "общее правило не объявляет transition-property: transform, opacity");
+  assert.ok(!/is-layout-zooming-in/.test(generic[1]),
+    "общее правило не должно переопределять in-фазу");
+  // Вне html.is-layout-transition правило in не задаёт длительность/кривую.
+  const loose = /(?:^|\})\s*\[data-layout-surface\]\.is-layout-zooming-in\s*\{([^}]*)\}/.exec(css);
+  if (loose) {
+    assert.ok(!/transition-duration|transition-timing-function/.test(loose[1]),
+      "запасное правило in без html не должно дублировать длительность/кривую");
+  }
 });
 
 /* --------------------------------------------------------------------------
