@@ -120,9 +120,9 @@ test("1. переход: out текущей поверхности → замо�
   enableCss();
 
   assert.strictEqual(MR.layouts.activeId(), "console", "предусловие: активен «Пульт»");
-  const pultMain = doc.querySelector("#pult-main");
+  const pultRoot = doc.querySelector("#pult-root");
   const cardsMain = doc.querySelector("#main");
-  assert.ok(pultMain && cardsMain, "нет рабочих поверхностей #pult-main/#main");
+  assert.ok(pultRoot && cardsMain, "нет рабочих поверхностей #pult-root/#main");
 
   MR.store.setLayout("cards");
 
@@ -132,15 +132,15 @@ test("1. переход: out текущей поверхности → замо�
     "data-layout обязан остаться прежним до нижней точки");
   assert.strictEqual(MR.layouts.activeId(), "console", "адаптер сменился до нижней точки");
   assert.strictEqual(rootTransition(doc), true, "нет класса is-layout-transition на <html>");
-  assert.ok(pultMain.classList.contains("is-layout-zooming-out"),
+  assert.ok(pultRoot.classList.contains("is-layout-zooming-out"),
     "уходящая поверхность не получила is-layout-zooming-out");
-  assert.strictEqual(pultMain.getAttribute("aria-busy"), "true",
+  assert.strictEqual(pultRoot.getAttribute("aria-busy"), "true",
     "на время перехода нет aria-busy");
-  assert.ok(/px$/.test(pultMain.style.getPropertyValue("--mr-layout-origin-x")),
+  assert.ok(/px$/.test(pultRoot.style.getPropertyValue("--mr-layout-origin-x")),
     "transform-origin не посчитан от видимой области");
-  assert.ok(/px$/.test(pultMain.style.getPropertyValue("--mr-layout-origin-y")),
+  assert.ok(/px$/.test(pultRoot.style.getPropertyValue("--mr-layout-origin-y")),
     "transform-origin Y не посчитан");
-  assert.deepStrictEqual(pendingClasses(doc), [pultMain],
+  assert.deepStrictEqual(pendingClasses(doc), [pultRoot],
     "на сцене должна быть ровно одна анимируемая поверхность");
 
   flush(MR.layoutTransition.OUT_MS);
@@ -151,9 +151,9 @@ test("1. переход: out текущей поверхности → замо�
   assert.strictEqual(doc.documentElement.dataset.layout, "console",
     "swap произошёл до конца заморозки (пауза не выдержана)");
   assert.strictEqual(MR.layouts.activeId(), "console", "адаптер сменился до конца заморозки");
-  assert.ok(pultMain.classList.contains("is-layout-zooming-out"),
+  assert.ok(pultRoot.classList.contains("is-layout-zooming-out"),
     "класс out снят до конца заморозки");
-  assert.strictEqual(pultMain.getAttribute("aria-busy"), "true",
+  assert.strictEqual(pultRoot.getAttribute("aria-busy"), "true",
     "aria-busy снят до конца заморозки");
 
   flush(MR.layoutTransition.HOLD_MS);
@@ -161,9 +161,9 @@ test("1. переход: out текущей поверхности → замо�
   // Нижняя точка: компоновка применена, новая поверхность возвращается.
   assert.strictEqual(doc.documentElement.dataset.layout, "cards", "data-layout не сменился");
   assert.strictEqual(MR.layouts.activeId(), "cards", "«Карточки» не активировались");
-  assert.strictEqual(pultMain.classList.contains("is-layout-zooming-out"), false,
+  assert.strictEqual(pultRoot.classList.contains("is-layout-zooming-out"), false,
     "класс out остался на скрытой поверхности");
-  assert.strictEqual(pultMain.getAttribute("aria-busy"), null,
+  assert.strictEqual(pultRoot.getAttribute("aria-busy"), null,
     "aria-busy остался на скрытой поверхности");
   assert.ok(cardsMain.classList.contains("is-layout-zooming-in"),
     "новая поверхность не получила is-layout-zooming-in");
@@ -198,24 +198,24 @@ test("2. быстрый возврат в фазе out не запускает �
   const doc = app.document;
   enableCss();
 
-  const pultMain = doc.querySelector("#pult-main");
+  const pultRoot = doc.querySelector("#pult-root");
   MR.store.setLayout("cards");
   flush(50);
-  assert.ok(pultMain.classList.contains("is-layout-zooming-out"),
+  assert.ok(pultRoot.classList.contains("is-layout-zooming-out"),
     "предусловие: идёт фаза out");
 
   // Пользователь вернул прежнюю компоновку до нижней точки.
   MR.store.setLayout("console");
   assert.strictEqual(doc.documentElement.dataset.layout, "console",
     "data-layout не должен меняться в фазе out");
-  assert.ok(pultMain.classList.contains("is-layout-zooming-out"),
+  assert.ok(pultRoot.classList.contains("is-layout-zooming-out"),
     "класс out снялся/перезапустился посреди фазы");
 
   flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);
   // swap не нужен: console уже активен, поверхность плавно возвращается.
   assert.strictEqual(MR.layouts.activeId(), "console", "активный адаптер сменился");
   assert.strictEqual(doc.documentElement.dataset.layout, "console", "data-layout сменился");
-  assert.ok(pultMain.classList.contains("is-layout-zooming-in"),
+  assert.ok(pultRoot.classList.contains("is-layout-zooming-in"),
     "возврат прежней поверхности не анимируется");
 
   flush(MR.layoutTransition.IN_MS + 30);
@@ -233,7 +233,7 @@ test("3. прерывание фазы in новым переключением 
   MR.store.setLayout("cards");
   flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);
   const cardsMain = doc.querySelector("#main");
-  const pultMain = doc.querySelector("#pult-main");
+  const pultRoot = doc.querySelector("#pult-root");
   assert.ok(cardsMain.classList.contains("is-layout-zooming-in"),
     "предусловие: идёт фаза in");
 
@@ -248,7 +248,7 @@ test("3. прерывание фазы in новым переключением 
   assert.strictEqual(doc.documentElement.dataset.layout, "console",
     "data-layout не вернулся к «Пульту»");
   assert.strictEqual(MR.layouts.activeId(), "console", "активен не «Пульт»");
-  assert.ok(pultMain.classList.contains("is-layout-zooming-in"),
+  assert.ok(pultRoot.classList.contains("is-layout-zooming-in"),
     "новая-старая поверхность не возвращается");
 
   flush(MR.layoutTransition.IN_MS + 30);
@@ -516,8 +516,10 @@ test("7. CSS: только transform/opacity, reduced-motion, overflow-x: clip �
 test("8. HTML/скрипты: поверхности помечены, transition.css/js подключены до менеджера", function () {
   assert.ok(/<main class="app-container" id="main" data-layout-surface="cards">/.test(INDEX_HTML),
     "у .app-container нет data-layout-surface=\"cards\"");
-  assert.ok(/<main class="pult-main" id="pult-main" data-layout-surface="console">/.test(INDEX_HTML),
-    "у .pult-main нет data-layout-surface=\"console\"");
+  assert.ok(/<div class="pult" id="pult-root" data-layout-surface="console">/.test(INDEX_HTML),
+    "у #pult-root нет data-layout-surface=\"console\" — весь «Пульт» должен отъезжать целиком");
+  assert.ok(!/<main class="pult-main" id="pult-main"[^>]*data-layout-surface/.test(INDEX_HTML),
+    "data-layout-surface не должен висеть только на #pult-main: топбар/плеер/статус останутся на месте");
   assert.ok(INDEX_HTML.indexOf('href="css/layout-transition.css"') !== -1,
     "index.html не подключает css/layout-transition.css");
 

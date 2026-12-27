@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.19.12** · обновлено: 2026-12-27 (архитектура компоновок
+> Версия проекта: **3.19.13** · обновлено: 2026-12-27 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -1665,7 +1665,7 @@ aria-hidden, 24 `.newyear-snow__flake`, каждая четвёртая —
 | Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default` (BUG[2], 3.17.48: подпись дефолтной плитки зависит от `capabilities().backgroundVisualizer` — в «Пульте» (false) это «Без фона» с нейтральным превью-квадратом, в «Карточках» — «Визуализация»; выбор только через capabilities, не по названию компоновки), `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
 | Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API) |
 | Пульт (U3) | `html[data-layout="console"]`, `#pult-root`, `.pult-topbar`, `.pult-menubar*`, `.pult-brand*`, `.pult-iconbtn`, `.pult-tree__item[.is-active]`, `.pult-group*`, `.pult-main*`, `.pult-heading*`, `.pult-toolbar`, `.pult-search*`, `.pult-toolbtn`, `.pult-table`, `.pult-th*`, `.pult-row*`, `.pult-col--*`, `.pult-empty*`, `.pult-player*`, `.pult-playbtn`, `.pult-status*`, `.pult-menu*`, `.pult-modal*`, `.pult-settings*`, `.pult-segmented*`, `.pult-checkbox*`, `.pult-accent*`, `.pult-background`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--perf`, `.pult--sidebar-open`, `.pult-panel-layer` (B03), `.pult-main--layered`, `.pult-layer__head/__title/__subtitle/__back/__body/__actions` (№4: `__close` удалён — закрывают «Назад» и Esc); плюс скрытие старого экрана в `console` |
-| Переход компоновки | `[data-layout-surface]` (`.app-container#main` — `cards`, `.pult-main#pult-main` — `console`), `html.is-layout-transition`, `.is-layout-zooming-out`, `.is-layout-zooming-in`, `--mr-layout-origin-x/y`, `aria-busy` на поверхности; `css/layout-transition.css` |
+| Переход компоновки | `[data-layout-surface]` (`.app-container#main` — `cards`, `#pult-root` — `console`: весь «Пульт» целиком, включая топбар/библиотеку/плеер/статус), `html.is-layout-transition`, `.is-layout-zooming-out`, `.is-layout-zooming-in`, `--mr-layout-origin-x/y`, `aria-busy` на поверхности; `css/layout-transition.css` |
 | Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--lvl-<уровень>-*` → `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-filter`, `--sheet-*`, `--menu-*`, `--edge`/`--rim` |
 | Громкость (колесо) | `.volume-control.is-wheeling`, `.volume-wheel-hint.is-visible` |
 | Ремонт станции | `.sources-actions`, `.repair-hint`, `.repair-status`, `.repair-list`, `.repair-item`, `.repair-item__body/__head/__provider/__bitrate/__url/__state[data-state]`, `.repair-replace`, `.repair-old`, `.repair-old__item[.is-selected]`, `.repair-old__input/__body/__url/__bitrate` |
@@ -1769,8 +1769,11 @@ scale(1)/opacity(1) за `IN_MS = 720` мс. Итого 1400 мс — намер
 пересчитывается (иначе точка уезжает от центра), поэтому при прокрутке
 контент не уезжает вверх. На время цикла `<html>` получает
 `is-layout-transition` и `overflow-x: clip` (не `body`), у поверхности
-`aria-busy="true"`. Шапка/навигация «Карточек» и топбар/плеер/статус
-«Пульта» лежат вне поверхности и не сдвигаются. Панель, из которой нажали
+`aria-busy="true"`. В «Пульте» поверхность — весь `#pult-root`: топбар,
+библиотека, `#pult-main`, плеер и строка состояния отдаляются/приближаются
+вместе (переход «Пульт»→«Карточки» отъезжает целиком, а не только main).
+В «Карточках» поверхность — `#main`, поэтому шапка/навигация остаются вне неё
+и не сдвигаются. Панель, из которой нажали
 переключатель компоновки, гаснет МГНОВЕННО в обработчике `#setting-layout`
 (`ui/settings.js` → `MR.modal.close` ближайшего открытого `.modal` — общей
 модалки настроек или плавающей «Общие настройки» — ещё до `store.setLayout`):
@@ -2743,7 +2746,8 @@ VPN точно определить нельзя — не обещать это�
   в начале: не делай `apply()`
   синхронным «для простоты» и не вызывай `run()` из адаптеров. Не вешай
   переход на `body`/`html`/`header`: анимируемая поверхность —
-  `[data-layout-surface]`, иначе поедут fixed/sticky шапка, плеер и полосы,
+  `[data-layout-surface]` (`#pult-root` для «Пульта» — весь экран целиком;
+  `#main` для «Карточек»), иначе поедут fixed/sticky шапка, плеер и полосы,
   а `transform` на `body` создаст лишний containing block и горизонтальный
   скролл. Классы/`aria-busy` должен снимать только `transition.js` (в том
   числе `cancel()` при `_reset`): иначе после ошибки/быстрого клика останется

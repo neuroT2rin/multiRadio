@@ -349,8 +349,8 @@ test("5b. панель с #setting-layout закрывается сразу, п�
       "data-layout сменился до нижней точки перехода");
     assert.strictEqual(MR.layouts.activeId(), "console", "адаптер сменился до нижней точки");
     assert.strictEqual(MR.layoutTransition.isAnimating(), true, "переход не начался");
-    assert.ok(doc.querySelector("#pult-main").classList.contains("is-layout-zooming-out"),
-      "уходящая поверхность не получила is-layout-zooming-out");
+    assert.ok(doc.querySelector("#pult-root").classList.contains("is-layout-zooming-out"),
+      "уходящая поверхность (#pult-root — весь «Пульт») не получила is-layout-zooming-out");
     assert.strictEqual(select.value, "cards", "контрол не показывает запрошенную компоновку");
 
     harness.flushTimers(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);

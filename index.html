@@ -591,7 +591,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-          <span id="footer-version" class="footer-version">v3.19.12</span>
+          <span id="footer-version" class="footer-version">v3.19.13</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -903,7 +903,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-              <div><dt>Версия</dt><dd id="settings-version">3.19.12</dd></div>
+              <div><dt>Версия</dt><dd id="settings-version">3.19.13</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>
@@ -1335,7 +1335,7 @@
        разметке и скрывается через html[data-layout="console"]; общий стор,
        аудио, команды и модальные окна не дублируются.
        ====================================================================== -->
-  <div class="pult" id="pult-root">
+  <div class="pult" id="pult-root" data-layout-surface="console">
     <a class="pult-skip" href="#pult-main">Перейти к содержимому</a>
 
     <header class="pult-topbar newyear-garland-host" id="pult-topbar">
@@ -1429,7 +1429,7 @@
 
       <div class="pult-sidebar-scrim" id="pult-sidebar-scrim" hidden></div>
 
-      <main class="pult-main" id="pult-main" data-layout-surface="console">
+      <main class="pult-main" id="pult-main">
         <div class="pult-main__head">
           <div class="pult-heading">
             <h1 class="pult-heading__title" id="pult-heading">Все станции</h1>
