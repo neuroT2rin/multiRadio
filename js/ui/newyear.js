@@ -4,8 +4,12 @@
  * Работает только с 1 декабря по 15 января включительно (локальная дата).
  * Вне сезона не создаёт DOM-элементов, не подписывается на стор и не держит
  * таймеров. В сезон:
- *   • мелкий снег — слой #newyear-snow, только CSS-анимации (без своих циклов);
- *   • гирлянда — слой #newyear-garland (под шапкой);
+ *   • мелкий снег и редкие кристаллы — слой #newyear-snow, только CSS-анимации
+ *     (без своих циклов);
+ *   • гирлянда — .newyear-garland, смонтированная ВНУТРЬ шапки: модуль ищет
+ *     общие слоты .newyear-garland-host (их даёт разметка компоновок: шапка
+ *     «Карточек» и топбар «Пульта») и кладёт по копии в каждый. Названий
+ *     компоновок модуль не знает; если слотов нет — кладёт слой в body;
  *   • украшение плеера — только CSS по data-атрибутам <html>.
  *
  * Настройки — store.state.ui.newyear { snow, garland, player } (булевы,
@@ -34,8 +38,8 @@
     player: "Украшение плеера",
   };
   const HINTS = {
-    snow: "Мелкие снежинки медленно падают сверху и нигде не скапливаются.",
-    garland: "Лампочки на гирлянде под шапкой.",
+    snow: "Мелкие снежинки и редкие резные кристаллы медленно падают сверху.",
+    garland: "Лампады на гирлянде, вплетённой в верхнюю кромку шапки.",
     player: "Золотая рамка и снежинка на афише плеера.",
   };
   const DEFAULT_HINT =
@@ -43,15 +47,19 @@
 
   /* Количество декоративных узлов — небольшие, фиксированные значения. */
   const SNOW_COUNT = 24;
+  /** Каждая четвёртая снежинка — резной кристалл (класс --crystal). */
+  const SNOW_CRYSTAL_EVERY = 4;
   const GARLAND_SWAGS = 8;
   const GARLAND_BULBS = 3;
+  /** Общий контракт разметки: слоты для гирлянды (без имён компоновок). */
+  const GARLAND_HOST_SELECTOR = ".newyear-garland-host";
   /** Таймер границы сезона не бывает длиннее этого отрезка (мс). */
   const BOUNDARY_CHUNK_MS = 6 * 60 * 60 * 1000;
 
   let active = false;
   let clock = defaultClock;
   let snowLayer = null;
-  let garland = null;
+  let garlandLayers = [];
   let offUi = null;
   let scope = null;
   let boundaryScheduled = false;
@@ -133,7 +141,9 @@
 
   function syncVisibility(settings) {
     if (snowLayer) snowLayer.hidden = !settings.snow;
-    if (garland) garland.hidden = !settings.garland;
+    garlandLayers.forEach(function (node) {
+      node.hidden = !settings.garland;
+    });
   }
 
   function syncSettingsInputs(settings) {
@@ -173,13 +183,27 @@
     });
     const random = seededRandom(1201);
     for (let index = 0; index < SNOW_COUNT; index += 1) {
-      const flake = dom.el("span", { class: "newyear-snow__flake" });
+      const crystal = index % SNOW_CRYSTAL_EVERY === SNOW_CRYSTAL_EVERY - 1;
+      const flake = dom.el("span", {
+        class: crystal
+          ? "newyear-snow__flake newyear-snow__flake--crystal"
+          : "newyear-snow__flake",
+      });
       flake.style.setProperty("--ny-x", (random() * 100).toFixed(2) + "%");
-      flake.style.setProperty("--ny-size", (2 + random() * 3.2).toFixed(1) + "px");
-      flake.style.setProperty("--ny-opacity", (0.35 + random() * 0.45).toFixed(2));
-      flake.style.setProperty("--ny-duration", (18 + random() * 14).toFixed(1) + "s");
-      flake.style.setProperty("--ny-delay", (-random() * 30).toFixed(1) + "s");
-      flake.style.setProperty("--ny-drift", ((random() * 2 - 1) * 10).toFixed(1) + "vw");
+      if (crystal) {
+        // Крупный кристалл: медленнее, тише по прозрачности, со своим размером.
+        flake.style.setProperty("--ny-size", (7 + random() * 5).toFixed(1) + "px");
+        flake.style.setProperty("--ny-opacity", (0.34 + random() * 0.3).toFixed(2));
+        flake.style.setProperty("--ny-duration", (24 + random() * 14).toFixed(1) + "s");
+        flake.style.setProperty("--ny-delay", (-random() * 36).toFixed(1) + "s");
+        flake.style.setProperty("--ny-drift", ((random() * 2 - 1) * 8).toFixed(1) + "vw");
+      } else {
+        flake.style.setProperty("--ny-size", (1.8 + random() * 2.8).toFixed(1) + "px");
+        flake.style.setProperty("--ny-opacity", (0.3 + random() * 0.45).toFixed(2));
+        flake.style.setProperty("--ny-duration", (18 + random() * 14).toFixed(1) + "s");
+        flake.style.setProperty("--ny-delay", (-random() * 30).toFixed(1) + "s");
+        flake.style.setProperty("--ny-drift", ((random() * 2 - 1) * 10).toFixed(1) + "vw");
+      }
       layer.appendChild(flake);
     }
     return layer;
@@ -191,7 +215,6 @@
 
   function buildGarland() {
     const layer = dom.el("div", {
-      id: "newyear-garland",
       class: "newyear-garland",
       attrs: { "aria-hidden": "true" },
     });
@@ -208,21 +231,44 @@
     return layer;
   }
 
+  /** Слоты гирлянды, которые есть в разметке (шапка, топбар). */
+  function findGarlandHosts() {
+    if (!document || typeof document.querySelectorAll !== "function") return [];
+    try {
+      return Array.prototype.slice.call(
+        document.querySelectorAll(GARLAND_HOST_SELECTOR)
+      );
+    } catch (error) {
+      return [];
+    }
+  }
+
   function mountDecorations() {
     if (!document || !document.body) return;
-    if (!garland) garland = buildGarland();
     if (!snowLayer) snowLayer = buildSnow();
-    if (!garland.parentNode) document.body.appendChild(garland);
+    garlandLayers = garlandLayers.filter(function (node) {
+      return Boolean(node && node.parentNode);
+    });
+    if (!garlandLayers.length) {
+      const hosts = findGarlandHosts();
+      // Резерв для окружений без слотов (тесты/старая разметка): слой в body.
+      const targets = hosts.length ? hosts : [document.body];
+      targets.forEach(function (host) {
+        const layer = buildGarland();
+        host.appendChild(layer);
+        garlandLayers.push(layer);
+      });
+    }
     if (!snowLayer.parentNode) document.body.appendChild(snowLayer);
   }
 
   function removeDecorations() {
-    [garland, snowLayer].forEach(function (node) {
+    garlandLayers.concat([snowLayer]).forEach(function (node) {
       if (node && node.parentNode && typeof node.parentNode.removeChild === "function") {
         node.parentNode.removeChild(node);
       }
     });
-    garland = null;
+    garlandLayers = [];
     snowLayer = null;
   }
 
@@ -400,7 +446,12 @@
     }
     if (!active) {
       activate();
-    } else if (!garland || !garland.parentNode || !snowLayer || !snowLayer.parentNode) {
+    } else if (
+      !garlandLayers.length ||
+      garlandLayers.some(function (node) { return !node.parentNode; }) ||
+      !snowLayer ||
+      !snowLayer.parentNode
+    ) {
       mountDecorations();
     }
     applyPrefs();
@@ -439,7 +490,9 @@
     createSettings: createSettings,
     onSeasonChange: onSeasonChange,
     SNOW_COUNT: SNOW_COUNT,
+    SNOW_CRYSTAL_EVERY: SNOW_CRYSTAL_EVERY,
     GARLAND_SWAGS: GARLAND_SWAGS,
+    GARLAND_HOST_SELECTOR: GARLAND_HOST_SELECTOR,
     SETTINGS_KEYS: KEYS.slice(),
   };
 })(window);

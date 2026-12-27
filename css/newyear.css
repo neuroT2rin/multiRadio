@@ -7,22 +7,31 @@
    Слои снега и гирлянды — чистый CSS (без второго rAF): падение и мерцание
    сделаны keyframes; при prefers-reduced-motion снег скрыт, мерцание снято.
    html[data-perf="on"] (минималистичный режим) всё новогоднее выключает.
-   body.is-viz-mode (полноэкранная визуализация) скрывает оба слоя целиком.
+   body.is-viz-mode (полноэкранная визуализация) скрывает слои целиком.
 
-   Геометрия гирлянды: 8 провисающих дуг-«гирлянд» (border-bottom полуэллипс
-   во всю высоту дуги), на каждой три лампочки: две на склонах (25% и 75%
-   ширины, на высоте дуги в этих точках) и одна в нижней точке (50%).
-   Патрон лампочки (::before) начинается ровно на проводе — лампочки висят
-   на нити, а не плавают рядом. Все размеры и цвета — в переменных темы.
-   В «Пульте» (data-layout="console") оформление заметно сдержаннее: снега
-   меньше и он прозрачнее, гирлянда — тонкая короткая нить в свободной
-   полосе под топбаром (одна крошечная лампочка на дугу), плеер лишь с
-   тонкой золотой кромкой. В «Карточках» — золотая рамка плеера и снежинка
-   на афише.
+   Гирлянда вплетена ВНУТРЬ шапки: index.html помечает .app-header и
+   .pult-topbar общим классом-слотом .newyear-garland-host, а newyear.js
+   кладёт в каждый слот копию .newyear-garland (никаких имён компоновок
+   модуль не знает). В «Карточках» — корона из лампочек по верхней кромке
+   шапки (дуги 6px, лампочки 5×6 через патрон ::before ровно на проводе).
+   В «Пульте» — та же нить, но в 4px у нижней кромки топбара, одна
+   крошечная лампочка 4×5 на дугу, opacity 0.62; слот лежит в потоке
+   топбара (position: relative), поэтому ничего не висит поверх контента.
+
+   Дуга — border-bottom полуэллипс во всю высоту: at 25%/75% ширины высота
+   дуги = 13.4%, в центре = 100%; от этих точек отсчитывается --ny-hang.
+
+   Снег: мелкие круглые хлопья + каждая четвёртая — резной кристалл
+   (.newyear-snow__flake--crystal, SVG-маска), плюс мягкая зимняя подсветка
+   верхних углов (::before слоя). В «Пульте» снега меньше (12) и он тише.
+
+   Плеер: в «Карточках» — золотая рамка с бегущим бликом, тёплое свечение,
+   зимний «иней» (::after), звёздочка у «Сейчас играет» и снежинка на афише;
+   в «Пульте» — только тонкая золотая кромка и крошечная снежинка.
    ========================================================================== */
 
 #newyear-snow,
-#newyear-garland {
+.newyear-garland {
   display: none;
 }
 
@@ -39,6 +48,26 @@ html[data-newyear="on"][data-newyear-snow="on"]:not([data-perf="on"]) #newyear-s
   pointer-events: none;
 }
 
+/* Мягкая зимняя подсветка верхних углов — часть снежного слоя. */
+html[data-newyear="on"][data-newyear-snow="on"]:not([data-perf="on"]) #newyear-snow::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 46vh;
+  background:
+    radial-gradient(62% 100% at 6% 0%, rgba(126, 172, 255, 0.12), transparent 70%),
+    radial-gradient(58% 100% at 94% 0%, rgba(255, 190, 100, 0.10), transparent 72%);
+  pointer-events: none;
+}
+
+html[data-theme="light"][data-newyear="on"][data-newyear-snow="on"]:not([data-perf="on"]) #newyear-snow::before {
+  background:
+    radial-gradient(62% 100% at 6% 0%, rgba(126, 172, 255, 0.16), transparent 70%),
+    radial-gradient(58% 100% at 94% 0%, rgba(255, 190, 100, 0.20), transparent 72%);
+}
+
 .newyear-snow__flake {
   position: absolute;
   top: 0;
@@ -53,6 +82,16 @@ html[data-newyear="on"][data-newyear-snow="on"]:not([data-perf="on"]) #newyear-s
   will-change: transform;
 }
 
+/* Резной кристалл: SVG-маска вместо кружка; маска следует за цветом фона. */
+.newyear-snow__flake--crystal {
+  border-radius: 0;
+  background: #f4fbff;
+  box-shadow: none;
+  filter: drop-shadow(0 0 4px rgba(176, 216, 255, 0.55));
+  -webkit-mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMTIgMnYyME0zLjM0IDdsMTcuMzIgMTBNMjAuNjYgNyAzLjM0IDE3Ii8+PHBhdGggZD0iTTEyIDUuMiAxMC4xIDMuM00xMiA1LjJsMS45LTEuOU0xMiAxOC44bC0xLjkgMS45TTEyIDE4LjhsMS45IDEuOSIvPjxwYXRoIGQ9Im01LjIgOC45LTIuNi0uOE01LjIgOC45bC0uOS0yLjRNMTguOCAxNS4xbDIuNi44TTE4LjggMTUuMWwuOSAyLjQiLz48cGF0aCBkPSJtMTguOCA4LjkgMi42LS44TTE4LjggOC45bC45LTIuNE01LjIgMTUuMWwtMi42LjhNNS4yIDE1LjFsLS45IDIuNCIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjEuMSIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSJub25lIi8+PC9nPjwvc3ZnPg==") center / contain no-repeat;
+  mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMTIgMnYyME0zLjM0IDdsMTcuMzIgMTBNMjAuNjYgNyAzLjM0IDE3Ii8+PHBhdGggZD0iTTEyIDUuMiAxMC4xIDMuM00xMiA1LjJsMS45LTEuOU0xMiAxOC44bC0xLjkgMS45TTEyIDE4LjhsMS45IDEuOSIvPjxwYXRoIGQ9Im01LjIgOC45LTIuNi0uOE01LjIgOC45bC0uOS0yLjRNMTguOCAxNS4xbDIuNi44TTE4LjggMTUuMWwuOSAyLjQiLz48cGF0aCBkPSJtMTguOCA4LjkgMi42LS44TTE4LjggOC45bC45LTIuNE01LjIgMTUuMWwtMi42LjhNNS4yIDE1LjFsLS45IDIuNCIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjEuMSIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSJub25lIi8+PC9nPjwvc3ZnPg==") center / contain no-repeat;
+}
+
 @keyframes newyear-snow-fall {
   from { transform: translate3d(0, -16vh, 0) rotate(0deg); }
   to { transform: translate3d(var(--ny-drift, 2vw), 124vh, 0) rotate(220deg); }
@@ -65,23 +104,46 @@ html[data-theme="light"] .newyear-snow__flake {
   box-shadow: 0 0 3px rgba(70, 118, 176, 0.22);
 }
 
+html[data-theme="light"] .newyear-snow__flake--crystal {
+  background: #6f9ccc;
+  box-shadow: none;
+  filter: drop-shadow(0 1px 2px rgba(75, 118, 170, 0.28));
+}
+
 /* --------------------------------------------------------------------------
-   Гирлянда: провисающие дуги под шапкой; лампочки мерцают без rAF.
+   Гирлянда: .newyear-garland живёт ВНУТРИ слота .newyear-garland-host
+   (верхняя кромка шапки «Карточек», нижняя кромка топбара «Пульта»).
    -------------------------------------------------------------------------- */
 
-html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) #newyear-garland {
-  position: fixed;
-  top: calc(var(--header-height, 68px) + env(safe-area-inset-top, 0px));
+.newyear-garland {
+  --ny-garland-h: 14px;
+}
+
+/* Слот «Пульта» (topbar) — не sticky, ему нужен собственный якорь для
+   absolutely positioned гирлянды. Слот .app-header уже sticky (position:
+   sticky сам является якорем), его position не переопределяем. */
+.newyear-garland-host:not(.app-header) {
+  position: relative;
+}
+
+html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) .newyear-garland {
+  position: absolute;
+  top: 0;
   right: 0;
   left: 0;
-  z-index: 99;
+  z-index: 2;
   display: flex;
   justify-content: space-between;
-  /* Высота дуги; лампочки свисают ниже (overflow: visible). В «Карточках»
-     68 + 14 + ~11 = 93px — гирлянда целиком умещается в зазоре до плеера. */
-  height: 14px;
+  height: var(--ny-garland-h, 14px);
   overflow: visible;
   pointer-events: none;
+}
+
+/* Резерв для окружений без слотов: слой в body ведёт себя как прежде. */
+html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) body > .newyear-garland {
+  position: fixed;
+  top: calc(var(--header-height, 68px) + env(safe-area-inset-top, 0px));
+  z-index: 99;
 }
 
 .newyear-garland__swag {
@@ -90,15 +152,20 @@ html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) #newyea
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-  height: 14px;
+  height: var(--ny-garland-h, 14px);
   border-bottom: 1.5px solid var(--ny-wire);
-  /* Полуэллипс во всю высоту дуги: провод выходит из-под шапки на стыках
+  /* Полуэллипс во всю высоту дуги: провод выходит из-под кромки на стыках
      дуг (y = 0) и провисает до y = 100% в середине. */
   border-radius: 0 0 50% 50% / 0 0 100% 100%;
   filter: drop-shadow(0 0 3px var(--ny-wire-glow));
 }
 
 .newyear-garland__bulb {
+  --ny-bulb-w: 7px;
+  --ny-bulb-h: 9px;
+  --ny-hang: 6.5px;
+  --ny-socket-w: 4px;
+  --ny-socket-h: 3px;
   --ny-bulb-core: #fffbe8;
   --ny-bulb-mid: #ffd36a;
   --ny-bulb-edge: #a56712;
@@ -106,13 +173,26 @@ html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) #newyea
   --ny-socket-hi: #f3d38c;
   --ny-socket-lo: #8a6420;
   position: absolute;
-  width: 7px;
-  height: 9px;
+  width: var(--ny-bulb-w);
+  height: var(--ny-bulb-h);
   border-radius: 50% 50% 46% 46% / 42% 42% 58% 58%;
   transform: translate(-50%, -50%);
   background: radial-gradient(circle at 36% 28%, var(--ny-bulb-core) 0 16%, var(--ny-bulb-mid) 46%, var(--ny-bulb-edge) 100%);
   box-shadow: 0 0 8px 1px var(--ny-bulb-glow), inset 0 -1px 1px rgba(60, 30, 0, 0.25);
   animation: newyear-twinkle 3.4s ease-in-out var(--ny-twinkle-delay, 0s) infinite;
+}
+
+/* Шапка «Карточек»: корона у верхней кромки — дуги 6px, лампочки 5×6. */
+.newyear-garland-host .newyear-garland {
+  --ny-garland-h: 6px;
+}
+
+.newyear-garland-host .newyear-garland__bulb {
+  --ny-bulb-w: 5px;
+  --ny-bulb-h: 6px;
+  --ny-hang: 5px;
+  --ny-socket-w: 3px;
+  --ny-socket-h: 2.4px;
 }
 
 /* Патрон: верх патрона лежит ровно на проводе (см. top лампочек). */
@@ -121,18 +201,18 @@ html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) #newyea
   position: absolute;
   top: -2px;
   left: 50%;
-  width: 4px;
-  height: 3px;
+  width: var(--ny-socket-w, 4px);
+  height: var(--ny-socket-h, 3px);
   border-radius: 1px 1px 0 0;
   background: linear-gradient(180deg, var(--ny-socket-hi), var(--ny-socket-lo));
   transform: translateX(-50%);
 }
 
 /* Точки дуги y(x) = H·(1 − √(1 − ((x−0.5)/0.5)²)): на 25%/75% ширины это
-   13.4% высоты, на 50% — 100%. Центр лампочки на 6.5px ниже провода:
-   2px до стекла (патрон 2×3px) + половина высоты 9px. */
+   13.4% высоты, на 50% — 100%. Центр лампочки на --ny-hang ниже провода:
+   2px до стекла (патрон) + половина высоты стекла. */
 .newyear-garland__bulb:nth-child(1) {
-  top: calc(13.4% + 6.5px);
+  top: calc(13.4% + var(--ny-hang, 6.5px));
   left: 25%;
   --ny-bulb-core: #f2fbff;
   --ny-bulb-mid: #9adcff;
@@ -141,12 +221,12 @@ html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) #newyea
 }
 
 .newyear-garland__bulb:nth-child(2) {
-  top: calc(100% + 6.5px);
+  top: calc(100% + var(--ny-hang, 6.5px));
   left: 50%;
 }
 
 .newyear-garland__bulb:nth-child(3) {
-  top: calc(13.4% + 6.5px);
+  top: calc(13.4% + var(--ny-hang, 6.5px));
   left: 75%;
   --ny-bulb-core: #fff3e8;
   --ny-bulb-mid: #ffb38a;
@@ -159,12 +239,74 @@ html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) #newyea
   50% { opacity: 1; filter: brightness(var(--ny-twinkle-bright, 1.14)); }
 }
 
-/* Узкий экран: 8 дуг по ~49px — гребёнка из лампочек поверх плеера. Оставляем
-   4 дуги (чётные скрыты), как в «Пульте»: шаг лампочек ~24px вместо ~12px. */
+/* Узкий экран: 8 дуг по ~49px — гребёнка из лампочек. Оставляем 4 дуги
+   (чётные скрыты), как в «Пульте»: шаг лампочек ~24px вместо ~12px. */
 @media (max-width: 600px) {
   html[data-layout="cards"] .newyear-garland__swag:nth-child(even) {
     display: none;
   }
+}
+
+/* На узких шапках (высота 62px) гирлянда компактнее: дуги 4px, лампочки 4×5,
+   чтобы не задевать кнопки верхней кромки. */
+@media (max-width: 720px) {
+  .newyear-garland-host .newyear-garland {
+    --ny-garland-h: 4px;
+  }
+
+  .newyear-garland-host .newyear-garland__bulb {
+    --ny-bulb-w: 4px;
+    --ny-bulb-h: 5px;
+    --ny-hang: 4.5px;
+    --ny-socket-w: 2.5px;
+    --ny-socket-h: 2px;
+  }
+}
+
+/* Сезонная отделка шапки: тёплый верхний градиент и золотая кромка.
+   Только пока гирлянда включена; в viz-mode шапка остаётся прозрачной. */
+html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) body:not(.is-viz-mode) .app-header {
+  border-bottom-color: rgba(255, 205, 130, 0.24);
+  background-image: linear-gradient(180deg, rgba(255, 196, 92, 0.08), rgba(255, 196, 92, 0) 46%);
+}
+
+html[data-theme="light"][data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) body:not(.is-viz-mode) .app-header {
+  border-bottom-color: rgba(160, 110, 20, 0.22);
+  background-image: linear-gradient(180deg, rgba(255, 205, 120, 0.2), rgba(255, 205, 120, 0) 46%);
+}
+
+/* Тёплая отделка логотипа: золотая окантовка и звёздочка — часть
+   праздничной шапки (гаснет вместе с гирляндой/perf/viz-mode). */
+html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) body:not(.is-viz-mode) .app-header .brand__mark {
+  position: relative;
+  border-color: rgba(255, 213, 130, 0.6);
+  box-shadow:
+    inset 0 0 18px rgba(255, 200, 100, 0.18),
+    0 0 20px -6px rgba(255, 180, 70, 0.45);
+}
+
+html[data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) body:not(.is-viz-mode) .app-header .brand__mark::after {
+  content: "✦";
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  font-size: 11px;
+  line-height: 1;
+  color: #ffe1a0;
+  text-shadow: 0 0 8px rgba(255, 190, 80, 0.8);
+  pointer-events: none;
+}
+
+html[data-theme="light"][data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) body:not(.is-viz-mode) .app-header .brand__mark {
+  border-color: rgba(170, 118, 24, 0.5);
+  box-shadow:
+    inset 0 0 18px rgba(255, 200, 100, 0.25),
+    0 0 18px -8px rgba(180, 120, 20, 0.5);
+}
+
+html[data-theme="light"][data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) body:not(.is-viz-mode) .app-header .brand__mark::after {
+  color: #b27a14;
+  text-shadow: none;
 }
 
 /* Светлая тема: провод — тёмная бронза (контраст на белой шапке), свечение
@@ -206,32 +348,64 @@ html[data-theme="light"] .newyear-garland__bulb:nth-child(3) {
 }
 
 /* --------------------------------------------------------------------------
-   Плеер в «Карточках»: золотая рамка, тёплое свечение, снежинка на афише.
+   Плеер в «Карточках»: золотая рамка с бегущим бликом, зимний иней,
+   тёплое свечение, звёздочка у «Сейчас играет» и снежинка на афише.
    -------------------------------------------------------------------------- */
 
 html[data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-card {
-  border-color: rgba(255, 211, 122, 0.48);
+  border-color: rgba(255, 211, 122, 0.5);
   box-shadow:
     var(--shadow-md),
-    inset 0 0 0 1px rgba(255, 214, 140, 0.1),
-    0 0 46px -20px rgba(255, 179, 71, 0.65);
+    inset 0 0 0 1px rgba(255, 214, 140, 0.12),
+    0 0 46px -20px rgba(255, 179, 71, 0.68),
+    0 1px 0 rgba(255, 235, 180, 0.08);
+}
+
+/* Мягкий зимний «иней» внутри карточки: тёплый угол и холодный угол.
+   z-index: -1 внутри stacking context карточки (backdrop-filter) — под
+   контентом, над фоном; на светлой теме — своя, более деликатная пара. */
+html[data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(420px 180px at 88% -12%, rgba(255, 190, 90, 0.16), transparent 70%),
+    radial-gradient(520px 220px at 4% 112%, rgba(120, 170, 255, 0.10), transparent 72%);
+}
+
+html[data-theme="light"][data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-card::after {
+  background:
+    radial-gradient(420px 180px at 88% -12%, rgba(255, 190, 90, 0.2), transparent 70%),
+    radial-gradient(520px 220px at 4% 112%, rgba(110, 150, 235, 0.09), transparent 72%);
 }
 
 html[data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-card::before {
+  height: 2px;
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(255, 215, 130, 0.9) 20%,
-    rgba(255, 255, 255, 0.55) 50%,
-    rgba(255, 215, 130, 0.9) 80%,
+    rgba(255, 215, 130, 0.92) 20%,
+    rgba(255, 255, 255, 0.6) 50%,
+    rgba(255, 215, 130, 0.92) 80%,
     transparent
   );
+  background-size: 220% 100%;
+  animation: newyear-sheen 9s linear infinite;
+}
+
+@keyframes newyear-sheen {
+  from { background-position: 120% 0; }
+  to { background-position: -20% 0; }
 }
 
 html[data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-art {
-  border-color: rgba(255, 211, 122, 0.48);
+  border-color: rgba(255, 214, 130, 0.56);
   box-shadow:
-    inset 0 0 28px rgba(255, 200, 97, 0.16),
+    inset 0 0 0 1px rgba(255, 228, 170, 0.18),
+    inset 0 0 28px rgba(255, 200, 97, 0.17),
     0 10px 30px rgba(0, 0, 0, 0.35);
 }
 
@@ -251,6 +425,14 @@ html[data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-lay
   color: #f3cc7d;
 }
 
+html[data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-card .eyebrow::before {
+  content: "✦";
+  margin-right: 6px;
+  font-size: 0.92em;
+  color: #ffd98a;
+  text-shadow: 0 0 8px rgba(255, 196, 92, 0.55);
+}
+
 html[data-theme="light"][data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-card {
   border-color: rgba(190, 130, 22, 0.5);
   box-shadow:
@@ -259,8 +441,20 @@ html[data-theme="light"][data-newyear="on"][data-newyear-player="on"]:not([data-
     0 0 46px -22px rgba(211, 150, 35, 0.55);
 }
 
+html[data-theme="light"][data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-art {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 228, 170, 0.55),
+    inset 0 0 26px rgba(255, 200, 97, 0.2),
+    0 10px 24px -12px rgba(180, 120, 20, 0.35);
+}
+
 html[data-theme="light"][data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-card .eyebrow {
   color: #8a5c08;
+}
+
+html[data-theme="light"][data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-card .eyebrow::before {
+  color: #a66f10;
+  text-shadow: none;
 }
 
 html[data-theme="light"][data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="cards"] .player-art::after {
@@ -270,10 +464,9 @@ html[data-theme="light"][data-newyear="on"][data-newyear-player="on"]:not([data-
 
 /* --------------------------------------------------------------------------
    «Пульт»: всё то же, но сильно приглушённее. Снега меньше, гирлянда —
-   тонкая нить в свободной полосе под топбаром (y = 30…40px: выше заголовка
-   «Все станции» и подписи «Библиотека», которые начинаются с ~42px), одна
-   крошечная лампочка на дугу, плеер — только тонкая золотая кромка и
-   крошечная снежинка.
+   тонкая нить у нижней кромки топбара (4px; лампочки свисают в свободный
+   зазор над заголовком, одна крошечная 4×5 на дугу), плеер — только тонкая
+   золотая кромка и крошечная снежинка.
    -------------------------------------------------------------------------- */
 
 html[data-layout="console"] #newyear-snow {
@@ -284,10 +477,16 @@ html[data-layout="console"] .newyear-snow__flake:nth-child(n + 13) {
   display: none;
 }
 
-html[data-layout="console"][data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) #newyear-garland {
-  top: calc(30px + env(safe-area-inset-top, 0px));
-  height: 4px;
-  opacity: 0.6;
+html[data-layout="console"] .newyear-garland {
+  --ny-garland-h: 4px;
+  opacity: 0.62;
+}
+
+/* top/bottom — с той же специфичностью, что у общего правила показа
+   (иначе top: 0 победил бы и нить легла бы поверх пунктов меню топбара). */
+html[data-layout="console"][data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) .newyear-garland {
+  top: auto;
+  bottom: 0;
 }
 
 html[data-layout="console"] .newyear-garland__swag:nth-child(even) {
@@ -295,21 +494,17 @@ html[data-layout="console"] .newyear-garland__swag:nth-child(even) {
 }
 
 html[data-layout="console"] .newyear-garland__swag {
-  height: 4px;
   border-bottom-width: 1px;
   filter: none;
 }
 
 html[data-layout="console"] .newyear-garland__bulb {
-  width: 4px;
-  height: 5px;
+  --ny-bulb-w: 4px;
+  --ny-bulb-h: 5px;
+  --ny-hang: 4.5px;
+  --ny-socket-w: 2.5px;
+  --ny-socket-h: 2px;
   box-shadow: 0 0 4px 0 var(--ny-bulb-glow);
-}
-
-html[data-layout="console"] .newyear-garland__bulb::before {
-  top: -1px;
-  width: 3px;
-  height: 2px;
 }
 
 /* На дугу — одна лампочка (в нижней точке): 4 огонька на 1440px. */
@@ -318,8 +513,12 @@ html[data-layout="console"] .newyear-garland__bulb:nth-child(3) {
   display: none;
 }
 
-html[data-layout="console"] .newyear-garland__bulb:nth-child(2) {
-  top: calc(100% + 3.5px);
+html[data-layout="console"][data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) .pult-topbar {
+  border-bottom-color: rgba(255, 215, 140, 0.2);
+}
+
+html[data-theme="light"][data-layout="console"][data-newyear="on"][data-newyear-garland="on"]:not([data-perf="on"]) .pult-topbar {
+  border-bottom-color: rgba(160, 110, 20, 0.16);
 }
 
 html[data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="console"] .pult-player {
@@ -342,6 +541,21 @@ html[data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-lay
     transparent
   );
   pointer-events: none;
+}
+
+html[data-theme="light"][data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="console"] .pult-player {
+  border-top-color: rgba(160, 110, 20, 0.42);
+}
+
+html[data-theme="light"][data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="console"] .pult-player::after {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(170, 118, 24, 0.35) 30%,
+    rgba(255, 214, 130, 0.75) 50%,
+    rgba(170, 118, 24, 0.35) 70%,
+    transparent
+  );
 }
 
 html[data-newyear="on"][data-newyear-player="on"]:not([data-perf="on"])[data-layout="console"] .pult-player__cover {
@@ -395,14 +609,13 @@ html[data-layout="console"] .pult-settings__section .newyear-settings {
 
 /* --------------------------------------------------------------------------
    Полноэкранная визуализация (body.is-viz-mode): на сцене остаются только
-   canvas и кнопки «Вид»/«Визуализация». Сезонные слои — fixed поверх всего
-   окна, поэтому без явного гейта гирлянда «висит» над сценой, а снег спорит
-   с частицами визуализатора. Прячем оба слоя целиком (плеер и так скрыт
-   вместе с панелями); при выходе из режима оформление возвращается само.
+   canvas и кнопки «Вид»/«Визуализация». Сезонные слои скрываются целиком:
+   гирлянда сидит в шапке, но в viz-режиме шапка пустая, а снег спорил бы
+   с частицами визуализатора. При выходе оформление возвращается само.
    -------------------------------------------------------------------------- */
 
 body.is-viz-mode #newyear-snow,
-body.is-viz-mode #newyear-garland {
+body.is-viz-mode .newyear-garland {
   display: none !important;
 }
 
@@ -413,15 +626,16 @@ body.is-viz-mode #newyear-garland {
 /* Смена темы (View Transitions): снимки «до» и «после» должны совпадать по
    фазе CSS-анимаций декораций, иначе на границе круговой волны снежинки и
    лампочки прыгают/двоятся. Пока идёт волна (html.is-theme-revealing),
-   снег и мерцание на паузе; после снятия класса анимации продолжаются с
-   той же точки (без скачка). Тема меняется и без API — тогда класса нет. */
+   снег, мерцание и бегущий блик на паузе; после снятия класса анимации
+   продолжаются с той же точки (без скачка). */
 html.is-theme-revealing .newyear-snow__flake,
-html.is-theme-revealing .newyear-garland__bulb {
+html.is-theme-revealing .newyear-garland__bulb,
+html.is-theme-revealing .player-card::before {
   animation-play-state: paused;
 }
 
 html[data-perf="on"] #newyear-snow,
-html[data-perf="on"] #newyear-garland {
+html[data-perf="on"] .newyear-garland {
   display: none !important;
 }
 
@@ -435,5 +649,9 @@ html[data-perf="on"] #newyear-garland {
     animation: none !important;
     opacity: 0.9;
     filter: none;
+  }
+
+  .player-card::before {
+    animation: none !important;
   }
 }

@@ -421,7 +421,7 @@ test("вне сезона: нет DOM, data-атрибутов и таймеро
   assert.strictEqual(active, false);
   assert.strictEqual(newyear.isActive(), false);
   assert.strictEqual(body.querySelector("#newyear-snow"), null, "снег вне сезона");
-  assert.strictEqual(body.querySelector("#newyear-garland"), null, "гирлянда вне сезона");
+  assert.strictEqual(body.querySelector(".newyear-garland"), null, "гирлянда вне сезона");
   assert.strictEqual(htmlAttr("data-newyear"), null, "data-newyear вне сезона");
   assert.strictEqual(liveTimers().length, 0, "вне сезона не должно быть таймеров");
   assert.strictEqual(newyear.createSettings({ idPrefix: "setting-newyear" }), null,
@@ -438,7 +438,7 @@ test("в сезон: создаются снег/гирлянда и data-атр
   assert.strictEqual(htmlAttr("data-newyear-player"), "on");
 
   const snow = body.querySelector("#newyear-snow");
-  const garland = body.querySelector("#newyear-garland");
+  const garland = body.querySelector(".newyear-garland");
   assert.ok(snow, "нет слоя снега");
   assert.ok(garland, "нет слоя гирлянды");
   assert.strictEqual(snow.getAttribute("aria-hidden"), "true");
@@ -447,6 +447,8 @@ test("в сезон: создаются снег/гирлянда и data-атр
   assert.strictEqual(garland.hidden, false);
   assert.strictEqual(snow.querySelectorAll(".newyear-snow__flake").length, newyear.SNOW_COUNT);
   assert.strictEqual(newyear.SNOW_COUNT, 24, "небольшое фиксированное количество снежинок");
+  assert.strictEqual(snow.querySelectorAll(".newyear-snow__flake--crystal").length, 6,
+    "каждая четвёртая снежинка — резной кристалл");
   assert.strictEqual(garland.querySelectorAll(".newyear-garland__swag").length, newyear.GARLAND_SWAGS);
   assert.strictEqual(garland.querySelectorAll(".newyear-garland__bulb").length,
     newyear.GARLAND_SWAGS * 3, "в каждой дуге три лампочки");
@@ -461,18 +463,50 @@ test("повторный init не плодит слои; dispose убирает
   initAt(date);
   initAt(date);
   assert.strictEqual(body.querySelectorAll("#newyear-snow").length, 1);
-  assert.strictEqual(body.querySelectorAll("#newyear-garland").length, 1);
+  assert.strictEqual(body.querySelectorAll(".newyear-garland").length, 1);
 
   newyear.dispose();
   assert.strictEqual(newyear.isActive(), false);
   assert.strictEqual(body.querySelector("#newyear-snow"), null);
-  assert.strictEqual(body.querySelector("#newyear-garland"), null);
+  assert.strictEqual(body.querySelector(".newyear-garland"), null);
   assert.strictEqual(htmlAttr("data-newyear"), null);
   assert.strictEqual(htmlAttr("data-newyear-snow"), null);
   assert.strictEqual(liveTimers().length, 0, "dispose снимает таймер границы");
   // После dispose подписка снята: изменение настроек не возвращает атрибуты.
   store.setNewyearPrefs({ snow: true });
   assert.strictEqual(htmlAttr("data-newyear"), null);
+});
+
+test("гирлянда монтируется внутрь слотов .newyear-garland-host (по копии в каждый)", () => {
+  resetEnvironment();
+  const hostA = new FakeNode("header");
+  const hostB = new FakeNode("header");
+  hostA.classList.add("newyear-garland-host");
+  hostB.classList.add("newyear-garland-host");
+  body.appendChild(hostA);
+  body.appendChild(hostB);
+
+  initAt(new Date(2026, 11, 15, 12));
+  const inA = hostA.querySelector(".newyear-garland");
+  const inB = hostB.querySelector(".newyear-garland");
+  assert.ok(inA, "слот A не получил гирлянду");
+  assert.ok(inB, "слот B не получил гирлянду");
+  assert.strictEqual(body.querySelectorAll(".newyear-garland").length, 2,
+    "должно быть по одной гирлянде на слот, без дублей");
+  assert.strictEqual(body.querySelectorAll("#newyear-snow").length, 1, "снег остаётся один");
+  assert.strictEqual(body.querySelector("#newyear-snow").parentNode, body);
+  assert.strictEqual(inA.getAttribute("aria-hidden"), "true");
+
+  // Выключатель применяется ко всем копиям сразу.
+  store.setNewyearPrefs({ garland: false });
+  assert.strictEqual(inA.hidden, true);
+  assert.strictEqual(inB.hidden, true);
+  assert.strictEqual(htmlAttr("data-newyear-garland"), "off");
+
+  newyear.dispose();
+  assert.strictEqual(hostA.querySelector(".newyear-garland"), null, "dispose не снял гирлянду из слота A");
+  assert.strictEqual(hostB.querySelector(".newyear-garland"), null, "dispose не снял гирлянду из слота B");
+  assert.strictEqual(body.querySelectorAll(".newyear-garland").length, 0);
 });
 
 /* --------------------------------------------------------------------------
@@ -483,7 +517,7 @@ test("каждый пункт отключается отдельно: снег,
   resetEnvironment();
   initAt(new Date(2026, 11, 15, 12));
   const snow = body.querySelector("#newyear-snow");
-  const garland = body.querySelector("#newyear-garland");
+  const garland = body.querySelector(".newyear-garland");
 
   store.setNewyearPrefs({ snow: false });
   assert.strictEqual(htmlAttr("data-newyear-snow"), "off");
@@ -554,7 +588,7 @@ test("createSettings: три чекбокса, подписи и событие 
   garlandInput.dispatch("change", {});
   assert.deepStrictEqual(store.state.ui.newyear, { snow: true, garland: false, player: true });
   assert.strictEqual(htmlAttr("data-newyear-garland"), "off");
-  assert.strictEqual(body.querySelector("#newyear-garland").hidden, true);
+  assert.strictEqual(body.querySelector(".newyear-garland").hidden, true);
   assert.strictEqual(snowInput.checked, true);
 
   // Обратное направление: стор → чекбоксы (модуль слушает ui).
@@ -596,7 +630,7 @@ test("окончание сезона убирает секцию настрое
   boundary.fn();
   assert.strictEqual(newyear.isActive(), false);
   assert.strictEqual(body.querySelector("#newyear-snow"), null);
-  assert.strictEqual(body.querySelector("#newyear-garland"), null);
+  assert.strictEqual(body.querySelector(".newyear-garland"), null);
   assert.strictEqual(host.children.length, 0, "секция настроек должна исчезнуть");
   ROOT_ATTRS.forEach(function (name) {
     assert.strictEqual(htmlAttr(name), null, name + " остался после окончания сезона");
@@ -666,6 +700,13 @@ test("index.html подключает css/newyear.css после console/perform
     "нет подключения settings/newyear/main");
   assert.ok(newyearJs > settingsJs, "newyear.js должен идти после settings.js");
   assert.ok(newyearJs < mainJs, "newyear.js должен идти до main.js");
+
+  // Слоты гирлянды — общий класс-контракт на шапке «Карточек» и топбаре «Пульта»:
+  // модуль не знает названий компоновок, а разметка даёт ему места для монтажа.
+  assert.ok(/<header class="app-header newyear-garland-host" id="app-header">/.test(index),
+    "шапка «Карточек» должна быть слотом гирлянды");
+  assert.ok(/<header class="pult-topbar newyear-garland-host" id="pult-topbar">/.test(index),
+    "топбар «Пульта» должен быть слотом гирлянды");
 });
 
 test("main.js: init до настроек и dispose в cleanup", () => {
@@ -711,7 +752,7 @@ test("настройки интегрированы: общая модалка (
 
 test("css: сезонный гейт, три выключателя, темы, perfMode и reduced-motion", () => {
   const css = read("css/newyear.css");
-  assert.ok(/#newyear-snow/.test(css) && /#newyear-garland/.test(css), "нет селекторов слоёв");
+  assert.ok(/#newyear-snow/.test(css) && /\.newyear-garland/.test(css), "нет селекторов слоёв");
   assert.ok(/data-newyear="on"/.test(css), "нет сезонного гейта");
   ["data-newyear-snow", "data-newyear-garland", "data-newyear-player"].forEach(function (name) {
     assert.ok(css.includes("[" + name + '="on"]'), "нет выключателя " + name);
@@ -728,7 +769,7 @@ test("css: сезонный гейт, три выключателя, темы, p
   // В полноэкранной визуализации сезонные fixed-слои не висят поверх сцены:
   // оба скрываются по body.is-viz-mode (с !important, т.к. базовые правила
   // показа новогодних слоёв специфичнее).
-  const vizRule = css.match(/body\.is-viz-mode\s+#newyear-snow\s*,\s*body\.is-viz-mode\s+#newyear-garland\s*\{[^}]*\}/);
+  const vizRule = css.match(/body\.is-viz-mode\s+#newyear-snow\s*,\s*body\.is-viz-mode\s+\.newyear-garland\s*\{[^}]*\}/);
   assert.ok(vizRule, "нет гейта body.is-viz-mode для снега и гирлянды");
   assert.ok(/display:\s*none\s*!important/.test(vizRule[0]),
     "в viz-mode новогодние слои должны скрываться безусловно");
@@ -738,9 +779,9 @@ test("css: сезонный гейт, три выключателя, темы, p
   assert.ok(/border-radius:\s*0 0 50% 50%\s*\/\s*0 0 100% 100%/.test(css),
     "дуга должна быть полуэллипсом во всю высоту");
   assert.ok(/\.newyear-garland__bulb::before\s*\{/.test(css), "нет патрона лампочки");
-  assert.ok(/top:\s*calc\(13\.4% \+ 6\.5px\)/.test(css),
+  assert.ok(/top:\s*calc\(13\.4% \+ var\(--ny-hang, 6\.5px\)\)/.test(css),
     "боковые лампочки должны висеть на дуге в точках 25%/75%");
-  assert.ok(/top:\s*calc\(100% \+ 6\.5px\)/.test(css),
+  assert.ok(/top:\s*calc\(100% \+ var\(--ny-hang, 6\.5px\)\)/.test(css),
     "центральная лампочка должна висеть под нижней точкой дуги");
   assert.ok(/html\[data-theme="light"\] \.newyear-garland__swag\s*\{[^}]*--ny-wire:/.test(css),
     "в светлой теме провод должен иметь свой контрастный цвет");
@@ -751,8 +792,38 @@ test("css: сезонный гейт, три выключателя, темы, p
 
   // Смена темы идёт круговой волной View Transitions: на её время снег и
   // мерцание ставятся на паузу, чтобы снимки «до/после» совпадали по фазе.
-  assert.ok(/html\.is-theme-revealing \.newyear-snow__flake,\s*html\.is-theme-revealing \.newyear-garland__bulb\s*\{[^}]*animation-play-state:\s*paused/.test(css),
+  assert.ok(/html\.is-theme-revealing \.newyear-snow__flake,\s*html\.is-theme-revealing \.newyear-garland__bulb,\s*html\.is-theme-revealing \.player-card::before\s*\{[^}]*animation-play-state:\s*paused/.test(css),
     "во время волны темы снег и мерцание гирлянды должны быть на паузе");
+
+  // Гирлянда встроена в шапку: слой внутри слота-хоста, не fixed поверх страницы;
+  // в «Пульте» — у нижней кромки топбара, с уменьшенными дугами/лампочками.
+  assert.ok(/\.newyear-garland-host:not\(\.app-header\)\s*\{\s*position:\s*relative;/.test(css),
+    "слот «Пульта» должен быть якорем для absolutely positioned гирлянды");
+  assert.ok(/html\[data-newyear="on"\]\[data-newyear-garland="on"\]:not\(\[data-perf="on"\]\) \.newyear-garland\s*\{[^}]*position:\s*absolute;[^}]*top:\s*0;/.test(css),
+    "гирлянда должна позиционироваться внутри хоста (absolute, top: 0)");
+  assert.ok(/html\[data-layout="console"\] \.newyear-garland\s*\{[^}]*--ny-garland-h:\s*4px;/.test(css),
+    "в «Пульте» дуги гирлянды должны быть 4px");
+  assert.ok(/html\[data-layout="console"\]\[data-newyear="on"\]\[data-newyear-garland="on"\]:not\(\[data-perf="on"\]\) \.newyear-garland\s*\{[^}]*top:\s*auto;[^}]*bottom:\s*0;/.test(css),
+    "в «Пульте» гирлянда должна сидеть у нижней кромки топбара (top: auto; bottom: 0)");
+  assert.ok(/\.newyear-garland-host \.newyear-garland__bulb\s*\{[^}]*--ny-bulb-w:\s*5px;[^}]*--ny-bulb-h:\s*6px;/.test(css),
+    "в шапке лампочки гирлянды должны быть компактнее (5×6)");
+  assert.ok(/html\[data-layout="console"\] \.newyear-garland__bulb\s*\{[^}]*--ny-bulb-w:\s*4px;[^}]*--ny-bulb-h:\s*5px;/.test(css),
+    "в «Пульте» лампочки должны быть ещё меньше (4×5)");
+  assert.ok(/html\[data-layout="console"\] \.newyear-garland__bulb:nth-child\(1\),\s*html\[data-layout="console"\] \.newyear-garland__bulb:nth-child\(3\)/.test(css),
+    "в «Пульте» на дугу должна оставаться одна лампочка");
+
+  // Снег: резные кристаллы (SVG-маска) и мягкая подсветка слоя.
+  assert.ok(/\.newyear-snow__flake--crystal\s*\{[^}]*mask:\s*url\("data:image\/svg\+xml;base64,/.test(css),
+    "кристаллы снега должны рисоваться SVG-маской");
+  assert.ok(/#newyear-snow::before\s*\{[^}]*radial-gradient/.test(css),
+    "у снежного слоя должна быть мягкая зимняя подсветка");
+
+  // Плеер: бегущий блик по верхней кромке и звёздочка у «Сейчас играет».
+  assert.ok(/@keyframes newyear-sheen/.test(css), "нет блика по золотой кромке плеера");
+  assert.ok(/\.player-card \.eyebrow::before\s*\{[^}]*content:\s*"✦"/.test(css),
+    "у «Сейчас играет» должна быть звёздочка");
+  assert.ok(/\.player-card::after\s*\{[^}]*radial-gradient/.test(css),
+    "у плеера должен быть мягкий зимний иней (::after)");
 });
 
 test("newyear.js: IIFE, без innerHTML/import/export/rAF/setInterval/console.log", () => {
