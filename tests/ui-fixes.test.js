@@ -664,14 +664,29 @@ test("B19-settings: .switch__track — капсула без зависимос�
   assert.ok(isPill, "трек должен быть капсулой высотой 24px (радиус ≥ 12px): " + raw);
 });
 
-test("B19-settings: консольная модалка не переопределяет скругление трека", () => {
+test("B19-settings → 3.19.x: .switch в «Пульте» — квадратный чекбокс только под console-скоупом", () => {
   const consoleCss = fs.readFileSync(
     path.join(__dirname, "..", "css", "layouts", "console.css"), "utf8");
   assert.ok(consoleCss.includes("--radius-pill: 2px"),
     "ожидаемый плоский токен «Пульта» пропал из .modal");
   const consoleCode = consoleCss.replace(/\/\*[\s\S]*?\*\//g, "");
-  assert.ok(!consoleCode.includes("switch__track"),
-    "console.css снова трогает .switch__track — проверьте скругление тумблеров");
+  // 3.19.x: в настройках «Пульта» тумблеры заменены квадратными чекбоксами.
+  // Каждое правило .switch__track обязано быть ограничено console-скоупом,
+  // иначе «Карточки» потеряют свои капсульные тумблеры.
+  const trackLines = consoleCode.split(/\r?\n/)
+    .filter(function (line) { return line.includes("switch__track"); });
+  assert.ok(trackLines.length > 0,
+    "консольный стиль чекбоксов .switch пропал из console.css");
+  trackLines.forEach(function (line) {
+    assert.ok(line.includes('html[data-layout="console"]'),
+      "console.css трогает .switch__track вне скоупа «Пульта»: " + line.trim());
+  });
+  assert.ok(!/(^|\n)\.switch\s*\{/.test(consoleCode),
+    "console.css меняет .switch без data-layout=console — заденет «Карточки»");
+  assert.ok(/html\[data-layout="console"\] \.switch__track\s*\{[^}]*border-radius:\s*2px/.test(consoleCode),
+    "трек .switch в «Пульте» должен стать квадратной рамкой");
+  assert.ok(/html\[data-layout="console"\] \.switch input:checked \+ \.switch__track::after\s*\{/
+    .test(consoleCode), "у включённого чекбокса «Пульта» должна быть галочка");
 });
 
 test("B19-settings: включённое состояние и фокус тумблера читаемы", () => {

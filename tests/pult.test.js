@@ -5475,6 +5475,10 @@ test("B04 newyear: вкладка «Новогоднее» в сезон — 5-�
     assert.ok(calls.length >= 1, "MR.newyear.createSettings не вызван");
     assert.strictEqual(calls[0].idPrefix, "pult-newyear");
     assert.ok(/1 декабря/.test(calls[0].hint), "нет сезонной подсказки");
+    assert.strictEqual(calls[0].control, "checkbox",
+      "новогодние настройки «Пульта» должны быть чекбоксами");
+    assert.strictEqual(calls[0].controlClass, "pult-checkbox",
+      "чекбоксы «Пульта» должны использовать его стиль pult-checkbox");
 
     ["snow", "garland", "player"].forEach(function (key) {
       const input = layerBody.querySelector("#pult-newyear-" + key);

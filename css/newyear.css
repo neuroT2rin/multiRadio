@@ -631,6 +631,21 @@ html[data-layout="console"] .newyear-settings .settings-row {
   padding-left: 4px;
 }
 
+/* Чекбоксы «Пульта» (pult-checkbox): та же компактная квадратная рамка,
+   что у остальных настроек представления. */
+html[data-layout="console"] .newyear-settings .pult-checkbox {
+  padding-right: 4px;
+  padding-left: 4px;
+}
+
+html[data-layout="console"] .newyear-settings__row--master {
+  border-bottom-color: var(--pult-line-soft, rgba(255, 255, 255, 0.08));
+}
+
+html[data-layout="console"] .newyear-settings__row--master .pult-checkbox__title {
+  font-weight: 600;
+}
+
 /* Отдельная вкладка «Новогоднее»: секция больше не продолжает «Панели»,
    поэтому верхний разделитель (для старого места в конце вкладки) не нужен. */
 html[data-layout="console"] .pult-settings__section .newyear-settings {

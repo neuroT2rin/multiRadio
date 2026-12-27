@@ -215,6 +215,9 @@
         idPrefix: "pult-newyear",
         layoutId: currentLayoutId(),
         hint: NEWYEAR_HINT,
+        // Стилистика «Пульта»: чекбоксы, а не тумблеры «Карточек».
+        control: "checkbox",
+        controlClass: "pult-checkbox",
       })
       : null;
     if (settings) {

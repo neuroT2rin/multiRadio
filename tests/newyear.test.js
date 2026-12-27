@@ -806,6 +806,44 @@ test("мастер off → три эффекта disabled и неактивны;
   assert.strictEqual(body.querySelector("#newyear-snow").hidden, true, "снег оставался выключенным");
 });
 
+test("createSettings: control checkbox → чекбоксы pult-checkbox «Пульта», без .switch", () => {
+  resetEnvironment();
+  initAt(new Date(2026, 11, 15, 12));
+  const host = new FakeNode("div");
+  body.appendChild(host);
+  const section = newyear.createSettings({
+    idPrefix: "pult-newyear",
+    layoutId: "console",
+    control: "checkbox",
+    controlClass: "pult-checkbox",
+  });
+  assert.ok(section, "секция «Новогоднее» не создана");
+  host.appendChild(section);
+  assert.strictEqual(section.querySelectorAll("input").length, 4);
+  assert.strictEqual(section.querySelectorAll(".switch").length, 0,
+    "в настройках «Пульта» не должно оставаться тумблеров .switch");
+  assert.strictEqual(section.querySelectorAll(".pult-checkbox").length, 4,
+    "мастер и три эффекта должны быть pult-checkbox");
+  assert.strictEqual(section.querySelectorAll(".pult-checkbox__box").length, 4,
+    "у каждого чекбокса — своя квадратная рамка pult-checkbox__box");
+  assert.strictEqual(section.querySelectorAll(".pult-checkbox__title").length, 4);
+  assert.strictEqual(section.querySelectorAll(".pult-checkbox__hint").length, 4);
+  assert.strictEqual(section.querySelectorAll(".settings-row").length, 0,
+    "карточные .settings-row в секции «Пульта» не нужны");
+
+  // disabled-состояние мастера распространяется на эффекты и их pult-строки.
+  const enabledInput = findById(section, "pult-newyear-enabled");
+  assert.ok(enabledInput && findById(section, "pult-newyear-snow"));
+  enabledInput.checked = false;
+  enabledInput.dispatch("change", {});
+  assert.strictEqual(store.getNewyearPrefs("console").enabled, false);
+  ["snow", "garland", "player"].forEach(function (key) {
+    const input = findById(section, "pult-newyear-" + key);
+    assert.strictEqual(input.disabled, true, key + " должен быть disabled");
+  });
+  assert.strictEqual(section.querySelectorAll(".newyear-settings__row.is-disabled").length, 3);
+});
+
 test("createSettings: повторно тот же id не создаётся; вне сезона — null", () => {
   resetEnvironment();
   initAt(new Date(2026, 11, 15, 12));
@@ -1032,6 +1070,42 @@ test("css: сезонный гейт, три выключателя, темы, p
     "у «Сейчас играет» должна быть звёздочка");
   assert.ok(/\.player-card::after\s*\{[^}]*radial-gradient/.test(css),
     "у плеера должен быть мягкий зимний иней (::after)");
+});
+
+test("css: «Пульт» — квадратные чекбоксы, «Карточки» не затронуты", () => {
+  const css = read("css/newyear.css");
+  const consoleCss = read("css/layouts/console.css");
+  // Новогодние настройки «Пульта» — pult-checkbox, как остальные его настройки.
+  assert.ok(/html\[data-layout="console"\] \.newyear-settings \.pult-checkbox\s*\{/.test(css),
+    "нет pult-checkbox-правил для новогодних настроек");
+  assert.ok(/html\[data-layout="console"\] \.newyear-settings__row--master \.pult-checkbox__title\s*\{/.test(css),
+    "заголовок мастера в «Пульте» не выделен");
+  assert.ok(/html\[data-layout="console"\] \.newyear-settings \.pult-checkbox\s*\{[^}]*padding-right:\s*4px/.test(css),
+    "pult-checkbox в новогодней секции должен сохранить компактные отступы");
+
+  // Общие .switch в «Пульте» перерисовываются в чекбокс; все правила
+  // ограничены console, поэтому базовые тумблеры «Карточек» не меняются.
+  const code = consoleCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.ok(/html\[data-layout="console"\] \.switch\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;/.test(code),
+    "в «Пульте» .switch должен стать квадратом 16×16");
+  assert.ok(/html\[data-layout="console"\] \.switch__track\s*\{[^}]*border-radius:\s*2px/.test(code),
+    "трек .switch в «Пульте» должен стать квадратной рамкой");
+  assert.ok(/html\[data-layout="console"\] \.switch__knob\s*\{[^}]*display:\s*none/.test(code),
+    "бегунок тумблера в «Пульте» должен быть скрыт");
+  assert.ok(/html\[data-layout="console"\] \.switch input:checked \+ \.switch__track::after\s*\{/.test(code),
+    "у включённого чекбокса «Пульта» должна быть галочка");
+  assert.ok(/html\[data-layout="console"\] \.switch input:focus-visible \+ \.switch__track\s*\{[^}]*outline:/.test(code),
+    "focus-visible чекбокса «Пульта» должен быть видим");
+  assert.ok(/html\[data-layout="console"\] \.switch input:disabled \+ \.switch__track\s*\{/.test(code),
+    "disabled-состояние чекбокса «Пульта» должно быть оформлено");
+  // Каждое упоминание switch__track в console.css — только под console-скоупом.
+  code.split(/\r?\n/).filter(function (line) { return line.includes("switch__track"); })
+    .forEach(function (line) {
+      assert.ok(line.includes('html[data-layout="console"]'),
+        "console.css трогает .switch__track вне скоупа «Пульта»: " + line.trim());
+    });
+  assert.ok(!/(^|\n)\.switch\s*\{/.test(code),
+    "console.css не должен менять .switch без data-layout=console");
 });
 
 test("newyear.js: IIFE, без innerHTML/import/export/rAF/setInterval/console.log", () => {

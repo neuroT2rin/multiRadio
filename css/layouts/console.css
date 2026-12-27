@@ -2388,6 +2388,7 @@ html[data-layout="console"] #pult-panel-modal[data-pult-panel="equalizer"] .moda
   line-height: 1.35;
 }
 
+/* «Пульт»: .switch → квадратный чекбокс 16×16 с галочкой (только console-скоуп; «Карточки» не тронуты). */ html[data-layout="console"] .switch { width: 16px; height: 16px; } html[data-layout="console"] .switch__track { border-radius: 2px; background: transparent; border-color: var(--pult-line); } html[data-layout="console"] .switch__knob { display: none; } html[data-layout="console"] .switch input:checked + .switch__track { background: var(--pult-accent); border-color: var(--pult-accent); } html[data-layout="console"] .switch input:checked + .switch__track::after { position: absolute; top: 50%; left: 50%; width: 6px; height: 3px; border-bottom: 1.5px solid var(--pult-accent-ink); border-left: 1.5px solid var(--pult-accent-ink); content: ""; transform: translate(-50%, -65%) rotate(-45deg); } html[data-layout="console"] .switch input:focus-visible + .switch__track { outline: 1px solid var(--pult-accent); outline-offset: 2px; } html[data-layout="console"] .switch input:disabled + .switch__track { opacity: 0.5; cursor: default; }
 .pult-settings__hint,
 .pult-settings__note {
   margin: 10px 0 0;
