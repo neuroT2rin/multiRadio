@@ -622,20 +622,22 @@ test("prefers-reduced-motion отключает волну", () => {
 });
 
 /* --------------------------------------------------------------------------
-   Блокировка кнопок темы на время волны: пока View Transition не завершён,
-   повторный toggle/setMode не меняет тему и не запускает второй переход;
-   блокировка снимается ровно один раз (finished или страховочный таймер).
+   Повторные нажатия во время волны не теряются и не блокируются: запрос
+   ставится в очередь (pendingMode) и применяется после завершения текущей
+   волны. Кнопки остаются активными — без aria-disabled и pointer-events;
+   класс is-theme-revealing нужен только для паузы новогодних анимаций.
+   Поздний finished/таймер прошлой волны игнорируется по номеру волны.
    -------------------------------------------------------------------------- */
 
-test("во время волны повторный setMode/toggle не меняет тему и не запускает переход", () => {
+test("во время волны повторный setMode/toggle ставится в очередь и применяется после неё", () => {
   let transitions = 0;
-  let finish = null;
+  const finishers = [];
   fakeDocument.startViewTransition = (callback) => {
     transitions += 1;
     callback();
     return {
       finished: {
-        then(resolve) { finish = resolve; },
+        then(resolve) { finishers.push(resolve); },
       },
     };
   };
@@ -649,36 +651,77 @@ test("во время волны повторный setMode/toggle не меня
   assert.strictEqual(MR.themeUI.isRevealing(), true, "isRevealing() должен быть true");
   assert.strictEqual(html.classList.contains("is-theme-revealing"), true,
     "на <html> нет класса is-theme-revealing");
-  assert.strictEqual(themeButton.getAttribute("aria-disabled"), "true",
-    "кнопка шапки не заблокирована");
-  assert.strictEqual(pultThemeButton.getAttribute("aria-disabled"), "true",
-    "кнопка «Пульта» не заблокирована");
+  assert.strictEqual(themeButton.getAttribute("aria-disabled"), null,
+    "кнопка шапки не должна блокироваться во время волны");
+  assert.strictEqual(pultThemeButton.getAttribute("aria-disabled"), null,
+    "кнопка «Пульта» не должна блокироваться во время волны");
 
-  assert.strictEqual(MR.themeUI.setMode("dark", themeButton), false,
-    "второй setMode должен вернуть false");
-  assert.strictEqual(dataTheme(), "light", "тема изменилась во время волны");
-  assert.strictEqual(transitions, 1, "второй View Transition запущен");
+  assert.strictEqual(MR.themeUI.setMode("light", themeButton), false,
+    "повторный выбор уже выбранного режима должен вернуть false");
+  assert.strictEqual(transitions, 1);
 
-  assert.strictEqual(MR.themeUI.toggle({ source: themeButton }), false,
-    "toggle во время волны должен вернуть false");
-  assert.strictEqual(dataTheme(), "light", "toggle изменил тему во время волны");
-  assert.strictEqual(transitions, 1, "toggle запустил второй переход");
+  // Быстрый toggle во время волны: возврат к тёмной теме ставится в очередь,
+  // но параллельный переход не запускается и тема внутри волны не меняется.
+  assert.strictEqual(MR.themeUI.toggle({ source: themeButton }), true,
+    "toggle во время волны должен приниматься в очередь");
+  assert.strictEqual(dataTheme(), "light", "тема не должна меняться посреди волны");
+  assert.strictEqual(transitions, 1, "второй переход не должен стартовать поверх первой волны");
+  assert.strictEqual(finishers.length, 1);
 
-  finish();
+  // Конец первой волны → отложенный выбор применяется своей волной.
+  finishers[0]();
+  assert.strictEqual(transitions, 2, "отложенный выбор не запустил свою волну");
+  assert.strictEqual(dataTheme(), "dark", "отложенный toggle не применён");
+  assert.strictEqual(MR.themeUI.isRevealing(), true, "вторая волна должна идти");
+  assert.strictEqual(html.classList.contains("is-theme-revealing"), true);
+  assert.strictEqual(finishers.length, 2);
+
+  // Поздний повторный вызов finished первой волны не должен оборвать вторую.
+  finishers[0]();
+  assert.strictEqual(MR.themeUI.isRevealing(), true, "поздний finished прошлой волны оборвал текущую");
+
+  finishers[1]();
   assert.strictEqual(MR.themeUI.isRevealing(), false, "cleanup не снял флаг");
   assert.strictEqual(html.classList.contains("is-theme-revealing"), false,
     "cleanup не снял класс с <html>");
-  assert.strictEqual(themeButton.getAttribute("aria-disabled"), null,
-    "cleanup не снял aria-disabled у кнопки шапки");
-  assert.strictEqual(pultThemeButton.getAttribute("aria-disabled"), null,
-    "cleanup не снял aria-disabled у кнопки «Пульта»");
+  assert.strictEqual(themeButton.getAttribute("aria-disabled"), null);
+  assert.strictEqual(pultThemeButton.getAttribute("aria-disabled"), null);
 
-  assert.strictEqual(MR.themeUI.setMode("dark", themeButton), true,
+  assert.strictEqual(MR.themeUI.setMode("light", themeButton), true,
     "после cleanup setMode должен снова работать");
-  assert.strictEqual(transitions, 2, "после cleanup переход не запустился");
-  assert.strictEqual(dataTheme(), "dark");
-  finish();
+  assert.strictEqual(transitions, 3, "после cleanup переход не запустился");
+  assert.strictEqual(dataTheme(), "light");
+  finishers[2]();
+  assert.strictEqual(MR.themeUI.isRevealing(), false);
 
+  delete fakeDocument.startViewTransition;
+});
+
+test("два быстрых toggle подряд возвращают исходную тему", () => {
+  let transitions = 0;
+  const finishers = [];
+  fakeDocument.startViewTransition = (callback) => {
+    transitions += 1;
+    callback();
+    return { finished: { then(resolve) { finishers.push(resolve); } } };
+  };
+  store.setTheme("dark");
+  MR.themeUI.apply();
+
+  assert.strictEqual(MR.themeUI.toggle({ source: themeButton }), true);
+  assert.strictEqual(dataTheme(), "light", "первый toggle — светлая тема");
+  assert.strictEqual(MR.themeUI.toggle({ source: themeButton }), true,
+    "второй toggle во время волны должен приниматься");
+  assert.strictEqual(dataTheme(), "light", "внутри первой волны тема ещё светлая");
+  assert.strictEqual(transitions, 1, "вторая волна не стартует параллельно");
+
+  finishers[0]();
+  assert.strictEqual(transitions, 2, "второй toggle потерян");
+  assert.strictEqual(dataTheme(), "dark", "два быстрых toggle должны вернуть исходную тему");
+  assert.strictEqual(MR.themeUI.isRevealing(), true);
+  finishers[1]();
+  assert.strictEqual(MR.themeUI.isRevealing(), false);
+  assert.strictEqual(dataTheme(), "dark");
   delete fakeDocument.startViewTransition;
 });
 

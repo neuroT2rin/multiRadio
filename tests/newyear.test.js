@@ -748,6 +748,11 @@ test("css: сезонный гейт, три выключателя, темы, p
     "в светлой теме у лампочек должна быть своя насыщенная палитра");
   assert.ok(/@media \(max-width: 600px\)\s*\{\s*html\[data-layout="cards"\] \.newyear-garland__swag:nth-child\(even\)/.test(css),
     "на узком экране «Карточки» должны оставлять 4 дуги вместо 8");
+
+  // Смена темы идёт круговой волной View Transitions: на её время снег и
+  // мерцание ставятся на паузу, чтобы снимки «до/после» совпадали по фазе.
+  assert.ok(/html\.is-theme-revealing \.newyear-snow__flake,\s*html\.is-theme-revealing \.newyear-garland__bulb\s*\{[^}]*animation-play-state:\s*paused/.test(css),
+    "во время волны темы снег и мерцание гирлянды должны быть на паузе");
 });
 
 test("newyear.js: IIFE, без innerHTML/import/export/rAF/setInterval/console.log", () => {

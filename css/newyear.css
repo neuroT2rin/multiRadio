@@ -410,6 +410,16 @@ body.is-viz-mode #newyear-garland {
    Минималистичный режим и уменьшенное движение.
    -------------------------------------------------------------------------- */
 
+/* Смена темы (View Transitions): снимки «до» и «после» должны совпадать по
+   фазе CSS-анимаций декораций, иначе на границе круговой волны снежинки и
+   лампочки прыгают/двоятся. Пока идёт волна (html.is-theme-revealing),
+   снег и мерцание на паузе; после снятия класса анимации продолжаются с
+   той же точки (без скачка). Тема меняется и без API — тогда класса нет. */
+html.is-theme-revealing .newyear-snow__flake,
+html.is-theme-revealing .newyear-garland__bulb {
+  animation-play-state: paused;
+}
+
 html[data-perf="on"] #newyear-snow,
 html[data-perf="on"] #newyear-garland {
   display: none !important;

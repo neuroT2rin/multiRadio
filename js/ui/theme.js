@@ -50,10 +50,19 @@
   let media = null;
   let mediaListener = null;
   let offUi = null;
-  /** Идёт волна View Transition: повторные toggle/setMode не запускают вторую. */
+  /** Идёт волна View Transition (новую поверх неё не запускаем). */
   let revealing = false;
+  /** Номер волны: поздние `finished`/таймер прошлой волны игнорируются. */
+  let revealSeq = 0;
   /** Страховочный таймер снятия блокировки, если `finished` не придёт. */
   let revealTimer = null;
+  /**
+   * Режим, выбранный повторными нажатиями во время волны. Не теряется:
+   * применяется сразу после завершения текущей волны (очередь из последнего
+   * выбора — быстрые toggle/setMode не блокируются и не мигают).
+   */
+  let pendingMode = null;
+  let pendingSource = null;
 
   /** Точка старта волны по умолчанию: центр видимой кнопки темы или экрана. */
   function elementCenter(node) {
@@ -108,24 +117,30 @@
     style.removeProperty("--theme-reveal-r");
   }
 
-  /** Включает блокировку кнопок темы на время волны. */
+  /**
+   * Помечает идущую волну. Кнопки темы остаются активными (повторные
+   * нажатия ставятся в очередь `pendingMode`); класс на <html> нужен CSS:
+   * `css/newyear.css` ставит на паузу мерцание гирлянды и падение снега,
+   * чтобы снимки «до» и «после» волны совпадали по фазе и декорации не
+   * прыгали/не двоились на границе кругового клипа.
+   */
   function lockReveal() {
     revealing = true;
     const root = document.documentElement;
     if (root && root.classList && typeof root.classList.add === "function") {
       root.classList.add("is-theme-revealing");
     }
-    [button, pultButton].forEach(function (node) {
-      if (node) node.setAttribute("aria-disabled", "true");
-    });
   }
 
   /**
-   * Снимает блокировку строго один раз: таймер, флаг, класс на <html> и
-   * `aria-disabled` у обеих кнопок. Повторный вызов (поздний `finished`
-   * после страховочного таймера) безопасен — он ничего не оставляет.
+   * Завершает волну `token` (без аргумента — текущую принудительно, напр.
+   * из dispose): снимает таймер, переменные и класс с <html>. Поздний
+   * `finished`/таймер прошлой волны игнорируется по номеру — он не может
+   * оборвать следующую волну. После освобождения применяется отложенный
+   * пользовательский выбор (`flushPending`).
    */
-  function cleanupReveal() {
+  function cleanupReveal(token) {
+    if (token !== undefined && token !== revealSeq) return;
     if (revealTimer !== null) {
       global.clearTimeout(revealTimer);
       revealTimer = null;
@@ -137,9 +152,23 @@
     if (root && root.classList && typeof root.classList.remove === "function") {
       root.classList.remove("is-theme-revealing");
     }
-    [button, pultButton].forEach(function (node) {
-      if (node) node.removeAttribute("aria-disabled");
-    });
+    flushPending();
+  }
+
+  /**
+   * Применяет последний выбор, сделанный во время волны: если он ещё не
+   * совпадает с режимом в сторе — запускает следующую волну от того же
+   * источника. Если пользователь вернулся к исходному режиму — ничего не
+   * делает (лишнего перехода нет).
+   */
+  function flushPending() {
+    if (revealing || pendingMode === null) return;
+    const target = pendingMode;
+    const source = pendingSource;
+    pendingMode = null;
+    pendingSource = null;
+    if (store.state.ui.theme === target) return;
+    revealTheme(function () { store.setTheme(target); }, source);
   }
 
   /**
@@ -172,25 +201,29 @@
     root.style.setProperty("--theme-reveal-r", Math.ceil(radius) + "px");
 
     // Блокируем кнопки до старта: во время волны повторное нажатие не должно
-    // запускать второй переход. Класс не меняет внешний вид — только клики.
+    // запускать параллельный переход. Класс не меняет внешний вид — только
+    // ставит декор на паузу (см. lockReveal).
     lockReveal();
+    const token = ++revealSeq;
     let transition = null;
     try {
       transition = doc.startViewTransition(function () {
         mutate();
       });
     } catch (error) {
-      cleanupReveal();
+      pendingMode = null;
+      pendingSource = null;
+      cleanupReveal(token);
       mutate();
       return;
     }
 
     // Страховка на случай, если `finished` не разрешится (отмена перехода,
-    // скрытие вкладки): блокировка не должна остаться навсегда.
-    revealTimer = global.setTimeout(cleanupReveal, REVEAL_MS + 400);
+    // скрытие вкладки): волна не должна остаться навсегда.
+    revealTimer = global.setTimeout(function () { cleanupReveal(token); }, REVEAL_MS + 400);
     const finished = transition && transition.finished;
     if (finished && typeof finished.then === "function") {
-      finished.then(cleanupReveal, cleanupReveal);
+      finished.then(function () { cleanupReveal(token); }, function () { cleanupReveal(token); });
     }
   }
 
@@ -256,25 +289,41 @@
     }
   }
 
-  function toggle(payload) {
-    if (revealing) return false;
-    const mode = store.state.ui.theme;
-    const index = ORDER.indexOf(mode);
-    const next = ORDER[(index + 1) % ORDER.length];
-    revealTheme(function () { store.setTheme(next); }, payload && payload.source);
+  /**
+   * Единая точка запроса режима. Если сейчас идёт волна, запрос не
+   * отбрасывается: он запоминается как `pendingMode` (последний выбор
+   * побеждает) и применяется после завершения текущей волны.
+   * @returns {boolean} принят ли запрос (false — режим уже выбран/выбран ранее)
+   */
+  function requestMode(mode, source) {
+    const target = pendingMode !== null ? pendingMode : store.state.ui.theme;
+    if (target === mode) return false;
+    if (revealing) {
+      pendingMode = mode;
+      pendingSource = source || null;
+      return true;
+    }
+    revealTheme(function () { store.setTheme(mode); }, source);
     return true;
+  }
+
+  function toggle(payload) {
+    // Быстрые повторные нажатия считаются от уже выбранного (отложенного)
+    // режима: два клика подряд всегда возвращают исходную тему.
+    const target = pendingMode !== null ? pendingMode : store.state.ui.theme;
+    const index = ORDER.indexOf(target);
+    const next = ORDER[(index + 1) % ORDER.length];
+    return requestMode(next, payload && payload.source);
   }
 
   /**
    * Смена режима из настроек: тот же путь, что у кнопки, — с волной от
-   * нажатого контрола (source необязателен).
+   * нажатого контрола (source необязателен). Во время волны выбор ставится
+   * в очередь, а не игнорируется.
    */
   function setMode(mode, source) {
     if (mode !== "dark" && mode !== "light" && mode !== "auto") return false;
-    if (revealing) return false;
-    if (store.state.ui.theme === mode) return false;
-    revealTheme(function () { store.setTheme(mode); }, source);
-    return true;
+    return requestMode(mode, source);
   }
 
   /**
@@ -328,6 +377,10 @@
 
   /** Снимает подписки стора и matchMedia; повторный init не удваивает их. */
   function dispose() {
+    pendingMode = null;
+    pendingSource = null;
+    // Отложенные finished/таймеры прошлой волны больше не должны срабатывать.
+    revealSeq += 1;
     cleanupReveal();
     if (offUi) {
       offUi();
