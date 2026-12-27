@@ -181,8 +181,8 @@ Esc (возврат в прежнюю категорию). Плавающие п
 | `js/ui/modal.js` | Открытие/закрытие, Escape, backdrop, focus trap, стек модалок (`z-index` по глубине), `confirm()` через Promise. |
 | `js/ui/views.js` | Вкладки «Станции / Избранные / Эквалайзер / Записи», `aria-selected`, клавиши ←/→; в минималистичном режиме пропускает скрытые; T13: `view:*` идут через `MR.layouts.route("openView", view)` — активный адаптер решает, вести в категории библиотеки и панели «Пульта» или в вкладки «Карточек»; fallback `store.setView`. |
 | `js/ui/layouts/manager.js` | `MR.layouts` (T03/T14): реестр адаптеров, `apply()` по `ui.layout` (сохранить навигацию → `deactivate` → владелец health → восстановить навигацию → `activate` → `data-layout`), откат при ошибке активации, отмена переключения через `deactivate() === false`, `capabilities()`, `route()`, `onChange()`, `_reset()`. 3.19.0: `apply()` оборачивает смену в `MR.layoutTransition.run(performSwap)`, `pendingId` не даёт второму событию `ui` запустить параллельный цикл; первичная активация — `apply({instant:true})`; `data-layout` пишет только менеджер. |
-| `js/ui/layouts/transition.js` | `MR.layoutTransition` — плавный пространственный переход компоновки: out 160 мс (scale 1 → 0.95, opacity 1 → 0.9), commit менеджера в нижней точке, in 200 мс; активная поверхность — `[data-layout-surface="<id>"]`, origin — центр видимой области, классы `html.is-layout-transition`/`.is-layout-zooming-out`/`.is-layout-zooming-in`, `aria-busy`; `prefers-reduced-motion`, отсутствие CSS и `document.hidden` — мгновенный путь; `cancel()`/`whenIdle()` и страховочные таймеры снимают классы. Модуль не знает названий компоновок и не пишет `data-layout`. |
-| `js/ui/newyear.js` | `MR.newyear` — сезонное новогоднее оформление (локальная дата 1 декабря – 15 января включительно): в сезон создаёт `#newyear-snow` (24 снежинки) и `#newyear-garland` (8 дуг × 3 лампочки), ставит на `<html>` `data-newyear` и `data-newyear-snow/garland/player`; вне сезона нет DOM, подписки и таймеров. Настройки `ui.newyear` и `store.setNewyearPrefs`; `createSettings({idPrefix, hint})` строит сезонную главу для «Карточек» (`setting-newyear-*`) и «Пульта» (`pult-newyear-*`); граница сезона проверяется таймером ≤6 ч, 16 января всё снимается. |
+| `js/ui/layouts/transition.js` | `MR.layoutTransition` — плавный пространственный переход компоновки: out 420 мс (scale 1 → 0.95, opacity 1 → 0.9) → заморозка `HOLD_MS` 260 мс в нижней точке → commit менеджера → in 720 мс `ease-out` (итого 1400 мс); активная поверхность — `[data-layout-surface="<id>"]` по `dataset.layout` (читает, не пишет): `#main` у «Карточек», `#pult-root` у «Пульта» (масштабируется весь каркас), origin — центр видимой области по нетрансформированному rect; панель с `#setting-layout` закрывается мгновенно до старта (`ui/settings.js`); классы `html.is-layout-transition`/`.is-layout-zooming-out`/`.is-layout-zooming-in`, `aria-busy`; `prefers-reduced-motion`, отсутствие CSS и `document.hidden` — мгновенный путь; частые клики перезапускают цикл, `pendingId` в менеджере не даёт параллельному `ui`-событию запустить второй цикл; `cancel()`/`whenIdle()` и страховочные таймеры снимают классы. Модуль не знает названий компоновок и не пишет `data-layout`. |
+| `js/ui/newyear.js` | `MR.newyear` — сезонное новогоднее оформление (локальная дата 1 декабря – 15 января включительно): в сезон создаёт `#newyear-snow` (24 снежинки, из них резные кристаллы через SVG-маску) и по копии `.newyear-garland` в каждый слот `.newyear-garland-host` (8 дуг × 3 лампочки; шапка «Карточек», топбар «Пульта»), ставит на `<html>` `data-newyear` и `data-newyear-snow/garland/player`; вне сезона нет DOM, подписки и таймеров. Настройки — профиль на компоновку `ui.newyear.layouts[layoutId]` (`enabled` + `snow`/`garland`/`player`), `store.getNewyearPrefs`/`setNewyearPrefs(patch, layoutId)`/`setNewyearLayoutPrefs`; активный профиль — `MR.layouts.activeId()`/`onChange`, без литералов компоновок. `createSettings({idPrefix, hint, layoutId, control, controlClass})` строит сезонную главу для «Карточек» (`setting-newyear-*`, `.switch`) и отдельную вкладку «Новогоднее» «Пульта» (`pult-newyear-*`, `control:"checkbox"`, `pult-checkbox`); мастер выключает три эффекта (`disabled`, `.is-disabled`), значения сохраняются. Граница сезона проверяется таймером ≤6 ч, 16 января всё снимается; старый плоский снимок мигрирует в оба профиля. |
 | `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): `init` не поднимает подсистему (её инициализирует `main.js`), `setActive` замораживает/размораживает модули, навигация `cards` в `ui.nav`, `openView`/`openSettings`/`focusSearch`/`isOverlayOpen`/`drawStream`, `scrollToStation` (BUG[6/BUG[0]] 3.17.29–3.17.33): случай А — строка `.station-row[data-station-id]` открытой панели, один `scrollIntoView({block:"nearest"})` в кадре; случай Б — `setNav({scope:"all",…})`+`setView("stations")`, затем прокрутка. 3.19.0: `activate()`/`deactivate()` включают и выключают Hover Proximity тепловой карты через `MR.statsHeat.setHoverProximity(...)`. |
 | `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы, маршруты в панели/слой/настройки, `drawStream`, `scrollToStation` — делегат `Pult.scrollToStation`; `init` пуст — модули «Пульта» поднимает `MR.pult.init()`. 3.19.0: в «Пульте» Hover Proximity тепловой карты выключен (`activate`/`deactivate` зовут `setHoverProximity(false)`). |
 | `js/ui/nav.js` | Выпадающие меню, клавиатура, мобильный drawer (inert/focus-trap контента при открытом drawer), компактное меню «Вид», синхронизация галочек/`aria-checked`. |
@@ -197,7 +197,7 @@ Esc (возврат в прежнюю категорию). Плавающие п
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия поверх формы; при заполненной станции — режим замены выбранной строки (F11). |
 | `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями — табы `.settings-scope` «Общие»/«Компоновка» (`#settings-panel-general`/`#settings-panel-layout`, стрелки/Home/End): общие — компоновка, тема (`#setting-theme`), compat, буфер, качество, автопроверка, данные, «О приложении»; компоновка «Карточек» — фоновая визуализация, режимы, полоса потока, минималистичный режим, прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); export/import JSON с выбором «Заменить/Объединить», импорт плейлистов M3U/M3U8/PLS и экспорт M3U, глобальный drag-and-drop, сброс; `open()` возвращает `#settings-panel-general` из плавающей панели «Пульта» (`MR.domHost`); в «Пультах» `settings:open` открывает собственные настройки, старое окно — `settings:open-legacy`; вкладка «Фон» настроек «Пульта» временно переносит галерею. BUG[2] (3.17.48): подпись дефолтной плитки галереи зависит от `capabilities().backgroundVisualizer` — `«Без фона»` в «Пульте», `«Визуализация»` в «Карточках» (`bgDefaultLabel`, `MR.settingsUI.syncBackgrounds`, перерисовка на смену компоновки). |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции с битрейтами, ручная проверка, относительное время. |
-| `js/ui/stats-heatmap.js` | `MR.statsHeat` — календарная тепловая карта на Canvas (S2): рисует модель из `statsUI.buildHeatmapModel` (53 недели × 7 дней), клетки-скруглённые квадраты без скролла (геометрия 7–14 px, высота canvas вычислена), подписи месяцев/дней в canvas, hit-test координат → dateKey, клавиатура (стрелки/Enter/Esc) на canvas (`tabindex="0"`, `role="grid"`), цвета из CSS-переменных обеих тем; рисование по событию, без rAF. Грузится до `ui/stats.js`. BUG[4] (3.17.44): клетка владеет всей ячейкой шага сетки — `hitCell` берёт `floor((x−gridX)/step)` с клампом в `[0..52]/[0..6]`, поэтому клик в зазор/скруглённый угол выбирает ближайшую (левую-верхнюю) клетку; `null` — только подписи и область за canvas. 3.19.0: Hover Proximity клетки (`setHoverProximity(true)` включает адаптер «Карточек», в «Пульте» выключено) — увеличение на 16% за 130 мс коротким rAF-tween без постоянного цикла; hit-test и клавиатура идут по исходной сетке; hover-подсказка `#stats-heat-tooltip` — fixed-портал в `body`, только длительность дня или «Нет прослушивания», кламп к краям viewport, скрытие на leave/scroll/resize/blur/pointerdown/keydown/render/dispose. |
+| `js/ui/stats-heatmap.js` | `MR.statsHeat` — календарная тепловая карта на Canvas (S2): рисует модель из `statsUI.buildHeatmapModel` (53 недели × 7 дней), клетки-скруглённые квадраты без скролла (геометрия 7–14 px, высота canvas вычислена), подписи месяцев/дней в canvas, hit-test координат → dateKey, клавиатура (стрелки/Enter/Esc) на canvas (`tabindex="0"`, `role="grid"`), цвета из CSS-переменных обеих тем; рисование по событию, без rAF. Грузится до `ui/stats.js`. BUG[4] (3.17.44): клетка владеет всей ячейкой шага сетки — `hitCell` берёт `floor((x−gridX)/step)` с клампом в `[0..52]/[0..6]`, поэтому клик в зазор/скруглённый угол выбирает ближайшую (левую-верхнюю) клетку; `null` — только подписи и область за canvas. 3.19.0: Hover Proximity клетки (`setHoverProximity(true)` включает адаптер «Карточек», в «Пульте» выключено) — увеличение на 16% за 130 мс коротким rAF-tween без постоянного цикла; hit-test и клавиатура идут по исходной сетке; hover-подсказка `#stats-heat-tooltip` — fixed-портал в `body`, только длительность дня или «Нет прослушивания», кламп к краям viewport, скрытие на leave/scroll/resize/blur/pointerdown/keydown/render/dispose. 3.19.3: `measure()` берёт `clientWidth` (лейаутная ширина без transform), поэтому выбор дня в «Карточках» не сдвигает карту; у `#modal-stats .modal__body` и слоя «Пульта» — `scrollbar-gutter: stable`. 3.19.2: после `measure()`/ResizeObserver зовётся `options.onLayout` — в «Пульте» описание дня получает высоту карты (равные высоты), карта прижата влево; при ширине контейнера < 1024px описание уходит под неё (`@container` в `console.css`). |
 | `js/ui/stats.js` | Панель статистики: топ станций и жанров, календарная тепловая карта за год — первая секция панели (S2/B7), рисование делегировано `MR.statsHeat` из модели `buildHeatmapModel`; сводка за период 7/30/всё (S3), экспорт JSON/CSV/CSV-по-дням, импорт своей статистики (S4), сброс; B21: в «Пульте» `open()` маршрутизирует `route("openView","stats")`, контент слоя — `mountPanel`/`unmountPanel` через `MR.domHost`. |
 | `js/ui/recordings.js` | Вкладка «Записи»: список архива с поиском/сортировкой по метаданным без чтения blob-ов (F12), прослушивание с перемоткой (через арбитраж A1), переименование ✎ (Enter/blur — сохранить, Esc — отмена), скачивание, удаление; окно «Архив заполнен» при квоте (D3). |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, обратный отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость. |
@@ -218,7 +218,7 @@ Esc (возврат в прежнюю категорию). Плавающие п
 | `js/ui/pult/library.js` | Левая библиотека «Пульта»: категории «Все станции / Избранные / Недавние», счётчики, группы, активные состояния, заголовок и meta; клики по `data-pult-category`/`data-pult-group`. |
 | `js/ui/pult/table.js` | Таблица «Пульта»: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием, без drag/reorder; сохранение фокуса при перерисовке (`captureFocus`/`restoreFocus`). |
 | `js/ui/pult/player.js` | Закреплённый плеер и строка состояния «Пульта»: станция/жанр/трек, транспорт, запись, canvas `#pult-wave`, громкость, часы, таймер сна, сеть/битрейт/счётчик; своего rAF нет. |
-| `js/ui/pult/settings.js` | Собственные настройки «Пульта»: 4 вкладки «Панели / Таблица / Фон / Акцент»; вкладки/панели «Общие» в них нет, «Фон» временно переносит общую галерею и возвращает её при закрытии; общие настройки — отдельная плавающая панель по пункту верхнего меню «Пульт → Общие настройки…» (`Pult.openGeneralSettings()` → `#pult-panel-modal` с `#settings-panel-general`, не модалка `#modal-settings`); B25: на десктопе вкладки — колонка слева, на ≤760 px — строка сверху без боковой полосы. |
+| `js/ui/pult/settings.js` | Собственные настройки «Пульта»: 4 постоянные вкладки «Панели / Таблица / Фон / Акцент» + сезонная пятая «Новогоднее» (только 1 декабря – 15 января, `#pult-settings-tab-newyear`; вне сезона `visibleTabs()` её не отдаёт, `activeTab` откатывается на `"panels"`, `MR.newyear.onSeasonChange` снимает вкладку без reload). Вкладки/панели «Общие» в них нет, «Фон» временно переносит общую галерею и возвращает её при закрытии; общие настройки — отдельная плавающая панель по пункту верхнего меню «Пульт → Общие настройки…» (`Pult.openGeneralSettings()` → `#pult-panel-modal` с `#settings-panel-general`, не модалка `#modal-settings`); B25: на десктопе вкладки — колонка слева, на ≤760 px — строка сверху без боковой полосы. 3.19.15: все переключатели «Пульта» — квадратные чекбоксы `pult-checkbox` 16×16, общие `.switch` внутри `html[data-layout="console"]` перерисованы в чекбоксы, «Карточки» сохраняют капсулы. |
 | `js/ui/pult/group-edit.js` | Редактирование и создание группы в контентном слое `#pult-panel-layer` основной панели (B02/B08/B15/B27; замечание владельца): все станции с чекбоксами, поле имени, поиск и сортировка по колонкам, без ★/⋯, «Отмена» только при правке, `store.updateGroup`/`addGroup` полным списком. 3.18.13: единственная поверхность — контентный слой с «Назад» (модальный дубль `openInModal` удалён); из «Статистики»/«Настроек» тот же встроенный редактор, `state.nav` не сбрасывается (`Pult.panels.isSwitching()`), после закрытия `restorePageLayer()` возвращает контент страницы через `Pult.syncPageLayer()`. 3.18.11: заголовок режима только в шапке слоя; 3.18.12: фон — вторая заливка `--pult-main` |
 | `js/ui/pult/menus.js` | Верхние меню «Пульт / Вид / Плеер / Библиотека / Справка / mobile» и меню строки с подменю «Переместить в группу»; в верхнем меню «Пульт» — «Настройки пульта…» и сразу под ним «Общие настройки…» (плавающая панель `#pult-panel-modal` с `#settings-panel-general`); фокус, стрелки, Esc, клик-вне, `aria-checked`; DOM через `dom.el`/`textContent`. |
 | `js/ui/pult/panels.js` | Контентный слой `#pult-panel-layer` (T11): создаёт `#pult-layer-title/subtitle/body/actions` в `#pult-main`, `.pult-main--layered`, «Назад» без крестика (№4), подсветка `[data-pult-open]`, возврат фокуса, `MR.domHost.returnAll()` при закрытии; 3.18.13: смена слоя (`keepSource`) выставляет `switching`, читается через `isSwitching()` — закрытие страницы «изнутри переключения» не сбрасывает `state.nav`. |
@@ -274,7 +274,12 @@ state = {
     },
     nav: { console: NavState, cards: NavState }, // память навигации компоновок (T04)
     quality: { mode: 'auto'|'limit'|'manual', limitKbps, manualUrl },  // F2
-    newyear: { snow: true, garland: true, player: true }, // сезонное оформление (1 дек – 15 янв)
+    newyear: {                             // сезонное оформление (1 дек – 15 янв)
+      layouts: {
+        console: { enabled, snow, garland, player },  // профиль «Пульта»
+        cards: { enabled, snow, garland, player },    // профиль «Карточек»
+      },
+    },
   },
 }
 ```
@@ -393,6 +398,13 @@ state = {
   сбрасывает выбор вкладки/фильтра «Карточек». `ui.pult` нормализуется:
   известные панели/колонки, допустимый ключ/направление сортировки и акцент;
   старые снимки получают дефолты.
+- `ui.newyear.layouts` — отдельный профиль на каждую компоновку
+  (`{enabled, snow, garland, player}`); изменение одной компоновки не влияет
+  на другую. `enabled` — мастер: при `false` три эффекта не работают, но их
+  значения сохраняются. Нормализация оставляет только `true`/`false` (явный
+  `false` выключает, мусор — включает); старый плоский снимок
+  `{snow, garland, player}` разворачивается в одинаковые профили обеих
+  компоновок с `enabled: true`.
 - `state.backgrounds` — только свои фоны; пресеты живут в `MR.backgroundPresets`
   и не сохраняются. URL — абсолютный `http(s)` до 2048 символов, дубликатов по
   URL нет, id не конфликтует с пресетами (при совпадении `-2`, `-3`), не больше
@@ -417,7 +429,8 @@ state = {
   (`backgrounds`), недавние (`recent`), громкость, EQ (полосы, активный пресет,
   предусиление `preamp` и `customPresets` с `preamp` у каждого), вид и весь
   блок `ui` (включая тему `dark`/`light`/`auto`, режимы визуализации, выбранный
-  фон, компоновку `layout` и настройки «Пульта» `pult`, прозрачность панелей,
+  фон, компоновку `layout`, настройки «Пульта» `pult`, сезонное оформление
+  `newyear.layouts[layoutId]`, прозрачность панелей,
   минималистичный режим, радиокнопки станций и выбор качества). Каждая запись помечена ревизией
   `rev` (T2): монотонный счётчик вкладки со случайным стартом, рядом с
   `savedAt`. Сохранение — debounce 300 мс; перед записью `save()` сверяет
@@ -1240,6 +1253,20 @@ ui.layout ──> MR.layouts.apply()
 `store.setNav(...)`. Поэтому «Пульт» и «Карточки» помнят свои категории,
 группы и поиск независимо.
 
+Смена компоновки обёрнута в `MR.layoutTransition.run(performSwap)`
+(`js/ui/layouts/transition.js`, `css/layout-transition.css`): уходящая
+поверхность `[data-layout-surface="<id>"]` (`#main` у «Карточек»,
+`#pult-root` у «Пульта» — целиком, вместе с топбаром, библиотекой, таблицей,
+плеером и статусом) уменьшается до `scale(0.95)`/`opacity(0.9)` за 420 мс,
+замирает на `HOLD_MS` 260 мс, затем менеджер применяет новую компоновку и
+новая поверхность возвращается за 720 мс `ease-out` — всего 1400 мс. Панель,
+из которой переключили компоновку (`#modal-settings` или
+`#pult-panel-modal`), закрывается мгновенно до старта; частые клики
+перезапускают цикл, но не оставляют застрявший масштаб. При
+`prefers-reduced-motion`, `document.hidden` или отсутствии CSS переход
+мгновенный; `data-layout` по-прежнему пишет только менеджер, а
+`pendingId` не даёт второму событию `ui` запустить параллельный цикл.
+
 - `#pult-root` — отдельный DOM: `#pult-topbar` (меню), `#pult-sidebar`
   (категории/группы/панели), `#pult-main` (поиск + таблица), `#pult-player`
   (canvas `#pult-wave`), `#pult-status`. Старые `.app-header`/`.app-container`/
@@ -1257,8 +1284,9 @@ ui.layout ──> MR.layouts.apply()
   сортировкой (`ui.pult.sort`), колонками (`ui.pult.columns`), health-точками,
   звёздами, строковым меню и пустыми состояниями; `player.js` — закреплённый
   плеер, статус, часы, сон, REC и canvas; `menus.js` — верхние меню и меню
-  строки; `settings.js` — собственные настройки (4 вкладки: «Панели»,
-  «Таблица», «Фон», «Акцент»). Общие настройки — отдельная плавающая панель
+  строки; `settings.js` — собственные настройки (4 постоянные вкладки:
+  «Панели», «Таблица», «Фон», «Акцент» + сезонная «Новогоднее»). Общие
+  настройки — отдельная плавающая панель
   `Pult.openGeneralSettings()` (`#pult-panel-modal` + `#settings-panel-general`,
   см. раздел панельных слоёв); в самих настройках вкладки «Общие» нет.
 - `ui/pult/panels.js` (T11) владеет контентным слоем `#pult-panel-layer`, а
@@ -1386,7 +1414,7 @@ strict TypeError). Смена режима/интервала пересозда
 ## Тесты
 
 **Единый прогон:** `node tests/run-all.js` — `node --check` для
-всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 99 наборов,
+всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 100 наборов,
 75 JS-файлов) и затем браузерный smoke: скрипт сам находит Chrome
 (стандартные пути Windows, затем PATH), поднимает headless-экземпляр со
 свободным CDP-портом и запускает `tests/browser-smoke.js` (T4). Chrome не
@@ -1423,23 +1451,31 @@ strict TypeError). Смена режима/интервала пересозда
 - `tests/stats-summary.test.js` — сводка за период (S3) (15).
 - `tests/stats-heatmap.test.js` — годовая тепловая карта (S2) (16).
 - `tests/stats-heatmap-canvas.test.js` — canvas карты: геометрия без скролла,
-  пиксели уровней, hit-test, клавиатура, resize (S2) (15).
+  пиксели уровней, hit-test, клавиатура, resize (S2) (17).
 - `tests/stats-heatmap-hover.test.js` — Hover Proximity клеток карты в
   «Карточках»: tween без постоянного rAF, hit-test/клик без изменений,
   reduced-motion, touch, resize (10).
 - `tests/stats-heatmap-tooltip.test.js` — hover-подсказка `#stats-heat-tooltip`:
   портал в `body`, только длительность дня, позиция и скрытие (30).
+- `tests/stats-heatmap-detail.test.js` — раскладка карты и описания дня:
+  «Пульт» (шкала слева, описание справа/под шкалой, равные высоты, порог
+  1024), «Карточки» (без сдвига карты) (18).
+- `tests/stats-heatmap-stability.test.js` — стабильность карты при выборе
+  дня: `clientWidth` вместо rect во время анимации, `scrollbar-gutter` (7).
 - `tests/hover-proximity.test.js` — Hover Proximity «Карточек»: только
   `html[data-layout="cards"]`, `scale` без `transform`, `--cards-hover-prox-*`,
-  сохранение transition-списков, reduced-motion, reorder (17).
+  панели-контейнеры не цели, сохранение transition-списков, reduced-motion,
+  reorder (18).
 - `tests/layout-transition.test.js` — переход компоновки: out → swap → in,
-  очистка классов и `aria-busy`, частые клики, reduced-motion, `whenIdle` (10).
+  заморозка `HOLD_MS`, поверхности, очистка классов и `aria-busy`, частые
+  клики, reduced-motion, `whenIdle` (12).
 - `tests/newyear.test.js` — сезон 1 декабря – 15 января, `ui.newyear`
-  persist/hydrate, независимые выключатели, отсутствие DOM/таймеров вне
-  сезона, снятие 16 января, CSS/perf/reduced-motion (23).
+  persist/hydrate, профили компоновок и миграция плоского снимка, мастер и
+  независимые выключатели, вкладка «Новогоднее», отсутствие DOM/таймеров вне
+  сезона, снятие 16 января, CSS/perf/reduced-motion (33).
 - `tests/auto-theme.test.js` — тема: цикл dark ↔ light, `matchMedia` на лету,
   persist, сброс мусора; волна View Transitions — переменные точки/радиуса,
-   мигание, блокировка кнопок на время перехода (29).
+  очередь быстрых нажатий, пауза новогодних анимаций (30).
 - `tests/eq-preamp.test.js` — предусиление EQ (P0): кламп −12…0 дБ, GainNode
   перед полосами, сохранение в своих пресетах (11).
 - `tests/audio-watchdog.test.js` — гейт живости (B6): спуриозные
@@ -1465,7 +1501,8 @@ strict TypeError). Смена режима/интервала пересозда
   разделов, настроек и поиска, слои B03, индикатор проверки №1, интеграция
   с общими модулями, «Общие настройки…» — плавающая панель, ширины плавающих
   панелей (+30%, 3.18.10), один встроенный редактор группы (3.18.13),
-  высота панели статистики (3.18.14) (128).
+  высота панели статистики (3.18.14), сезонная вкладка «Новогоднее» и
+  чекбоксы «Пульта» (3.19.4/3.19.15) (126).
 - `tests/ui-fixes.test.js` — UX-контракт B1–B5, B8: fixed-полоса прогресса,
   стабильный счётчик, фон активного периода, версия в подвале
   (`#footer-version`), отступ футера при `body.is-checking`, слот бейджа,
@@ -1478,7 +1515,7 @@ strict TypeError). Смена режима/интервала пересозда
 - `tests/shortcuts.test.js` — карта клавиш по `code`, поля ввода/модалки,
   громкость с повтором, `/`, справка, Ё/` (Backquote, №28) (11).
 - `tests/hotkeys-store.test.js`, `hotkeys-shortcuts.test.js`,
-  `hotkeys-palette.test.js` — радиокнопки станций 1–9 (F15) (12/6/7;
+  `hotkeys-palette.test.js` — радиокнопки станций 1–9 (F15) (12/7/7;
   в hotkeys-palette добавлен №28: Ё/` открывает палитру).
 - `tests/recent.test.js` — порядок/лимит/события истории, фильтр «Недавние»,
   perfMode, persist/импорт, последняя станция (9).
@@ -1500,7 +1537,7 @@ strict TypeError). Смена режима/интервала пересозда
 - `tests/quality.test.js` — лимит/ручной выбор качества (F2) (15).
 - `tests/storage.test.js` — квота/память, ok/persisted (6).
 - `tests/network.test.js` — гонка check/online, perf-гейт (3).
-- `tests/palette.test.js` — командная палитра, фильтр, клавиши, хоткей Ё/` №28 (9).
+- `tests/palette.test.js` — командная палитра, фильтр, клавиши, хоткей Ё/` №28 (10).
 - `tests/ui-space-modal.test.js` — Space плеера (T7) и фокус модалок (T8) (15).
 - `tests/ui-drawer-css.test.js` — safe-area/100dvh drawer (8).
 - `tests/ui-drawer-inert.test.js` — inert/focus-trap drawer (6).
@@ -1523,7 +1560,7 @@ strict TypeError). Смена режима/интервала пересозда
   (`setActive`), отсутствие лишних подписок (7).
 - `tests/layout-routing.test.js` — `route` видит только активный адаптер,
   fallback на `false` (7); `layout-switch.test.js` — переключение и звук (6);
-  `layout-switch-safety.test.js` — откат/отмена при ошибке `activate` (7).
+  `layout-switch-safety.test.js` — откат/отмена при ошибке `activate` (8).
 - `tests/nav-model.test.js` — `state.nav`, проекции `deriveFilters`/`deriveView`,
   приоритеты `setFilters`, память `ui.nav` (49).
 - `tests/lifecycle.test.js` — scope: `on`/`store`/таймеры/`raf`, идемпотентный
@@ -1540,7 +1577,7 @@ strict TypeError). Смена режима/интервала пересозда
 
 Браузер (Chrome DevTools Protocol):
 
-- `tests/browser-smoke.js` — основной дымовой тест (136 проверок, в составе
+- `tests/browser-smoke.js` — основной дымовой тест (137 проверок, в составе
   `run-all.js`, см. выше): загрузка и открытие «Пульта» по умолчанию, меню,
   группы, фильтр, станции и вид «плитка», эквалайзер (включая свои пресеты),
   фон, шесть фоновых режимов (включая voice), режим визуализации, настройки
