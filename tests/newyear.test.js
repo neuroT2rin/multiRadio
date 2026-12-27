@@ -725,6 +725,13 @@ test("css: сезонный гейт, три выключателя, темы, p
   assert.ok(/html\[data-theme="light"\]/.test(css), "нет светлой темы");
   assert.ok(/newyear-snow__flake:nth-child\(n \+ 13\)/.test(css), "в «Пульте» должно быть меньше снежинок");
   assert.ok(/newyear-garland__swag:nth-child\(even\)/.test(css), "в «Пульте» гирлянда должна быть реже");
+  // В полноэкранной визуализации сезонные fixed-слои не висят поверх сцены:
+  // оба скрываются по body.is-viz-mode (с !important, т.к. базовые правила
+  // показа новогодних слоёв специфичнее).
+  const vizRule = css.match(/body\.is-viz-mode\s+#newyear-snow\s*,\s*body\.is-viz-mode\s+#newyear-garland\s*\{[^}]*\}/);
+  assert.ok(vizRule, "нет гейта body.is-viz-mode для снега и гирлянды");
+  assert.ok(/display:\s*none\s*!important/.test(vizRule[0]),
+    "в viz-mode новогодние слои должны скрываться безусловно");
 });
 
 test("newyear.js: IIFE, без innerHTML/import/export/rAF/setInterval/console.log", () => {
