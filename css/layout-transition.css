@@ -5,8 +5,10 @@
    поверхность (data-layout-surface) уезжает камерой — scale(1) → 0.95 и
    opacity 1 → 0.9, — в нижней точке применяется новая компоновка, затем
    новая поверхность возвращается к scale(1)/opacity(1). Длительности
-   задаёт js/ui/layouts/transition.js (160 + 200 мс); переменные ниже —
-   их CSS-дубли для случая, когда стиль успел примениться до JS-класса.
+   задаёт js/ui/layouts/transition.js (300 + 420 мс = 900 мс; между ними
+   пауза-заморозка HOLD_MS 180 мс на scale(0.95) перед сменой компоновки);
+   переменные ниже — их CSS-дубли для случая, когда стиль успел примениться
+   до JS-класса.
 
    Анимируются только transform и opacity. Шапка/навигация/плеер лежат ВНЕ
    поверхности и не сдвигаются. overflow-x: clip — только на время
@@ -27,7 +29,7 @@ html.is-layout-transition {
    момент, когда startOut/startIn меняют transform. */
 html.is-layout-transition [data-layout-surface] {
   transition-property: transform, opacity;
-  transition-duration: var(--mr-layout-out-ms, 160ms);
+  transition-duration: var(--mr-layout-out-ms, 300ms);
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -43,11 +45,11 @@ html.is-layout-transition [data-layout-surface] {
 /* Возврат: новая компоновка мягко встаёт на место (ease-out).
    Длительность и кривая — в селекторе с той же специфичностью (0,3,1),
    что и общее правило html.is-layout-transition [data-layout-surface]
-   (0,2,1): иначе побеждало бы «out»-правило 160 мс / ease-in-out. */
+   (0,2,1): иначе побеждало бы «out»-правило 300 мс / ease-in-out. */
 html.is-layout-transition [data-layout-surface].is-layout-zooming-in {
   transform: none;
   opacity: 1;
-  transition-duration: var(--mr-layout-in-ms, 200ms);
+  transition-duration: var(--mr-layout-in-ms, 420ms);
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform, opacity;
 }

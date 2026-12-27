@@ -168,7 +168,7 @@ async function main() {
 
   // Дальше старые сценарии проверяют «Карточки» явно.
   await evaluate(`MR.store.setLayout("cards")`);
-  await sleep(400);
+  await waitLayoutIdle();
 
   async function evaluate(expression) {
     const result = await cdp.send("Runtime.evaluate", {
@@ -186,6 +186,26 @@ async function main() {
   async function screenshot(name) {
     const result = await cdp.send("Page.captureScreenshot", { format: "png" });
     fs.writeFileSync(path.join(shotsDir, name), Buffer.from(result.data, "base64"));
+  }
+
+  /**
+   * Дождаться конца пространственного перехода компоновки (out → заморозка →
+   * swap → in, 900 мс) и кадра после снятия классов. Если перехода нет —
+   * возвращается на ближайшем кадре. Заменяет фиксированные sleep после
+   * setLayout/смены #setting-layout: при смене длительностей смоук не плывёт.
+   */
+  async function waitLayoutIdle() {
+    await evaluate(`new Promise((resolve) => {
+      const finish = () => requestAnimationFrame(() => resolve(true));
+      if (window.MR && MR.layoutTransition &&
+          typeof MR.layoutTransition.isAnimating === "function" &&
+          MR.layoutTransition.isAnimating() &&
+          typeof MR.layoutTransition.whenIdle === "function") {
+        MR.layoutTransition.whenIdle(finish);
+      } else {
+        finish();
+      }
+    })`);
   }
 
   const results = {};
@@ -840,7 +860,7 @@ async function main() {
     select.value = "console";
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await sleep(500);
+  await waitLayoutIdle();
   results.pultLayout = await evaluate(`(() => {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
     return {
@@ -1210,7 +1230,7 @@ async function main() {
     select.value = "cards";
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await sleep(450);
+  await waitLayoutIdle();
   results.pultBack = await evaluate(`(() => {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
     return {
@@ -1307,7 +1327,12 @@ async function main() {
       level: Number(MR.analyser.read(performance.now()).level.toFixed(3)),
     };
     MR.store.setLayout("console");
-    await new Promise((resolve) => setTimeout(resolve, 800));
+    await new Promise((resolve) => {
+      if (MR.layoutTransition && MR.layoutTransition.isAnimating()) MR.layoutTransition.whenIdle(resolve);
+      else resolve();
+    });
+    // Кадр после перехода: полоса потока уже рисуется в плеере «Пульта».
+    await new Promise((resolve) => requestAnimationFrame(() => resolve()));
     const canvas = document.querySelector("#pult-wave");
     let wavePixels = 0;
     if (canvas) {
@@ -1330,7 +1355,10 @@ async function main() {
       oldMainDisplay: getComputedStyle(document.querySelector(".app-container")).display,
     };
     MR.store.setLayout("cards");
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => {
+      if (MR.layoutTransition && MR.layoutTransition.isAnimating()) MR.layoutTransition.whenIdle(resolve);
+      else resolve();
+    });
     return {
       before: before,
       during: during,
@@ -2757,7 +2785,7 @@ async function main() {
     if (station && !MR.store.state.favorites.has(station.id)) MR.store.toggleFavorite(station.id);
     return true;
   })()`);
-  await sleep(300);
+  await waitLayoutIdle();
   const editPoint = await evaluate(`(() => {
     const row = document.querySelector('#favorites-list .station-row');
     if (!row) return { found: false };
@@ -3014,7 +3042,7 @@ async function main() {
     });
     MR.store.setLayout("console");
   })()`);
-  await sleep(400);
+  await waitLayoutIdle();
   results.pultMobile = await evaluate(`(async () => {
     const menuButton = document.querySelector("#pult-menu-mobile");
     const toggle = document.querySelector("#pult-sidebar-toggle");
@@ -3078,7 +3106,7 @@ async function main() {
   });
   await sleep(300);
   await evaluate(`MR.store.setLayout("console")`);
-  await sleep(350);
+  await waitLayoutIdle();
   results.pultZoom = await evaluate(`(() => {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
     return {
@@ -3099,7 +3127,7 @@ async function main() {
   });
   await sleep(300);
   await evaluate(`MR.store.setLayout("cards")`);
-  await sleep(250);
+  await waitLayoutIdle();
 
   // B18: в «Карточках» случайная станция идёт по показанному списку ★ —
   // это все избранные (даже если поиск сузил таблицу/основной список).

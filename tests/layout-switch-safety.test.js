@@ -15,7 +15,9 @@
  *  5. смена компоновки в общей модалке (#setting-layout) обновляет
  *     ui.layout/активный адаптер и синхронизирует контрол;
  *  7. у настроек «Пульта» нет вкладки «Общие»; пункт «Общие настройки…»
- *     верхнего меню открывает плавающую панель с #settings-panel-general.
+ *     верхнего меню открывает плавающую панель с #settings-panel-general;
+ *  5b. панель с #setting-layout гаснет мгновенно (до старта перехода),
+ *     а компоновка меняется в нижней точке.
  */
 "use strict";
 
@@ -351,7 +353,7 @@ test("5b. панель с #setting-layout закрывается сразу, п�
       "уходящая поверхность не получила is-layout-zooming-out");
     assert.strictEqual(select.value, "cards", "контрол не показывает запрошенную компоновку");
 
-    harness.flushTimers(MR.layoutTransition.OUT_MS);
+    harness.flushTimers(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);
     assert.strictEqual(doc.documentElement.dataset.layout, "cards", "компоновка не применилась в нижней точке");
     assert.strictEqual(MR.layouts.activeId(), "cards", "«Карточки» не активировались");
     assert.ok(doc.querySelector("#main").classList.contains("is-layout-zooming-in"),

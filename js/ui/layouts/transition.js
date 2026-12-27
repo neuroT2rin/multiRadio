@@ -3,9 +3,12 @@
  *
  * Лёгкий «отъезд камеры»: рабочая поверхность текущей компоновки плавно
  * уменьшается (scale 1 → 0.95, opacity 1 → 0.9), в нижней точке менеджер
- * применяет новую компоновку (deactivate → activate → data-layout), затем
- * новая поверхность возвращается к scale(1)/opacity(1). Полный цикл 360 мс
- * (OUT_MS 160 + IN_MS 200).
+ * замирает на HOLD_MS, затем менеджер применяет новую компоновку
+ * (deactivate → activate → data-layout), а новая поверхность возвращается
+ * к scale(1)/opacity(1). Полный цикл 900 мс (OUT_MS 300 + HOLD_MS 180 +
+ * IN_MS 420): отъезд → короткая заморозка в нижней точке → смена компоновки →
+ * приближение. Панель, из которой запустили переход, закрывается мгновенно
+ * ещё до старта (см. ui/settings.js).
  *
  * Модуль не знает имён компоновок: поверхность помечена в разметке
  * `data-layout-surface="<id>"`, а активная выбирается по текущему
@@ -36,9 +39,11 @@
 
   const MR = (global.MR = global.MR || {});
 
-  /** Длительности фаз, мс (синхронизированы с css/layout-transition.css). */
-  const OUT_MS = 160;
-  const IN_MS = 200;
+  /** Длительности фаз, мс (out/in синхронизированы с css/layout-transition.css). */
+  const OUT_MS = 300;
+  const IN_MS = 420;
+  /** Заморозка в нижней точке (scale 0.95): пауза перед сменой компоновки. */
+  const HOLD_MS = 180;
   /** Пиковый масштаб/прозрачность «отъезда». */
   const SCALE = 0.95;
   const OPACITY = 0.9;
@@ -449,9 +454,11 @@
     phase = "out";
     target = from;
 
+    // OUT_MS — отъезд до scale(0.95), HOLD_MS — заморозка в нижней точке;
+    // только после неё commit применяет новую компоновку и стартует IN.
     defer(function () {
       bottom(my, commit, from);
-    }, OUT_MS);
+    }, OUT_MS + HOLD_MS);
     return undefined;
   }
 
@@ -473,6 +480,7 @@
     isAnimating: isAnimating,
     /** Длительности/параметры фазы — для тестов и подсказок. */
     OUT_MS: OUT_MS,
+    HOLD_MS: HOLD_MS,
     IN_MS: IN_MS,
     SCALE: SCALE,
     OPACITY: OPACITY,

@@ -1,6 +1,6 @@
 /**
  * tests/layout-transition.test.js — пространственный переход при смене
- * компоновки (лёгкий zoom-out → swap → zoom-in).
+ * компоновки (zoom-out → заморозка в нижней точке → swap → zoom-in).
  *
  * Запуск: node tests/layout-transition.test.js
  *
@@ -9,7 +9,8 @@
  * поэтому поддержка CSS включается подменой global.CSS.supports — это
  * ровно тот же признак, по которому transition.js решает, анимировать ли
  * реальный браузер. Проверяется поведение, а не картинка:
- *  1. анимация: out на текущей поверхности → swap в нижней точке → in;
+ *  1. анимация: out на текущей поверхности → заморозка HOLD_MS → swap в
+ *     нижней точке → in;
  *  2. очистка классов/aria-busy/overflow-класса после завершения;
  *  3. частые клики (в фазе out и в фазе in) не оставляют scale(0.95);
  *  4. prefers-reduced-motion — мгновенное переключение без классов;
@@ -19,8 +20,9 @@
  *     менеджер, второго rAF/View Transitions нет;
  *  8. origin считается по нетрансформированному rect (до inline scale(0.95)
  *     в фазе in) и сохраняется при перехвате фазы in фазой out;
- *  9. CSS-правило возврата (in) специфичнее общего: 200 мс и ease-out,
- *     а не 160 мс/ease-in-out из правила out.
+ *  9. CSS-правило возврата (in) специфичнее общего: IN_MS и ease-out,
+ *     а не длительность/ease-in-out из правила out; CSS-дубли совпадают
+ *     с OUT_MS/IN_MS, а цикл длиннее прежнего (900 мс).
  */
 "use strict";
 
@@ -108,10 +110,10 @@ function flush(ms) {
 }
 
 /* --------------------------------------------------------------------------
-   1. Полный цикл: out → swap → in
+   1. Полный цикл: out → заморозка → swap → in
    -------------------------------------------------------------------------- */
 
-test("1. переход: out текущей поверхности → swap → in новой, затем чистая сцена", function () {
+test("1. переход: out текущей поверхности → заморозка в нижней точке → swap → in новой, затем чистая сцена", function () {
   const app = boot();
   const MR = app.MR;
   const doc = app.document;
@@ -142,6 +144,19 @@ test("1. переход: out текущей поверхности → swap → 
     "на сцене должна быть ровно одна анимируемая поверхность");
 
   flush(MR.layoutTransition.OUT_MS);
+  // Заморозка в нижней точке: поверхность уже уменьшена (класс out ещё на ней),
+  // но компоновка ещё не сменилась — пауза перед swap, чтобы глаз успел
+  // зафиксировать состояние scale(0.95).
+  assert.ok(MR.layoutTransition.HOLD_MS > 0, "нет паузы-заморозки HOLD_MS");
+  assert.strictEqual(doc.documentElement.dataset.layout, "console",
+    "swap произошёл до конца заморозки (пауза не выдержана)");
+  assert.strictEqual(MR.layouts.activeId(), "console", "адаптер сменился до конца заморозки");
+  assert.ok(pultMain.classList.contains("is-layout-zooming-out"),
+    "класс out снят до конца заморозки");
+  assert.strictEqual(pultMain.getAttribute("aria-busy"), "true",
+    "aria-busy снят до конца заморозки");
+
+  flush(MR.layoutTransition.HOLD_MS);
 
   // Нижняя точка: компоновка применена, новая поверхность возвращается.
   assert.strictEqual(doc.documentElement.dataset.layout, "cards", "data-layout не сменился");
@@ -196,7 +211,7 @@ test("2. быстрый возврат в фазе out не запускает �
   assert.ok(pultMain.classList.contains("is-layout-zooming-out"),
     "класс out снялся/перезапустился посреди фазы");
 
-  flush(MR.layoutTransition.OUT_MS);
+  flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);
   // swap не нужен: console уже активен, поверхность плавно возвращается.
   assert.strictEqual(MR.layouts.activeId(), "console", "активный адаптер сменился");
   assert.strictEqual(doc.documentElement.dataset.layout, "console", "data-layout сменился");
@@ -216,7 +231,7 @@ test("3. прерывание фазы in новым переключением 
   enableCss();
 
   MR.store.setLayout("cards");
-  flush(MR.layoutTransition.OUT_MS);
+  flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);
   const cardsMain = doc.querySelector("#main");
   const pultMain = doc.querySelector("#pult-main");
   assert.ok(cardsMain.classList.contains("is-layout-zooming-in"),
@@ -229,7 +244,7 @@ test("3. прерывание фазы in новым переключением 
   assert.ok(cardsMain.classList.contains("is-layout-zooming-out"),
     "прерванная поверхность не начала out");
 
-  flush(MR.layoutTransition.OUT_MS);
+  flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);
   assert.strictEqual(doc.documentElement.dataset.layout, "console",
     "data-layout не вернулся к «Пульту»");
   assert.strictEqual(MR.layouts.activeId(), "console", "активен не «Пульт»");
@@ -261,8 +276,8 @@ test("3b. постороннее событие ui во время перехо�
   assert.strictEqual(doc.documentElement.dataset.layout, "console",
     "постороннее ui преждевременно сменило компоновку");
 
-  // Таймер не должен сдвинуться на 50 мс вперёд: swap ровно на OUT_MS.
-  flush(MR.layoutTransition.OUT_MS);
+  // Таймер не должен сдвинуться на 50 мс вперёд: swap ровно на OUT_MS + HOLD_MS.
+  flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);
   assert.strictEqual(doc.documentElement.dataset.layout, "cards",
     "постороннее ui сдвинуло нижнюю точку перехода");
   assert.strictEqual(MR.layouts.activeId(), "cards", "«Карточки» не активировались");
@@ -326,7 +341,7 @@ test("5. ошибка activate() откатывает компоновку и с
   console.error = function () { logged.push(Array.prototype.join.call(arguments, " ")); };
   try {
     MR.store.setLayout("cards");
-    flush(MR.layoutTransition.OUT_MS);
+    flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);
     flush(MR.layoutTransition.IN_MS + 30);
   } finally {
     console.error = originalError;
@@ -370,7 +385,7 @@ test("6. whenIdle в простое вызывается сразу, в пере
   });
   assert.strictEqual(idleCalls, 1, "whenIdle сработал до конца перехода");
 
-  flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.IN_MS + 30);
+  flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS + MR.layoutTransition.IN_MS + 30);
   assert.strictEqual(idleCalls, 2, "whenIdle не сработал после конца перехода");
   assert.strictEqual(MR.layoutTransition.isAnimating(), false,
     "переход не завершился");
@@ -409,7 +424,7 @@ test("origin фазы in считается до inline scale(0.95): центр 
     cardsMain.getBoundingClientRect = fakeCardsRect(options);
 
     MR.store.setLayout("cards");
-    flush(MR.layoutTransition.OUT_MS);
+    flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);
 
     // 1280/2 - 95 = 545; 800/2 - 69 = 331. Старый расчёт по сжатому rect
     // (scale 0.95 вокруг центра) дал бы 514px / 298px.
@@ -431,7 +446,7 @@ test("origin фазы in считается до inline scale(0.95): центр 
       "origin Y пересчитан по сжатому rect при перехвате фазы in");
     assert.strictEqual(cardsMain.style.transform, "", "inline transform остался на поверхности");
 
-    flush(MR.layoutTransition.OUT_MS);
+    flush(MR.layoutTransition.OUT_MS + MR.layoutTransition.HOLD_MS);
     flush(MR.layoutTransition.IN_MS + 30);
     assert.strictEqual(MR.layoutTransition.isAnimating(), false, "переход не завершился");
     assert.deepStrictEqual(pendingClasses(doc), [], "остались transition-классы");
@@ -440,15 +455,26 @@ test("origin фазы in считается до inline scale(0.95): центр 
   }
 });
 
-test("CSS-правило in специфичнее общего: 200 мс и ease-out не перебиваются правилом out", function () {
+test("CSS-правило in специфичнее общего: IN_MS и ease-out не перебиваются правилом out", function () {
   const css = stripCssComments(TRANSITION_CSS);
   const generic = /html\.is-layout-transition\s+\[data-layout-surface\]\s*\{([^}]*)\}/.exec(css);
   const inRule = /html\.is-layout-transition\s+\[data-layout-surface\]\.is-layout-zooming-in\s*\{([^}]*)\}/.exec(css);
   assert.ok(generic, "нет общего правила transition для поверхностей");
   assert.ok(inRule, "нет правила in с селектором html.is-layout-transition [data-layout-surface].is-layout-zooming-in " +
     "(его специфичность (0,3,1) должна превышать общее (0,2,1))");
-  assert.ok(/transition-duration:\s*var\(--mr-layout-in-ms,\s*200ms\)/.test(inRule[1]),
-    "in-правило не задаёт transition-duration 200 мс");
+  // CSS-дубли должны совпадать с константами transition.js: out 240 мс, in 360 мс.
+  const outConst = /const OUT_MS = (\d+);/.exec(TRANSITION_JS);
+  const inConst = /const IN_MS = (\d+);/.exec(TRANSITION_JS);
+  const holdConst = /const HOLD_MS = (\d+);/.exec(TRANSITION_JS);
+  assert.ok(outConst && inConst && holdConst, "в transition.js не найдены OUT_MS/HOLD_MS/IN_MS");
+  assert.ok(Number(holdConst[1]) > 0, "нет паузы-заморозки HOLD_MS в нижней точке");
+  assert.ok(Number(outConst[1]) >= 300 && Number(inConst[1]) >= 420,
+    "переход должен быть заметно длиннее прежних 360 мс (ожидается OUT_MS ≥ 300, IN_MS ≥ 420, плюс HOLD_MS), сейчас " +
+    outConst[1] + " + " + holdConst[1] + " + " + inConst[1]);
+  assert.ok(new RegExp("transition-duration:\\s*var\\(--mr-layout-out-ms,\\s*" + Number(outConst[1]) + "ms\\)").test(generic[1]),
+    "CSS-дубль out-длительности не совпадает с OUT_MS = " + outConst[1]);
+  assert.ok(new RegExp("transition-duration:\\s*var\\(--mr-layout-in-ms,\\s*" + Number(inConst[1]) + "ms\\)").test(inRule[1]),
+    "in-правило не задаёт transition-duration IN_MS = " + inConst[1]);
   assert.ok(/transition-timing-function:\s*cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)/.test(inRule[1]),
     "in-правило не задаёт ease-out кривую cubic-bezier(0.22, 1, 0.36, 1)");
   assert.ok(/transition-property:\s*transform,\s*opacity/.test(generic[1]),
