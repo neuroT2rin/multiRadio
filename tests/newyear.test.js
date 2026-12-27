@@ -732,6 +732,22 @@ test("css: сезонный гейт, три выключателя, темы, p
   assert.ok(vizRule, "нет гейта body.is-viz-mode для снега и гирлянды");
   assert.ok(/display:\s*none\s*!important/.test(vizRule[0]),
     "в viz-mode новогодние слои должны скрываться безусловно");
+
+  // Гирлянда: дуга-полуэллипс во всю высоту (провод выходит из-под шапки на
+  // стыках), лампочки висят на проводе через патрон ::before (не плавают).
+  assert.ok(/border-radius:\s*0 0 50% 50%\s*\/\s*0 0 100% 100%/.test(css),
+    "дуга должна быть полуэллипсом во всю высоту");
+  assert.ok(/\.newyear-garland__bulb::before\s*\{/.test(css), "нет патрона лампочки");
+  assert.ok(/top:\s*calc\(13\.4% \+ 6\.5px\)/.test(css),
+    "боковые лампочки должны висеть на дуге в точках 25%/75%");
+  assert.ok(/top:\s*calc\(100% \+ 6\.5px\)/.test(css),
+    "центральная лампочка должна висеть под нижней точкой дуги");
+  assert.ok(/html\[data-theme="light"\] \.newyear-garland__swag\s*\{[^}]*--ny-wire:/.test(css),
+    "в светлой теме провод должен иметь свой контрастный цвет");
+  assert.ok(/html\[data-theme="light"\] \.newyear-garland__bulb:nth-child\(1\)\s*\{[^}]*--ny-bulb-edge:/.test(css),
+    "в светлой теме у лампочек должна быть своя насыщенная палитра");
+  assert.ok(/@media \(max-width: 600px\)\s*\{\s*html\[data-layout="cards"\] \.newyear-garland__swag:nth-child\(even\)/.test(css),
+    "на узком экране «Карточки» должны оставлять 4 дуги вместо 8");
 });
 
 test("newyear.js: IIFE, без innerHTML/import/export/rAF/setInterval/console.log", () => {
