@@ -10,6 +10,14 @@
  * гаснет через refreshActive, а при закрытии возвращается тем же
  * refreshActive. Состояние фильтров (ctx.state) не меняется — гаснет
  * только визуальная подсветка.
+ *
+ * Перетаскивание групп (порядок `state.groups`, действие `store.moveGroup`):
+ * жест стартует по удержанию 260 мс, до отпускания плашки не двигаются —
+ * меняется только акцентная линия между строками. Призрака, наклона и щели
+ * здесь нет (требование владельца: «только линия»). Геометрия строк
+ * кешируется на старте жеста и при resize; в кадре нет чтения layout.
+ * Своего rAF-цикла модуль не создаёт: автопрокрутка к краю — короткая
+ * цепочка setTimeout, живущая только во время жеста.
  */
 (function (global) {
   "use strict";
@@ -20,6 +28,28 @@
 
   let ctx = null;
   let groupsHost = null;
+  let initScope = null;
+
+  /* --- Перетаскивание групп: пороги и константы ------------------------- */
+  // 260 мс — «зажать и повести». Клик по группе в «Пульте» — фильтр, а свайп
+  // по библиотеке — прокрутка, поэтому мгновенный старт по движению
+  // превращал бы скролл в перестановку. Смещение до удержания отменяет
+  // подготовку (это прокрутка/клик), как в ui/reorder.js.
+  const HOLD_MS = 260;
+  const MOVE_CANCEL = 10;
+  const EDGE = 36;              // зона автопрокрутки у края списка
+  const SCROLL_STEP = 12;       // пикселей за тик автопрокрутки
+  const SCROLL_MS = 16;         // период цепочки автопрокрутки
+  const CLICK_GUARD_MS = 420;   // сколько гасим клик после drop
+  const DRAG_CLASS = "is-group-dragging";
+  const LINE_CLASS = "pult-group-drop-line";
+  const LINE_THICKNESS = 2;
+  // Кнопка ✎ — часть полосы, но не ручка перетаскивания.
+  const IGNORE_DRAG_SELECTOR = ".pult-group__edit";
+
+  let drag = null;
+  let dropLine = null;
+  let clickSwallow = null;
 
   function setCount(selector, value) {
     const node = dom.$(selector);
@@ -39,6 +69,82 @@
     button.classList.toggle("is-active", active);
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
+  }
+
+  /* ------------------------------------------------------------------------
+     Чистые функции порядка (тестируются без DOM)
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Слот вставки 0..rows.length по серединам строк: линия всегда встаёт на
+   * ближайшую границу, поэтому она не «дёргается» между строками.
+   * @param {Array<{top:number, bottom:number}>} rows
+   * @param {number} y
+   */
+  function computeSlot(rows, y) {
+    if (!rows || !rows.length) return 0;
+    const value = Number(y);
+    let slot = 0;
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      if (!row) continue;
+      const mid = (Number(row.top) + Number(row.bottom)) / 2;
+      if (!(value >= mid)) break;
+      slot = i + 1;
+    }
+    return slot;
+  }
+
+  /**
+   * Аргументы `store.moveGroup` для слота в списке БЕЗ перетаскиваемой
+   * строки. `changed:false` — drop на своё же место (стор не трогаем).
+   * @param {string[]} order — id в текущем порядке
+   * @param {string} dragId
+   * @param {number} slot — 0..(order.length - 1)
+   */
+  function computeTarget(order, dragId, slot) {
+    const list = Array.isArray(order) ? order.map(String) : [];
+    const index = list.indexOf(String(dragId));
+    if (index === -1) {
+      return { targetId: null, place: "after", changed: false, index: -1, position: -1 };
+    }
+    const rest = list.slice(0, index).concat(list.slice(index + 1));
+    if (!rest.length) {
+      return { targetId: null, place: "after", changed: false, index: index, position: 0 };
+    }
+    let position = Number(slot);
+    if (!(position >= 0)) position = 0;
+    if (position > rest.length) position = rest.length;
+    if (position === index) {
+      return { targetId: null, place: "after", changed: false, index: index, position: position };
+    }
+    const after = position >= rest.length;
+    return {
+      targetId: after ? rest[rest.length - 1] : rest[position],
+      place: after ? "after" : "before",
+      changed: true,
+      index: index,
+      position: position,
+    };
+  }
+
+  /**
+   * Итоговый порядок после drop в слот (зеркало `store.moveGroup`).
+   * @param {string[]} order
+   * @param {string} dragId
+   * @param {number} slot — позиция в списке без перетаскиваемой строки
+   * @returns {string[]}
+   */
+  function applySlot(order, dragId, slot) {
+    const list = Array.isArray(order) ? order.map(String) : [];
+    const index = list.indexOf(String(dragId));
+    if (index === -1) return list;
+    const rest = list.slice(0, index).concat(list.slice(index + 1));
+    let position = Number(slot);
+    if (!(position >= 0)) position = 0;
+    if (position > rest.length) position = rest.length;
+    rest.splice(position, 0, list[index]);
+    return rest;
   }
 
   function createGroupRow(group) {
@@ -129,6 +235,471 @@
     );
   }
 
+  /* ------------------------------------------------------------------------
+     Перетаскивание групп: подготовка жеста
+     ------------------------------------------------------------------------ */
+
+  function groupRows() {
+    if (!groupsHost) return [];
+    return Array.prototype.slice.call(groupsHost.querySelectorAll(".pult-group"));
+  }
+
+  function groupIds() {
+    return groupRows().map(function (row) {
+      const main = row.querySelector(".pult-group__main");
+      return main ? main.getAttribute("data-pult-group") || "" : "";
+    }).filter(Boolean);
+  }
+
+  function groupMain(groupId) {
+    const rows = groupRows();
+    for (let i = 0; i < rows.length; i += 1) {
+      const main = rows[i].querySelector(".pult-group__main");
+      if (main && main.getAttribute("data-pult-group") === groupId) return main;
+    }
+    return null;
+  }
+
+  function groupName(groupId) {
+    const group = ctx && ctx.store && typeof ctx.store.getGroup === "function"
+      ? ctx.store.getGroup(groupId)
+      : null;
+    if (group && group.name) return String(group.name);
+    const main = groupMain(groupId);
+    const node = main ? main.querySelector(".pult-group__name") : null;
+    const text = node ? String(node.textContent || "").replace(/\s+/g, " ").trim() : "";
+    return text || "Группа";
+  }
+
+  function logError(message, error) {
+    if (global.console && typeof global.console.error === "function") {
+      global.console.error("[MultiRadio] " + message, error);
+    }
+  }
+
+  function later(d, fn, ms) {
+    if (d && d.scope) return d.scope.timeout(fn, ms);
+    return setTimeout(fn, ms);
+  }
+
+  function cancelDrag() {
+    const d = drag;
+    if (!d) return;
+    teardownDrag(d);
+  }
+
+  function teardownDrag(d) {
+    if (!d) return;
+    if (drag === d) drag = null;
+    (d.off || []).forEach(function (off) {
+      try { off(); } catch (error) { logError("pult.library: снятие слушателя жеста:", error); }
+    });
+    d.off = [];
+    if (d.scope) d.scope.dispose();
+    d.scope = null;
+    removeLine();
+    if (groupsHost) groupsHost.classList.remove(DRAG_CLASS);
+  }
+
+  function onPointerDown(event) {
+    if (drag) return;
+    if (event.button !== undefined && event.button !== 0) return;
+    if (event.isPrimary === false) return;
+    if (!groupsHost) return;
+    // Переставлять нечего: пусть работает обычный клик/скролл.
+    if (groupRows().length < 2) return;
+
+    const target = event.target;
+    if (!target || typeof target.closest !== "function") return;
+    if (target.closest(IGNORE_DRAG_SELECTOR)) return;
+    const row = target.closest(".pult-group");
+    if (!row || !groupsHost.contains(row)) return;
+    const main = row.querySelector(".pult-group__main");
+    const id = main ? main.getAttribute("data-pult-group") : "";
+    if (!id) return;
+
+    const d = {
+      id: id,
+      row: row,
+      pointerId: event.pointerId,
+      startX: Number(event.clientX) || 0,
+      startY: Number(event.clientY) || 0,
+      x: Number(event.clientX) || 0,
+      y: Number(event.clientY) || 0,
+      active: false,
+      slot: 0,
+      rows: [],
+      box: null,
+      scroller: null,
+      scrollDir: 0,
+      scrollTimer: false,
+      scope: MR.lifecycle && typeof MR.lifecycle.createScope === "function"
+        ? MR.lifecycle.createScope("pult-group-drag")
+        : null,
+      off: [],
+    };
+    drag = d;
+
+    const listen = function (node, type, handler, options) {
+      if (!node) return;
+      node.addEventListener(type, handler, options);
+      d.off.push(function () { node.removeEventListener(type, handler, options); });
+    };
+    listen(document, "pointermove", onPointerMove);
+    listen(document, "pointerup", onPointerUp);
+    listen(document, "pointercancel", onPointerCancel);
+    listen(document, "keydown", onDragKeyDown, true);
+    listen(global, "blur", onWindowBlur);
+    listen(global, "resize", onWindowResize);
+
+    later(d, function () { startDrag(d); }, HOLD_MS);
+  }
+
+  /* ------------------------------------------------------------------------
+     Перетаскивание групп: старт и геометрия
+     ------------------------------------------------------------------------ */
+
+  function startDrag(d) {
+    if (!d || drag !== d || d.active) return;
+    // Пока шло удержание, список мог перерисоваться: строки уже нет.
+    if (!d.row || d.row.parentNode !== groupsHost) {
+      cancelDrag();
+      return;
+    }
+    measure(d);
+    if (!d.rows.length || !d.box || !d.box.height) {
+      cancelDrag();
+      return;
+    }
+
+    d.active = true;
+    groupsHost.classList.add(DRAG_CLASS);
+    showLine();
+    d.slot = currentSlot(d);
+    updateLine(d);
+    updateAutoScroll(d);
+  }
+
+  /**
+   * Снимок геометрии: rect'ы строк переводятся в координаты содержимого
+   * списка (top считается от начала прокрутки), поэтому прокрутка и
+   * автопрокрутка не требуют повторного чтения layout.
+   */
+  function measure(d) {
+    if (!groupsHost) return;
+    const box = groupsHost.getBoundingClientRect();
+    const scrollTop = Number(groupsHost.scrollTop) || 0;
+    const rows = [];
+    groupRows().forEach(function (row) {
+      const main = row.querySelector(".pult-group__main");
+      const id = main ? main.getAttribute("data-pult-group") : "";
+      if (!id) return;
+      const rect = row.getBoundingClientRect();
+      if (!rect.height) return;
+      rows.push({
+        id: id,
+        top: rect.top - box.top + scrollTop,
+        bottom: rect.bottom - box.top + scrollTop,
+      });
+    });
+    d.rows = rows;
+    d.box = { top: box.top, bottom: box.bottom, height: box.height };
+    d.scroller = {
+      max: Math.max(0, (Number(groupsHost.scrollHeight) || 0) - (Number(groupsHost.clientHeight) || 0)),
+    };
+  }
+
+  function restRows(d) {
+    return (d.rows || []).filter(function (row) { return row.id !== d.id; });
+  }
+
+  /** Координата указателя в пространстве содержимого списка. */
+  function contentY(d) {
+    const scrollTop = Number(groupsHost.scrollTop) || 0;
+    return d.y - d.box.top + scrollTop;
+  }
+
+  function currentSlot(d) {
+    return computeSlot(restRows(d), contentY(d));
+  }
+
+  /**
+   * Y линии между строками для слота. Верх первой строки — вставка в начало,
+   * низ последней — в конец; иначе граница соседних строк.
+   */
+  function lineOffset(d) {
+    const rest = restRows(d);
+    if (!rest.length) return null;
+    const slot = Math.max(0, Math.min(rest.length, d.slot));
+    if (slot <= 0) return rest[0].top;
+    if (slot >= rest.length) return rest[rest.length - 1].bottom;
+    return (rest[slot - 1].bottom + rest[slot].top) / 2;
+  }
+
+  function showLine() {
+    removeLine();
+    if (!groupsHost) return;
+    dropLine = dom.el("div", {
+      class: LINE_CLASS,
+      attrs: { "aria-hidden": "true" },
+    });
+    groupsHost.appendChild(dropLine);
+  }
+
+  function removeLine() {
+    if (dropLine && dropLine.parentNode) dropLine.parentNode.removeChild(dropLine);
+    dropLine = null;
+  }
+
+  function updateLine(d) {
+    if (!dropLine) return;
+    const offset = lineOffset(d);
+    if (offset === null) {
+      dropLine.style.display = "none";
+      return;
+    }
+    dropLine.style.display = "";
+    dropLine.style.top = (Math.round(offset) - LINE_THICKNESS / 2) + "px";
+  }
+
+  function updateSlot(d) {
+    const slot = currentSlot(d);
+    if (slot === d.slot) return;
+    d.slot = slot;
+    updateLine(d);
+  }
+
+  /**
+   * Автопрокрутка: цепочка setTimeout только на время жеста и только пока
+   * указатель в зоне края. Постоянного rAF-цикла у модуля нет.
+   */
+  function updateAutoScroll(d) {
+    if (!d.scroller || !d.scroller.max) {
+      d.scrollDir = 0;
+      return;
+    }
+    if (d.y < d.box.top + EDGE) d.scrollDir = -1;
+    else if (d.y > d.box.bottom - EDGE) d.scrollDir = 1;
+    else d.scrollDir = 0;
+    if (!d.scrollDir || d.scrollTimer) return;
+    d.scrollTimer = true;
+    later(d, function () { scrollTick(d); }, SCROLL_MS);
+  }
+
+  function scrollTick(d) {
+    d.scrollTimer = false;
+    if (drag !== d || !d.active || !d.scrollDir || !groupsHost) return;
+    const current = Number(groupsHost.scrollTop) || 0;
+    const next = Math.max(0, Math.min(d.scroller.max, current + d.scrollDir * SCROLL_STEP));
+    if (next === current) {
+      d.scrollDir = 0;
+      return;
+    }
+    groupsHost.scrollTop = next;
+    updateSlot(d);
+    updateAutoScroll(d);
+  }
+
+  /* ------------------------------------------------------------------------
+     Перетаскивание групп: движение, завершение, отмена
+     ------------------------------------------------------------------------ */
+
+  function isSamePointer(d, event) {
+    return !event || event.pointerId === undefined || d.pointerId === undefined ||
+      event.pointerId === d.pointerId;
+  }
+
+  function onPointerMove(event) {
+    const d = drag;
+    if (!d || !isSamePointer(d, event)) return;
+    d.x = Number(event.clientX) || 0;
+    d.y = Number(event.clientY) || 0;
+
+    if (!d.active) {
+      const dx = d.x - d.startX;
+      const dy = d.y - d.startY;
+      if (Math.sqrt(dx * dx + dy * dy) > MOVE_CANCEL) cancelDrag();
+      return;
+    }
+    updateSlot(d);
+    updateAutoScroll(d);
+  }
+
+  function onPointerUp(event) {
+    const d = drag;
+    if (!d || !isSamePointer(d, event)) return;
+    if (!d.active) {
+      cancelDrag();
+      return;
+    }
+    finishDrag(d);
+  }
+
+  function onPointerCancel(event) {
+    const d = drag;
+    if (!d || !isSamePointer(d, event)) return;
+    cancelDrag();
+  }
+
+  function onWindowBlur() {
+    if (drag) cancelDrag();
+  }
+
+  function onDragKeyDown(event) {
+    if (!drag) return;
+    if (event.key !== "Escape" && event.key !== "Esc") return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancelDrag();
+  }
+
+  function onWindowResize() {
+    const d = drag;
+    if (!d || !d.active) return;
+    measure(d);
+    d.slot = currentSlot(d);
+    updateLine(d);
+    updateAutoScroll(d);
+  }
+
+  /** Store — единственный источник порядка; сразу после — синхронный рендер. */
+  function commitMove(groupId, targetId, place) {
+    if (!ctx || !ctx.store || typeof ctx.store.moveGroup !== "function") return false;
+    let moved = false;
+    try {
+      moved = ctx.store.moveGroup(groupId, targetId, place) === true;
+    } catch (error) {
+      logError("pult.library: moveGroup:", error);
+      return false;
+    }
+    // Событие groups у активного «Пульта» уже перерисовало библиотеку; здесь —
+    // гарантия мгновенного итога без контроллера: кадра отката быть не может.
+    renderGroups();
+    return moved;
+  }
+
+  function focusGroup(groupId) {
+    const main = groupMain(groupId);
+    if (!main || typeof main.focus !== "function") return;
+    try {
+      main.focus({ preventScroll: true });
+    } catch (error) {
+      main.focus();
+    }
+  }
+
+  /** Живая область переиспользуется: #reorder-live уже озвучивает порядок. */
+  function announceGroup(groupId, position, total) {
+    const region = document.getElementById("reorder-live");
+    if (!region || !(position >= 0)) return;
+    const message = groupName(groupId) + ": позиция " + (position + 1) + " из " + total + ".";
+    region.textContent = "";
+    const apply = function () { region.textContent = message; };
+    if (initScope) initScope.timeout(apply, 20);
+    else setTimeout(apply, 20);
+  }
+
+  function finishDrag(d) {
+    const order = groupIds();
+    const target = computeTarget(order, d.id, d.slot);
+    // Клик, которым браузер завершит жест, не должен выбирать группу и не
+    // должен доходить до командной шины (✎ внутри строки).
+    suppressNextClick();
+    teardownDrag(d);
+    if (!target.changed || !target.targetId) return;
+    if (!commitMove(d.id, target.targetId, target.place)) return;
+    const next = applySlot(order, d.id, target.position);
+    announceGroup(d.id, next.indexOf(d.id), next.length);
+  }
+
+  /**
+   * Гасит ровно один следующий клик внутри списка: слушатель снимает событие
+   * до обработчика библиотеки и до `data-command` на документе. Если клика не
+   * будет (touch/pointercancel), флаг снимается таймером.
+   */
+  function suppressNextClick() {
+    clearClickSwallow();
+    if (!groupsHost) return;
+    const host = groupsHost;
+    const handler = function (event) {
+      if (event.preventDefault) event.preventDefault();
+      if (event.stopPropagation) event.stopPropagation();
+      if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+      clearClickSwallow();
+    };
+    host.addEventListener("click", handler, true);
+    clickSwallow = {
+      node: host,
+      handler: handler,
+      timer: setTimeout(clearClickSwallow, CLICK_GUARD_MS),
+    };
+  }
+
+  function clearClickSwallow() {
+    if (!clickSwallow) return;
+    clickSwallow.node.removeEventListener("click", clickSwallow.handler, true);
+    clearTimeout(clickSwallow.timer);
+    clickSwallow = null;
+  }
+
+  /* ------------------------------------------------------------------------
+     Перетаскивание групп: клавиатура (Ctrl/⌘ + ↑/↓)
+     ------------------------------------------------------------------------ */
+
+  function onGroupKeyDown(event) {
+    if (!(event.ctrlKey || event.metaKey)) return;
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    if (drag) return;
+
+    const active = document.activeElement;
+    const row = active && typeof active.closest === "function"
+      ? active.closest(".pult-group")
+      : null;
+    if (!row || !groupsHost || !groupsHost.contains(row)) return;
+
+    const main = row.querySelector(".pult-group__main");
+    const id = main ? main.getAttribute("data-pult-group") : "";
+    const order = groupIds();
+    const index = order.indexOf(id);
+    if (index === -1) return;
+
+    const delta = event.key === "ArrowUp" ? -1 : 1;
+    const targetIndex = index + delta;
+    if (targetIndex < 0 || targetIndex >= order.length) return;
+
+    event.preventDefault();
+    const place = delta < 0 ? "before" : "after";
+    if (!commitMove(id, order[targetIndex], place)) return;
+    const next = groupIds();
+    focusGroup(id);
+    announceGroup(id, next.indexOf(id), next.length);
+  }
+
+  /* ------------------------------------------------------------------------
+     Перерисовка во время жеста
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Строки могли пересобраться по событию groups: геометрию надо обновить,
+   * а если перетаскиваемой группы больше нет — жест отменяется.
+   */
+  function syncDragAfterRender() {
+    const d = drag;
+    if (!d) return;
+    if (!d.active) {
+      if (!d.row || d.row.parentNode !== groupsHost) cancelDrag();
+      return;
+    }
+    if (groupIds().indexOf(d.id) === -1) {
+      cancelDrag();
+      return;
+    }
+    measure(d);
+    d.slot = currentSlot(d);
+    if (!dropLine || dropLine.parentNode !== groupsHost) showLine();
+    updateLine(d);
+  }
+
   function renderGroups() {
     if (!groupsHost) return;
     const groups = ctx.store.state.groups;
@@ -139,6 +710,7 @@
         class: "pult-groups__empty",
         text: "Групп нет",
       }));
+      syncDragAfterRender();
       return;
     }
 
@@ -148,6 +720,7 @@
     });
     groupsHost.appendChild(fragment);
     if (ctx.icons) ctx.icons.apply(groupsHost);
+    syncDragAfterRender();
   }
 
   function render() {
@@ -185,33 +758,81 @@
     applyCategoryActive();
   }
 
+  function onRootClick(event) {
+    const categoryButton = event.target.closest
+      ? event.target.closest("[data-pult-category]")
+      : null;
+    if (categoryButton && ctx.root.contains(categoryButton)) {
+      ctx.actions.selectCategory(categoryButton.getAttribute("data-pult-category"));
+      return;
+    }
+
+    const groupButton = event.target.closest
+      ? event.target.closest("[data-pult-group]")
+      : null;
+    if (groupButton && ctx.root.contains(groupButton)) {
+      ctx.actions.selectGroup(groupButton.getAttribute("data-pult-group"));
+    }
+  }
+
   function init(context) {
+    if (initScope) initScope.dispose();
     ctx = context;
     groupsHost = dom.$("#pult-groups", ctx.root);
+    initScope = MR.lifecycle && typeof MR.lifecycle.createScope === "function"
+      ? MR.lifecycle.createScope("pult-library")
+      : null;
 
-    ctx.root.addEventListener("click", function (event) {
-      const categoryButton = event.target.closest
-        ? event.target.closest("[data-pult-category]")
-        : null;
-      if (categoryButton && ctx.root.contains(categoryButton)) {
-        ctx.actions.selectCategory(categoryButton.getAttribute("data-pult-category"));
-        return;
-      }
+    const listen = function (target, type, handler, options) {
+      if (!target) return;
+      if (initScope) initScope.on(target, type, handler, options);
+      else target.addEventListener(type, handler, options);
+    };
 
-      const groupButton = event.target.closest
-        ? event.target.closest("[data-pult-group]")
-        : null;
-      if (groupButton && ctx.root.contains(groupButton)) {
-        ctx.actions.selectGroup(groupButton.getAttribute("data-pult-group"));
-      }
-    });
+    listen(ctx.root, "click", onRootClick);
+    listen(groupsHost, "pointerdown", onPointerDown);
+    listen(groupsHost, "keydown", onGroupKeyDown);
+    // Прокрутку на touch гасим только во время активного жеста: слушатель
+    // стоит с загрузки (добавленный в pointerdown iOS не применит к текущему
+    // касанию), но preventDefault зовёт лишь при drag.active.
+    listen(document, "touchmove", onTouchMove, { passive: false });
+    listen(document, "contextmenu", onContextMenu);
 
     render();
+  }
+
+  /** Постоянные слушатели: прокрутка/контекстное меню во время жеста. */
+  function onTouchMove(event) {
+    if (!drag || !drag.active) return;
+    if (!event.cancelable) return;
+    event.preventDefault();
+  }
+
+  function onContextMenu(event) {
+    if (!drag || !drag.active) return;
+    if (event.cancelable) event.preventDefault();
+  }
+
+  function dispose() {
+    cancelDrag();
+    clearClickSwallow();
+    removeLine();
+    if (initScope) {
+      initScope.dispose();
+      initScope = null;
+    }
+    ctx = null;
+    groupsHost = null;
   }
 
   Pult.library = {
     init: init,
     render: render,
     refreshActive: refreshActive,
+    dispose: dispose,
+    // Чистые функции порядка — для юнит-тестов без DOM.
+    computeSlot: computeSlot,
+    computeTarget: computeTarget,
+    applySlot: applySlot,
   };
 })(window);

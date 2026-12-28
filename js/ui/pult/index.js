@@ -810,6 +810,7 @@
     if (Pult.menus) Pult.menus.closeAll({ restoreFocus: false, internal: true });
     if (Pult.table && typeof Pult.table.dispose === "function") Pult.table.dispose();
     if (Pult.groupEdit) Pult.groupEdit.dispose();
+    if (Pult.library && typeof Pult.library.dispose === "function") Pult.library.dispose();
     if (Pult.player) { Pult.player.stop(); Pult.player.dispose(); }
     if (Pult.panels) Pult.panels.dispose();
     if (Pult.sidebar) Pult.sidebar.dispose();

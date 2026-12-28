@@ -138,7 +138,7 @@ in → out origin сохраняется); CSS-правило возврата �
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 75/75, тесты 100/100, browser-smoke 137/137.
+Актуальный baseline: синтаксис 75/75, тесты 101/101, browser-smoke 137/137.
 
 **Версия:** минор — релиз, патч — исправление; обновляются 6 мест (см. §1 выше);
 история — в `CHANGELOG.md`.
@@ -195,6 +195,17 @@ MultiRadio — одностраничное интернет-радио **без
   обновляется без кадра отката.
   Станцию можно бросить на карточку группы — она перейдёт в неё, а из
   прежней группы уйдёт.
+- Перетаскивание групп в левой библиотеке «Пульта» (`#pult-groups`) — отдельный
+  жест без призрака: плашку держат 260 мс, до отпускания строки не двигаются,
+  единственный индикатор — акцентная линия между строками (`--pult-accent`,
+  fallback `--accent`), она стоит на ближайшей границе, посчитанной по
+  серединам строк. Порядок меняется только по отпусканию (`store.moveGroup`
+  и синхронная перерисовка — без кадра отката); `Esc`, `pointercancel` и уход
+  фокуса отменяют жест, клик после drag не выбирает группу и не доходит до ✎.
+  На touch обычный скролл библиотеки не блокируется до старта жеста; у краёв
+  списка работает автопрокрутка (цепочка `setTimeout` только на время жеста).
+  Клавиатура: `Ctrl/⌘`+`↑`/`↓` на сфокусированной группе, позиция
+  озвучивается той же живой областью `#reorder-live`.
 - Корректировка станции: в форме редактирования кнопка «Найти потоки» ищет
   ту же станцию по всем каталогам и по согласию добавляет найденные потоки
   в список источников; при заполненной станции (6 источников) окно предлагает
@@ -532,7 +543,7 @@ js/
               group-edit.js · panels.js · sidebar.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (100 наборов *.test.js, по алфавиту)
+tests/  (101 набор *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · auto-theme.test.js
         background-catalog.test.js · backgrounds.test.js · backup.test.js
@@ -550,6 +561,7 @@ tests/  (100 наборов *.test.js, по алфавиту)
         panel-host.test.js · perf-drag.test.js · perf-recent.test.js · pip.test.js
         playback-recorder-voice.test.js · playback-search-preview.test.js
         playlist.test.js · probe.test.js · probe-queue.test.js · pult.test.js
+        pult-group-drag.test.js
         pult-info-style.test.js · pult-light-transparency.test.js
         pult-panels.test.js · pult-render-zones.test.js · quality.test.js
         random-scroll.test.js · rec-beforeunload.test.js · recent.test.js
@@ -700,7 +712,7 @@ layouts/console → layout-transition → performance → newyear`.
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит; светлая тема (BUG[9]): `lightTheme` + усиление alpha ×2.5 (потолок 0.95) и насыщенности +8 в `hsla()`; 3.17.43 (BUG[7]): туннель — сглаженные по dt яркость (`tunnelEnergy`) и цвет дымки (`tunnelFogHue`), плавное проявление новых колец (`birth`-фаза, 0.65 с), плотность дальнего плана по режиму экрана (viz-mode — база `TUNNEL_RINGS` 44, панели — доля 0.7); 3.17.47 (BUG[7]): у кольца неизменная `worldZ` (глубина = worldZ − camera, порядок — `tunnelNearest`), цвет и градиент — функция от worldZ (hue непрерывен), `lineWidth = base * birth` (пол до birth), birth при пересборке отрицательный разнесённый | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `onLayoutChanged()`, `mode`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}`, `hslaLight(h, s, l, a)` |
 | `js/visualizer/index.js` | Единственный rAF-цикл, синхронизация UI, режим визуализации, остановка цикла в минималистичном режиме; возможности берутся из `MR.layouts.capabilities()` (`backgroundVisualizer`/`fullscreenVisualizer`/`streamWave`), а кадр отдаётся `MR.layouts.route("drawStream", analysis)` — в «Пультах» это полоса `#pult-wave`; `bgEnabled`/`vizMode` не сбрасываются; 3.17.43: `setVizMode` после переключения `body.is-viz-mode` вызывает `MR.bg.onLayoutChanged()` — туннель пересобирает плотность дальнего плана под режим экрана | `init`, `dispose`, `setVizMode(bool)`, `isVizMode()`, `setPerfMode(bool)`, `isPerfMode` |
 | `js/ui/pult/icons.js` | Минималистичные SVG-иконки «Пульта» (`currentColor`, без эмодзи и внешних библиотек; для кнопки темы — `theme`/`moon`, при `auto` показывается фактическая тема), карта команд палитры (`COMMAND_ICONS`, `forCommand(id)`), заполнение `[data-pult-icon]` | `MR.pultIcons`: `create`, `apply`, `set`, `forCommand` |
-| `js/ui/pult/library.js` | Левая библиотека: категории, счётчики, группы, активные состояния, заголовок/мета; клики по `data-pult-category`/`data-pult-group` | `MR.pult.library`: `init`, `render` |
+| `js/ui/pult/library.js` | Левая библиотека: категории, счётчики, группы, активные состояния, заголовок/мета; клики по `data-pult-category`/`data-pult-group`; перетаскивание групп (без призрака: удержание 260 мс, единственная акцентная линия `.pult-group-drop-line`, порядок только по отпусканию через `store.moveGroup` и синхронный рендер без кадра отката; `Esc`/`pointercancel`/blur отменяют; клик после drag гасится до шины команд — ✎ не открывается; автопрокрутка к краю — цепочка `setTimeout` только на время жеста; клавиатура `Ctrl/⌘`+`↑`/`↓` с фокусом и озвучиванием в `#reorder-live`). Слушатели и таймеры — в `MR.lifecycle`-областях (`initScope` + область жеста), `dispose()` вызывается из `Pult.dispose()`. Геометрия строк кешируется на старте/`resize`, в кадре нет чтения layout; своего rAF нет | `MR.pult.library`: `init`, `render`, `refreshActive`, `dispose`, `computeSlot(rows, y)`, `computeTarget(order, dragId, slot)`, `applySlot(order, dragId, slot)` |
 | `js/ui/pult/table.js` | Таблица станций: колонки/сортировка, health-точки, звёзды, меню строки, пустое состояние с действием (`pult-empty-action`), без перетаскивания; фокус при перерисовке (`captureFocus`/`restoreFocus`) | `MR.pult.table`: `init`, `render`, `sortStations` |
 | `js/ui/pult/player.js` | Закреплённый плеер и строка состояния: станция/жанр/трек, транспорт, запись, `#pult-wave` (canvas, `drawWave(analysis)`), громкость, часы, таймер сна, сеть/битрейт/счётчик; полоса потока рисуется в шести режимах (sparkle — частицы без свечения, №6: пул 96 объектов вне кадра, спавн на битах/уровне, idle-мерцание без спавна; aurora — «дышащий туман», №7: 3 вуали × 5 пятен, Float32Array-буферы, бас/mid×0.8/treble×0.65 кормят свою вуаль, бит — mistPulse с exp(-dt·2.6), в тишине порог 0.1+0.05·sin(t); радиальные градиенты в единичных координатах 0..1, кеш mistGradCache (24 шага альфы, ключ цвет·шаг, лимит 200), тон — parseMistColor из waveColor в measureWave; lighter, без shadowBlur/drawBaseline) `ui.pult.waveMode` (B13): базовые `wave`/`ribbon`/`sparkle` (те же имена, что у мини-визуализатора «Карточек») плюс `spectrum`/`aurora`/`tunnel`, переосмысленные под горизонтальную полосу в минималистичном стиле «Пульта» (адаптация математики mini.js: 72 точки, косинусная выборка, Catmull-Rom, ATTACK/RELEASE; буферы без аллокаций в кадре); режимы `orbit`/`spiral`/`voice` из полосы удалены (№5) и живут только в фоновой визуализации «Карточек»; без своего rAF; №26: `drawWave` замирает при классе `.pult-wave--paused` на `#pult-wave-wrap` (пауза визуализации из фокус-режима, звук не трогается) | `MR.pult.player`: `init`, `render`, `start`, `stop`, `drawWave`, `dispose` |
 | `js/ui/pult/settings.js` | Собственные настройки «Пульта» (B04/B21): контент — единый узел `.pult-settings`, строится `buildDom(tab)` и переносится `mountInto(host)` в панельный слой (`MR.pult.panels.open` id `"settings"`) или в модалку-фолбэк `#pult-settings-modal`; 4 базовые вкладки — «Панели», «Таблица», «Фон», «Акцент» + сезонная «Новогоднее» (`activeTab` по умолчанию и fallback — `"panels"`; вне сезона `visibleTabs()` не отдаёт `newyear`, вкладки `general`/`interface` удалены) и контролы работают в обоих хостах. У «Пульта» в самих настройках нет вкладки/панели «Общие» (нет `buildGeneral`/`mountGeneral`/`releaseGeneral`/`generalPanel`/`generalSlot`); общие настройки — отдельная плавающая панель `Pult.openGeneralSettings()` (см. §7), не вкладка настроек. «Фон» переносит `#bg-gallery` (и при переключении вкладки); вкладка «Панели» — сегмент «Полоса потока» с шестью режимами `ui.pult.waveMode` (B13, №5: orbit/spiral/voice удалены). Пункта «Дополнительные настройки…» и кнопки `#pult-settings-extra` нет (3.18.4). B21: слой настроек — состояние навигации `scope "settings"` (не разовая панель), «Назад» в шапке нет; открытие поверх него плавающих панелей не сбрасывает. В сезон отдельной пятой вкладкой (`#pult-settings-tab-newyear`, tabpanel `#pult-settings-newyear`) добавляется глава `#pult-newyear-settings` (`MR.newyear.createSettings`, idPrefix `pult-newyear`, `layoutId` активной компоновки — только её профиль, `control:"checkbox"`, `controlClass:"pult-checkbox"` — мастер и три эффекта рисуются чекбоксами «Пульта», без `.switch`); окончание сезона снимает вкладку через `MR.newyear.onSeasonChange`, `activeTab` откатывается на `"panels"`. Все прочие переключатели «Пульта» (`pult-checkbox` в «Панелях»/«Таблице»/«Акценте», а также `.switch` общей панели, которую открывает «Общие настройки…») в `html[data-layout="console"]` — квадратные чекбоксы 16×16: для общих `.switch` это CSS-переопределение только под console-скоупом (`css/layouts/console.css`), «Карточки» сохраняют капсульные тумблеры | `MR.pult.settings`: `init`, `buildDom(tab)`, `mountInto`, `unmount`, `selectTab`, `open(tab)` (фолбэк), `close`, `sync` |
@@ -1487,6 +1499,13 @@ aria-hidden, 24 `.newyear-snow__flake`, каждая четвёртая —
   виден (hover/`focus-within`/`.is-editing`/`hover: none`), число уступает
   место через `margin-right: var(--pult-group-count-yield)` (21px десктоп /
   27px ≤600px, где `.pult-iconbtn` 28px).
+  Перетаскивание групп: `#pult-groups` (`.pult-groups__list`) — scroll-контейнер
+  с `position: relative`; на время жеста он получает класс `.is-group-dragging`
+  (`cursor: grabbing`, `user-select: none`), а единственный индикатор —
+  `.pult-group-drop-line` (absolute, 2px, фон `var(--pult-accent, var(--accent))`,
+  `pointer-events: none`; `top` задаёт JS по кешу геометрии, поэтому линия
+  прокручивается вместе с содержимым). Никаких призраков, наклонов, теней и
+  сдвига самих плашек до отпускания нет — требование владельца «только линия».
 - `#pult-main` — заголовок, `#pult-search`, фильтр «Только рабочие», поиск по
   каталогам и случайная станция; таблица `#pult-table` с `thead`/`tbody`,
   сортировка по колонкам (`data-pult-sort`), звёзды (`data-pult-favorite`),
@@ -2466,7 +2485,7 @@ VPN точно определить нельзя — не обещать это�
 | Источники и битрейт станции | `state.js` (`normalizeStationSources`, `getPlaybackSources`, `validateStationInput`), `ui/station-form.js`, `services/audio.js` | те же + `config/stations.js`, `config/app.js` | тесты порядка/валидации, smoke формы |
 | Поля станции в хранилище | `state.js::normalizeStation`, `serialize`, `hydrate` | те же + `config/stations.js`, форма | тесты, reload |
 | Редактор группы в «Пульте» (B02/№20/B15/B27) | `js/ui/pult/group-edit.js`, `js/ui/pult/index.js` (`Pult.groupEdit`, `closePanelModal`, `isPageLayerOpen`), `js/ui/groups.js` (маршрутизатор `group:edit`/`group:create`), `js/ui/pult/library.js` (is-editing), `js/ui/pult/menus.js` («Создать группу…»), `css/layouts/console.css` | те же | `tests/pult.test.js` (статика + FakeNode: сортировка, поиск без сброса состава, отсутствие ★/⋯ и «Отмены» в создании), `tests/pult-panels.test.js` (слой group-edit в #pult-main, модалка-фолбэк поверх страниц, domHost, Esc-меню, создание/правка) |
-| Группы и фильтр группы | `state.js` (group actions), `ui/groups.js`, `ui/stations.js` | те же + modal в HTML | тесты, создание/фильтр, прокрутка/поиск |
+| Группы и фильтр группы | `state.js` (group actions), `ui/groups.js`, `ui/stations.js`, `ui/pult/library.js` (порядок групп в «Пульте») | те же + modal в HTML | тесты, создание/фильтр, прокрутка/поиск, `tests/pult-group-drag.test.js` |
 | Отмена удаления станции/группы | `state.js` (`createStationSnapshot`, `restoreStation`, `createGroupSnapshot`, `restoreGroup`), `ui/station-form.js`, `ui/groups.js`, `ui/toast.js` (action), `index.html` | те же + `components.css` (`.toast__action`) | `tests/undo.test.js`, `tests/undo-smoke.js` (`ok: true`), удалить → «Вернуть», конфликты id/имени/URL |
 | Плеер, play/pause, громкость | `ui/player.js`, `services/audio.js` | те же | клик, статус, звук, кнопка ★ и `player:favorite` |
 | Случайная станция | `services/audio.js` (`random`, `playbackOrder`), `ui/player.js` (`playback:random`), `index.html` (меню «Радио») | те же | `tests/audio.test.js`, выбор из видимого списка, текущая не повторяется, perfMode — только избранное |
@@ -2503,6 +2522,7 @@ VPN точно определить нельзя — не обещать это�
 | Плавающий мини-плеер (PiP, U4) | `ui/pip.js`, `index.html` (меню «Вид», порядок script), `ui/command-palette.js` (пункт `ui:pip`), `main.js` | те же | `tests/pip.test.js` (13): скрытие пункта/тост без API, открытие и пульт, кнопки зовут toggle/next/setVolume/toggleMute, события стора обновляют PiP, закрытие чистит слушатели, повторное открытие без дублей, dispose, warning при NotAllowedError, тема light/dark, команда из шины |
 | «Только рабочие» | `state.js` (`isStationWorking`, `getVisibleStations`), `ui/stations.js` | те же | живая станция видна, мёртвая/непроверенная скрыта, обновление во время проверки |
 | Перетаскивание порядка | `js/ui/reorder.js`, `css/reorder.css`, `state.js` (`moveFavorite`/`moveGroupStation`/`moveGroup`/`assignStationToGroup`), `ui/stations.js`, `ui/groups.js` | те же | `tests/drag-visual.js` (`ok: true`): якорь, компактность, лаг/возврат, группы; touch; reload; `tests/perf-drag.test.js` — drag избранного в perf-режиме |
+| Перетаскивание групп в библиотеке «Пульта» | `js/ui/pult/library.js` (жест, линия, чистые функции), `core/state.js` (`moveGroup`), `index.html` (`#pult-groups`), `css/layouts/console.css` (`.pult-group-drop-line`, `.is-group-dragging`, бюджет строк T08) | `js/ui/pult/library.js`, `css/layouts/console.css`, `js/ui/pult/index.js` (только вызов `dispose`) | `tests/pult-group-drag.test.js` (18): слот по серединам, цели до/после и своё место, `moveGroup`, линия без перестановки до drop, перерисовка `groups` во время жеста, подсветка `is-active` после drop, отмена (смещение/Esc/`pointercancel`), гашение клика после drag (включая ✎), клавиатура + `#reorder-live`, автопрокрутка только в жесте, CSS-гейт «только console»; вручную — мышь/touch 390/720/1440, скролл библиотеки до удержания |
 | Станция → группа (drop) | `ui/reorder.js` (`allowGroupDrop`/`onGroupDrop`, `groupTargets`), `ui/stations.js`, `state.js` (`assignStationToGroup`) | `ui/stations.js` (+ `ui/reorder.js` только если меняется хит-тест) | `tests/drag-visual.js` (пункты про подсветку и перенос), `tests/store.test.js` |
 | Громкость колесом | `ui/player.js`, `css/layouts/cards.css` | те же | колесо над `.volume-control`, шаг 5%, preventDefault, подсказка, mute |
 | Подвал / ссылки проекта | `index.html` (footer), `css/layouts/base.css` | те же | ссылка, `rel`, 390/1440, светлая тема |
@@ -2615,6 +2635,16 @@ VPN точно определить нельзя — не обещать это�
    его регистрацию в `pointerdown` — слушатель, добавленный в середине касания,
    iOS Safari не применяет к текущему жесту, и страница/список едут вместе
    с призраком.
+6. Библиотека групп «Пульта» (`#pult-groups`) — не `MR.reorder.attach`: владелец
+   требует только линию, без призрака/щели. Порядок — `store.moveGroup`, чистые
+   функции — `MR.pult.library.computeSlot/computeTarget/applySlot`. Пороги:
+   `HOLD_MS` 260 мс (клик по группе — фильтр, свайп — прокрутка, поэтому
+   мгновенный старт по движению запрещён), `MOVE_CANCEL` 10 px до удержания,
+   `EDGE` 36 px / `SCROLL_STEP` 12 px автопрокрутки. Геометрию строк кешируй в
+   координатах содержимого списка на старте/`resize`, в кадре layout не читай;
+   rAF не создавай — автопрокрутка идёт цепочкой `setTimeout` только в жесте.
+   Подписки и таймеры — в `MR.lifecycle` (`initScope` + область жеста), иначе
+   `dispose`/повторный `init` оставят слушатели.
 
 ### K. Правка «Пульта» / отдельного представления (U3)
 1. Состояние — `ui.layout` (`console|cards`, `store.setLayout`) и `ui.pult`
@@ -3151,6 +3181,21 @@ VPN точно определить нельзя — не обещать это�
 - **Пока идёт перетаскивание**, `stations.js`/`groups.js` откладывают рендер
   (`MR.reorder.isBusy()`); после drop отложенный рендер выполняется. Не вызывай
   `render()` через `innerHTML` из обработчиков pointer-событий.
+- **Группы «Пульта» перетаскиваются отдельным жестом** (`ui/pult/library.js`), не
+  через `MR.reorder`: тут только линия `.pult-group-drop-line`, плашки до
+  отпускания не двигаются. Drop обязан сначала вызвать `store.moveGroup`, затем
+  синхронно `renderGroups()` (событие `groups` у активного «Пульта» уже
+  перерисовало список — явный вызов страхует неактивное представление), поэтому
+  кадра отката нет. Клик после drop гасится слушателем на `#pult-groups` в фазе
+  перехвата: он снимает событие до обработчика библиотеки и до
+  `data-command="group:edit"` на документе — иначе отпускание открывало ✎.
+  `touchmove`/`contextmenu` — постоянные слушатели с загрузки (как в
+  `ui/reorder.js`), `preventDefault` только при `drag.active`, иначе обычный
+  скролл библиотеки ломается. Геометрия строк — в координатах содержимого
+  списка (top минус верх контейнера плюс `scrollTop`), поэтому автопрокрутка и
+  прокрутка не требуют пересчёта rect'ов; пересчёт — только старт/`resize`.
+  Экспорт чистых функций (`computeSlot`/`computeTarget`/`applySlot`) держи без
+  DOM: на нём стоит `tests/pult-group-drag.test.js`.
 - **Клик по действию в строке станции (B02).** Пока основная кнопка мыши или
   палец нажаты внутри `#stations-list`/`#favorites-list`, `stations.js`
   откладывает перерисовку (`pointerPressed`/`pressRenderPending`): если
@@ -3410,7 +3455,7 @@ Windows с обратными слэшами в headless иногда видит
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
 Актуальные числа после рефакторинга компоновок: **75 JS-файла**,
-**100 наборов** `*.test.js`, синтаксис `75/75`, тесты `100/100` (эталон —
+**101 набор** `*.test.js`, синтаксис `75/75`, тесты `101/101` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -3442,7 +3487,18 @@ node tests/pult.test.js         # 126 passed — U3: ui.layout/ui.pult (default/
                                   #   алгоритм насыщения utils.deriveAccentSurface
                                   #   (мутный → S/L в диапазонах, яркий клампится),
                                   #   гейт CSS по data-pult-player-color; B04: «bg» =
-                                  #   --pult-bg, читаемые трек/волна
+                                   #   --pult-bg, читаемые трек/волна
+node tests/pult-group-drag.test.js # 18 passed — перетаскивание групп «Пульта»:
+                                   #   чистые функции (слот по серединам, цели
+                                   #   до/после/своё место, порядок), жест 260 мс
+                                   #   с единственной линией и без перестановки до
+                                   #   drop, moveGroup + синхронный итог, перерисовка
+                                   #   groups во время жеста, подсветка после drop,
+                                   #   отмена (смещение/Esc/pointercancel), гашение
+                                   #   клика после drag (включая ✎), клавиатура
+                                   #   Ctrl/⌘+↑/↓ с фокусом и #reorder-live,
+                                   #   автопрокрутка только в жесте, dispose,
+                                   #   CSS-гейт «только console» и бюджет строк T08
 node tests/pip.test.js           # 13 passed — U4: Document PiP (стаб requestWindow): скрытие
                                   #   пункта/тост без API, пульт 320×160, кнопки зовут те же
                                   #   методы, события стора обновляют PiP, закрытие чистит

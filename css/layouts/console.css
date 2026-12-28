@@ -541,6 +541,7 @@ html[data-layout="console"] .bg-visualizer {
 .pult-groups__list {
   flex: 1 1 auto;
   min-height: 0;
+  position: relative;
   padding: 0 4px;
   overflow-y: auto;
 }
@@ -581,10 +582,7 @@ html[data-layout="console"] .bg-visualizer {
   cursor: pointer;
 }
 
-.pult-group:hover,
-.pult-group:focus-within {
-  background: var(--pult-hover);
-}
+.pult-group:hover, .pult-group:focus-within { background: var(--pult-hover); }
 
 .pult-group:hover .pult-group__main,
 .pult-group:focus-within .pult-group__main {
@@ -599,11 +597,7 @@ html[data-layout="console"] .bg-visualizer {
   color: var(--pult-text);
 }
 
-.pult-group__icon {
-  width: 14px;
-  height: 14px;
-  color: var(--pult-text-dim);
-}
+.pult-group__icon { width: 14px; height: 14px; color: var(--pult-text-dim); }
 
 .pult-group__name {
   flex: 1 1 auto;
@@ -658,6 +652,11 @@ html[data-layout="console"] .bg-visualizer {
   color: var(--pult-text-dim);
   font-size: 11.5px;
 }
+
+/* Перетаскивание групп: индикатор — только акцентная линия между строками
+   (призрака/наклона/тени нет); top задаёт JS по кешу геометрии. */
+html[data-layout="console"] .pult-group-drop-line { position: absolute; right: 4px; left: 4px; height: 2px; background: var(--pult-accent, var(--accent)); border-radius: 1px; pointer-events: none; }
+html[data-layout="console"] .pult-groups__list.is-group-dragging { cursor: grabbing; user-select: none; }
 
 .pult-sidebar__spacer {
   display: none;
