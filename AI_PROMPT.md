@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.20.2** · обновлено: 2026-12-28 (архитектура компоновок
+> Версия проекта: **3.20.3** · обновлено: 2026-12-28 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -713,7 +713,7 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/shared/dom-host.js` | Перенос общего узла в чужой каркас (T07): ставит comment-якорь на место узла, возвращает `insertBefore` при размонтировании; один активный слот на хост, идемпотентность, сохранение/восстановление `hidden`, `className`, `aria-hidden`, возврат фокуса; никогда не бросает (`null` при ошибке) | `MR.domHost.mount({id, nodeOrFactory, host, className?, hidden?, focusReturn?}) → {id, restore(), isMounted()} \| null`, `unmount(id)`, `returnAll()`, `isMounted(id)`, `mountedId()` |
 | `js/ui/shared/ghost-tilt.js` | Общая пружина 3D-наклона призраков перетаскивания (reorder + панели «Карточек»): затухание скорости, rotateX/Y/Z, клампы; позиция призрака остаётся жёсткой | `MR.ghostTilt.DEFAULTS`, `MR.ghostTilt.step(state, dt, {max?, zMax?})` |
-| `js/ui/cards-panels.js` | Сетка панелей «Карточек»: `display: contents` обёрток, автоупаковка `planLayout` без внутренних дыр (только видимые панели), ширины 12/8/6/4 (6/3 на планшете, 1 на телефоне), drag по удержанию 400 мс с большой карточкой-призраком (общий наклон `ghost-tilt`), акцентная щель, FLIP 180 мс, озвучивание переноса/скрытия в `aria-live`; #info-card вне `#main` не ломает упаковку; `hidden`-панели без сетки, команда `cards:panel-toggle`, eye-off-зона `#cards-panel-hidezone` с hit-test по геометрии | `MR.cardsPanels.init`, `dispose`, `apply`, `cancel`, `isDragging`, `isBusy`, `normalizeLayout`, `breakpointFor`, `planLayout`, `computeInsertIndex`, `resolveDropSpan`, `moveOrder`, `PANEL_SPECS`, `visiblePanelIds`, `canHidePanel`, `hideZoneRect`, `isPointInHideZone` |
+| `js/ui/cards-panels.js` | Сетка панелей «Карточек»: `display: contents` обёрток, автоупаковка `planLayout` без внутренних дыр (только видимые панели; `options.pin` сохраняет ширину drag-панели), ширины 12/8/6/4 (6/3 на планшете, 1 на телефоне), drag по удержанию 400 мс с большой карточкой-призраком (общий наклон `ghost-tilt`), акцентная щель, FLIP 180 мс, озвучивание переноса/скрытия в `aria-live`; #info-card вне `#main` не ломает упаковку; `hidden`-панели без сетки, команда `cards:panel-toggle`, eye-off-зона `#cards-panel-hidezone` с hit-test по геометрии | `MR.cardsPanels.init`, `dispose`, `apply`, `cancel`, `isDragging`, `isBusy`, `normalizeLayout`, `breakpointFor`, `planLayout`, `computeInsertIndex`, `resolveInsertion`, `resolveDropSpan`, `moveOrder`, `PANEL_SPECS`, `visiblePanelIds`, `canHidePanel`, `hideZoneRect`, `isPointInHideZone` |
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()`; 3.17.36: Escape при открытом меню назначения радиокнопки уступает событие shortcuts.js (без preventDefault/close — слот снимает меню, повторный Esc закрывает окно) | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи»; T13: команды `view:*` сначала идут через `MR.layouts.route("openView", view)` (активный адаптер решает, куда вести: категории библиотеки «Пульта» или вкладки «Карточек»), fallback `store.setView` — для ранней загрузки | `init`, `apply`, `set(view)` |
@@ -1547,6 +1547,13 @@ aria-hidden, 24 `.newyear-snow__flake`, каждая четвёртая —
    `.view-section--row` из двух плиток: «Минималистичный режим»
    (`ui:perf-mode`, `.cards-only`) и «Плавающий мини-плеер» (`ui:pip`,
    Document PiP, №29; доступен и в «Пульте», без API скрыт `hidden`).
+
+Ширина при drop выбирается по стороне вставки и горизонтальной трети
+указателя: справа от соседа — 4/6/8 (левая треть / центр / правая треть),
+слева — зеркально 8/6/4, верхний слот — 12, центр всегда даёт 6/6.
+`resolveInsertion` определяет сторону, `planLayout(layout, bp, {pin})` не
+откатывает выбранную ширину drag-панели; drop коммитит показанный предпросмотр
+одним `setCardsPanels`.
 
 **Скрытие панели перетаскиванием (eye-off).** После удержания 400 мс внизу
 по центру появляется `#cards-panel-hidezone` (`.cards-panel-hidezone`,

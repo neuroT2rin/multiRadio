@@ -10,7 +10,10 @@
  * Упаковщик (planLayout) идёт по порядку панелей и подбирает ширины из
  * набора 12/8/6/4 (3 — на планшете) так, чтобы в каждой строке не оставалось
  * внутренних дыр. Ширина при drop выбирается по горизонтальной зоне указателя
- * (лево — 8, середина — 6, право — 4, верхний слот — 12) и брейкпоинту.
+ * и стороне вставки: панель справа от соседа растёт вправо (лево — 4,
+ * середина — 6, право — 8), панель слева — зеркально (лево — 8, право — 4);
+ * верхний слот — 12, планшет — 6/3, телефон — 1. Выбранную ширину упаковщик
+ * не откатывает (`planLayout({pin})`), а drop коммитит показанный предпросмотр.
  *
  * Жест: удержание 400 мс с допуском 7 px поднимает панель; вместо неё
  * показывается большая карточка-призрак (название + иконка + акцентная
@@ -207,17 +210,31 @@
    * допустимых (с приоритетом желаемой) так, чтобы строки заполнялись без
    * внутренних дыр. Небольшой DFS: 5 панелей — перебор мгновенный.
    *
+   * @param {object} [options] `{pin}` — id панели, чью ширину сохранять
+   *   приоритетно (соседи подстраиваются, внутренние дыры по-прежнему запрещены)
    * @returns {{rows: Array<Array<{id,span}>>, positions: Array<{id,row,col,span}>}}
    */
-  function planLayout(layout, bp) {
+  function planLayout(layout, bp, options) {
     const normalized = normalizeLayout(layout);
     const spec = bp && bp.cols ? bp : breakpointFor(1280);
     const cols = spec.cols;
     const hidden = hiddenIds(normalized);
+    const opts = options && typeof options === "object" ? options : {};
+    // Панель, ширину которой выбрал пользователь при drop: упаковщик может
+    // подстроить соседей, но не должен молча возвращать ей другую ширину
+    // (иначе зоны указателя читаются наоборот). Дыры по-прежнему важнее:
+    // вес дыры на колонку заведомо больше максимального веса «пина».
+    const pinId = typeof opts.pin === "string" ? opts.pin : null;
+    const HOLE_WEIGHT = 100000;
+    const PIN_WEIGHT = 100;
     const items = normalized.order.filter(function (id) {
       return hidden.indexOf(id) === -1;
     }).map(function (id) {
-      return { id: id, desired: toAllowedSpan(normalized.spans[id], spec) };
+      return {
+        id: id,
+        desired: toAllowedSpan(normalized.spans[id], spec),
+        pinned: id === pinId,
+      };
     });
 
     let best = null;
@@ -229,12 +246,12 @@
         let used = 0;
         row.forEach(function (item) {
           used += item.span;
-          deviation += Math.abs(item.span - item.desired);
+          deviation += Math.abs(item.span - item.desired) * (item.pinned ? PIN_WEIGHT : 1);
         });
         // Хвост последней строки — нормальная незаполненность, а не дыра.
         if (index < rows.length - 1) holes += cols - used;
       });
-      return holes * 1000 + deviation * 120 + rows.length;
+      return holes * HOLE_WEIGHT + deviation * 120 + rows.length;
     }
 
     function walk(index, rows) {
@@ -264,7 +281,7 @@
       let placed = false;
       candidates.forEach(function (span) {
         if (used + span > cols) return;
-        current.push({ id: item.id, span: span, desired: item.desired });
+        current.push({ id: item.id, span: span, desired: item.desired, pinned: item.pinned });
         walk(index + 1, rows);
         current.pop();
         placed = true;
@@ -277,7 +294,7 @@
         rows.pop();
       } else if (!placed) {
         // Невозможная комбинация (ширина больше колонок) — минимальная.
-        current.push({ id: item.id, span: cols, desired: item.desired });
+        current.push({ id: item.id, span: cols, desired: item.desired, pinned: item.pinned });
         walk(index + 1, rows);
         current.pop();
       }
@@ -323,18 +340,31 @@
    * неё, в середине — по горизонтали (на одной колонке — по вертикали).
    */
   function computeInsertIndex(slots, x, y, options) {
+    return resolveInsertion(slots, x, y, options).index;
+  }
+
+  /**
+   * То же, что computeInsertIndex, но с подробностями для выбора ширины:
+   * `side` — с какой стороны от ближайшего соседа встанет панель
+   * ("before" — слева, "after" — справа), `index` — позиция в списке слотов.
+   * Сторона нужна resolveDropSpan, чтобы зоны ширины были зеркальными:
+   * уход указателя от соседа всегда увеличивает ширину.
+   */
+  function resolveInsertion(slots, x, y, options) {
     const opts = options || {};
-    if (!slots || !slots.length) return 0;
+    if (!slots || !slots.length) return { index: 0, side: "after" };
 
     const current = Number.isInteger(opts.currentIndex) ? opts.currentIndex : -1;
     const margin = opts.margin === undefined ? 0 : opts.margin;
     if (current >= 0) {
       if (current < slots.length && pointInExpanded(slots[current].rect, x, y, margin)) {
-        return current;
+        return { index: current, side: "before" };
       }
       if (current === slots.length) {
         const last = slots[slots.length - 1].rect;
-        if (last && y >= last.top && y <= last.bottom + margin * 3) return current;
+        if (last && y >= last.top && y <= last.bottom + margin * 3) {
+          return { index: current, side: "after" };
+        }
       }
     }
 
@@ -360,23 +390,50 @@
       else if (relativeY > 0.72) before = false;
       else before = x < rect.left + rect.width / 2;
     }
-    return best + (before ? 0 : 1);
+    return {
+      index: best + (before ? 0 : 1),
+      side: before ? "before" : "after",
+    };
   }
 
   /**
    * Ширина при drop: верхний слот — 12 (полноширинный герой), дальше зоны
-   * указателя по горизонтали. Возвращает ширину из набора брейкпоинта.
+   * указателя по горизонтали. Панель справа от соседа растёт вместе с x:
+   * левая треть — 4, центр — 6, правая треть — 8. Панель слева от соседа
+   * зеркальна: ближе к соседу (правее) — уже, дальше (левее) — шире.
+   * Центр сетки в обеих ориентациях даёт 6. Планшет — 6/3, телефон — 1.
+   *
+   * @param {number} index позиция вставки в списке слотов без панели
+   * @param {{cols:number,name:string,allowed:number[]}} bp брейкпоинт
+   * @param {number} ratio горизонтальная позиция указателя в сетке (0..1)
+   * @param {{side?: "before"|"after"}} [options] сторона вставки от соседа
    */
-  function resolveDropSpan(index, bp, ratio) {
+  function resolveDropSpan(index, bp, ratio, options) {
     const spec = bp && bp.cols ? bp : breakpointFor(1280);
     if (spec.cols === 1) return 1;
     if (index <= 0) return spec.cols;
 
     const value = utils.clamp(Number(ratio) || 0, 0, 1);
-    if (spec.cols === 6) return value < 0.5 ? 6 : 3;
-    if (value < 0.38) return 8;
-    if (value < 0.7) return 6;
-    return 4;
+    const opts = options && typeof options === "object" ? options : {};
+    const before = opts.side === "before";
+    const leftThird = value < 1 / 3;
+    const rightThird = value > 2 / 3;
+
+    if (spec.cols === 6) {
+      // Планшет: 3 — узкая половина, 6 — полная строка. Ближе к соседу —
+      // узкая, на противоположном краю и в центре — полная.
+      const narrow = before ? rightThird : leftThird;
+      return narrow ? 3 : 6;
+    }
+
+    if (before) {
+      if (leftThird) return 8;
+      if (rightThird) return 4;
+      return 6;
+    }
+    if (leftThird) return 4;
+    if (rightThird) return 8;
+    return 6;
   }
 
   /** Новый порядок: id переносится на index в списке БЕЗ него. */
@@ -387,6 +444,29 @@
       ? utils.clamp(Math.round(numeric), 0, next.length)
       : next.length;
     next.splice(target, 0, id);
+    return next;
+  }
+
+  /**
+   * Полный порядок (включая скрытые панели) для drop: `index` считается по
+   * видимым слотам, поэтому вставляем перед следующим видимым соседом, а не
+   * по «сырому» индексу — скрытые панели не должны уезжать в конец списка.
+   */
+  function orderAfterMove(layout, id, index) {
+    const source = layout && Array.isArray(layout.order) ? layout.order : [];
+    const hidden = hiddenIds(layout || {});
+    const next = source.filter(function (item) { return item !== id; });
+    const visible = next.filter(function (item) { return hidden.indexOf(item) === -1; });
+    const numeric = Number(index);
+    const target = Number.isFinite(numeric)
+      ? utils.clamp(Math.round(numeric), 0, visible.length)
+      : visible.length;
+    if (target >= visible.length) {
+      next.push(id);
+      return next;
+    }
+    const at = next.indexOf(visible[target]);
+    next.splice(at === -1 ? next.length : at, 0, id);
     return next;
   }
 
@@ -940,16 +1020,17 @@
     if (!s.active) return;
     const slots = s.slots;
     const bp = s.bp;
-    const index = computeInsertIndex(slots, s.x, s.y, {
+    const insertion = resolveInsertion(slots, s.x, s.y, {
       currentIndex: s.insertIndex,
       margin: HYSTERESIS,
       singleColumn: bp.cols === 1,
     });
+    const index = insertion.index;
     const rootRect = s.rootRect;
     const ratio = rootRect && rootRect.width
       ? (s.x - rootRect.left) / rootRect.width
       : 0.5;
-    const span = resolveDropSpan(index, bp, ratio);
+    const span = resolveDropSpan(index, bp, ratio, { side: insertion.side });
 
     if (index === s.insertIndex && span === s.span && !s.needsPreview) return;
     s.insertIndex = index;
@@ -959,9 +1040,16 @@
     const order = moveOrder(s.available, s.id, index);
     const spans = Object.assign({}, s.layout.spans);
     spans[s.id] = span;
-    const plan = planLayout({ order: order, spans: spans }, bp);
+    const plan = planLayout({ order: order, spans: spans }, bp, { pin: s.id });
+    const byId = {};
+    plan.positions.forEach(function (position) { byId[position.id] = position; });
+    const actual = byId[s.id] ? byId[s.id].span : span;
     s.previewOrder = order;
-    if (s.ghostMeta) s.ghostMeta.textContent = "Ширина " + span + " из " + bp.cols;
+    s.previewSpans = Object.assign({}, s.layout.spans);
+    plan.positions.forEach(function (position) {
+      s.previewSpans[position.id] = position.span;
+    });
+    if (s.ghostMeta) s.ghostMeta.textContent = "Ширина " + actual + " из " + bp.cols;
     applyPreview(s, plan);
   }
 
@@ -1047,6 +1135,7 @@
       insertIndex: 0,
       span: 12,
       previewOrder: [],
+      previewSpans: null,
       active: false,
       holdTimer: null,
       geometryTimer: null,
@@ -1373,9 +1462,19 @@
     }
 
     const before = s.layout ? s.layout : normalizeLayout(null);
-    const applied = MR.store && typeof MR.store.moveCardsPanel === "function"
-      ? MR.store.moveCardsPanel(s.id, s.insertIndex, s.span)
-      : null;
+    // Коммитим ровно то, что показал предпросмотр: выбранную ширину панели и
+    // подстроенные упаковщиком ширины соседей. Иначе apply()/reload заново
+    // паковали бы раскладку и могли вернуть «зеркальную» ширину.
+    let applied = null;
+    if (s.previewSpans && MR.store && typeof MR.store.setCardsPanels === "function") {
+      applied = MR.store.setCardsPanels({
+        order: orderAfterMove(before, s.id, s.insertIndex),
+        spans: s.previewSpans,
+      });
+    }
+    if (!applied && MR.store && typeof MR.store.moveCardsPanel === "function") {
+      applied = MR.store.moveCardsPanel(s.id, s.insertIndex, s.span);
+    }
 
     teardown(s, true);
     restoreFocus(focusedBefore);
@@ -1525,6 +1624,7 @@
     breakpointFor: breakpointFor,
     planLayout: planLayout,
     computeInsertIndex: computeInsertIndex,
+    resolveInsertion: resolveInsertion,
     resolveDropSpan: resolveDropSpan,
     moveOrder: moveOrder,
     // Видимость панелей и зона скрытия — для тестов/переиспользования.

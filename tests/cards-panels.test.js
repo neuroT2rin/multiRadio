@@ -332,24 +332,142 @@ test("8. computeInsertIndex: четверти панели, гистерезис
     "на одной колонке низ панели должен вставлять после неё");
 });
 
-test("9. resolveDropSpan: зоны указателя, верхний слот и брейкпоинты", function () {
+test("9. resolveDropSpan: верхний слот, трети и зеркальные стороны", function () {
   const app = boot({ init: false });
   const cards = app.MR.cardsPanels;
   const desktop = cards.breakpointFor(1440);
-  assert.strictEqual(cards.resolveDropSpan(0, desktop, 0.9), 12,
+  const tablet = cards.breakpointFor(900);
+  const mobile = cards.breakpointFor(600);
+  const after = { side: "after" };
+  const before = { side: "before" };
+
+  assert.strictEqual(cards.resolveDropSpan(0, desktop, 0.9, after), 12,
     "верхний слот должен становиться полноширинным");
-  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.1), 8,
-    "левая зона должна давать 8");
-  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.5), 6,
-    "середина должна давать 6");
-  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.9), 4,
-    "правая зона должна давать 4");
-  assert.strictEqual(cards.resolveDropSpan(1, cards.breakpointFor(900), 0.2), 6,
-    "планшет слева — 6");
-  assert.strictEqual(cards.resolveDropSpan(1, cards.breakpointFor(900), 0.8), 3,
-    "планшет справа — 3");
-  assert.strictEqual(cards.resolveDropSpan(1, cards.breakpointFor(600), 0.5), 1,
+  assert.strictEqual(cards.resolveDropSpan(0, desktop, 0.1, before), 12,
+    "верхний слот не зависит от стороны вставки");
+
+  // Панель справа от соседа: ближе к соседу (левее) — уже, дальше (правее) — шире.
+  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.1, after), 4,
+    "панель справа от соседа: левая треть должна давать 4");
+  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.5, after), 6,
+    "центр должен давать 6/6");
+  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.9, after), 8,
+    "панель справа от соседа: правая треть должна давать 8");
+
+  // Панель слева от соседа — зеркально: ближе к соседу (правее) — уже.
+  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.1, before), 8,
+    "панель слева от соседа: дальний левый край должен давать 8");
+  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.5, before), 6,
+    "центр слева от соседа тоже должен давать 6/6");
+  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.9, before), 4,
+    "панель слева от соседа: ближняя правая треть должна давать 4");
+
+  // Границы третей остаются в центральной зоне, без «провала» в узкую.
+  assert.strictEqual(cards.resolveDropSpan(1, desktop, 1 / 3, after), 6,
+    "граница левой трети не должна давать 4");
+  assert.strictEqual(cards.resolveDropSpan(1, desktop, 2 / 3, after), 6,
+    "граница правой трети не должна давать 8");
+
+  assert.strictEqual(cards.resolveDropSpan(1, tablet, 0.1, after), 3,
+    "планшет: у соседа слева — узкая половина");
+  assert.strictEqual(cards.resolveDropSpan(1, tablet, 0.5, after), 6,
+    "планшет: центр — полная строка");
+  assert.strictEqual(cards.resolveDropSpan(1, tablet, 0.9, after), 6,
+    "планшет: дальний край — полная строка");
+  assert.strictEqual(cards.resolveDropSpan(1, tablet, 0.1, before), 6,
+    "планшет слева от соседа: дальний край — полная строка");
+  assert.strictEqual(cards.resolveDropSpan(1, tablet, 0.9, before), 3,
+    "планшет слева от соседа: у соседа справа — узкая половина");
+  assert.strictEqual(cards.resolveDropSpan(1, mobile, 0.5, after), 1,
     "мобильный — одна колонка");
+  assert.strictEqual(cards.resolveDropSpan(1, mobile, 0.9, before), 1,
+    "мобильный не зависит от стороны вставки");
+});
+
+test("9a. resolveInsertion: сторона вставки и сценарии «справа/слева от соседа»", function () {
+  const app = boot({ init: false });
+  const cards = app.MR.cardsPanels;
+  const desktop = cards.breakpointFor(1440);
+  const slots = [
+    { id: "a", rect: rect(0, 0, 500, 100) },
+    { id: "b", rect: rect(0, 120, 500, 220) },
+  ];
+
+  assert.deepStrictEqual(cards.resolveInsertion(slots, 120, 50),
+    { index: 0, side: "before" }, "левая половина панели — вставка перед ней");
+  assert.deepStrictEqual(cards.resolveInsertion(slots, 400, 50),
+    { index: 1, side: "after" }, "правая половина панели — вставка после неё");
+  assert.deepStrictEqual(cards.resolveInsertion(slots, 250, 10),
+    { index: 0, side: "before" }, "верхняя четверть — вставка перед панелью");
+  assert.deepStrictEqual(cards.resolveInsertion(slots, 250, 90),
+    { index: 1, side: "after" }, "нижняя четверть — вставка после панели");
+  assert.deepStrictEqual(cards.resolveInsertion(slots, 250, 300),
+    { index: 2, side: "after" }, "ниже последней панели — в конец");
+  assert.deepStrictEqual(cards.resolveInsertion(slots, 250, 130, { currentIndex: 1, margin: 10 }),
+    { index: 1, side: "before" }, "гистерезис удерживает сторону и индекс");
+
+  // Панель справа от соседа: сторона after, ширина растёт вправо.
+  const pair = [
+    { id: "left", rect: rect(0, 0, 420, 120) },
+    { id: "right", rect: rect(460, 0, 900, 120) },
+  ];
+  const rightOfLeft = cards.resolveInsertion(pair, 430, 60);
+  assert.deepStrictEqual(rightOfLeft, { index: 1, side: "after" },
+    "панель между соседями определяется справа от левого");
+  assert.strictEqual(cards.resolveDropSpan(rightOfLeft.index, desktop, 0.1,
+    { side: rightOfLeft.side }), 4,
+    "справа от соседа: ближе к нему — уже");
+  assert.strictEqual(cards.resolveDropSpan(rightOfLeft.index, desktop, 0.9,
+    { side: rightOfLeft.side }), 8,
+    "справа от соседа: дальше — шире");
+
+  // Панель слева от соседа: сторона before, ширина растёт влево.
+  const leftOfRight = cards.resolveInsertion(pair, 450, 60);
+  assert.deepStrictEqual(leftOfRight, { index: 1, side: "before" },
+    "панель перед правым соседом определяется слева от него");
+  assert.strictEqual(cards.resolveDropSpan(leftOfRight.index, desktop, 0.1,
+    { side: leftOfRight.side }), 8,
+    "слева от соседа: дальше влево — шире");
+  assert.strictEqual(cards.resolveDropSpan(leftOfRight.index, desktop, 0.9,
+    { side: leftOfRight.side }), 4,
+    "слева от соседа: ближе к нему — уже");
+});
+
+test("9b. planLayout: выбранная при drop ширина не откатывается упаковщиком", function () {
+  const app = boot({ init: false });
+  const cards = app.MR.cardsPanels;
+  const desktop = cards.breakpointFor(1440);
+  const base = { player: 12, views: 8, quick: 4, info: 8, groups: 4 };
+  const order = ["player", "views", "quick", "info", "groups"];
+
+  function spanOf(plan, id) {
+    const found = plan.positions.filter(function (position) { return position.id === id; })[0];
+    return found ? found.span : null;
+  }
+
+  const quick8 = cards.planLayout({
+    order: order,
+    spans: Object.assign({}, base, { quick: 8 }),
+  }, desktop, { pin: "quick" });
+  assert.strictEqual(spanOf(quick8, "quick"), 8,
+    "упаковщик вернул drag-панели ширину 4 вместо выбранных 8");
+  assertNoInternalHoles(quick8, 12, "pin quick 8");
+
+  const info6 = cards.planLayout({
+    order: ["player", "views", "info", "quick", "groups"],
+    spans: Object.assign({}, base, { info: 6 }),
+  }, desktop, { pin: "info" });
+  assert.strictEqual(spanOf(info6, "info"), 6,
+    "упаковщик вернул drag-панели ширину 4 вместо выбранных 6");
+  assertNoInternalHoles(info6, 12, "pin info 6");
+
+  const groups8 = cards.planLayout({
+    order: ["player", "views", "quick", "groups", "info"],
+    spans: Object.assign({}, base, { groups: 8 }),
+  }, desktop, { pin: "groups" });
+  assert.strictEqual(spanOf(groups8, "groups"), 8,
+    "упаковщик вернул drag-панели ширину 4 вместо выбранных 8");
+  assertNoInternalHoles(groups8, 12, "pin groups 8");
 });
 
 /* --------------------------------------------------------------------------
@@ -473,6 +591,50 @@ test("13. drop пишет порядок и ширину одним действ
   assert.strictEqual(layout.spans.groups, 12, "drop в верхний слот не дал ширину 12");
   assert.strictEqual(events, 1, "drop должен писать в стор ровно одним действием");
   assert.deepStrictEqual(panelOrder(app), layout.order, "DOM не совпал с новым порядком");
+});
+
+test("13a. drop справа от соседа: предпросмотр, ширина и reload совпадают", function () {
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const store = app.MR.store;
+  app.document.querySelector("#main").getBoundingClientRect = function () {
+    return rect(0, 0, 900, 1000);
+  };
+
+  const groups = panelNode(app, ".groups-card");
+  let events = 0;
+  store.on("ui", function () { events += 1; });
+
+  groups.dispatchEvent(pointer("pointerdown", groups, { clientX: 700, clientY: 800 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест не начался");
+
+  // 520 из 900 — центр сетки; панель встаёт справа от views.
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 520, clientY: 300, timeStamp: 32,
+  }));
+  const meta = app.document.querySelector(".reorder-ghost__meta-text");
+  assert.ok(meta && /Ширина 6 из 12/.test(meta.textContent),
+    "призрак не показал ширину центра: " + (meta && meta.textContent));
+  assert.ok(/span 6$/.test(groups.style.gridColumn),
+    "предпросмотр не поставил ширину 6: " + groups.style.gridColumn);
+
+  const layoutBeforeDrop = store.getCardsPanels();
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 520, clientY: 300, timeStamp: 48,
+  }));
+  const layout = store.getCardsPanels();
+  assert.strictEqual(events, 1, "drop должен писать в стор ровно одним действием");
+  assert.strictEqual(layout.spans.groups, 6, "drop не сохранил выбранную ширину 6");
+  assert.ok(/span 6$/.test(panelNode(app, ".groups-card").style.gridColumn),
+    "итоговая ширина панели не совпала с предпросмотром");
+  assert.ok(layoutBeforeDrop.spans.groups !== 6, "сценарий не изменил ширину groups");
+
+  // Повторное применение (как после reload) не должно «перепаковать» обратно.
+  cards.apply();
+  assert.ok(/span 6$/.test(panelNode(app, ".groups-card").style.gridColumn),
+    "apply() вернул панели другую ширину после drop");
 });
 
 /* --------------------------------------------------------------------------
