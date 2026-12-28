@@ -5,7 +5,7 @@
 > глубокое описание потоков данных и инвариантов; к нему обращаются при
 > изменении архитектуры.
 >
-> Версия: **3.20.10** · обновлено: 2026-12-28.
+> Версия: **3.20.11** · обновлено: 2026-12-28.
 
 Документ для людей и нейросетей: где что лежит, кто за что отвечает,
 как модули общаются и куда добавлять новое.
@@ -191,7 +191,7 @@ Esc (возврат в прежнюю категорию). Плавающие п
 | `js/ui/newyear.js` | `MR.newyear` — сезонное новогоднее оформление (локальная дата 1 декабря – 15 января включительно): в сезон создаёт `#newyear-snow` (24 снежинки, из них резные кристаллы через SVG-маску) и по копии `.newyear-garland` в каждый слот `.newyear-garland-host` (8 дуг × 3 лампочки; шапка «Карточек», топбар «Пульта»), ставит на `<html>` `data-newyear` и `data-newyear-snow/garland/player`; вне сезона нет DOM, подписки и таймеров. Настройки — профиль на компоновку `ui.newyear.layouts[layoutId]` (`enabled` + `snow`/`garland`/`player`), `store.getNewyearPrefs`/`setNewyearPrefs(patch, layoutId)`/`setNewyearLayoutPrefs`; активный профиль — `MR.layouts.activeId()`/`onChange`, без литералов компоновок. `createSettings({idPrefix, hint, layoutId, control, controlClass})` строит сезонную главу для «Карточек» (`setting-newyear-*`, `.switch`) и отдельную вкладку «Новогоднее» «Пульта» (`pult-newyear-*`, `control:"checkbox"`, `pult-checkbox`); мастер выключает три эффекта (`disabled`, `.is-disabled`), значения сохраняются. Граница сезона проверяется таймером ≤6 ч, 16 января всё снимается; старый плоский снимок мигрирует в оба профиля. |
 | `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): `init` не поднимает подсистему (её инициализирует `main.js`), `setActive` замораживает/размораживает модули, навигация `cards` в `ui.nav`, `openView`/`openSettings`/`focusSearch`/`isOverlayOpen`/`drawStream`, `scrollToStation` (BUG[6/BUG[0]] 3.17.29–3.17.33): случай А — строка `.station-row[data-station-id]` открытой панели, один `scrollIntoView({block:"nearest"})` в кадре; случай Б — `setNav({scope:"all",…})`+`setView("stations")`, затем прокрутка. 3.19.0: `activate()`/`deactivate()` включают и выключают Hover Proximity тепловой карты через `MR.statsHeat.setHoverProximity(...)`. |
 | `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы, маршруты в панели/слой/настройки, `drawStream`, `scrollToStation` — делегат `Pult.scrollToStation`; `init` пуст — модули «Пульта» поднимает `MR.pult.init()`. 3.19.0: в «Пульте» Hover Proximity тепловой карты выключен (`activate`/`deactivate` зовут `setHoverProximity(false)`). |
-| `js/ui/nav.js` | Выпадающие меню, клавиатура, мобильный drawer (inert/focus-trap контента при открытом drawer), компактное меню «Вид» с разделом «Интерфейс», синхронизация галочек/`aria-checked` (включая пять чекбоксов `cards:panel-toggle`: `aria-checked` из `hidden`, `disabled`/`aria-disabled` у последней видимой панели; пересинхронизация при открытии меню и событии `ui`). |
+| `js/ui/nav.js` | Выпадающие меню, клавиатура, мобильный drawer (inert/focus-trap контента при открытом drawer), компактное меню «Вид» с пунктом-меню «Интерфейс»: disclosure-подменю (`aria-expanded`/`aria-controls`, клик/Enter/Space/←/→, Esc сворачивает подменю и возвращает фокус, повторный — закрывает меню; клик вне/другой пункт/закрытие группы сворачивают; пункты `hidden`-подменю исключены из стрелок/Tab; на десктопе панель — боковой flyout, в drawer ≤1080px — в потоке), синхронизация галочек/`aria-checked` (включая пять чекбоксов `cards:panel-toggle`: `aria-checked` из `hidden`, `disabled`/`aria-disabled` у последней видимой панели; пересинхронизация при открытии меню и событии `ui`). |
 | `js/ui/header.js` | Бейджи сети/плеера, fixed-полоса прогресса проверки внизу экрана (B1), класс `body.is-checking` (отступ футера под полосу) и версия в `#footer-version` (B4), `document.title`. |
 | `js/ui/player.js` | Карточка «сейчас играет», управление (включая случайную станцию: после выбора зовёт `MR.layouts.route("scrollToStation", id)`, если станция сменилась — 3.17.29), громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции, `Space`. |
 | `js/ui/stations.js` | Списки станций и избранного, поиск (общий разбор ё→е — F13), фильтры («Только рабочие», «Недавние», группа), очистка истории недавних, точки здоровья, вид «список/плитка», empty states, drag-перестановка (в «Недавних» отключена), drop станции на группу; радиокнопки 1–9 (F15): `station:assign-hotkey` — меню назначения цифры (3.17.35: кнопка ⌗ перенесена из строки в редактор станции `station-form.js`, меню строки «⋯» «Пульта» остался); IntersectionObserver видимости строк для планировщика H1 и `setObservableStations(map, "cards")` — литерал «cards» закреплён контрактом T05 (исключение из статической A3-проверки T13); сохранение фокуса при перерисовке (T1). |
@@ -1623,11 +1623,14 @@ strict TypeError). Смена режима/интервала пересозда
   идемпотентность apply, повторный init/dispose, панель вне `#main` без дыры,
   eye-off при двух видимых, щель занимает слот панели, «конец списка» не
   залипает) (43).
-- `tests/cards-panel-visibility.test.js` — меню «Вид → Интерфейс»: пять
-  чекбоксов панелей (`data-command`/`data-panel-id`, `.cards-only`), перенос
+- `tests/cards-panel-visibility.test.js` — пункт-меню «Вид → Интерфейс»:
+  `aria-expanded`/`aria-controls`, раскрытие/закрытие кликом, Enter/Space и
+  Esc, клик вне/другой пункт, стрелки/Home/End и фокус; пять чекбоксов
+  панелей (`data-command`/`data-panel-id`, `.cards-only`), перенос
   «Минималистичного режима», PiP в обеих компоновках, синхронизация
   `aria-checked`/`disabled` в `nav.js`, геометрия `hideZoneRect` и
-  CSS-контракт eye-off-зоны (8).
+  CSS-контракт бокового подменю (desktop flyout / ≤1080 inline) и
+  eye-off-зоны (8).
 - `tests/pult-group-drag.test.js` — перетаскивание групп «Пульта»: слот по
   серединам строк, цели до/после и своё место, `moveGroup`, линия без
   перестановки до drop, перерисовка `groups` во время жеста, `is-active`

@@ -359,10 +359,10 @@ html[data-layout="console"] .nav-menu--view .view-section--interface .view-secti
 }
 
 /* --- Пункт-меню «Интерфейс»: компактная строка с шевроном ----------------
-   Сам пункт — обычный .nav-item с role=menuitem; вложенный список живёт в
-   потоке, поэтому поповер растёт вниз и на 390px не вылезает за ширину
-   меню. Шеврон поворачивается при aria-expanded="true", отступ слева и
-   вертикальная линия отделяют контролы от пункта. */
+   Сам пункт — обычный .nav-item с role=menuitem. На десктопе вложенный
+   список — боковой flyout справа от меню «Вид» (position: absolute), поэтому
+   поповер не растёт вниз. В мобильном drawer (≤1080px) места сбоку нет:
+   список остаётся в потоке с отступом и вертикальной линией. */
 
 .nav-menu--view .view-submenu {
   min-width: 0;
@@ -417,14 +417,48 @@ html[data-layout="console"] .nav-menu--view .view-section--interface .view-secti
 }
 
 .nav-menu--view .view-submenu__toggle[aria-expanded="true"] .view-submenu__chev {
-  transform: rotate(180deg);
+  transform: rotate(90deg);
 }
 
 .nav-menu--view .view-submenu__panel {
   min-width: 0;
-  margin-top: 6px;
-  padding: 6px 0 2px 10px;
-  border-left: 1px solid var(--view-submenu-line);
+}
+
+/* Десктоп: подменю открывается в сторону — справа от меню «Вид». */
+@media (min-width: 1081px) {
+  .nav-menu--view .view-submenu {
+    position: relative;
+  }
+
+  .nav-menu--view .view-submenu__panel {
+    position: absolute;
+    top: -10px;
+    left: calc(100% + 12px);
+    /* Выше содержимого меню (.nav-menu — z-index: 200); панель остаётся
+       внутри его контекста наложения и не обрезается. */
+    z-index: 201;
+    width: 344px;
+    max-width: calc(100vw - 24px);
+    padding: 10px;
+    background: rgba(12, 19, 33, 0.98);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+  }
+
+  html[data-theme="light"] .nav-menu--view .view-submenu__panel {
+    background: rgba(255, 255, 255, 0.99);
+  }
+
+  /* С той же плотностью/кромкой, что и .nav-menu при html[data-panels]. */
+  html[data-panels] .nav-menu--view .view-submenu__panel {
+    background: linear-gradient(165deg, var(--menu-bg-a), var(--menu-bg-b));
+    border: 1px solid var(--edge);
+    border-radius: var(--menu-radius);
+    box-shadow: inset 0 1px 0 var(--rim), var(--menu-shadow);
+    -webkit-backdrop-filter: blur(var(--menu-blur)) var(--panel-filter);
+    backdrop-filter: blur(var(--menu-blur)) var(--panel-filter);
+  }
 }
 
 /* --- Индикаторы: в плитке/сегментах «галочка» из layouts/base.css не нужна --- */
@@ -464,6 +498,13 @@ html[data-layout="console"] .nav-menu--view .view-section--interface .view-secti
 
   .nav-menu--view .view-bg-toggle {
     margin-top: 0;
+  }
+
+  /* Drawer: подменю в потоке, с отступом и вертикальной линией. */
+  .nav-menu--view .view-submenu__panel {
+    margin-top: 6px;
+    padding: 6px 0 2px 10px;
+    border-left: 1px solid var(--view-submenu-line);
   }
 }
 

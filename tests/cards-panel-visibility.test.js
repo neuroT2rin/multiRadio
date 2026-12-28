@@ -15,8 +15,9 @@
  *  6. nav.js синхронизирует галочки и disabled последней видимой панели;
  *  7. геометрия eye-off-зоны (hideZoneRect/isPointInHideZone) совпадает
  *     с CSS и не зависит от размера viewport;
- *  8. CSS-контракт: строка-пункт, шеврон, вложенный блок с отступом/линией,
- *     светлая тема, 420px, prefers-reduced-motion и eye-off-зона.
+ *  8. CSS-контракт: строка-пункт, шеврон, боковой flyout на десктопе,
+ *     inline-подменю в drawer, светлая тема, 420px, prefers-reduced-motion
+ *     и eye-off-зона.
  */
 "use strict";
 
@@ -416,10 +417,22 @@ test("8. CSS-контракт: пункт-меню, подменю, темы, 39
     "нет стилей компактной строки-пункта «Интерфейс»");
   assert.ok(navCss.includes(".nav-menu--view .view-submenu__chev"),
     "нет стилей шеврона пункта-меню");
+  assert.ok(HTML.includes('<span class="view-submenu__chev" aria-hidden="true">▸</span>'),
+    "шеврон пункта-меню должен быть ▸ (указывает в сторону раскрытия)");
   assert.ok(navCss.includes(".view-submenu__toggle[aria-expanded=\"true\"] .view-submenu__chev"),
     "шеврон не поворачивается по aria-expanded");
-  assert.ok(/\.nav-menu--view \.view-submenu__panel\s*\{[\s\S]*?padding:[\s\S]*?border-left:/.test(navCss),
-    "вложенный блок подменю должен иметь отступ и разделитель");
+  assert.ok(/\.view-submenu__toggle\[aria-expanded="true"\] \.view-submenu__chev\s*\{[\s\S]*?transform:\s*rotate\(90deg\)/.test(navCss),
+    "раскрытый шеврон должен поворачиваться на 90° (вниз)");
+  assert.ok(/@media \(min-width: 1081px\)[\s\S]*?\.nav-menu--view \.view-submenu__panel\s*\{[\s\S]*?position:\s*absolute[\s\S]*?top:\s*-10px[\s\S]*?left:\s*calc\(100% \+ 12px\)[\s\S]*?width:\s*344px/.test(navCss),
+    "на десктопе подменю должно открываться в сторону (absolute справа)");
+  assert.ok(/@media \(min-width: 1081px\)[\s\S]*?\.nav-menu--view \.view-submenu__panel\s*\{[\s\S]*?z-index:\s*201/.test(navCss),
+    "боковое подменю должно быть выше содержимого меню (z-index)");
+  assert.ok(/@media \(min-width: 1081px\)[\s\S]*?html\[data-theme="light"\] \.nav-menu--view \.view-submenu__panel/.test(navCss),
+    "боковое подменю не оформлено для светлой темы");
+  assert.ok(/html\[data-panels\] \.nav-menu--view \.view-submenu__panel/.test(navCss),
+    "боковое подменю не получает плотность/кромку html[data-panels]");
+  assert.ok(/@media \(max-width: 1080px\)[\s\S]*?\.nav-menu--view \.view-submenu__panel\s*\{[\s\S]*?padding:[\s\S]*?border-left:\s*1px solid var\(--view-submenu-line\)/.test(navCss),
+    "в drawer подменю должно оставаться в потоке с отступом и линией");
   assert.ok(navCss.includes("--view-submenu-line"),
     "нет токена линии подменю");
   assert.ok(navCss.includes("--view-submenu-line: rgba(11, 120, 168, 0.28)"),
