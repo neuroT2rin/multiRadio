@@ -18,6 +18,10 @@
  *   6. автопрокрутка к краю живёт только во время жеста;
  *   7. CSS-гейт: линия объявлена только под html[data-layout="console"],
  *      в «Карточках» её нет.
+ *   8. копия плашки (3.20.7): появляется после удержания, 1:1 по DOM/размеру/
+ *      тексту, без id/data-хуков и drag-эффектов, схвачена за точку pointerdown,
+ *      следует за указателем, переживает перерисовку/скрытие строки и
+ *      удаляется на drop/cancel/Esc/blur/dispose.
  */
 "use strict";
 
@@ -48,7 +52,7 @@ const MODULES = [
 const HOLD_MS = 260;
 const HTML = [
   '<div id="pult-root">',
-  '  <aside id="pult-sidebar">',
+  '  <aside class="pult-sidebar" id="pult-sidebar">',
   '    <div class="pult-groups__list" id="pult-groups"></div>',
   "  </aside>",
   "</div>",
@@ -192,6 +196,10 @@ function namesToIds(app, names) {
 
 function dropLine(app) {
   return app.doc.querySelector(".pult-group-drop-line");
+}
+
+function dragCopy(app) {
+  return app.doc.querySelector(".pult-group-drag-copy");
 }
 
 /** Линии нет или она скрыта: drop на этот слот порядок не изменит. */
@@ -728,12 +736,36 @@ test("CSS-гейт: линия только в console.css и вне «Карт�
   assert.ok(CONSOLE_CSS.indexOf("is-group-dragging") !== -1,
     "нет класса жеста в console.css");
 
+  // 3.20.7: копия плашки — только console и только в своём слое.
+  assert.ok(CONSOLE_CSS.indexOf(".pult-group-drag-copy") !== -1,
+    "нет стиля копии плашки в css/layouts/console.css");
+  const copyRules = CONSOLE_CSS.split(/\r?\n/).filter(function (line) {
+    return line.indexOf(".pult-group-drag-copy") !== -1 && line.indexOf("{") !== -1;
+  });
+  assert.ok(copyRules.length > 0, "правила копии не найдены");
+  copyRules.forEach(function (line) {
+    const selector = line.split("{")[0].trim();
+    assert.ok(selector.indexOf('html[data-layout="console"]') === 0,
+      "правило копии без гейта компоновки: " + selector);
+    if (line.indexOf("transform:") !== -1) {
+      assert.ok(/transform:\s*none/.test(line), "у копии есть наклон/масштаб: " + line);
+    }
+    if (line.indexOf("box-shadow:") !== -1) {
+      assert.ok(/box-shadow:\s*none/.test(line), "у копии есть тень: " + line);
+    }
+    assert.strictEqual(line.indexOf("scale("), -1, "у копии есть масштабирование: " + line);
+  });
+  assert.ok(/\.pult-group-drag-copy[^{]*\{[^}]*z-index:\s*350/.test(CONSOLE_CSS),
+    "копия должна быть выше списка и ниже меню/модалок (z-index 350)");
+
   [["cards.css", CARDS_CSS], ["components.css", COMPONENTS_CSS], ["reorder.css", REORDER_CSS]]
     .forEach(function (entry) {
       assert.strictEqual(entry[1].indexOf("pult-group-drop-line"), -1,
         entry[0] + " не должен знать о линии «Пульта»");
       assert.strictEqual(entry[1].indexOf("is-group-dragging"), -1,
         entry[0] + " не должен знать о классе жеста групп");
+      assert.strictEqual(entry[1].indexOf("pult-group-drag-copy"), -1,
+        entry[0] + " не должен знать о копии группы «Пульта»");
     });
 });
 
@@ -746,6 +778,185 @@ test("статика: Pult.dispose освобождает библиотеку",
   assert.ok(!/console\.log/.test(
     fs.readFileSync(path.join(ROOT, "js", "ui", "pult", "library.js"), "utf8")
   ), "console.log в библиотеке");
+});
+
+/* --------------------------------------------------------------------------
+   8. Копия плашки (3.20.7)
+   -------------------------------------------------------------------------- */
+
+test("копия: появляется после удержания, 1:1 по DOM/размеру/тексту", function () {
+  const app = setup(["Alpha", "Beta", "Gamma"]);
+  const ids = domOrder(app);
+  layout(app, 100, 27);
+  const row = mainOf(app, ids[1]).parentNode;
+  const text = row.textContent;
+
+  pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
+  harness.flushTimers(HOLD_MS - 1);
+  assert.strictEqual(dragCopy(app), null, "копия появилась до удержания");
+  harness.flushTimers(1);
+
+  const copy = dragCopy(app);
+  assert.ok(copy, "после удержания нет копии плашки");
+  assert.strictEqual(app.doc.querySelectorAll(".pult-group-drag-copy").length, 1,
+    "копия должна быть одна");
+  assert.ok(copy.classList.contains("pult-group"), "копия не унаследовала .pult-group");
+  assert.strictEqual(copy.textContent, text, "текст копии отличается от строки");
+  assert.strictEqual(copy.querySelector(".pult-group__name").textContent,
+    row.querySelector(".pult-group__name").textContent, "имя в копии другое");
+  assert.strictEqual(copy.querySelector(".pult-group__count").textContent,
+    row.querySelector(".pult-group__count").textContent, "счётчик в копии другой");
+  assert.strictEqual(copy.querySelector(".pult-group__main").className,
+    row.querySelector(".pult-group__main").className, "класс кнопки в копии другой");
+  assert.strictEqual(copy.querySelector(".pult-group__edit").className,
+    row.querySelector(".pult-group__edit").className, "класс ✎ в копии другой");
+
+  // Размер зафиксирован по строке, а не пересчитан fixed-позиционированием.
+  assert.strictEqual(copy.style.width, "300px", "ширина копии не как у строки");
+  assert.strictEqual(copy.style.height, "27px", "высота копии не как у строки");
+
+  // Копия вне списка, в сайдбаре — та же подложка и слой; хуки не работают.
+  assert.strictEqual(copy.parentNode, app.doc.querySelector("#pult-sidebar"),
+    "копия должна жить в сайдбаре (та же подложка и слой)");
+  assert.strictEqual(app.host.contains(copy), false, "копия попала в список групп");
+  assert.strictEqual(copy.getAttribute("id"), null, "у копии остался id");
+  assert.strictEqual(copy.querySelectorAll("[data-pult-group]").length, 0,
+    "в копии остался data-pult-group");
+  assert.strictEqual(copy.querySelectorAll("[data-command]").length, 0,
+    "в копии остался data-command");
+  assert.strictEqual(copy.querySelectorAll("[data-pult-icon]").length, 0,
+    "в копии остались data-хуки иконок");
+  assert.strictEqual(copy.querySelector(".pult-group__main").getAttribute("tabindex"), "-1",
+    "кнопка копии осталась в Tab-порядке");
+
+  // Скринридер и фокус: копия декоративна.
+  assert.strictEqual(copy.getAttribute("aria-hidden"), "true", "нет aria-hidden");
+  assert.strictEqual(copy.getAttribute("inert"), "", "нет inert");
+
+  // Никаких drag-эффектов: ни наклона, ни масштаба, ни тени, ни прозрачности.
+  ["transform", "scale", "filter", "opacity", "transition"].forEach(function (prop) {
+    assert.strictEqual(copy.style[prop], "", "у копии задан эффект " + prop);
+  });
+  assert.strictEqual(copy.style.boxShadow, "none", "у копии осталась тень");
+  assert.strictEqual(copy.style.position, "fixed", "копия не fixed");
+  assert.strictEqual(copy.style.pointerEvents, "none", "копия перехватывает указатель");
+  assert.strictEqual(copy.style.zIndex, "350", "неверный слой копии");
+});
+
+test("копия: схвачена за точку pointerdown и идёт за указателем 1:1", function () {
+  const app = setup(["Alpha", "Beta", "Gamma"]);
+  const ids = domOrder(app);
+  layout(app, 100, 27);
+  const row = mainOf(app, ids[1]).parentNode;
+
+  // Строка 1: top 127, left 0; pointerdown в (20,140) → смещение (20,13).
+  pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
+  harness.flushTimers(HOLD_MS);
+  const copy = dragCopy(app);
+  assert.ok(copy, "нет копии после удержания");
+  assert.strictEqual(copy.style.left, "0px", "копия не схвачена за X pointerdown");
+  assert.strictEqual(copy.style.top, "127px", "копия не схвачена за Y pointerdown");
+
+  // Ведём вниз-вправо: позиция = указатель − смещение (без пропорций/масштаба).
+  docEvent(app, "pointermove", 40, 175);
+  assert.strictEqual(copy.style.left, "20px", "копия не идёт за указателем по X");
+  assert.strictEqual(copy.style.top, "162px", "копия не идёт за указателем по Y");
+
+  // Обратно вверх: смещение сохраняется, размер не меняется.
+  docEvent(app, "pointermove", 20, 110);
+  assert.strictEqual(copy.style.left, "0px", "смещение X сбилось");
+  assert.strictEqual(copy.style.top, "97px", "смещение Y сбилось");
+  assert.strictEqual(copy.style.width, "300px", "размер копии изменился в жесте");
+  assert.strictEqual(copy.style.height, "27px", "высота копии изменилась в жесте");
+
+  // Исходная строка при этом на месте (3.20.8 её ещё не прячет).
+  assert.strictEqual(mainOf(app, ids[1]).parentNode, row,
+    "исходная строка пропала из списка во время жеста");
+  assert.strictEqual(app.host.querySelectorAll(".pult-group").length, 3,
+    "список потерял строки во время жеста");
+});
+
+test("копия: переживает перерисовку/скрытие строки, scroll и resize", function () {
+  const app = setup(["Alpha", "Beta", "Gamma"]);
+  const ids = domOrder(app);
+  layout(app, 100, 27);
+  app.host.scrollTop = 0;
+  // Скроллер должен быть «длиннее» окна ещё до старта: max кешируется.
+  app.host.scrollHeight = 400;
+  app.host.clientHeight = 100;
+
+  pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
+  harness.flushTimers(HOLD_MS);
+  const copy = dragCopy(app);
+  assert.ok(copy, "нет копии после удержания");
+  docEvent(app, "pointermove", 20, 175);
+
+  // Строку прячем и пересобираем: копия — независимый клон, а не ссылка.
+  mainOf(app, ids[1]).parentNode.hidden = true;
+  app.library.render();
+  assert.strictEqual(dragCopy(app), copy, "перерисовка пересоздала копию");
+  assert.ok(copy.parentNode, "копия выпала из DOM при перерисовке");
+
+  // Курсор не двигался — копия остаётся схваченной за ту же точку.
+  docEvent(app, "pointermove", 20, 180);
+  assert.strictEqual(copy.style.top, "167px", "копия потеряла точку захвата после render");
+  assert.strictEqual(copy.style.left, "0px", "копия потеряла точку захвата по X");
+
+  // Прокрутка списка/окна не срывает копию с указателя.
+  app.host.scrollTop = 30;
+  app.host.dispatchEvent({ type: "scroll" });
+  assert.strictEqual(dragCopy(app), copy, "scroll удалил копию");
+  assert.strictEqual(copy.style.top, "167px", "scroll сдвинул копию с указателя");
+  global.dispatchEvent({ type: "resize" });
+  assert.strictEqual(dragCopy(app), copy, "resize удалил копию");
+  assert.strictEqual(copy.style.top, "167px", "resize сдвинул копию с указателя");
+
+  // Автопрокрутка: указатель не двигался — копия на месте.
+  docEvent(app, "pointermove", 20, 680);
+  harness.flushTimers(16);
+  assert.ok(app.host.scrollTop > 30, "автопрокрутка не сработала: " + app.host.scrollTop);
+  assert.strictEqual(copy.style.top, "667px", "автопрокрутка сдвинула копию с указателя");
+
+  docEvent(app, "pointerup", 20, 680);
+  assert.strictEqual(dragCopy(app), null, "drop оставил копию");
+});
+
+test("копия: удаляется на drop, Esc, pointercancel, blur и dispose", function () {
+  function start(app) {
+    const ids = domOrder(app);
+    layout(app, 100, 27);
+    pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
+    harness.flushTimers(HOLD_MS);
+    assert.ok(dragCopy(app), "копия не создалась для сценария удаления");
+    return ids;
+  }
+
+  let app = setup(["Alpha", "Beta", "Gamma"]);
+  start(app);
+  docEvent(app, "pointerup", 20, 140);
+  assert.strictEqual(dragCopy(app), null, "drop не удалил копию");
+
+  app = setup(["Alpha", "Beta", "Gamma"]);
+  start(app);
+  docEvent(app, "keydown", 0, 0, { key: "Escape" });
+  assert.strictEqual(dragCopy(app), null, "Esc не удалил копию");
+
+  app = setup(["Alpha", "Beta", "Gamma"]);
+  start(app);
+  docEvent(app, "pointercancel");
+  assert.strictEqual(dragCopy(app), null, "pointercancel не удалил копию");
+
+  app = setup(["Alpha", "Beta", "Gamma"]);
+  start(app);
+  global.dispatchEvent({ type: "blur" });
+  assert.strictEqual(dragCopy(app), null, "blur не удалил копию");
+
+  app = setup(["Alpha", "Beta", "Gamma"]);
+  start(app);
+  app.library.dispose();
+  assert.strictEqual(dragCopy(app), null, "dispose не удалил копию");
+  assert.strictEqual(app.doc.querySelectorAll(".pult-group-drop-line").length, 0,
+    "dispose оставил линию");
 });
 
 /* --------------------------------------------------------------------------

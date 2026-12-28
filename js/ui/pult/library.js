@@ -13,9 +13,11 @@
  *
  * Перетаскивание групп (порядок `state.groups`, действие `store.moveGroup`):
  * жест стартует по удержанию 260 мс, до отпускания плашки не двигаются —
- * меняется только акцентная линия между строками. Призрака, наклона и щели
- * здесь нет (требование владельца: «только линия»). Геометрия строк
- * кешируется на старте жеста и при resize; в кадре нет чтения layout.
+ * меняется только акцентная линия между строками. С 3.20.7 под курсором
+ * едет точная копия плашки (cloneNode строки, 1:1 по DOM/размеру/шрифту/
+ * фону) — без наклона, тени и масштаба; копия схвачена за ту же точку,
+ * где был pointerdown. Геометрия строк кешируется на старте жеста и при
+ * resize; в кадре нет чтения layout (копия позиционируется по указателю).
  * Линия — только для реального переноса: слот, на котором drop не изменит
  * порядок (своё место), индикатора не получает.
  * Своего rAF-цикла модуль не создаёт: автопрокрутка к краю — короткая
@@ -45,12 +47,18 @@
   const CLICK_GUARD_MS = 420;   // сколько гасим клик после drop
   const DRAG_CLASS = "is-group-dragging";
   const LINE_CLASS = "pult-group-drop-line";
+  const COPY_CLASS = "pult-group-drag-copy";
   const LINE_THICKNESS = 2;
+  // Выше списка/таблицы/плеера (4) и ниже меню (400) и модалок (500).
+  // На мобильной ширине копия живёт внутри сайдбара (z-index 1100) — там
+  // она поднимается вместе с ним над остальной поверхностью.
+  const COPY_Z = 350;
   // Кнопка ✎ — часть полосы, но не ручка перетаскивания.
   const IGNORE_DRAG_SELECTOR = ".pult-group__edit";
 
   let drag = null;
   let dropLine = null;
+  let dragCopy = null;
   let clickSwallow = null;
 
   function setCount(selector, value) {
@@ -284,6 +292,153 @@
     return setTimeout(fn, ms);
   }
 
+  /* ------------------------------------------------------------------------
+     Копия плашки под курсором (3.20.7)
+     ------------------------------------------------------------------------ */
+
+  function clampWithin(value, size) {
+    if (!(size > 0)) return 0;
+    if (!(value > 0)) return 0;
+    return value > size ? size : value;
+  }
+
+  /** Смещение указателя внутри строки в момент pointerdown. */
+  function grabOffset(row, x, y) {
+    let rect = null;
+    try { rect = row.getBoundingClientRect(); } catch (error) { rect = null; }
+    if (!rect) return { x: 0, y: 0 };
+    return {
+      x: clampWithin(x - Number(rect.left || 0), Number(rect.width) || 0),
+      y: clampWithin(y - Number(rect.top || 0), Number(rect.height) || 0),
+    };
+  }
+
+  /**
+   * Копия живёт в сайдбаре: та же подложка и тот же слой, что у списка
+   * (на мобильной ширине сайдбар — fixed/z-index 1100, и копия поднимается
+   * вместе с ним). Вне сайдбара — body, чтобы жест не сломался.
+   */
+  function copyHost() {
+    const doc = global.document;
+    const sidebar = groupsHost && typeof groupsHost.closest === "function"
+      ? groupsHost.closest(".pult-sidebar")
+      : null;
+    return sidebar || (doc && doc.body) || null;
+  }
+
+  /**
+   * id и data-* — рабочие хуки строки (делегирование кликов/команд); копии
+   * они не нужны и не должны срабатывать. aria-hidden остаётся у иконок,
+   * сама копия получает aria-hidden/inert.
+   */
+  function stripCopyHooks(node) {
+    if (!node || node.nodeType !== 1) return;
+    const names = typeof node.getAttributeNames === "function"
+      ? node.getAttributeNames()
+      : Array.prototype.map.call(node.attributes || [], function (attr) {
+        return attr.name;
+      });
+    names.forEach(function (name) {
+      const lower = String(name).toLowerCase();
+      if (lower === "id" || lower.slice(0, 5) === "data-") node.removeAttribute(name);
+    });
+    const children = node.children || [];
+    Array.prototype.forEach.call(children, stripCopyHooks);
+  }
+
+  /** Inert есть не везде (старый Safari) — дублируем tabindex="-1". */
+  function neutralizeCopyFocus(node) {
+    if (!node || node.nodeType !== 1) return;
+    const tag = String(node.tagName || "").toLowerCase();
+    if (tag === "button" || tag === "a" || tag === "input" ||
+        tag === "select" || tag === "textarea") {
+      node.setAttribute("tabindex", "-1");
+    }
+    const children = node.children || [];
+    Array.prototype.forEach.call(children, neutralizeCopyFocus);
+  }
+
+  function formatPx(value) {
+    if (typeof value !== "number" || !isFinite(value)) return "0px";
+    return (Math.round(value * 100) / 100) + "px";
+  }
+
+  function computedStyleOf(node) {
+    if (!node || typeof global.getComputedStyle !== "function") return null;
+    try { return global.getComputedStyle(node); } catch (error) { return null; }
+  }
+
+  /**
+   * Копия повторяет текущее состояние строки (hover/active/editing) — фон,
+   * цвет имени, видимость ✎ и сдвиг числа. В покое у строки прозрачный фон,
+   * и копия получает ровно его, поэтому подложка сайдбара просвечивает так же.
+   */
+  function copyVisualState(source, copy) {
+    const rootStyle = computedStyleOf(source);
+    if (rootStyle && rootStyle.backgroundColor) {
+      copy.style.backgroundColor = rootStyle.backgroundColor;
+    }
+    [
+      [".pult-group__main", "color", "color"],
+      [".pult-group__edit", "opacity", "opacity"],
+      [".pult-group__count", "marginRight", "margin-right"],
+    ].forEach(function (entry) {
+      const from = source.querySelector(entry[0]);
+      const to = copy.querySelector(entry[0]);
+      if (!from || !to) return;
+      const style = computedStyleOf(from);
+      const value = style ? style[entry[1]] : "";
+      if (value) to.style[entry[2]] = value;
+    });
+  }
+
+  function placeCopy(d) {
+    if (!dragCopy || !d) return;
+    dragCopy.style.left = formatPx(Number(d.x) - Number(d.grabX));
+    dragCopy.style.top = formatPx(Number(d.y) - Number(d.grabY));
+  }
+
+  /**
+   * Точная копия строки: cloneNode(true), тот же DOM/классы/текст/размер.
+   * Никаких drag-эффектов: ни наклона, ни масштаба, ни тени — только
+   * position: fixed и смещение за указателем. Размер фиксируется по rect,
+   * чтобы fixed не пересчитал ширину по содержимому.
+   */
+  function buildCopy(d) {
+    removeCopy();
+    if (!d || !d.row || typeof d.row.cloneNode !== "function") return;
+    let rect = null;
+    try { rect = d.row.getBoundingClientRect(); } catch (error) { rect = null; }
+    const copy = d.row.cloneNode(true);
+    if (!copy) return;
+    stripCopyHooks(copy);
+    neutralizeCopyFocus(copy);
+    copy.classList.add(COPY_CLASS);
+    copy.setAttribute("aria-hidden", "true");
+    copy.setAttribute("inert", "");
+    copy.style.position = "fixed";
+    copy.style.left = "0px";
+    copy.style.top = "0px";
+    copy.style.margin = "0";
+    copy.style.zIndex = String(COPY_Z);
+    copy.style.pointerEvents = "none";
+    copy.style.cursor = "grabbing";
+    // Никакой drag-тени, включая inset-тень .is-editing: копия — плоская строка.
+    copy.style.boxShadow = "none";
+    if (rect && rect.width > 0) copy.style.width = rect.width + "px";
+    if (rect && rect.height > 0) copy.style.height = rect.height + "px";
+    copyVisualState(d.row, copy);
+    dragCopy = copy;
+    const host = copyHost();
+    if (host) host.appendChild(copy);
+    placeCopy(d);
+  }
+
+  function removeCopy() {
+    if (dragCopy && dragCopy.parentNode) dragCopy.parentNode.removeChild(dragCopy);
+    dragCopy = null;
+  }
+
   function cancelDrag() {
     const d = drag;
     if (!d) return;
@@ -300,6 +455,7 @@
     if (d.scope) d.scope.dispose();
     d.scope = null;
     removeLine();
+    removeCopy();
     if (groupsHost) groupsHost.classList.remove(DRAG_CLASS);
   }
 
@@ -320,14 +476,22 @@
     const id = main ? main.getAttribute("data-pult-group") : "";
     if (!id) return;
 
+    const startX = Number(event.clientX) || 0;
+    const startY = Number(event.clientY) || 0;
+    // Точка захвата внутри строки: копия должна «взяться» ровно там, где
+    // был pointerdown, и сохранять это смещение 1:1 на всём жесте.
+    const grab = grabOffset(row, startX, startY);
+
     const d = {
       id: id,
       row: row,
       pointerId: event.pointerId,
-      startX: Number(event.clientX) || 0,
-      startY: Number(event.clientY) || 0,
-      x: Number(event.clientX) || 0,
-      y: Number(event.clientY) || 0,
+      startX: startX,
+      startY: startY,
+      x: startX,
+      y: startY,
+      grabX: grab.x,
+      grabY: grab.y,
       active: false,
       slot: 0,
       rows: [],
@@ -353,6 +517,9 @@
     listen(document, "keydown", onDragKeyDown, true);
     listen(global, "blur", onWindowBlur);
     listen(global, "resize", onWindowResize);
+    // Прокрутка списка во время жеста (колесо/автопрокрутка) двигает строки,
+    // но не указатель — копия остаётся под курсором, слот пересчитывается.
+    listen(groupsHost, "scroll", onGroupsScroll);
 
     later(d, function () { startDrag(d); }, HOLD_MS);
   }
@@ -376,6 +543,7 @@
 
     d.active = true;
     groupsHost.classList.add(DRAG_CLASS);
+    buildCopy(d);
     showLine();
     d.slot = currentSlot(d);
     updateLine(d);
@@ -511,6 +679,7 @@
     }
     groupsHost.scrollTop = next;
     updateSlot(d);
+    placeCopy(d);
     updateAutoScroll(d);
   }
 
@@ -535,6 +704,7 @@
       if (Math.sqrt(dx * dx + dy * dy) > MOVE_CANCEL) cancelDrag();
       return;
     }
+    placeCopy(d);
     updateSlot(d);
     updateAutoScroll(d);
   }
@@ -571,9 +741,18 @@
     const d = drag;
     if (!d || !d.active) return;
     measure(d);
+    placeCopy(d);
     d.slot = currentSlot(d);
     updateLine(d);
     updateAutoScroll(d);
+  }
+
+  /** Колесо/автопрокрутка списка: строки уехали, копия осталась под курсором. */
+  function onGroupsScroll() {
+    const d = drag;
+    if (!d || !d.active) return;
+    placeCopy(d);
+    updateSlot(d);
   }
 
   /** Store — единственный источник порядка; сразу после — синхронный рендер. */
@@ -831,6 +1010,7 @@
     cancelDrag();
     clearClickSwallow();
     removeLine();
+    removeCopy();
     if (initScope) {
       initScope.dispose();
       initScope = null;

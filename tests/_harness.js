@@ -390,6 +390,9 @@ function createStyle() {
     removeProperty(name) { delete props[String(name)]; },
     getPropertyValue(name) { return props[String(name)] || ""; },
   };
+  // Ссылка на сами свойства для cloneNode(): non-enumerable, чтобы не
+  // попадать в перечисление inline-стилей.
+  Object.defineProperty(api, "__props", { value: props });
   return new Proxy(api, {
     get(target, prop) {
       if (prop in target) return target[prop];
@@ -610,6 +613,49 @@ class FakeNode {
       node = node.parentNode;
     }
     return null;
+  }
+  getAttributeNames() {
+    const names = Object.keys(this.attrs);
+    if (this.hidden) names.push("hidden");
+    if (this.disabled) names.push("disabled");
+    if (this.inert) names.push("inert");
+    return names.filter(function (name, index) {
+      return names.indexOf(name) === index;
+    });
+  }
+  /**
+   * Как Element.cloneNode: атрибуты, inline-стили, текст и (deep) дети.
+   * Слушатели не копируются — ровно как в браузере.
+   */
+  cloneNode(deep) {
+    const copy = new FakeNode(this.localName);
+    Object.keys(this.attrs).forEach(function (name) {
+      copy.setAttribute(name, this.attrs[name]);
+    }, this);
+    copy.hidden = this.hidden;
+    copy.disabled = this.disabled;
+    copy.inert = this.inert;
+    copy.checked = this.checked;
+    copy.selected = this.selected;
+    copy.value = this.value;
+    copy.title = this.title;
+    copy.tabIndex = this.tabIndex;
+    copy._text = this._text;
+    copy._innerHTML = this._innerHTML;
+    const styleProps = this.style && this.style.__props;
+    if (styleProps) {
+      Object.keys(styleProps).forEach(function (name) {
+        copy.style[name] = styleProps[name];
+      });
+    }
+    if (deep !== false) {
+      this.children.forEach(function (child) {
+        if (child.nodeType === 1) copy.appendChild(child.cloneNode(true));
+        else if (child.nodeType === 3) copy.appendChild(createTextNode(child.data));
+        else if (child.nodeType === 8) copy.appendChild(createComment(child.data));
+      });
+    }
+    return copy;
   }
   querySelectorAll(selector) {
     const alternatives = parseList(selector);

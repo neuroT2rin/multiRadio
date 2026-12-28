@@ -658,6 +658,7 @@ html[data-layout="console"] .bg-visualizer {
 html[data-layout="console"] .pult-group-drop-line { position: absolute; right: 4px; left: 4px; height: 2px; background: var(--pult-accent, var(--accent)); border-radius: 1px; pointer-events: none; }
 html[data-layout="console"] .pult-groups__list.is-group-dragging { cursor: grabbing; user-select: none; }
 
+html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, без эффектов; позицию/фон задаёт JS */ position: fixed; z-index: 350; margin: 0; cursor: grabbing; pointer-events: none; user-select: none; -webkit-user-select: none; transform: none; }
 .pult-sidebar__spacer {
   display: none;
 }
