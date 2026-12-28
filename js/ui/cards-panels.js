@@ -16,12 +16,13 @@
  * не откатывает (`planLayout({pin})`), а drop коммитит показанный предпросмотр.
  *
  * Жест: удержание 400 мс с допуском 7 px поднимает панель; вместо неё
- * показывается большая карточка-призрак (название + иконка + акцентная
- * полоска), которая неотрывно следует за указателем и получает тот же
- * пружинный 3D-наклон, что призраки станций/групп (ui/shared/ghost-tilt.js,
- * классы css/reorder.css). На месте панели — акцентная щель; остальные
- * панели перетекают FLIP-анимацией 180 мс. Drop пишет итог одним действием
- * стора, Esc/pointercancel возвращают раскладку.
+ * показывается карточка-призрак одного среднего размера (название + иконка +
+ * акцентная полоска) — 340×132 / 300×120 / 260×108 на десктопе / планшете /
+ * телефоне; размер не зависит от размеров исходной панели. Призрак неотрывно
+ * следует за указателем и получает тот же пружинный 3D-наклон, что призраки
+ * станций/групп (ui/shared/ghost-tilt.js, классы css/reorder.css). На месте
+ * панели — акцентная щель; остальные панели перетекают FLIP-анимацией 180 мс.
+ * Drop пишет итог одним действием стора, Esc/pointercancel возвращают раскладку.
  *
  * #info-card иногда временно переносится MR.domHost в «Пульт»: модуль ищет
  * панели только внутри #main, поэтому отсутствие узла не ломает упаковку, а
@@ -49,6 +50,14 @@
   const HYSTERESIS = 12;        // px: запас внутри текущего слота
   const GHOST_MARGIN = 8;
   const ANCHOR_INSET = 10;
+  /* Призрак панели — один средний размер для всех панелей на брейкпоинте.
+     Не считаем его от rect исходной панели: иначе призрак плеера/станций
+     «прыгает» по размеру и закрывает eye-off-зону. */
+  const GHOST_SIZES = {
+    desktop: { width: 340, height: 132 },
+    tablet: { width: 300, height: 120 },
+    mobile: { width: 260, height: 108 },
+  };
   const FLIP_MS = 180;          // перетекание соседних панелей
   const LIFT_MS = 130;
   const LIFT_FROM = 0.94;
@@ -183,6 +192,12 @@
     if (value <= 720) return { name: "mobile", cols: 1, allowed: [1] };
     if (value <= 980) return { name: "tablet", cols: 6, allowed: [6, 3] };
     return { name: "desktop", cols: 12, allowed: [12, 8, 6, 4] };
+  }
+
+  /** Фиксированный размер призрака панели для брейкпоинта. */
+  function ghostSizeFor(bp) {
+    const spec = bp && bp.name ? bp : breakpointFor(1280);
+    return GHOST_SIZES[spec.name] || GHOST_SIZES.desktop;
   }
 
   /** Ближайшая допустимая ширина для брейкпоинта. */
@@ -848,19 +863,19 @@
     wrapper.appendChild(float);
     document.body.appendChild(wrapper);
 
-    const mobile = s.bp.cols === 1;
-    const width = mobile
-      ? Math.max(220, Math.min(360, Math.round(s.rect.width - 8)))
-      : Math.max(300, Math.min(480, Math.round(s.rect.width * 0.55)));
-    const height = Math.max(84, Math.min(mobile ? 150 : 200, Math.round(s.rect.height * 0.5)));
+    const size = ghostSizeFor(s.bp);
+    const width = size.width;
+    const height = size.height;
     wrapper.style.width = width + "px";
     wrapper.style.height = height + "px";
 
     s.ghost = wrapper;
     s.ghostFloat = float;
     s.ghostMeta = metaText;
-    s.ghostW = wrapper.offsetWidth || width;
-    s.ghostH = wrapper.offsetHeight || height;
+    // Размеры фиксированы и заданы выше: не читаем offsetWidth/offsetHeight,
+    // чтобы anchor не зависел от измерений FakeNode/момента вставки в DOM.
+    s.ghostW = width;
+    s.ghostH = height;
 
     const insetX = Math.min(ANCHOR_INSET, Math.max(0, s.ghostW / 2 - 1));
     const insetY = Math.min(ANCHOR_INSET, Math.max(0, s.ghostH / 2 - 1));
@@ -1622,6 +1637,7 @@
     PANEL_SPECS: PANEL_SPECS,
     normalizeLayout: normalizeLayout,
     breakpointFor: breakpointFor,
+    ghostSizeFor: ghostSizeFor,
     planLayout: planLayout,
     computeInsertIndex: computeInsertIndex,
     resolveInsertion: resolveInsertion,
