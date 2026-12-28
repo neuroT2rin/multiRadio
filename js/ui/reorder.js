@@ -9,8 +9,9 @@
  * идёт вокруг этой точки (transform-origin), поэтому карточка не «догоняет»
  * курсор и не отрывается от него даже на быстром движении.
  *
- * Пружина осталась только у наклона (TILT_OMEGA): при быстром движении карточка
- * доворачивается, при остановке — по инерции возвращается в нейтраль.
+ * Пружина осталась только у наклона (общая `MR.ghostTilt`,
+ * ui/shared/ghost-tilt.js): при быстром движении карточка доворачивается,
+ * при остановке — по инерции возвращается в нейтраль.
  *
  * Порядок меняется только там, где это разрешено: избранное, станции внутри
  * выбранной группы и список групп. В «Все станции» порядок задаётся группами,
@@ -46,24 +47,13 @@
   const ANCHOR_INSET = 10;      // кламп точки захвата внутри призрака
   const TILE_SCALE = 0.85;      // призрак в плитке — 85% плитки
 
-  /* --- Физика ----------------------------------------------------------- */
-  const TILT_OMEGA = 18;        // ω угловой пружины, с⁻¹: быстрый отклик
-  const TILT_ZETA = 0.75;       // ζ: живой доворот без длинной «резинки»
-  const VELOCITY_TAU = 0.25;    // с, затухание скорости/инерции
-  const TILT_GAIN = 28;         // градусы на px/мс (rotateX/rotateY)
+  /* --- Физика: общая пружина наклона (ui/shared/ghost-tilt.js) ---------- */
   const TILT_MAX = 40;          // кламп наклона карточки станции, градусы
   const TILT_MAX_GROUP = 32;    // кламп наклона «папки», градусы
-  const TILT_Z_GAIN = 10;       // градусы на px/мс (rotateZ — поворот сторон)
   const TILT_Z_MAX = 12;        // кламп поворота вокруг Z, градусы
   const TILT_Z_MAX_GROUP = 10;  // то же для «папки»
-  // Инверсия наклона по горизонтали (право ↔ лево): знак вклада X-скорости
-  // в rotateY/rotateZ. +1 — зеркальный наклон (движение вправо доворачивает
-  // карточку как раньше доворачивало влево), −1 — прежнее направление.
-  const TILT_X_SIGN = 1;
   const LIFT_MS = 120;          // подъём 0.94 → 1.0, мс
   const LIFT_FROM = 0.94;
-  const PHYS_STEP = 1 / 120;    // подшаг интегратора, с
-  const PHYS_MAX_STEPS = 8;
   const EXIT_MS = 150;          // анимация исчезновения призрака, мс
 
   const GROUP_TARGET_SELECTOR = ".group-card[data-group-id]";
@@ -620,17 +610,6 @@
       s.tiltZ = 0;
       s.scale = 1;
     } else {
-      // Скорость указателя затухает — наклон сам возвращается к нулю,
-      // когда рука останавливается.
-      const decay = Math.exp(-dt / VELOCITY_TAU);
-      s.velX *= decay;
-      s.velY *= decay;
-
-      s.wantTiltX = utils.clamp(-s.velY * TILT_GAIN, -s.tiltMax, s.tiltMax);
-      s.wantTiltY = utils.clamp(TILT_X_SIGN * s.velX * TILT_GAIN, -s.tiltMax, s.tiltMax);
-      // Поворот вокруг Z: «стороны карточки разворачиваются» на скорости.
-      s.wantTiltZ = utils.clamp(TILT_X_SIGN * s.velX * TILT_Z_GAIN, -s.tiltZMax, s.tiltZMax);
-
       updateTargetPoint(s);
 
       // Позиция — жёстко по точке захвата: никакого позиционного лага,
@@ -638,27 +617,8 @@
       s.px = s.targetX;
       s.py = s.targetY;
 
-      let steps = Math.ceil(dt / PHYS_STEP);
-      if (steps < 1) steps = 1;
-      if (steps > PHYS_MAX_STEPS) steps = PHYS_MAX_STEPS;
-      const h = dt / steps;
-
-      const kTilt = TILT_OMEGA * TILT_OMEGA;
-      const cTilt = 2 * TILT_ZETA * TILT_OMEGA;
-
-      for (let i = 0; i < steps; i += 1) {
-        s.tiltVX += (kTilt * (s.wantTiltX - s.tiltX) - cTilt * s.tiltVX) * h;
-        s.tiltX += s.tiltVX * h;
-        s.tiltVY += (kTilt * (s.wantTiltY - s.tiltY) - cTilt * s.tiltVY) * h;
-        s.tiltY += s.tiltVY * h;
-        s.tiltVZ += (kTilt * (s.wantTiltZ - s.tiltZ) - cTilt * s.tiltVZ) * h;
-        s.tiltZ += s.tiltVZ * h;
-      }
-
-      // Жёсткий кламп угла: наклон не выходит за ±tiltMax даже на овершуте.
-      s.tiltX = utils.clamp(s.tiltX, -s.tiltMax, s.tiltMax);
-      s.tiltY = utils.clamp(s.tiltY, -s.tiltMax, s.tiltMax);
-      s.tiltZ = utils.clamp(s.tiltZ, -s.tiltZMax, s.tiltZMax);
+      // Наклон и инерция — общая пружина призраков (как у станций/групп).
+      MR.ghostTilt.step(s, dt, { max: s.tiltMax, zMax: s.tiltZMax });
 
       if (s.scaleT < 1) {
         s.scaleT = Math.min(1, s.scaleT + dt / (LIFT_MS / 1000));
@@ -1433,4 +1393,3 @@
     },
   };
 })(window);
-

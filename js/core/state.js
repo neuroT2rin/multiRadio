@@ -214,6 +214,13 @@
           playerEdgeGlow: true,
         },
         /**
+         * Панели «Карточек» (ui.cardsPanels): порядок и ширины (12-колоночная
+         * сетка). Переживают reload; старые снимки без поля получают дефолт,
+         * мусор/неизвестные id отбрасываются, недостающие панели дописываются
+         * (normalizeCardsPanels). Меняется только действиями стора.
+         */
+        cardsPanels: createCardsPanelsDefaults(),
+        /**
          * Сезонное новогоднее оформление (1 декабря – 15 января, локальная
          * дата): отдельный профиль для каждой компоновки. Настройки,
          * находящиеся в настройках компоновки, действуют только на неё:
@@ -831,6 +838,9 @@
     const quality = normalizeQuality(ui.quality, stations);
     // «Пульт» (U3): собственные настройки представления, старые снимки → defaults.
     const pult = normalizePultPrefs(ui.pult);
+    // Панели «Карточек»: порядок и ширины; старый снимок без поля → дефолт,
+    // мусор/неизвестные id отбрасываются, недостающие панели дописываются.
+    const cardsPanels = normalizeCardsPanels(ui.cardsPanels);
     // Новогоднее оформление: отдельные выключатели снега/гирлянды/плеера.
     const newyear = normalizeNewyearPrefs(ui.newyear);
 
@@ -868,6 +878,7 @@
       perfMode: Boolean(ui.perfMode),
       stationHotkeys: stationHotkeys,
       pult: pult,
+      cardsPanels: cardsPanels,
       newyear: newyear,
       quality: quality,
       nav: navMemory,
@@ -1126,6 +1137,8 @@
         stationHotkeys: getStationHotkeys(),
         // Настройки «Пульта» (U3): панели, колонки, сортировка, акцент.
         pult: JSON.parse(JSON.stringify(state.ui.pult)),
+        // Панели «Карточек»: порядок и ширины (переживают reload/экспорт).
+        cardsPanels: copyCardsPanels(state.ui.cardsPanels),
         // Сезонное новогоднее оформление: профиль на каждую компоновку.
         newyear: serializeNewyearPrefs(),
         // Качество и экономия трафика (F2).
@@ -3256,6 +3269,130 @@
     return { mode: mode, limitKbps: limitKbps, manualUrl: manualUrl };
   }
 
+  /* ------------------------------------------------------------------------
+     Панели «Карточек» (ui.cardsPanels): порядок + ширины
+     ------------------------------------------------------------------------ */
+
+  /** Дефолт раскладки панелей: копия конфигурации, без общих ссылок. */
+  function createCardsPanelsDefaults() {
+    const spec = config.cardsPanels;
+    const order = spec.ids.slice();
+    const spans = {};
+    spec.ids.forEach(function (id) {
+      spans[id] = normalizeCardsPanelSpan(spec.spans[id], spec.spans[id]);
+    });
+    return { order: order, spans: spans };
+  }
+
+  /** Допустимая ширина панели: только из config.cardsPanels.spansAllowed. */
+  function normalizeCardsPanelSpan(raw, fallback) {
+    const numeric = Number(raw);
+    if (config.cardsPanels.spansAllowed.indexOf(numeric) !== -1) return numeric;
+    const fallbackNumeric = Number(fallback);
+    return config.cardsPanels.spansAllowed.indexOf(fallbackNumeric) !== -1
+      ? fallbackNumeric
+      : config.cardsPanels.spansAllowed[0];
+  }
+
+  /**
+   * Нормализация раскладки панелей «Карточек»: только известные id, без
+   * дублей; недостающие панели дописываются в дефолтном порядке. Ширина
+   * каждой панели — из spansAllowed, иначе дефолт этой панели. Мусор
+   * (не-объект, массивы, строки) не ломает загрузку.
+   */
+  function normalizeCardsPanels(raw) {
+    const spec = config.cardsPanels;
+    const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const defaults = createCardsPanelsDefaults();
+    const known = new Set(spec.ids);
+    const order = [];
+
+    (Array.isArray(source.order) ? source.order : []).forEach(function (value) {
+      const id = typeof value === "string" ? value : "";
+      if (!known.has(id) || order.indexOf(id) !== -1) return;
+      order.push(id);
+    });
+    spec.ids.forEach(function (id) {
+      if (order.indexOf(id) === -1) order.push(id);
+    });
+
+    const spansRaw = source.spans && typeof source.spans === "object" && !Array.isArray(source.spans)
+      ? source.spans
+      : {};
+    const spans = {};
+    spec.ids.forEach(function (id) {
+      spans[id] = normalizeCardsPanelSpan(spansRaw[id], defaults.spans[id]);
+    });
+
+    return { order: order, spans: spans };
+  }
+
+  function copyCardsPanels(layout) {
+    const normalized = normalizeCardsPanels(layout);
+    const spans = {};
+    Object.keys(normalized.spans).forEach(function (id) {
+      spans[id] = normalized.spans[id];
+    });
+    return { order: normalized.order.slice(), spans: spans };
+  }
+
+  /** Копия текущей раскладки панелей «Карточек» для UI. */
+  function getCardsPanels() {
+    return copyCardsPanels(state.ui.cardsPanels);
+  }
+
+  /**
+   * Установка раскладки панелей «Карточек»: частичный патч
+   * `{ order?, spans? }`, объединение с текущей и валидация. Возвращает
+   * копию применённой раскладки; при отсутствии изменений событие не шлётся.
+   */
+  function setCardsPanels(patch) {
+    const source = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
+    const current = copyCardsPanels(state.ui.cardsPanels);
+    const merged = {
+      // Невалидный order (строка/объект) не должен сбрасывать раскладку.
+      order: Array.isArray(source.order) ? source.order : current.order,
+      spans: Object.assign({}, current.spans,
+        source.spans && typeof source.spans === "object" && !Array.isArray(source.spans)
+          ? source.spans
+          : {}),
+    };
+    const next = normalizeCardsPanels(merged);
+    if (JSON.stringify(next) === JSON.stringify(current)) return current;
+    state.ui = Object.assign({}, state.ui, { cardsPanels: next });
+    emit("ui");
+    save();
+    return copyCardsPanels(next);
+  }
+
+  /**
+   * Перенос панели на новую позицию (действие перетаскивания): `index` —
+   * позиция в списке БЕЗ перемещаемой панели (0..n-1), как её считает
+   * упаковщик UI по слотам остальных панелей. `span` (необязательно) —
+   * новая ширина из config.cardsPanels.spansAllowed; мусор игнорируется.
+   * Возвращает копию раскладки или null, если id неизвестен.
+   */
+  function moveCardsPanel(id, index, span) {
+    const current = copyCardsPanels(state.ui.cardsPanels);
+    if (current.order.indexOf(id) === -1) return null;
+
+    const order = current.order.filter(function (item) { return item !== id; });
+    const numeric = Number(index);
+    const target = Number.isFinite(numeric)
+      ? utils.clamp(Math.round(numeric), 0, order.length)
+      : order.length;
+    order.splice(target, 0, id);
+
+    const spans = Object.assign({}, current.spans);
+    if (span !== undefined && span !== null) {
+      const nextSpan = Number(span);
+      if (config.cardsPanels.spansAllowed.indexOf(nextSpan) !== -1) {
+        spans[id] = nextSpan;
+      }
+    }
+    return setCardsPanels({ order: order, spans: spans });
+  }
+
   /**
    * Нормализация настроек «Пульта» (U3): панели/колонки — только известные
    * ключи с булевым значением (по умолчанию true), сортировка — ключ из
@@ -4188,6 +4325,10 @@
     setAutocheckIntervalSec: setAutocheckIntervalSec,
     setPerfMode: setPerfMode,
     setPultPrefs: setPultPrefs,
+    /** Панели «Карточек»: чтение/запись раскладки (порядок + ширины). */
+    getCardsPanels: getCardsPanels,
+    setCardsPanels: setCardsPanels,
+    moveCardsPanel: moveCardsPanel,
     setNewyearPrefs: setNewyearPrefs,
     setNewyearLayoutPrefs: setNewyearLayoutPrefs,
     getNewyearPrefs: getNewyearPrefs,

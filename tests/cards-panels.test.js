@@ -1,0 +1,566 @@
+/**
+ * tests/cards-panels.test.js — панели «Карточек»: раскладка и перетаскивание.
+ * Запуск: node tests/cards-panels.test.js
+ *
+ * Проверяется без браузера (FakeNode-DOM из tests/_harness.js):
+ *  1. дефолтная раскладка: порядок [player, views, quick, info, groups],
+ *     ширины 12/8/4/8/4 (прежний вид: игрок во всю ширину, main 8 + side 4);
+ *  2. hydrate/serialize: мусор и неизвестные id отбрасываются, недостающие
+ *     панели дописываются, ширины валидируются; старый снимок без поля — дефолт;
+ *  3. действия стора setCardsPanels/moveCardsPanel: порядок, ширина, отсутствие
+ *     лишнего события, неизвестный id/мусорная ширина;
+ *  4. автоупаковка planLayout: без внутренних дыр, ширины 12/8/6/4 на десктопе,
+ *     6/3 на планшете, одна колонка на мобильном;
+ *  5. computeInsertIndex: верх/низ/середина панели, гистерезис, одна колонка;
+ *  6. resolveDropSpan: зоны указателя и верхний слот, брейкпоинты;
+ *  7. init/apply: 5 ручек, data-cards-panel, grid-row/grid-column, порядок
+ *     узлов; сохранение при перерисовке и при переносе #info-card через
+ *     domHost (узел вне #main не ломает упаковку);
+ *  8. жест: удержание поднимает призрак, Esc отменяет без записи в стор,
+ *     drop пишет порядок/ширину одним действием;
+ *  9. статический контракт: общий UI-модуль не содержит литералов компоновок,
+ *     скрипт и CSS подключены в index.html в правильном порядке.
+ */
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+const harness = require("./_harness");
+
+const root = path.join(__dirname, "..");
+
+function read(relative) {
+  return fs.readFileSync(path.join(root, relative), "utf8");
+}
+
+let passed = 0;
+const failures = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log("  ✓ " + name);
+  } catch (error) {
+    failures.push({ name: name, error: error });
+    console.log("  ✗ " + name + " — " + error.message);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Стенд: настоящий стор + модуль панелей на разметке index.html
+   -------------------------------------------------------------------------- */
+
+const HTML = read("index.html");
+const BODY_START = HTML.indexOf(">", HTML.indexOf("<body")) + 1;
+const BODY_END = HTML.lastIndexOf("</body>");
+const BODY = HTML.slice(BODY_START, BODY_END);
+
+const MODULES = [
+  "js/core/utils.js",
+  "js/config/app.js",
+  "js/config/stations.js",
+  "js/config/equalizer.js",
+  "js/config/backgrounds.js",
+  "js/core/storage.js",
+  "js/core/state.js",
+  "js/core/dom.js",
+  "js/core/lifecycle.js",
+  "js/ui/shared/ghost-tilt.js",
+  "js/ui/cards-panels.js",
+];
+
+function boot(options) {
+  const opts = options || {};
+  harness.installGlobals({ html: opts.html === undefined ? BODY : opts.html });
+  delete global.MR;
+  harness.loadModules(MODULES, { fresh: true });
+  const MR = global.MR;
+  MR.store.init();
+  if (opts.init !== false) MR.cardsPanels.init();
+  return { MR: MR, document: global.document, body: global.document.body };
+}
+
+function panelOrder(app) {
+  return Array.from(app.document.querySelectorAll("[data-cards-panel]"))
+    .map(function (node) { return node.getAttribute("data-cards-panel"); });
+}
+
+function panelNode(app, selector) {
+  return app.document.querySelector(selector);
+}
+
+function rect(left, top, right, bottom) {
+  return {
+    left: left,
+    top: top,
+    right: right,
+    bottom: bottom,
+    width: right - left,
+    height: bottom - top,
+  };
+}
+
+function pointer(type, target, extra) {
+  return Object.assign({
+    type: type,
+    target: target,
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    clientX: 100,
+    clientY: 100,
+    timeStamp: 0,
+    cancelable: true,
+    preventDefault: function () {},
+    stopPropagation: function () {},
+  }, extra || {});
+}
+
+/* --------------------------------------------------------------------------
+   1. Дефолт
+   -------------------------------------------------------------------------- */
+
+test("1. дефолтная раскладка повторяет прежний вид (12 / 8+4 / 8+4)", function () {
+  const app = boot({ init: false });
+  const layout = app.MR.store.getCardsPanels();
+  assert.deepStrictEqual(layout.order, ["player", "views", "quick", "info", "groups"],
+    "порядок панелей по умолчанию не совпал");
+  assert.deepStrictEqual(layout.spans, {
+    player: 12, views: 8, quick: 4, info: 8, groups: 4,
+  }, "ширины панелей по умолчанию не совпали");
+
+  const plan = app.MR.cardsPanels.planLayout(layout, app.MR.cardsPanels.breakpointFor(1440));
+  assert.deepStrictEqual(plan.rows, [
+    [{ id: "player", span: 12 }],
+    [{ id: "views", span: 8 }, { id: "quick", span: 4 }],
+    [{ id: "info", span: 8 }, { id: "groups", span: 4 }],
+  ], "дефолтная упаковка не даёт игрока на всю ширину и две колонки 8+4");
+});
+
+/* --------------------------------------------------------------------------
+   2. Hydrate / serialize / валидация
+   -------------------------------------------------------------------------- */
+
+test("2. hydrate отбрасывает мусор и дописывает недостающие панели", function () {
+  const app = boot({ init: false });
+  app.MR.store.hydrate({
+    ui: {
+      cardsPanels: {
+        order: ["groups", "unknown", "groups", null, 42],
+        spans: { groups: 6, player: "12", views: 99, info: 3, nope: 12 },
+      },
+    },
+  });
+
+  const layout = app.MR.store.getCardsPanels();
+  assert.strictEqual(layout.order[0], "groups", "явно указанная панель не стала первой");
+  assert.strictEqual(layout.order.length, 5, "в порядке не ровно 5 панелей");
+  assert.strictEqual(new Set(layout.order).size, 5, "в порядке остались дубли/мусор");
+  ["player", "views", "quick", "info", "groups"].forEach(function (id) {
+    assert.ok(layout.order.indexOf(id) !== -1, "потеряна панель " + id);
+  });
+  assert.strictEqual(layout.spans.groups, 6, "валидная ширина groups потерялась");
+  assert.strictEqual(layout.spans.player, 12, "нечисловая ширина player не откатилась к дефолту");
+  assert.strictEqual(layout.spans.views, 8, "недопустимая ширина views не откатилась к дефолту");
+  assert.strictEqual(layout.spans.info, 3, "валидная ширина info (3) потерялась");
+});
+
+test("3. снимок без поля cardsPanels получает дефолт, serialize сохраняет раскладку", function () {
+  const app = boot({ init: false });
+  app.MR.store.hydrate({ ui: { layout: "cards" } });
+  assert.deepStrictEqual(app.MR.store.getCardsPanels().order,
+    ["player", "views", "quick", "info", "groups"],
+    "старый снимок без cardsPanels не получил дефолт");
+
+  app.MR.store.moveCardsPanel("groups", 0, 6);
+  const snapshot = app.MR.store.serialize();
+  assert.deepStrictEqual(snapshot.ui.cardsPanels.order,
+    ["groups", "player", "views", "quick", "info"],
+    "serialize не сохранил новый порядок");
+  assert.strictEqual(snapshot.ui.cardsPanels.spans.groups, 6, "serialize не сохранил ширину");
+
+  const reloaded = boot({ init: false });
+  reloaded.MR.store.hydrate(JSON.parse(JSON.stringify(snapshot)));
+  assert.deepStrictEqual(reloaded.MR.store.getCardsPanels().order,
+    snapshot.ui.cardsPanels.order,
+    "hydrate не восстановил порядок из снимка");
+  assert.strictEqual(reloaded.MR.store.getCardsPanels().spans.groups, 6,
+    "hydrate не восстановил ширину из снимка");
+});
+
+/* --------------------------------------------------------------------------
+   3. Действия стора
+   -------------------------------------------------------------------------- */
+
+test("4. setCardsPanels: частичный патч, валидация и отсутствие лишнего события", function () {
+  const app = boot({ init: false });
+  let events = 0;
+  app.MR.store.on("ui", function () { events += 1; });
+
+  const layout = app.MR.store.setCardsPanels({
+    order: ["views", "player"],
+    spans: { views: 6, quick: 99 },
+  });
+  assert.deepStrictEqual(layout.order, ["views", "player", "quick", "info", "groups"],
+    "недостающие панели не дописаны в конец");
+  assert.strictEqual(layout.spans.views, 6, "валидная ширина не применилась");
+  assert.strictEqual(layout.spans.quick, 4, "мусорная ширина изменила панель");
+  assert.strictEqual(events, 1, "изменение раскладки не опубликовало ровно одно событие ui");
+
+  app.MR.store.setCardsPanels({ order: layout.order, spans: layout.spans });
+  assert.strictEqual(events, 1, "повторная запись той же раскладки дала лишнее событие ui");
+});
+
+test("5. moveCardsPanel: index — позиция в списке без перемещаемой панели", function () {
+  const app = boot({ init: false });
+  const store = app.MR.store;
+
+  assert.deepStrictEqual(store.moveCardsPanel("groups", 0).order,
+    ["groups", "player", "views", "quick", "info"], "перенос в начало не сработал");
+  assert.deepStrictEqual(store.moveCardsPanel("groups", 4).order,
+    ["player", "views", "quick", "info", "groups"], "перенос в конец не сработал");
+  assert.strictEqual(store.moveCardsPanel("groups", 0, 12).spans.groups, 12,
+    "ширина при переносе не применилась");
+  assert.strictEqual(store.moveCardsPanel("nope", 0), null, "неизвестный id не отклонён");
+  assert.strictEqual(store.moveCardsPanel("player", 99).order[4], "player",
+    "индекс за границей не прижат к концу");
+
+  const before = store.getCardsPanels();
+  store.moveCardsPanel("groups", 3, 7);
+  const after = store.getCardsPanels();
+  assert.strictEqual(after.spans.groups, before.spans.groups,
+    "недопустимая ширина 7 изменила панель");
+});
+
+/* --------------------------------------------------------------------------
+   4. Автоупаковка и брейкпоинты
+   -------------------------------------------------------------------------- */
+
+function assertNoInternalHoles(plan, cols, label) {
+  plan.rows.forEach(function (row, index) {
+    const sum = row.reduce(function (total, item) { return total + item.span; }, 0);
+    assert.ok(sum <= cols, label + ": строка " + index + " шире сетки");
+    if (index < plan.rows.length - 1) {
+      assert.strictEqual(sum, cols, label + ": внутренняя дыра в строке " + index);
+    }
+  });
+}
+
+test("6. planLayout не оставляет внутренних дыр на любом порядке", function () {
+  const app = boot({ init: false });
+  const cards = app.MR.cardsPanels;
+  const orders = [
+    ["player", "views", "quick", "info", "groups"],
+    ["player", "info", "views", "quick", "groups"],
+    ["views", "player", "groups", "quick", "info"],
+    ["quick", "groups", "player", "views", "info"],
+  ];
+
+  orders.forEach(function (order) {
+    const layout = {
+      order: order,
+      spans: { player: 12, views: 8, quick: 4, info: 8, groups: 4 },
+    };
+    const plan = cards.planLayout(layout, cards.breakpointFor(1440));
+    assertNoInternalHoles(plan, 12, "desktop " + order.join(">"));
+    plan.positions.forEach(function (position) {
+      assert.ok([12, 8, 6, 4].indexOf(position.span) !== -1,
+        "desktop: недопустимая ширина " + position.span);
+      assert.ok(position.col + position.span <= 12, "desktop: панель выходит за сетку");
+    });
+    assert.strictEqual(plan.positions.length, 5, "desktop: потеряна панель");
+  });
+});
+
+test("7. брейкпоинты: планшет 6 колонок, мобильный — одна", function () {
+  const app = boot({ init: false });
+  const cards = app.MR.cardsPanels;
+  const layout = app.MR.store.getCardsPanels();
+
+  const tablet = cards.planLayout(layout, cards.breakpointFor(900));
+  assertNoInternalHoles(tablet, 6, "tablet");
+  tablet.positions.forEach(function (position) {
+    assert.ok(position.span === 6 || position.span === 3,
+      "tablet: ширина вне набора 6/3 — " + position.span);
+  });
+
+  const mobile = cards.planLayout(layout, cards.breakpointFor(600));
+  assert.strictEqual(mobile.positions.length, 5, "mobile: потеряна панель");
+  mobile.positions.forEach(function (position) {
+    assert.strictEqual(position.span, 1, "mobile: панель не на всю ширину");
+  });
+  assert.strictEqual(mobile.rows.length, 5, "mobile: панели не перестроились в 5 строк");
+});
+
+/* --------------------------------------------------------------------------
+   5–6. Чистые расчёты drop
+   -------------------------------------------------------------------------- */
+
+test("8. computeInsertIndex: четверти панели, гистерезис и одна колонка", function () {
+  const app = boot({ init: false });
+  const cards = app.MR.cardsPanels;
+  const slots = [
+    { id: "a", rect: rect(0, 0, 500, 100) },
+    { id: "b", rect: rect(0, 120, 500, 220) },
+  ];
+
+  assert.strictEqual(cards.computeInsertIndex(slots, 250, 10), 0,
+    "верх первой панели должен вставлять перед ней");
+  assert.strictEqual(cards.computeInsertIndex(slots, 250, 90), 1,
+    "низ первой панели должен вставлять после неё");
+  assert.strictEqual(cards.computeInsertIndex(slots, 120, 50), 0,
+    "середина слева должна вставлять перед панелью");
+  assert.strictEqual(cards.computeInsertIndex(slots, 400, 50), 1,
+    "середина справа должна вставлять после панели");
+  assert.strictEqual(cards.computeInsertIndex(slots, 250, 130), 1,
+    "верх второй панели должен вставлять перед ней");
+  assert.strictEqual(cards.computeInsertIndex(slots, 250, 300), 2,
+    "ниже последней панели — вставка в конец");
+  assert.strictEqual(cards.computeInsertIndex(slots, 250, 179, { currentIndex: 1, margin: 10 }), 1,
+    "гистерезис не удержал текущий слот");
+  assert.strictEqual(cards.computeInsertIndex(slots, 400, 40, { singleColumn: true }), 0,
+    "на одной колонке верх панели должен вставлять перед ней");
+  assert.strictEqual(cards.computeInsertIndex(slots, 400, 80, { singleColumn: true }), 1,
+    "на одной колонке низ панели должен вставлять после неё");
+});
+
+test("9. resolveDropSpan: зоны указателя, верхний слот и брейкпоинты", function () {
+  const app = boot({ init: false });
+  const cards = app.MR.cardsPanels;
+  const desktop = cards.breakpointFor(1440);
+  assert.strictEqual(cards.resolveDropSpan(0, desktop, 0.9), 12,
+    "верхний слот должен становиться полноширинным");
+  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.1), 8,
+    "левая зона должна давать 8");
+  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.5), 6,
+    "середина должна давать 6");
+  assert.strictEqual(cards.resolveDropSpan(2, desktop, 0.9), 4,
+    "правая зона должна давать 4");
+  assert.strictEqual(cards.resolveDropSpan(1, cards.breakpointFor(900), 0.2), 6,
+    "планшет слева — 6");
+  assert.strictEqual(cards.resolveDropSpan(1, cards.breakpointFor(900), 0.8), 3,
+    "планшет справа — 3");
+  assert.strictEqual(cards.resolveDropSpan(1, cards.breakpointFor(600), 0.5), 1,
+    "мобильный — одна колонка");
+});
+
+/* --------------------------------------------------------------------------
+   7. DOM: применение, перерисовка, перенос #info-card
+   -------------------------------------------------------------------------- */
+
+test("10. init/apply: 5 ручек, data-атрибуты и сеточные позиции", function () {
+  const app = boot();
+  const nodes = app.document.querySelectorAll("[data-cards-panel]");
+  assert.strictEqual(nodes.length, 5, "не все панели получили data-cards-panel");
+  assert.deepStrictEqual(panelOrder(app), ["player", "views", "quick", "info", "groups"],
+    "порядок узлов в DOM не совпал с раскладкой");
+
+  nodes.forEach(function (node) {
+    assert.ok(node.classList.contains("cards-panel"), "панель без класса cards-panel");
+    assert.notStrictEqual(node.style.gridRow, "", "grid-row не должен быть пустым");
+    assert.ok(node.style.gridColumn.indexOf("span") !== -1, "нет grid-column span");
+    assert.ok(node.querySelector(".cards-panel__handle"), "у панели нет ручки");
+    const label = node.querySelector(".cards-panel__handle").getAttribute("aria-label");
+    assert.ok(label && label.indexOf("Ctrl") !== -1, "ручка без подписи клавиатуры");
+  });
+
+  const player = panelNode(app, ".player-card");
+  assert.strictEqual(player.style.gridRow, "1", "плеер не в первой строке");
+  assert.strictEqual(player.style.gridColumn, "1 / span 12", "плеер не на всю ширину");
+  const quick = panelNode(app, ".quick-card");
+  assert.strictEqual(quick.style.gridColumn, "9 / span 4", "quick не в боковой колонке");
+});
+
+test("11. перерисовка и перенос #info-card не ломают раскладку", function () {
+  const app = boot();
+  const root = app.document.querySelector("#main");
+  const info = panelNode(app, "#info-card");
+
+  app.MR.store.setCardsPanels({ order: ["groups", "player", "views", "quick", "info"] });
+  assert.deepStrictEqual(panelOrder(app), ["groups", "player", "views", "quick", "info"],
+    "порядок узлов не обновился по событию ui");
+
+  info.remove();
+  app.body.appendChild(info);
+  assert.doesNotThrow(function () { app.MR.cardsPanels.apply(); },
+    "apply упал при отсутствии #info-card");
+  assert.deepStrictEqual(Array.from(root.querySelectorAll("[data-cards-panel]"))
+    .map(function (node) { return node.getAttribute("data-cards-panel"); }),
+  ["groups", "player", "views", "quick"],
+    "отсутствующая панель не исключена из упаковки");
+
+  root.appendChild(info);
+  app.MR.cardsPanels.apply();
+  assert.deepStrictEqual(panelOrder(app), ["groups", "player", "views", "quick", "info"],
+    "вернувшаяся панель не встала на своё место");
+  assert.strictEqual(panelNode(app, "#info-card").style.gridRow, "3",
+    "вернувшаяся панель получила неверную строку");
+});
+
+/* --------------------------------------------------------------------------
+   8. Жест
+   -------------------------------------------------------------------------- */
+
+function installRects(app) {
+  const map = {
+    ".player-card": rect(0, 0, 900, 200),
+    ".views-card": rect(0, 220, 560, 700),
+    ".quick-card": rect(580, 220, 900, 520),
+    "#info-card": rect(0, 720, 560, 900),
+    ".groups-card": rect(580, 720, 900, 900),
+  };
+  Object.keys(map).forEach(function (selector) {
+    panelNode(app, selector).getBoundingClientRect = function () { return map[selector]; };
+  });
+}
+
+test("12. удержание поднимает призрак, Esc отменяет без записи в стор", function () {
+  const app = boot();
+  installRects(app);
+  const player = panelNode(app, ".player-card");
+  const layoutBefore = app.MR.store.getCardsPanels();
+
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  assert.strictEqual(app.MR.cardsPanels.isBusy(), true, "жест не подготовился");
+  harness.flushTimers(450);
+  assert.strictEqual(app.MR.cardsPanels.isDragging(), true, "удержание не подняло панель");
+  assert.ok(app.document.querySelector(".reorder-ghost--panel"), "призрак панели не создан");
+  assert.ok(player.classList.contains("is-panel-dragging"), "исходная панель не скрыта");
+  assert.ok(app.document.querySelector(".cards-panel-gap"), "щель не создана");
+
+  app.document.dispatchEvent({
+    type: "keydown", key: "Escape", ctrlKey: false, metaKey: false,
+    preventDefault: function () {}, stopPropagation: function () {},
+  });
+  assert.strictEqual(app.MR.cardsPanels.isBusy(), false, "Esc не завершил жест");
+  assert.deepStrictEqual(app.MR.store.getCardsPanels(), layoutBefore,
+    "отмена жеста изменила раскладку");
+  assert.strictEqual(panelNode(app, ".player-card").classList.contains("is-panel-dragging"), false,
+    "исходная панель осталась скрытой после отмены");
+});
+
+test("13. drop пишет порядок и ширину одним действием", function () {
+  const app = boot();
+  installRects(app);
+  const groups = panelNode(app, ".groups-card");
+  let events = 0;
+  app.MR.store.on("ui", function () { events += 1; });
+
+  groups.dispatchEvent(pointer("pointerdown", groups, { clientX: 700, clientY: 800 }));
+  harness.flushTimers(450);
+  assert.strictEqual(app.MR.cardsPanels.isDragging(), true, "жест не начался");
+
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 200, clientY: 20, timeStamp: 32,
+  }));
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 200, clientY: 20, timeStamp: 48,
+  }));
+
+  const layout = app.MR.store.getCardsPanels();
+  assert.strictEqual(layout.order[0], "groups", "drop не перенёс панель в начало");
+  assert.strictEqual(layout.spans.groups, 12, "drop в верхний слот не дал ширину 12");
+  assert.strictEqual(events, 1, "drop должен писать в стор ровно одним действием");
+  assert.deepStrictEqual(panelOrder(app), layout.order, "DOM не совпал с новым порядком");
+});
+
+/* --------------------------------------------------------------------------
+   9. Статический контракт
+   -------------------------------------------------------------------------- */
+
+test("14. общий UI-модуль не знает названий компоновок", function () {
+  const source = read("js/ui/cards-panels.js");
+  const forbidden = /MR\.pult\.|["']console["']|["']cards["']|dataset\.layout/;
+  assert.strictEqual(forbidden.test(source), false,
+    "js/ui/cards-panels.js содержит литерал/признак компоновки");
+});
+
+test("15. index.html подключает CSS и скрипты в правильном порядке", function () {
+  const html = read("index.html");
+  const cardsCss = html.indexOf('href="css/layouts/cards.css"');
+  const panelsCss = html.indexOf('href="css/layouts/cards-panels.css"');
+  const reorderCss = html.indexOf('href="css/reorder.css"');
+  assert.ok(cardsCss !== -1 && reorderCss !== -1 && panelsCss !== -1, "нет ссылок на CSS панелей");
+  assert.ok(panelsCss > reorderCss, "cards-panels.css должен идти после reorder.css");
+  assert.ok(panelsCss < html.indexOf('href="css/layouts/console.css"'),
+    "cards-panels.css должен идти до console.css");
+
+  const tilt = html.indexOf('src="js/ui/shared/ghost-tilt.js"');
+  const reorder = html.indexOf('src="js/ui/reorder.js"');
+  const panels = html.indexOf('src="js/ui/cards-panels.js"');
+  assert.ok(tilt !== -1 && reorder !== -1 && panels !== -1, "нет скриптов панелей");
+  assert.ok(tilt < reorder, "ghost-tilt.js должен идти до reorder.js");
+  assert.ok(reorder < panels, "cards-panels.js должен идти после reorder.js");
+});
+
+test("16. общая пружина наклона: скорость доворачивает, остановка возвращает", function () {
+  const app = boot({ init: false });
+  const tilt = app.MR.ghostTilt;
+  assert.ok(tilt && typeof tilt.step === "function", "MR.ghostTilt.step не экспортирован");
+
+  const state = {
+    velX: 1, velY: 0.5,
+    tiltX: 0, tiltY: 0, tiltZ: 0,
+    tiltVX: 0, tiltVY: 0, tiltVZ: 0,
+    wantTiltX: 0, wantTiltY: 0, wantTiltZ: 0,
+  };
+  for (let i = 0; i < 30; i += 1) tilt.step(state, 1 / 60, { max: 40, zMax: 12 });
+  assert.ok(state.tiltY > 3, "движение вправо не дало наклона по Y");
+  assert.ok(state.tiltZ > 1, "движение вправо не развернуло стороны (rotateZ)");
+  assert.ok(state.tiltX < -1, "движение вниз не дало наклона по X");
+
+  state.velX = 0;
+  state.velY = 0;
+  for (let i = 0; i < 240; i += 1) tilt.step(state, 1 / 60, { max: 40, zMax: 12 });
+  assert.ok(Math.abs(state.tiltX) < 0.5 && Math.abs(state.tiltY) < 0.5 && Math.abs(state.tiltZ) < 0.5,
+    "после остановки пружина не вернула наклон в нейтраль");
+
+  const reorder = read("js/ui/reorder.js");
+  assert.ok(/MR\.ghostTilt\.step\(/.test(reorder), "reorder.js не использует общую пружину");
+});
+
+test("17. клавиатура: Ctrl+↓ на ручке меняет позицию и озвучивает её", function () {
+  const app = boot();
+  const player = panelNode(app, ".player-card");
+  const handle = player.querySelector(".cards-panel__handle");
+  assert.ok(handle, "у плеера нет ручки");
+  handle.focus();
+  assert.strictEqual(app.document.activeElement, handle, "ручка не получила фокус");
+
+  handle.dispatchEvent({
+    type: "keydown",
+    key: "ArrowDown",
+    ctrlKey: true,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    preventDefault: function () {},
+    stopPropagation: function () {},
+  });
+
+  const layout = app.MR.store.getCardsPanels();
+  assert.deepStrictEqual(layout.order, ["views", "player", "quick", "info", "groups"],
+    "Ctrl+↓ не переставил панель на одну позицию вниз");
+  assert.deepStrictEqual(panelOrder(app), layout.order, "DOM не совпал с новым порядком");
+
+  harness.flushTimers(40);
+  const live = app.document.getElementById("cards-panels-live");
+  assert.ok(live, "нет живой области #cards-panels-live");
+  assert.ok(/Плеер: позиция 2 из 5/.test(live.textContent),
+    "живая область не озвучила позицию: " + live.textContent);
+});
+
+/* --------------------------------------------------------------------------
+   Итог
+   -------------------------------------------------------------------------- */
+
+console.log("\ncards-panels: " + passed + " passed, " + failures.length + " failed");
+if (failures.length) {
+  failures.forEach(function (failure) {
+    console.error("\n✗ " + failure.name);
+    console.error(failure.error.stack || failure.error.message);
+  });
+  process.exit(1);
+}

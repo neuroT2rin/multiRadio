@@ -1,0 +1,1281 @@
+/**
+ * ui/cards-panels.js — перетаскивание и автоупаковка панелей «Карточек».
+ *
+ * Панели (.player-card, .views-card, #info-card, .quick-card, .groups-card)
+ * живут в одной 12-колоночной сетке: #main становится grid, а обёртки
+ * .content-grid/.content-main/.content-side — display: contents (DOM и id
+ * сохраняются). Порядок и ширины хранятся в state.ui.cardsPanels; любое
+ * изменение — только действиями стора (setCardsPanels/moveCardsPanel).
+ *
+ * Упаковщик (planLayout) идёт по порядку панелей и подбирает ширины из
+ * набора 12/8/6/4 (3 — на планшете) так, чтобы в каждой строке не оставалось
+ * внутренних дыр. Ширина при drop выбирается по горизонтальной зоне указателя
+ * (лево — 8, середина — 6, право — 4, верхний слот — 12) и брейкпоинту.
+ *
+ * Жест: удержание 400 мс с допуском 7 px поднимает панель; вместо неё
+ * показывается большая карточка-призрак (название + иконка + акцентная
+ * полоска), которая неотрывно следует за указателем и получает тот же
+ * пружинный 3D-наклон, что призраки станций/групп (ui/shared/ghost-tilt.js,
+ * классы css/reorder.css). На месте панели — акцентная щель; остальные
+ * панели перетекают FLIP-анимацией 180 мс. Drop пишет итог одним действием
+ * стора, Esc/pointercancel возвращают раскладку.
+ *
+ * #info-card иногда временно переносится MR.domHost в «Пульт»: модуль ищет
+ * панели только внутри #main, поэтому отсутствие узла не ломает упаковку, а
+ * MutationObserver переприменяет раскладку, когда узел вернулся.
+ */
+(function (global) {
+  "use strict";
+
+  const MR = (global.MR = global.MR || {});
+  const utils = MR.utils;
+
+  /* --- Жест ------------------------------------------------------------- */
+  const HOLD_MS = 400;          // удержание до подъёма панели (350–450 мс)
+  const MOVE_CANCEL = 7;        // допуск смещения до старта (6–8 px)
+  const GEOMETRY_MS = 80;       // троттлинг пересчёта слотов при scroll/resize
+  const HYSTERESIS = 12;        // px: запас внутри текущего слота
+  const GHOST_MARGIN = 8;
+  const ANCHOR_INSET = 10;
+  const FLIP_MS = 180;          // перетекание соседних панелей
+  const LIFT_MS = 130;
+  const LIFT_FROM = 0.94;
+  const EXIT_MS = 150;
+
+  /* --- Панели ----------------------------------------------------------- */
+  const PANEL_SPECS = [
+    { id: "player", selector: ".player-card", label: "Плеер", icon: "▶" },
+    { id: "views", selector: ".views-card", label: "Станции и разделы", icon: "▤" },
+    { id: "quick", selector: ".quick-card", label: "Быстрые действия", icon: "⚡" },
+    { id: "info", selector: "#info-card", label: "Источники и сеть", icon: "◎" },
+    { id: "groups", selector: ".groups-card", label: "Группы станций", icon: "▦" },
+  ];
+
+  const SPEC_BY_ID = {};
+  PANEL_SPECS.forEach(function (spec) { SPEC_BY_ID[spec.id] = spec; });
+
+  const PANEL_SELECTOR = PANEL_SPECS.map(function (spec) { return spec.selector; }).join(", ");
+  const PANEL_CLASS = "cards-panel";
+  const HANDLE_CLASS = "cards-panel__handle";
+  const GAP_CLASS = "cards-panel-gap";
+  const LIVE_ID = "cards-panels-live";
+
+  /**
+   * Внутри этих узлов жест не начинается: кнопки, поля, ссылки, списки и
+   * прокручиваемые области должны работать как обычно. Ручка панели —
+   * исключение (она и создана для drag/клавиатуры).
+   */
+  const IGNORE_SELECTOR = [
+    "a",
+    "button",
+    "input",
+    "select",
+    "textarea",
+    "label",
+    "[contenteditable='true']",
+    "[data-command]",
+    ".view-tabs",
+    ".toolbar",
+    ".stations-list",
+    ".groups-list",
+    ".recordings-list",
+    ".quick-actions",
+    ".eq-controls",
+    ".source-row",
+    ".mini-visualizer",
+    ".info-sources",
+  ].join(", ");
+
+  let scope = null;
+  let root = null;
+  let live = null;
+  let session = null;
+  let suppressClickHandler = null;
+  let resizeTimer = null;
+  let applyScheduled = false;
+  let mutationObserver = null;
+
+  /* ------------------------------------------------------------------------
+     Чистые функции раскладки (экспортируются для тестов)
+     ------------------------------------------------------------------------ */
+
+  function configIds() {
+    const spec = (MR.config && MR.config.cardsPanels) || {};
+    return Array.isArray(spec.ids) && spec.ids.length
+      ? spec.ids.slice()
+      : PANEL_SPECS.map(function (item) { return item.id; });
+  }
+
+  function defaultSpan(id) {
+    const spec = (MR.config && MR.config.cardsPanels) || {};
+    const spans = spec.spans || {};
+    const allowed = Array.isArray(spec.spansAllowed) && spec.spansAllowed.length
+      ? spec.spansAllowed
+      : [12, 8, 6, 4, 3];
+    const value = Number(spans[id]);
+    return allowed.indexOf(value) !== -1 ? value : allowed[0];
+  }
+
+  /**
+   * Нормализация раскладки: известные id без дублей, недостающие — в
+   * дефолтном порядке, ширины — из допустимого набора.
+   */
+  function normalizeLayout(raw) {
+    const ids = configIds();
+    const known = new Set(ids);
+    const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const order = [];
+
+    (Array.isArray(source.order) ? source.order : []).forEach(function (value) {
+      const id = typeof value === "string" ? value : "";
+      if (!known.has(id) || order.indexOf(id) !== -1) return;
+      order.push(id);
+    });
+    ids.forEach(function (id) {
+      if (order.indexOf(id) === -1) order.push(id);
+    });
+
+    const allowed = ((MR.config && MR.config.cardsPanels && MR.config.cardsPanels.spansAllowed) || [12, 8, 6, 4, 3]);
+    const spansRaw = source.spans && typeof source.spans === "object" && !Array.isArray(source.spans)
+      ? source.spans
+      : {};
+    const spans = {};
+    ids.forEach(function (id) {
+      const value = Number(spansRaw[id]);
+      spans[id] = allowed.indexOf(value) !== -1 ? value : defaultSpan(id);
+    });
+
+    return { order: order, spans: spans };
+  }
+
+  /**
+   * Брейкпоинт сетки:
+   *  • desktop (>980) — 12 колонок, ширины 12/8/6/4;
+   *  • tablet (≤980) — 6 колонок, ширины 6/3;
+   *  • mobile (≤720) — одна колонка.
+   */
+  function breakpointFor(width) {
+    const numeric = Number(width);
+    const value = Number.isFinite(numeric) && numeric > 0 ? numeric : 1280;
+    if (value <= 720) return { name: "mobile", cols: 1, allowed: [1] };
+    if (value <= 980) return { name: "tablet", cols: 6, allowed: [6, 3] };
+    return { name: "desktop", cols: 12, allowed: [12, 8, 6, 4] };
+  }
+
+  /** Ближайшая допустимая ширина для брейкпоинта. */
+  function toAllowedSpan(span, bp) {
+    if (bp.cols === 1) return 1;
+    // На планшете дефолтные 8/4 становятся полной строкой (6), а явно
+    // выбранная узкая ширина 3 остаётся парной.
+    if (bp.name === "tablet") return Number(span) >= 4 ? 6 : 3;
+    const value = Number(span);
+    const allowed = bp.allowed;
+    let best = allowed[0];
+    let bestDiff = Infinity;
+    allowed.forEach(function (candidate) {
+      const diff = Math.abs(candidate - value);
+      if (diff < bestDiff || (diff === bestDiff && candidate > best)) {
+        best = candidate;
+        bestDiff = diff;
+      }
+    });
+    return best;
+  }
+
+  /**
+   * Автоупаковка: идём по порядку панелей, для каждой выбираем ширину из
+   * допустимых (с приоритетом желаемой) так, чтобы строки заполнялись без
+   * внутренних дыр. Небольшой DFS: 5 панелей — перебор мгновенный.
+   *
+   * @returns {{rows: Array<Array<{id,span}>>, positions: Array<{id,row,col,span}>}}
+   */
+  function planLayout(layout, bp) {
+    const normalized = normalizeLayout(layout);
+    const spec = bp && bp.cols ? bp : breakpointFor(1280);
+    const cols = spec.cols;
+    const items = normalized.order.map(function (id) {
+      return { id: id, desired: toAllowedSpan(normalized.spans[id], spec) };
+    });
+
+    let best = null;
+
+    function score(rows) {
+      let holes = 0;
+      let deviation = 0;
+      rows.forEach(function (row, index) {
+        let used = 0;
+        row.forEach(function (item) {
+          used += item.span;
+          deviation += Math.abs(item.span - item.desired);
+        });
+        // Хвост последней строки — нормальная незаполненность, а не дыра.
+        if (index < rows.length - 1) holes += cols - used;
+      });
+      return holes * 1000 + deviation * 120 + rows.length;
+    }
+
+    function walk(index, rows) {
+      if (index >= items.length) {
+        const value = score(rows);
+        if (!best || value < best.value) {
+          best = {
+            value: value,
+            rows: rows.map(function (row) { return row.slice(); }),
+          };
+        }
+        return;
+      }
+
+      const item = items[index];
+      const current = rows[rows.length - 1];
+      let used = 0;
+      current.forEach(function (entry) { used += entry.span; });
+
+      // Сначала пробуем ширину, ближайшую к желаемой.
+      const candidates = spec.allowed.slice().sort(function (a, b) {
+        const diff = Math.abs(a - item.desired) - Math.abs(b - item.desired);
+        if (diff) return diff;
+        return b - a;
+      });
+
+      let placed = false;
+      candidates.forEach(function (span) {
+        if (used + span > cols) return;
+        current.push({ id: item.id, span: span, desired: item.desired });
+        walk(index + 1, rows);
+        current.pop();
+        placed = true;
+      });
+
+      // Либо переносим панель в новую строку (если текущая не пуста).
+      if (used > 0) {
+        rows.push([]);
+        walk(index, rows);
+        rows.pop();
+      } else if (!placed) {
+        // Невозможная комбинация (ширина больше колонок) — минимальная.
+        current.push({ id: item.id, span: cols, desired: item.desired });
+        walk(index + 1, rows);
+        current.pop();
+      }
+    }
+
+    walk(0, [[]]);
+
+    const rows = best ? best.rows : [];
+    const positions = [];
+    rows.forEach(function (row, rowIndex) {
+      let col = 0;
+      row.forEach(function (item) {
+        positions.push({ id: item.id, row: rowIndex, col: col, span: item.span });
+        col += item.span;
+      });
+    });
+
+    return {
+      rows: rows.map(function (row) {
+        return row.map(function (item) {
+          return { id: item.id, span: item.span };
+        });
+      }),
+      positions: positions,
+    };
+  }
+
+  function distanceToRect(rect, x, y) {
+    const dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+    const dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
+    return dx * dx + dy * dy;
+  }
+
+  function pointInExpanded(rect, x, y, margin) {
+    if (!rect) return false;
+    return x >= rect.left - margin && x <= rect.right + margin &&
+      y >= rect.top - margin && y <= rect.bottom + margin;
+  }
+
+  /**
+   * Индекс вставки среди слотов БЕЗ перемещаемой панели (0..slots.length).
+   * Цель — ближайший слот; в верхней/нижней четверти панели вставка до/после
+   * неё, в середине — по горизонтали (на одной колонке — по вертикали).
+   */
+  function computeInsertIndex(slots, x, y, options) {
+    const opts = options || {};
+    if (!slots || !slots.length) return 0;
+
+    const current = Number.isInteger(opts.currentIndex) ? opts.currentIndex : -1;
+    const margin = opts.margin === undefined ? 0 : opts.margin;
+    if (current >= 0) {
+      if (current < slots.length && pointInExpanded(slots[current].rect, x, y, margin)) {
+        return current;
+      }
+      if (current === slots.length) {
+        const last = slots[slots.length - 1].rect;
+        if (last && y >= last.top && y <= last.bottom + margin * 3) return current;
+      }
+    }
+
+    let best = 0;
+    let bestDistance = Infinity;
+    for (let i = 0; i < slots.length; i += 1) {
+      const rect = slots[i].rect;
+      if (!rect || !rect.width || !rect.height) continue;
+      const distance = distanceToRect(rect, x, y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = i;
+      }
+    }
+
+    const rect = slots[best].rect;
+    let before;
+    if (opts.singleColumn) {
+      before = y < rect.top + rect.height / 2;
+    } else {
+      const relativeY = (y - rect.top) / rect.height;
+      if (relativeY < 0.28) before = true;
+      else if (relativeY > 0.72) before = false;
+      else before = x < rect.left + rect.width / 2;
+    }
+    return best + (before ? 0 : 1);
+  }
+
+  /**
+   * Ширина при drop: верхний слот — 12 (полноширинный герой), дальше зоны
+   * указателя по горизонтали. Возвращает ширину из набора брейкпоинта.
+   */
+  function resolveDropSpan(index, bp, ratio) {
+    const spec = bp && bp.cols ? bp : breakpointFor(1280);
+    if (spec.cols === 1) return 1;
+    if (index <= 0) return spec.cols;
+
+    const value = utils.clamp(Number(ratio) || 0, 0, 1);
+    if (spec.cols === 6) return value < 0.5 ? 6 : 3;
+    if (value < 0.38) return 8;
+    if (value < 0.7) return 6;
+    return 4;
+  }
+
+  /** Новый порядок: id переносится на index в списке БЕЗ него. */
+  function moveOrder(order, id, index) {
+    const next = order.filter(function (item) { return item !== id; });
+    const numeric = Number(index);
+    const target = Number.isFinite(numeric)
+      ? utils.clamp(Math.round(numeric), 0, next.length)
+      : next.length;
+    next.splice(target, 0, id);
+    return next;
+  }
+
+  /* ------------------------------------------------------------------------
+     DOM
+     ------------------------------------------------------------------------ */
+
+  function panelNodes() {
+    const map = {};
+    if (!root) return map;
+    PANEL_SPECS.forEach(function (spec) {
+      const node = root.querySelector(spec.selector);
+      if (node && root.contains(node)) map[spec.id] = node;
+    });
+    return map;
+  }
+
+  function panelOrderInTree(nodes) {
+    const order = [];
+    if (!root) return order;
+    const found = root.querySelectorAll(PANEL_SELECTOR);
+    for (let i = 0; i < found.length; i += 1) {
+      const node = found[i];
+      Object.keys(nodes).forEach(function (id) {
+        if (nodes[id] === node && order.indexOf(id) === -1) order.push(id);
+      });
+    }
+    return order;
+  }
+
+  function writePanelStyle(node, position) {
+    if (!node || !position) return;
+    node.style.gridRow = String(position.row + 1);
+    node.style.gridColumn = (position.col + 1) + " / span " + position.span;
+    node.style.setProperty("--cards-panel-span", String(position.span));
+  }
+
+  function ensureHandle(node, spec) {
+    if (!node || !node.querySelector) return;
+    let handle = node.querySelector("." + HANDLE_CLASS);
+    if (!handle) {
+      handle = document.createElement("button");
+      handle.className = HANDLE_CLASS;
+      handle.setAttribute("type", "button");
+      const grip = document.createElement("span");
+      grip.className = "cards-panel__grip";
+      grip.setAttribute("aria-hidden", "true");
+      grip.textContent = "⠿";
+      handle.appendChild(grip);
+      node.appendChild(handle);
+    }
+    handle.setAttribute(
+      "aria-label",
+      "Перетащить панель «" + spec.label + "». Ctrl или ⌘ + стрелка вверх/вниз меняет позицию."
+    );
+    handle.title = "Перетащить панель. Ctrl/⌘ + ↑/↓ — порядок";
+  }
+
+  function ensureLive() {
+    if (live && live.parentNode) return live;
+    const existing = document.getElementById(LIVE_ID);
+    if (existing) {
+      live = existing;
+      return live;
+    }
+    live = document.createElement("p");
+    live.id = LIVE_ID;
+    live.className = "sr-only";
+    live.setAttribute("role", "status");
+    live.setAttribute("aria-live", "polite");
+    if (document.body) document.body.appendChild(live);
+    return live;
+  }
+
+  function announce(message) {
+    const region = ensureLive();
+    if (!region) return;
+    region.textContent = "";
+    setTimeout(function () {
+      if (region) region.textContent = message;
+    }, 20);
+  }
+
+  function panelLabel(id) {
+    return SPEC_BY_ID[id] ? SPEC_BY_ID[id].label : "Панель";
+  }
+
+  /**
+   * Переставляет узлы в плоский порядок #main. Пока порядок совпадает,
+   * DOM не трогаем: иначе MutationObserver зациклился бы на собственных
+   * перемещениях.
+   */
+  function ensureFlatOrder(nodes, order) {
+    if (!root) return;
+    const current = panelOrderInTree(nodes).filter(function (id) {
+      return order.indexOf(id) !== -1;
+    });
+    if (current.join("|") === order.join("|")) return;
+    order.forEach(function (id) {
+      if (nodes[id]) root.appendChild(nodes[id]);
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Применение состояния к DOM
+     ------------------------------------------------------------------------ */
+
+  function apply() {
+    if (!root || session) return;
+    const nodes = panelNodes();
+    const store = MR.store;
+    const layout = store && typeof store.getCardsPanels === "function"
+      ? store.getCardsPanels()
+      : normalizeLayout(store && store.state ? store.state.ui.cardsPanels : null);
+    const present = layout.order.filter(function (id) { return Boolean(nodes[id]); });
+    if (!present.length) return;
+
+    const bp = breakpointFor(global.innerWidth);
+    const plan = planLayout({ order: present, spans: layout.spans }, bp);
+    const byId = {};
+    plan.positions.forEach(function (position) { byId[position.id] = position; });
+
+    present.forEach(function (id) {
+      const node = nodes[id];
+      if (!node) return;
+      node.classList.add(PANEL_CLASS);
+      node.setAttribute("data-cards-panel", id);
+      writePanelStyle(node, byId[id]);
+      ensureHandle(node, SPEC_BY_ID[id] || { label: panelLabel(id) });
+    });
+
+    ensureFlatOrder(nodes, present);
+    root.classList.add("cards-panels-host");
+  }
+
+  function scheduleApply() {
+    if (!root || session || applyScheduled) return;
+    applyScheduled = true;
+    const run = function () {
+      applyScheduled = false;
+      apply();
+    };
+    if (typeof global.queueMicrotask === "function") global.queueMicrotask(run);
+    else global.setTimeout(run, 0);
+  }
+
+  function onResize() {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      resizeTimer = null;
+      apply();
+      if (session && session.active) refreshGeometry(session);
+    }, 120);
+  }
+
+  /* ------------------------------------------------------------------------
+     Призрак и щель
+     ------------------------------------------------------------------------ */
+
+  function buildGhost(s) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "reorder-ghost reorder-ghost--panel";
+    wrapper.setAttribute("aria-hidden", "true");
+    wrapper.style.transform = "translate3d(-9999px,-9999px,0)";
+
+    const shadow = document.createElement("span");
+    shadow.className = "reorder-ghost__shadow";
+    shadow.setAttribute("aria-hidden", "true");
+
+    const float = document.createElement("div");
+    float.className = "reorder-ghost__float";
+
+    const card = document.createElement("div");
+    card.className = "reorder-ghost__card reorder-ghost__card--panel";
+
+    const accent = document.createElement("span");
+    accent.className = "cards-panel-ghost__accent";
+    accent.setAttribute("aria-hidden", "true");
+
+    const icon = document.createElement("span");
+    icon.className = "reorder-ghost__emoji cards-panel-ghost__icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = (SPEC_BY_ID[s.id] && SPEC_BY_ID[s.id].icon) || "▢";
+
+    const body = document.createElement("span");
+    body.className = "reorder-ghost__body";
+
+    const name = document.createElement("span");
+    name.className = "reorder-ghost__name";
+    name.textContent = panelLabel(s.id);
+
+    const meta = document.createElement("span");
+    meta.className = "reorder-ghost__meta";
+    const metaText = document.createElement("span");
+    metaText.className = "reorder-ghost__meta-text cards-panel-ghost__meta";
+    metaText.textContent = "Ширина " + s.span + " из " + s.bp.cols;
+    meta.appendChild(metaText);
+
+    body.appendChild(name);
+    body.appendChild(meta);
+    card.appendChild(accent);
+    card.appendChild(icon);
+    card.appendChild(body);
+    float.appendChild(card);
+    wrapper.appendChild(shadow);
+    wrapper.appendChild(float);
+    document.body.appendChild(wrapper);
+
+    const mobile = s.bp.cols === 1;
+    const width = mobile
+      ? Math.max(220, Math.min(360, Math.round(s.rect.width - 8)))
+      : Math.max(300, Math.min(480, Math.round(s.rect.width * 0.55)));
+    const height = Math.max(84, Math.min(mobile ? 150 : 200, Math.round(s.rect.height * 0.5)));
+    wrapper.style.width = width + "px";
+    wrapper.style.height = height + "px";
+
+    s.ghost = wrapper;
+    s.ghostFloat = float;
+    s.ghostMeta = metaText;
+    s.ghostW = wrapper.offsetWidth || width;
+    s.ghostH = wrapper.offsetHeight || height;
+
+    const insetX = Math.min(ANCHOR_INSET, Math.max(0, s.ghostW / 2 - 1));
+    const insetY = Math.min(ANCHOR_INSET, Math.max(0, s.ghostH / 2 - 1));
+    s.anchorX = utils.clamp(s.grabNx * s.ghostW, insetX, s.ghostW - insetX);
+    s.anchorY = utils.clamp(s.grabNy * s.ghostH, insetY, s.ghostH - insetY);
+    float.style.transformOrigin = Math.round(s.anchorX) + "px " + Math.round(s.anchorY) + "px";
+  }
+
+  function updateTargetPoint(s) {
+    const maxX = Math.max(GHOST_MARGIN, global.innerWidth - s.ghostW - GHOST_MARGIN);
+    const maxY = Math.max(GHOST_MARGIN, global.innerHeight - s.ghostH - GHOST_MARGIN);
+    s.targetX = utils.clamp(s.x - s.anchorX, GHOST_MARGIN, maxX);
+    s.targetY = utils.clamp(s.y - s.anchorY, GHOST_MARGIN, maxY);
+  }
+
+  function paintGhost(s) {
+    if (!s.ghost) return;
+    s.ghost.style.transform = "translate3d(" + Math.round(s.px) + "px," + Math.round(s.py) + "px,0)";
+    if (!s.ghostFloat) return;
+    const tiltX = s.reduced ? 0 : s.tiltX;
+    const tiltY = s.reduced ? 0 : s.tiltY;
+    const tiltZ = s.reduced ? 0 : s.tiltZ;
+    s.ghostFloat.style.transform =
+      "translateZ(0) rotateZ(" + Math.round(tiltZ * 100) / 100 + "deg)" +
+      " rotateX(" + Math.round(tiltX * 100) / 100 + "deg)" +
+      " rotateY(" + Math.round(tiltY * 100) / 100 + "deg)" +
+      " scale(" + Math.round(s.scale * 1000) / 1000 + ")";
+  }
+
+  function buildGap(s) {
+    const gap = document.createElement("div");
+    gap.className = "reorder-gap " + GAP_CLASS;
+    gap.setAttribute("aria-hidden", "true");
+    if (s.node && s.node.parentNode) s.node.parentNode.insertBefore(gap, s.node);
+    s.gap = gap;
+  }
+
+  function tick(s, dt) {
+    if (s.reduced) {
+      updateTargetPoint(s);
+      s.px = s.targetX;
+      s.py = s.targetY;
+      s.tiltX = 0;
+      s.tiltY = 0;
+      s.tiltZ = 0;
+      s.scale = 1;
+    } else {
+      updateTargetPoint(s);
+      s.px = s.targetX;
+      s.py = s.targetY;
+      MR.ghostTilt.step(s, dt, { max: 30, zMax: 9 });
+      if (s.scaleT < 1) {
+        s.scaleT = Math.min(1, s.scaleT + dt / (LIFT_MS / 1000));
+        const t = s.scaleT;
+        const eased = 1 - (1 - t) * (1 - t) * (1 - t);
+        s.scale = LIFT_FROM + (1 - LIFT_FROM) * eased;
+      }
+    }
+    paintGhost(s);
+  }
+
+  function onFrame(now) {
+    const s = session;
+    if (!s || !s.active) return;
+    if (!s.lastFrame) s.lastFrame = now - 16;
+    let dt = (now - s.lastFrame) / 1000;
+    s.lastFrame = now;
+    if (!(dt > 0)) dt = 1 / 60;
+    if (dt > 0.05) dt = 0.05;
+    tick(s, dt);
+    if (session === s && s.active) s.rafId = requestAnimationFrame(onFrame);
+  }
+
+  /* ------------------------------------------------------------------------
+     Предпросмотр раскладки и FLIP
+     ------------------------------------------------------------------------ */
+
+  function clearFlip(s) {
+    if (s.flipTimer) {
+      clearTimeout(s.flipTimer);
+      s.flipTimer = null;
+    }
+    if (s.flipRaf) {
+      cancelAnimationFrame(s.flipRaf);
+      s.flipRaf = null;
+    }
+    (s.flipMoved || []).forEach(function (node) {
+      if (!node || !node.style) return;
+      node.style.transition = "";
+      node.style.transform = "";
+      node.style.willChange = "";
+    });
+    s.flipMoved = [];
+  }
+
+  function flipTo(s, nodes, before) {
+    const moved = [];
+    nodes.forEach(function (node) {
+      if (!node || !node.style || !before.has(node)) return;
+      const after = node.getBoundingClientRect();
+      const old = before.get(node);
+      const dx = old.left - after.left;
+      const dy = old.top - after.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+      node.style.transition = "none";
+      node.style.transform = "translate(" + Math.round(dx) + "px," + Math.round(dy) + "px)";
+      moved.push(node);
+    });
+    if (!moved.length) return;
+    s.flipMoved = moved;
+
+    s.flipTimer = setTimeout(function () {
+      s.flipTimer = null;
+      s.flipRaf = requestAnimationFrame(function () {
+        s.flipRaf = null;
+        moved.forEach(function (node) {
+          node.style.transition = "transform " + FLIP_MS + "ms cubic-bezier(0.22, 1, 0.36, 1)";
+          node.style.transform = "translate(0px,0px)";
+        });
+      });
+      s.flipTimer = setTimeout(function () {
+        s.flipTimer = null;
+        clearFlip(s);
+      }, FLIP_MS + 50);
+    }, 0);
+  }
+
+  function applyPreview(s, plan) {
+    const byId = {};
+    plan.positions.forEach(function (position) { byId[position.id] = position; });
+
+    const visible = [];
+    s.available.forEach(function (id) {
+      const node = s.nodes[id];
+      if (node) visible.push(node);
+    });
+
+    if (!s.reduced) clearFlip(s);
+    const before = new Map();
+    if (!s.reduced) {
+      visible.forEach(function (node) {
+        before.set(node, node.getBoundingClientRect());
+      });
+    }
+
+    visible.forEach(function (node) {
+      const id = node.getAttribute("data-cards-panel");
+      writePanelStyle(node, byId[id]);
+    });
+    if (s.gap) writePanelStyle(s.gap, byId[s.id]);
+    if (s.node) writePanelStyle(s.node, byId[s.id]);
+
+    if (!s.reduced) flipTo(s, visible, before);
+  }
+
+  function preview(s) {
+    if (!s.active) return;
+    const slots = s.slots;
+    const bp = s.bp;
+    const index = computeInsertIndex(slots, s.x, s.y, {
+      currentIndex: s.insertIndex,
+      margin: HYSTERESIS,
+      singleColumn: bp.cols === 1,
+    });
+    const rootRect = s.rootRect;
+    const ratio = rootRect && rootRect.width
+      ? (s.x - rootRect.left) / rootRect.width
+      : 0.5;
+    const span = resolveDropSpan(index, bp, ratio);
+
+    if (index === s.insertIndex && span === s.span && !s.needsPreview) return;
+    s.insertIndex = index;
+    s.span = span;
+    s.needsPreview = false;
+
+    const order = moveOrder(s.available, s.id, index);
+    const spans = Object.assign({}, s.layout.spans);
+    spans[s.id] = span;
+    const plan = planLayout({ order: order, spans: spans }, bp);
+    s.previewOrder = order;
+    if (s.ghostMeta) s.ghostMeta.textContent = "Ширина " + span + " из " + bp.cols;
+    applyPreview(s, plan);
+  }
+
+  function refreshGeometry(s) {
+    if (!s || !s.active || session !== s) return;
+    const rootRect = root.getBoundingClientRect();
+    s.rootRect = rootRect;
+    s.slots = s.available.map(function (id) {
+      const node = s.nodes[id];
+      return {
+        id: id,
+        rect: node ? node.getBoundingClientRect() : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 },
+      };
+    });
+    if (s.geometryTimer) {
+      clearTimeout(s.geometryTimer);
+      s.geometryTimer = null;
+    }
+    s.needsPreview = true;
+    preview(s);
+  }
+
+  function scheduleGeometry(s) {
+    if (!s || !s.active || s.geometryTimer) return;
+    s.geometryTimer = setTimeout(function () {
+      if (!s) return;
+      s.geometryTimer = null;
+      refreshGeometry(s);
+    }, GEOMETRY_MS);
+  }
+
+  /* ------------------------------------------------------------------------
+     Жест
+     ------------------------------------------------------------------------ */
+
+  function clampNumber(value, min, max) {
+    if (value < min) return min;
+    if (value > max) return max;
+    return value;
+  }
+
+  function prepare(event) {
+    if (session || !root) return;
+    if (event.button !== undefined && event.button !== 0) return;
+    if (event.isPrimary === false) return;
+
+    const target = event.target;
+    if (!target || !target.closest) return;
+    const handle = target.closest("." + HANDLE_CLASS);
+    const node = target.closest(PANEL_SELECTOR);
+    if (!node || !root.contains(node)) return;
+    if (!handle && target.closest(IGNORE_SELECTOR)) return;
+
+    const id = node.getAttribute("data-cards-panel");
+    if (!id || !SPEC_BY_ID[id]) return;
+
+    const rect = node.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const localX = clampNumber(event.clientX - rect.left, 0, rect.width);
+    const localY = clampNumber(event.clientY - rect.top, 0, rect.height);
+
+    session = {
+      node: node,
+      id: id,
+      pointerId: event.pointerId,
+      pointerType: event.pointerType || "mouse",
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      lastMoveTime: event.timeStamp || 0,
+      grabNx: localX / rect.width,
+      grabNy: localY / rect.height,
+      rect: rect,
+      rootRect: null,
+      nodes: {},
+      available: [],
+      slots: [],
+      layout: null,
+      bp: null,
+      insertIndex: 0,
+      span: 12,
+      previewOrder: [],
+      active: false,
+      holdTimer: null,
+      geometryTimer: null,
+      flipTimer: null,
+      flipRaf: null,
+      flipMoved: [],
+      rafId: null,
+      lastFrame: 0,
+      ghost: null,
+      ghostFloat: null,
+      ghostMeta: null,
+      ghostW: 0,
+      ghostH: 0,
+      anchorX: 0,
+      anchorY: 0,
+      gap: null,
+      px: event.clientX,
+      py: event.clientY,
+      targetX: event.clientX,
+      targetY: event.clientY,
+      velX: 0,
+      velY: 0,
+      tiltX: 0,
+      tiltY: 0,
+      tiltZ: 0,
+      tiltVX: 0,
+      tiltVY: 0,
+      tiltVZ: 0,
+      wantTiltX: 0,
+      wantTiltY: 0,
+      wantTiltZ: 0,
+      scale: LIFT_FROM,
+      scaleT: 0,
+      reduced: utils.prefersReducedMotion(),
+      needsPreview: true,
+    };
+
+    const s = session;
+    s.holdTimer = setTimeout(function () { start(s); }, HOLD_MS);
+
+    document.addEventListener("pointermove", handlePointerMove);
+    document.addEventListener("pointerup", handlePointerUp);
+    document.addEventListener("pointercancel", handlePointerCancel);
+    document.addEventListener("keydown", handleKeyDown, true);
+    document.addEventListener("scroll", handleScrollLike, true);
+    global.addEventListener("blur", handleWindowBlur);
+  }
+
+  function cancelPreparation() {
+    if (!session) return;
+    teardown(session, false);
+  }
+
+  function start(s) {
+    if (!s || session !== s || s.active) return;
+    if (!s.node || !s.node.parentNode || !root || !root.contains(s.node)) {
+      cancelPreparation();
+      return;
+    }
+
+    const rect = s.node.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      cancelPreparation();
+      return;
+    }
+
+    s.active = true;
+    s.holdTimer = null;
+    s.rect = rect;
+    s.rootRect = root.getBoundingClientRect();
+    s.bp = breakpointFor(global.innerWidth);
+    s.layout = MR.store && typeof MR.store.getCardsPanels === "function"
+      ? MR.store.getCardsPanels()
+      : normalizeLayout(null);
+    s.nodes = panelNodes();
+    s.available = s.layout.order.filter(function (id) {
+      return id !== s.id && Boolean(s.nodes[id]);
+    });
+    s.insertIndex = Math.max(0, Math.min(s.available.length, s.layout.order.indexOf(s.id)));
+    s.span = toAllowedSpan(s.layout.spans[s.id], s.bp);
+
+    buildGhost(s);
+    buildGap(s);
+    s.node.classList.add("is-panel-dragging");
+    root.classList.add("is-cards-panels-dragging");
+    document.body.classList.add("is-reordering");
+
+    refreshGeometry(s);
+    updateTargetPoint(s);
+    s.px = s.targetX;
+    s.py = s.targetY;
+    paintGhost(s);
+
+    s.lastFrame = 0;
+    s.rafId = requestAnimationFrame(onFrame);
+  }
+
+  function handlePointerMove(event) {
+    const s = session;
+    if (!s || event.pointerId !== s.pointerId) return;
+
+    const x = event.clientX;
+    const y = event.clientY;
+
+    if (s.active) {
+      const stamp = event.timeStamp || (global.performance ? global.performance.now() : Date.now());
+      let delta = s.lastMoveTime ? stamp - s.lastMoveTime : 16;
+      if (!(delta > 0)) delta = 16;
+      if (delta > 64) delta = 64;
+      s.lastMoveTime = stamp;
+      s.velX = s.velX * 0.25 + ((x - s.x) / delta) * 0.75;
+      s.velY = s.velY * 0.25 + ((y - s.y) / delta) * 0.75;
+    }
+
+    s.x = x;
+    s.y = y;
+
+    if (!s.active) {
+      const dx = x - s.startX;
+      const dy = y - s.startY;
+      if (Math.sqrt(dx * dx + dy * dy) > MOVE_CANCEL) cancelPreparation();
+      return;
+    }
+
+    updateTargetPoint(s);
+    s.px = s.targetX;
+    s.py = s.targetY;
+    paintGhost(s);
+    preview(s);
+  }
+
+  function handlePointerUp(event) {
+    const s = session;
+    if (!s) return;
+    if (event && event.pointerId !== undefined && event.pointerId !== s.pointerId) return;
+    if (!s.active) {
+      cancelPreparation();
+      return;
+    }
+    finish(s, true);
+  }
+
+  function handlePointerCancel() {
+    const s = session;
+    if (!s) return;
+    if (!s.active) {
+      cancelPreparation();
+      return;
+    }
+    finish(s, false);
+  }
+
+  function handleWindowBlur() {
+    const s = session;
+    if (!s) return;
+    if (!s.active) {
+      cancelPreparation();
+      return;
+    }
+    finish(s, false);
+  }
+
+  function handleKeyDown(event) {
+    if (event.key !== "Escape" && event.key !== "Esc") return;
+    if (!session || !session.active) return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish(session, false);
+  }
+
+  function handleScrollLike() {
+    const s = session;
+    if (!s || !s.active) return;
+    scheduleGeometry(s);
+  }
+
+  function removeClickSuppressor() {
+    if (!suppressClickHandler) return;
+    document.removeEventListener("click", suppressClickHandler, true);
+    suppressClickHandler = null;
+  }
+
+  function suppressNextClick() {
+    removeClickSuppressor();
+    suppressClickHandler = function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+      removeClickSuppressor();
+    };
+    document.addEventListener("click", suppressClickHandler, true);
+    setTimeout(removeClickSuppressor, 500);
+  }
+
+  function leaveGhost(s) {
+    const ghost = s.ghost;
+    const float = s.ghostFloat;
+    if (!ghost) return;
+    const remove = function () {
+      if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+    };
+    if (s.reduced) {
+      remove();
+      return;
+    }
+    ghost.style.transition = "opacity " + EXIT_MS + "ms ease-out";
+    ghost.style.opacity = "0";
+    if (float) {
+      float.style.transition = "transform " + EXIT_MS + "ms ease-out";
+      float.style.transform = "translateZ(0) scale(0.94)";
+    }
+    setTimeout(remove, EXIT_MS + 30);
+  }
+
+  function teardown(s, applyFinal) {
+    if (!s) return;
+    if (s.holdTimer) {
+      clearTimeout(s.holdTimer);
+      s.holdTimer = null;
+    }
+    if (s.geometryTimer) {
+      clearTimeout(s.geometryTimer);
+      s.geometryTimer = null;
+    }
+    if (s.rafId) {
+      cancelAnimationFrame(s.rafId);
+      s.rafId = null;
+    }
+    clearFlip(s);
+
+    document.removeEventListener("pointermove", handlePointerMove);
+    document.removeEventListener("pointerup", handlePointerUp);
+    document.removeEventListener("pointercancel", handlePointerCancel);
+    document.removeEventListener("keydown", handleKeyDown, true);
+    document.removeEventListener("scroll", handleScrollLike, true);
+    global.removeEventListener("blur", handleWindowBlur);
+
+    if (s.gap && s.gap.parentNode) s.gap.parentNode.removeChild(s.gap);
+    if (s.node) s.node.classList.remove("is-panel-dragging");
+    if (root) root.classList.remove("is-cards-panels-dragging");
+    if (document.body) document.body.classList.remove("is-reordering");
+
+    if (s.ghost) leaveGhost(s);
+
+    s.active = false;
+    s.ghost = null;
+    s.ghostFloat = null;
+    s.ghostMeta = null;
+    s.gap = null;
+    s.nodes = {};
+    s.available = [];
+    s.slots = [];
+
+    if (session === s) session = null;
+    if (applyFinal) apply();
+  }
+
+  function finish(s, commit) {
+    if (!s) return;
+    if (!s.active) {
+      if (commit) {
+        cancelPreparation();
+        return;
+      }
+      cancelPreparation();
+      return;
+    }
+
+    if (!commit) {
+      teardown(s, true);
+      return;
+    }
+
+    suppressNextClick();
+    const before = s.layout ? s.layout : normalizeLayout(null);
+    const applied = MR.store && typeof MR.store.moveCardsPanel === "function"
+      ? MR.store.moveCardsPanel(s.id, s.insertIndex, s.span)
+      : null;
+
+    teardown(s, true);
+
+    if (applied) {
+      const changed = JSON.stringify({
+        order: before.order,
+        spans: before.spans,
+      }) !== JSON.stringify(applied);
+      if (changed) {
+        announce(panelLabel(s.id) + ": позиция " + (s.insertIndex + 1) + " из " + applied.order.length + ".");
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Клавиатура: Ctrl/⌘ + ↑/↓ на ручке панели
+     ------------------------------------------------------------------------ */
+
+  function onKeyDown(event) {
+    if (!(event.ctrlKey || event.metaKey)) return;
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    if (event.altKey || event.shiftKey) return;
+    if (session) return;
+
+    const active = document.activeElement;
+    if (!active || !active.closest) return;
+    const node = active.closest("." + PANEL_CLASS);
+    if (!node || !root || !root.contains(node)) return;
+    // Порядок меняет только ручка панели: кнопки внутри панели не должны
+    // переставлять её от Ctrl+↑/↓.
+    if (!active.closest("." + HANDLE_CLASS)) return;
+
+    const id = node.getAttribute("data-cards-panel");
+    if (!id || !SPEC_BY_ID[id]) return;
+
+    const layout = MR.store && typeof MR.store.getCardsPanels === "function"
+      ? MR.store.getCardsPanels()
+      : normalizeLayout(null);
+    const nodes = panelNodes();
+    const order = layout.order.filter(function (item) { return Boolean(nodes[item]); });
+    const current = order.indexOf(id);
+    if (current === -1) return;
+
+    const delta = event.key === "ArrowUp" ? -1 : 1;
+    const target = current + delta;
+    if (target < 0 || target >= order.length) return;
+
+    event.preventDefault();
+    const applied = MR.store && typeof MR.store.moveCardsPanel === "function"
+      ? MR.store.moveCardsPanel(id, target, null)
+      : null;
+    if (!applied) return;
+
+    apply();
+    const handle = node.querySelector("." + HANDLE_CLASS);
+    if (handle && typeof handle.focus === "function") {
+      try { handle.focus({ preventScroll: true }); } catch (error) { handle.focus(); }
+    }
+    announce(panelLabel(id) + ": позиция " + (target + 1) + " из " + order.length + ".");
+  }
+
+  function onTouchMove(event) {
+    if (!session || !session.active) return;
+    if (!event.cancelable) return;
+    event.preventDefault();
+  }
+
+  function onContextMenu(event) {
+    if (!session || !session.active) return;
+    if (event.cancelable) event.preventDefault();
+  }
+
+  function onPointerDown(event) {
+    prepare(event);
+  }
+
+  /* ------------------------------------------------------------------------
+     Публичный API
+     ------------------------------------------------------------------------ */
+
+  function init() {
+    if (scope) return;
+    root = document.getElementById("main") || document.querySelector(".app-container");
+    if (!root) return;
+
+    scope = MR.lifecycle.createScope("cardsPanels");
+    scope.on(root, "pointerdown", onPointerDown);
+    scope.on(root, "keydown", onKeyDown);
+    scope.store("ui", apply);
+    scope.on(document, "touchmove", onTouchMove, { passive: false });
+    scope.on(document, "contextmenu", onContextMenu);
+    scope.on(global, "resize", onResize);
+
+    if (typeof global.MutationObserver === "function") {
+      mutationObserver = new global.MutationObserver(scheduleApply);
+      mutationObserver.observe(root, { childList: true, subtree: true });
+      scope.add(function () {
+        mutationObserver.disconnect();
+        mutationObserver = null;
+      });
+    }
+
+    ensureLive();
+    apply();
+  }
+
+  function dispose() {
+    if (session) teardown(session, false);
+    if (resizeTimer) {
+      clearTimeout(resizeTimer);
+      resizeTimer = null;
+    }
+    removeClickSuppressor();
+    if (live && live.parentNode) live.parentNode.removeChild(live);
+    live = null;
+    if (scope) {
+      scope.dispose();
+      scope = null;
+    }
+    if (root) root.classList.remove("cards-panels-host", "is-cards-panels-dragging");
+    root = null;
+    session = null;
+  }
+
+  function cancel() {
+    if (!session) return false;
+    if (!session.active) {
+      cancelPreparation();
+      return true;
+    }
+    finish(session, false);
+    return true;
+  }
+
+  MR.cardsPanels = {
+    init: init,
+    dispose: dispose,
+    apply: apply,
+    cancel: cancel,
+    isDragging: function () { return Boolean(session && session.active); },
+    isBusy: function () { return Boolean(session); },
+    // Чистые функции — для тестов и переиспользования.
+    PANEL_SPECS: PANEL_SPECS,
+    normalizeLayout: normalizeLayout,
+    breakpointFor: breakpointFor,
+    planLayout: planLayout,
+    computeInsertIndex: computeInsertIndex,
+    resolveDropSpan: resolveDropSpan,
+    moveOrder: moveOrder,
+  };
+})(window);

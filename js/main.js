@@ -152,6 +152,7 @@
     if (MR.pip) MR.pip.dispose();
     if (MR.vizFocus) MR.vizFocus.dispose();
     if (MR.pult && typeof MR.pult.dispose === "function") MR.pult.dispose();
+    if (MR.cardsPanels && typeof MR.cardsPanels.dispose === "function") MR.cardsPanels.dispose();
     MR.visualizer.dispose();
     MR.infoUI.dispose();
   }
@@ -233,6 +234,9 @@
     // инициализированные подсистемы «Пульта» (библиотека, таблица, плеер),
     // а visualizer ещё не должен рисовать фоновую визуализацию.
     if (MR.layouts && typeof MR.layouts.init === "function") MR.layouts.init();
+    // Панели «Карточек»: сетку/порядок восстанавливаем после активации
+    // представления (компоновка могла открыться сразу «Карточками»).
+    if (MR.cardsPanels && typeof MR.cardsPanels.init === "function") MR.cardsPanels.init();
     MR.visualizer.init();
     MR.performance.init();
     MR.pip.init();
