@@ -16,6 +16,8 @@
  * меняется только акцентная линия между строками. Призрака, наклона и щели
  * здесь нет (требование владельца: «только линия»). Геометрия строк
  * кешируется на старте жеста и при resize; в кадре нет чтения layout.
+ * Линия — только для реального переноса: слот, на котором drop не изменит
+ * порядок (своё место), индикатора не получает.
  * Своего rAF-цикла модуль не создаёт: автопрокрутка к краю — короткая
  * цепочка setTimeout, живущая только во время жеста.
  */
@@ -451,8 +453,20 @@
     dropLine = null;
   }
 
+  /**
+   * Drop в текущий слот реально изменит порядок? Своё место (слот между
+   * соседями, где строка уже стоит) индикатора не получает.
+   */
+  function dropChangesOrder(d) {
+    return computeTarget(groupIds(), d.id, d.slot).changed;
+  }
+
   function updateLine(d) {
     if (!dropLine) return;
+    if (!dropChangesOrder(d)) {
+      dropLine.style.display = "none";
+      return;
+    }
     const offset = lineOffset(d);
     if (offset === null) {
       dropLine.style.display = "none";
