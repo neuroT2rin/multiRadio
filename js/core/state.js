@@ -3273,7 +3273,10 @@
      Панели «Карточек» (ui.cardsPanels): порядок + ширины
      ------------------------------------------------------------------------ */
 
-  /** Дефолт раскладки панелей: копия конфигурации, без общих ссылок. */
+  /**
+   * Дефолт раскладки панелей: копия конфигурации, без общих ссылок.
+   * `hidden` — id скрытых пользователем панелей; по умолчанию пусто.
+   */
   function createCardsPanelsDefaults() {
     const spec = config.cardsPanels;
     const order = spec.ids.slice();
@@ -3281,7 +3284,7 @@
     spec.ids.forEach(function (id) {
       spans[id] = normalizeCardsPanelSpan(spec.spans[id], spec.spans[id]);
     });
-    return { order: order, spans: spans };
+    return { order: order, spans: spans, hidden: [] };
   }
 
   /** Допустимая ширина панели: только из config.cardsPanels.spansAllowed. */
@@ -3297,8 +3300,10 @@
   /**
    * Нормализация раскладки панелей «Карточек»: только известные id, без
    * дублей; недостающие панели дописываются в дефолтном порядке. Ширина
-   * каждой панели — из spansAllowed, иначе дефолт этой панели. Мусор
-   * (не-объект, массивы, строки) не ломает загрузку.
+   * каждой панели — из spansAllowed, иначе дефолт этой панели. `hidden` —
+   * массив известных id без дублей; мусор/неизвестные id отбрасываются,
+   * отсутствие поля (старый снимок) даёт пустой массив. Мусор (не-объект,
+   * массивы, строки) не ломает загрузку.
    */
   function normalizeCardsPanels(raw) {
     const spec = config.cardsPanels;
@@ -3324,7 +3329,14 @@
       spans[id] = normalizeCardsPanelSpan(spansRaw[id], defaults.spans[id]);
     });
 
-    return { order: order, spans: spans };
+    const hidden = [];
+    (Array.isArray(source.hidden) ? source.hidden : []).forEach(function (value) {
+      const id = typeof value === "string" ? value : "";
+      if (!known.has(id) || hidden.indexOf(id) !== -1) return;
+      hidden.push(id);
+    });
+
+    return { order: order, spans: spans, hidden: hidden };
   }
 
   function copyCardsPanels(layout) {
@@ -3333,7 +3345,7 @@
     Object.keys(normalized.spans).forEach(function (id) {
       spans[id] = normalized.spans[id];
     });
-    return { order: normalized.order.slice(), spans: spans };
+    return { order: normalized.order.slice(), spans: spans, hidden: normalized.hidden.slice() };
   }
 
   /** Копия текущей раскладки панелей «Карточек» для UI. */
@@ -3343,8 +3355,10 @@
 
   /**
    * Установка раскладки панелей «Карточек»: частичный патч
-   * `{ order?, spans? }`, объединение с текущей и валидация. Возвращает
-   * копию применённой раскладки; при отсутствии изменений событие не шлётся.
+   * `{ order?, spans?, hidden? }`, объединение с текущей и валидация.
+   * Возвращает копию применённой раскладки; при отсутствии изменений
+   * событие не шлётся. Невалидный `hidden` (не массив) не сбрасывает
+   * текущий набор скрытых панелей.
    */
   function setCardsPanels(patch) {
     const source = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
@@ -3356,6 +3370,7 @@
         source.spans && typeof source.spans === "object" && !Array.isArray(source.spans)
           ? source.spans
           : {}),
+      hidden: Array.isArray(source.hidden) ? source.hidden : current.hidden,
     };
     const next = normalizeCardsPanels(merged);
     if (JSON.stringify(next) === JSON.stringify(current)) return current;
@@ -3391,6 +3406,22 @@
       }
     }
     return setCardsPanels({ order: order, spans: spans });
+  }
+
+  /**
+   * Скрыть/показать одну панель «Карточек» (`hidden` в ui.cardsPanels).
+   * Действие валидирует id по config.cardsPanels.ids, пишет только при
+   * реальном изменении (emit `ui` + save), возвращает копию раскладки.
+   * Неизвестный id → null. Ограничение «минимум одна видимая панель» —
+   * правило UI (`js/ui/cards-panels.js`), а не стора: снимок/импорт может
+   * содержать любую комбинацию, а команда/дроп сами не скрывают последнюю.
+   */
+  function setCardsPanelHidden(id, hidden) {
+    if (config.cardsPanels.ids.indexOf(id) === -1) return null;
+    const current = copyCardsPanels(state.ui.cardsPanels);
+    const nextHidden = current.hidden.filter(function (item) { return item !== id; });
+    if (hidden) nextHidden.push(id);
+    return setCardsPanels({ hidden: nextHidden });
   }
 
   /**
@@ -4328,6 +4359,7 @@
     /** Панели «Карточек»: чтение/запись раскладки (порядок + ширины). */
     getCardsPanels: getCardsPanels,
     setCardsPanels: setCardsPanels,
+    setCardsPanelHidden: setCardsPanelHidden,
     moveCardsPanel: moveCardsPanel,
     setNewyearPrefs: setNewyearPrefs,
     setNewyearLayoutPrefs: setNewyearLayoutPrefs,

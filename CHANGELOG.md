@@ -19,6 +19,22 @@
   `#cards-panels-live`; `#info-card` переживает перенос в «Пульт» через
   `MR.domHost`. Файлы: `js/ui/cards-panels.js`,
   `css/layouts/cards-panels.css`.
+- «Карточки»: видимость панелей — `ui.cardsPanels.hidden` (известные id без
+  дублей, старый снимок → `[]`), действия `setCardsPanelHidden` (частичный
+  патч `setCardsPanels` тоже принимает `hidden`); скрытая панель получает
+  `hidden`, не имеет grid-стилей/ручки и не участвует в упаковке/drag, при
+  возврате встаёт по `order`. Меню «Вид» получило раздел «Интерфейс»: пять
+  чекбоксов панелей (`cards:panel-toggle`, `data-panel-id` = player/views/
+  quick/info/groups, `.cards-only`) и перенесённые туда «Минималистичный
+  режим» (`.cards-only`) и «Плавающий мини-плеер» (доступен обеим
+  компоновкам). Пока панель поднята, внизу появляется eye-off-зона
+  `#cards-panel-hidezone` (inline-SVG, `pointer-events: none`, hit-test по
+  геометрии, подсветка `--danger`, `prefers-reduced-motion`); drop на неё
+  скрывает панель без перестановки, `Esc`/`pointercancel` отменяют. Последняя
+  видимая панель не скрывается: чекбокс `disabled`, команда — info-тост, зона
+  не создаётся. Файлы: `js/core/state.js`, `js/ui/cards-panels.js`,
+  `js/ui/nav.js`, `index.html`, `css/nav-view.css`,
+  `css/layouts/cards-panels.css`.
 - «Пульт»: группы в библиотеке переставляются удержанием 260 мс
   (`js/ui/pult/library.js`). До отпускания строки не двигаются, единственный
   индикатор — акцентная линия `.pult-group-drop-line` на ближайшей границе;
@@ -26,8 +42,9 @@
   `Esc`/`pointercancel`/`blur` отменяют жест, клик после drag подавляется,
   у краёв списка работает автопрокрутка, клавиатура `Ctrl`/`⌘`+`↑`/`↓`
   озвучивается в `#reorder-live`; `dispose` подключён в `Pult.dispose()`.
-- Тесты: `tests/cards-panels.test.js` (17), `tests/pult-group-drag.test.js`
-  (18); общий прогон — синтаксис 77/77, тесты 102/102, browser-smoke 137.
+- Тесты: `tests/cards-panels.test.js` (23), `tests/cards-panel-visibility.test.js`
+  (5), `tests/pult-group-drag.test.js` (18); общий прогон — синтаксис 77/77,
+  тесты 103/103, browser-smoke 137.
 
 ## 3.19.15 — 2026-12-28
 

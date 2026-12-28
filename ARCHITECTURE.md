@@ -158,7 +158,7 @@ Esc (возврат в прежнюю категорию). Плавающие п
 |---|---|
 | `js/core/utils.js` | Чистые функции: `el`, `clamp`, `slugify`, `isHttpUrl`, `parseUrlList`, `normalizeBitrate`, `formatBitrate`, `pluralRu`, форматирование, `debounce`, `prefersReducedMotion`, `uid`, поиск с ё→е: `normalizeSearchText`/`parseSearchQuery`/`matchSearchQuery` (F13). |
 | `js/core/storage.js` | Безопасная обёртка `localStorage` с fallback в память (чтение сначала из памяти — при переполнении квоты новое значение сразу видно); `peek` читает без удаления битой записи (сверка ревизий вкладок, T2). |
-| `js/core/state.js` | Стор: состояние, селекторы, действия, события, нормализация, persist, импорт/экспорт (замена и слияние, единая `validateSnapshot` — D1), миграция v1; история «Недавних», свои пресеты EQ (с `preamp`), предусиление `setEqPreamp` (P0), ревизии снимка `rev` и защита двух вкладок (T2): `checkForeignWrite` перед debounce-записью, тихий merge настроек, выбор пользователя при конфликте данных (`resolveTabConflictChoice`); `updateGroup` сохраняет ручной порядок (D7), `uniqueId` укорачивает базу под лимит 48 с переносом связей при `hydrate` (D11), радиокнопки станций `setStationHotkey` (F15), выбор качества `setQuality` (F2), компоновки `setLayout(value, {silent})` и настройки «Пульта» `setPultPrefs` (`ui.layout`, `ui.pult`; по умолчанию `console`, старые снимки без поля получают основную компоновку); T04: единая навигация `state.nav` (`scope` `all/favorites/recent/group/equalizer/recordings/settings/stats` — B21, `groupId`, `query`, `workingOnly`) — `getNav`/`setNav`/`getNavMemory`/`setNavMemory`, проекции `deriveFilters`/`deriveView`; панели «Карточек» `getCardsPanels`/`setCardsPanels`/`moveCardsPanel` (`ui.cardsPanels`, нормализация известных id и ширин, событие `ui` только при реальном изменении); `filters` — производное, `setFilters` — алиас `setNav`. |
+| `js/core/state.js` | Стор: состояние, селекторы, действия, события, нормализация, persist, импорт/экспорт (замена и слияние, единая `validateSnapshot` — D1), миграция v1; история «Недавних», свои пресеты EQ (с `preamp`), предусиление `setEqPreamp` (P0), ревизии снимка `rev` и защита двух вкладок (T2): `checkForeignWrite` перед debounce-записью, тихий merge настроек, выбор пользователя при конфликте данных (`resolveTabConflictChoice`); `updateGroup` сохраняет ручной порядок (D7), `uniqueId` укорачивает базу под лимит 48 с переносом связей при `hydrate` (D11), радиокнопки станций `setStationHotkey` (F15), выбор качества `setQuality` (F2), компоновки `setLayout(value, {silent})` и настройки «Пульта» `setPultPrefs` (`ui.layout`, `ui.pult`; по умолчанию `console`, старые снимки без поля получают основную компоновку); T04: единая навигация `state.nav` (`scope` `all/favorites/recent/group/equalizer/recordings/settings/stats` — B21, `groupId`, `query`, `workingOnly`) — `getNav`/`setNav`/`getNavMemory`/`setNavMemory`, проекции `deriveFilters`/`deriveView`; панели «Карточек» `getCardsPanels`/`setCardsPanels`/`setCardsPanelHidden`/`moveCardsPanel` (`ui.cardsPanels` = `{order, spans, hidden}`, нормализация известных id/ширин/скрытых, событие `ui` только при реальном изменении; правило «минимум одна видимая» — в UI); `filters` — производное, `setFilters` — алиас `setNav`. |
 | `js/core/dom.js` | `$`, `$$`, `el`, `on`, `delegate`, `setText`, `setHidden`, `toggleClass`, `focusFirst`, `ready`. |
 | `js/core/lifecycle.js` | `MR.lifecycle.createScope(name)` (T01): `on`/`store`/`add`/`timeout`/`interval`/`raf`, идемпотентный `dispose()`, `size`/`disposed`. `on` после `dispose` — no-op; ошибки освобождения не прерывают остальные. |
 | `js/config/app.js` | Версия, ключи хранилища (состояние, автопроверка, статистика), интервалы, лимиты (источники/битрейт, станции/группы/фоны, недавние, свои пресеты EQ), 4 раздела, 6 фоновых режимов, 3 мини-режима, 3 уровня прозрачности, окно тайм-машины, подписи статусов, две компоновки (`console` — «Пульт» основная и по умолчанию, `cards` — «Карточки») и схема настроек `pult` (панели/колонки/сортировки/акценты), схема панелей «Карточек» `cardsPanels` (`ids`, дефолтные `spans` 12/8/6/4, `spansAllowed`). |
@@ -191,13 +191,13 @@ Esc (возврат в прежнюю категорию). Плавающие п
 | `js/ui/newyear.js` | `MR.newyear` — сезонное новогоднее оформление (локальная дата 1 декабря – 15 января включительно): в сезон создаёт `#newyear-snow` (24 снежинки, из них резные кристаллы через SVG-маску) и по копии `.newyear-garland` в каждый слот `.newyear-garland-host` (8 дуг × 3 лампочки; шапка «Карточек», топбар «Пульта»), ставит на `<html>` `data-newyear` и `data-newyear-snow/garland/player`; вне сезона нет DOM, подписки и таймеров. Настройки — профиль на компоновку `ui.newyear.layouts[layoutId]` (`enabled` + `snow`/`garland`/`player`), `store.getNewyearPrefs`/`setNewyearPrefs(patch, layoutId)`/`setNewyearLayoutPrefs`; активный профиль — `MR.layouts.activeId()`/`onChange`, без литералов компоновок. `createSettings({idPrefix, hint, layoutId, control, controlClass})` строит сезонную главу для «Карточек» (`setting-newyear-*`, `.switch`) и отдельную вкладку «Новогоднее» «Пульта» (`pult-newyear-*`, `control:"checkbox"`, `pult-checkbox`); мастер выключает три эффекта (`disabled`, `.is-disabled`), значения сохраняются. Граница сезона проверяется таймером ≤6 ч, 16 января всё снимается; старый плоский снимок мигрирует в оба профиля. |
 | `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): `init` не поднимает подсистему (её инициализирует `main.js`), `setActive` замораживает/размораживает модули, навигация `cards` в `ui.nav`, `openView`/`openSettings`/`focusSearch`/`isOverlayOpen`/`drawStream`, `scrollToStation` (BUG[6/BUG[0]] 3.17.29–3.17.33): случай А — строка `.station-row[data-station-id]` открытой панели, один `scrollIntoView({block:"nearest"})` в кадре; случай Б — `setNav({scope:"all",…})`+`setView("stations")`, затем прокрутка. 3.19.0: `activate()`/`deactivate()` включают и выключают Hover Proximity тепловой карты через `MR.statsHeat.setHoverProximity(...)`. |
 | `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы, маршруты в панели/слой/настройки, `drawStream`, `scrollToStation` — делегат `Pult.scrollToStation`; `init` пуст — модули «Пульта» поднимает `MR.pult.init()`. 3.19.0: в «Пульте» Hover Proximity тепловой карты выключен (`activate`/`deactivate` зовут `setHoverProximity(false)`). |
-| `js/ui/nav.js` | Выпадающие меню, клавиатура, мобильный drawer (inert/focus-trap контента при открытом drawer), компактное меню «Вид», синхронизация галочек/`aria-checked`. |
+| `js/ui/nav.js` | Выпадающие меню, клавиатура, мобильный drawer (inert/focus-trap контента при открытом drawer), компактное меню «Вид» с разделом «Интерфейс», синхронизация галочек/`aria-checked` (включая пять чекбоксов `cards:panel-toggle`: `aria-checked` из `hidden`, `disabled`/`aria-disabled` у последней видимой панели; пересинхронизация при открытии меню и событии `ui`). |
 | `js/ui/header.js` | Бейджи сети/плеера, fixed-полоса прогресса проверки внизу экрана (B1), класс `body.is-checking` (отступ футера под полосу) и версия в `#footer-version` (B4), `document.title`. |
 | `js/ui/player.js` | Карточка «сейчас играет», управление (включая случайную станцию: после выбора зовёт `MR.layouts.route("scrollToStation", id)`, если станция сменилась — 3.17.29), громкость (ползунок и колесо мыши), чипы битрейта/источника, кнопка ★ текущей станции, `Space`. |
 | `js/ui/stations.js` | Списки станций и избранного, поиск (общий разбор ё→е — F13), фильтры («Только рабочие», «Недавние», группа), очистка истории недавних, точки здоровья, вид «список/плитка», empty states, drag-перестановка (в «Недавних» отключена), drop станции на группу; радиокнопки 1–9 (F15): `station:assign-hotkey` — меню назначения цифры (3.17.35: кнопка ⌗ перенесена из строки в редактор станции `station-form.js`, меню строки «⋯» «Пульта» остался); IntersectionObserver видимости строк для планировщика H1 и `setObservableStations(map, "cards")` — литерал «cards» закреплён контрактом T05 (исключение из статической A3-проверки T13); сохранение фокуса при перерисовке (T1). |
 | `js/ui/groups.js` | CRUD групп, модалка, чекбоксы, фильтр, аккордеон (не более одной открытой), прокрутка после 5 групп, поиск после 10, кнопка «Ссылка», drag групп; отмена удаления через тост «Вернуть»; сохранение фокуса при перерисовке (T1). |
 | `js/ui/reorder.js` | Перетаскивание плашек (мышь и палец): привязка к точке захвата, компактные 3D-карточка/«папка», пружинный наклон, щель, автопрокрутка, клавиатура, drop станции на группу. Физика наклона вынесена в общий `MR.ghostTilt.step` (`ui/shared/ghost-tilt.js`), чтобы панели «Карточек» использовали те же константы. |
-| `js/ui/cards-panels.js` | Сетка панелей «Карточек»: пять панелей (`.player-card`, `.views-card`, `#info-card`, `.quick-card`, `.groups-card`) в одной 12-колоночной сетке `#main`, обёртки `.content-grid/.content-main/.content-side` — `display: contents`; автоупаковка `planLayout` без внутренних дыр (ширины 12/8/6/4, на ≤980 — 6/3, на ≤720 — одна колонка); drag по удержанию 400 мс (допуск 7 px) с большой карточкой-призраком `.reorder-ghost--panel`, общим наклоном `ghost-tilt` и FLIP соседей 180 мс; акцентная щель `.cards-panel-gap`; drop пишет итог одним действием стора; `Esc`/`pointercancel` отменяют, клик после drag подавляется; клавиатура `Ctrl`/`⌘`+`↑`/`↓` на `.cards-panel__handle`, озвучивание в `#cards-panels-live`; `#info-card`, уехавшая в «Пульт» через `domHost`, не ломает упаковку (MutationObserver переприменяет раскладку). |
+| `js/ui/cards-panels.js` | Сетка панелей «Карточек»: пять панелей (`.player-card`, `.views-card`, `#info-card`, `.quick-card`, `.groups-card`) в одной 12-колоночной сетке `#main`, обёртки `.content-grid/.content-main/.content-side` — `display: contents`; автоупаковка `planLayout` без внутренних дыр (ширины 12/8/6/4, на ≤980 — 6/3, на ≤720 — одна колонка, `hidden` исключается); drag по удержанию 400 мс (допуск 7 px) с большой карточкой-призраком `.reorder-ghost--panel`, общим наклоном `ghost-tilt` и FLIP соседей 180 мс; акцентная щель `.cards-panel-gap`; drop пишет итог одним действием стора; `Esc`/`pointercancel` отменяют, клик после drag подавляется; eye-off-зона `#cards-panel-hidezone` (132×78, bottom 24, `pointer-events: none`, hit-test по `hideZoneRect`) скрывает панель через `store.setCardsPanelHidden` без перестановки; команда `cards:panel-toggle`; `hidden`-панели без grid-стилей/ручек, не источники drag; клавиатура `Ctrl`/`⌘`+`↑`/`↓` на `.cards-panel__handle`, озвучивание в `#cards-panels-live`; `#info-card`, уехавшая в «Пульт» через `domHost`, не ломает упаковку (MutationObserver переприменяет раскладку). |
 | `js/ui/equalizer.js` | Ползунки, предусиление (`#eq-preamp` — горизонтальная строка над полосами, «−3.0 дБ», двойной клик — сброс в 0 дБ), встроенные и свои пресеты (сохранение/обновление/удаление с `preamp`, восстановление предусиления, сбой имени в поле), индикаторы; `tick(analysis)` вызывает визуализатор. |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции с валидацией; динамические строки «URL + битрейт», кнопки «Найти потоки», «Ссылка» и «⌗ Радиокнопка» (3.17.35: назначение цифры 1–9, только режим правки); снимок станции перед удалением и тост «Вернуть». |
 | `js/ui/station-search.js` | Модалка поиска по каталогам: фильтры, список/плитка, health-точки видимых карточек, разделённая кнопка «Добавить» и меню групп; BUG[3] (3.17.47/3.17.51): страна и язык — собственный компонент `createSearchDropdown(spec)` (`#search-country-trigger`/`#search-country-list`, `#search-language-trigger`/`#search-language-list`, классы `.search-dropdown*`, `role="listbox"`), список 15 видимых строк с прокруткой, скрытые нативные `<select>` остаются носителем значения (`value`/`change`/`collectFilters`/`resetFilters` не менялись), одновременно открыт один список, `Esc` закрывает список, не панель. |
@@ -232,7 +232,7 @@ Esc (возврат в прежнюю категорию). Плавающие п
 | `js/ui/pult/sidebar.js` | Мобильная библиотека «Пульта» (T11): оверлей на ≤900 px, scrim, `inert`/focus trap, Esc и выбор закрывают, фокус возвращается на `#pult-sidebar-toggle`. |
 | `js/ui/pult/index.js` | Контроллер «Пульта»: `Pult.init/activate/deactivate/dispose`, навигация через `store.getNav`/`setNav` (категории ↔ `scope`/`groupId`/`query`), память `ui.nav.console` (обновляется на каждое изменение навигации), мобильная библиотека (`inert`/focus trap), маршрутизация `view:*`, перенос общих панелей/модалок, команды `pult:show-all`/`pult:clear-search`; B21: `syncPageLayer()` держит `scope settings/stats` ↔ слой без «Назад», `returnFromPage` по Esc возвращает прежнюю категорию, `isPageLayerOpen()` защищает страницы от закрытия плавающими панелями. T17: переходный фасад `MR.pultUI` удалён; прямые точки входа — `MR.pult.openView`/`openSettings`/`openGeneralSettings`/`focusSearch`/`isOverlayOpen` (их зовёт адаптер `console`; `openGeneralSettings` — плавающая панель с `#settings-panel-general`), панели — `MR.pult.panels`, мобильная библиотека — `MR.pult.sidebar`, волна — `MR.pult.player.drawWave`; активность — `MR.layouts.isActive("console")`. |
 | `js/main.js` | Инициализация в правильном порядке (включая `mediaSession.init()`, `MR.pult.init()` → `MR.layouts.init()` → `MR.cardsPanels.init()` → визуализатор, `MR.pip.init()` — после performance, до command-palette — и `shortcuts.init()`), uptime, один `boot()` без повторов, восстановление после bfcache (`pageshow.persisted` — T6), предупреждение `beforeunload` при незавершённой записи (D10), очистка при фактическом `pagehide` (включая `MR.pult.dispose()`, `MR.cardsPanels.dispose()` и `MR.pip.dispose()`). |
-| `css/layouts/cards-panels.css` | Сетка панелей «Карточек»: `#main` — 12/6/1 колонок, обёртки `display: contents`, fallback-ширины через `--cards-panel-span`, ручки `.cards-panel__handle`, акцентная щель `.cards-panel-gap`, большая карточка-призрак `.reorder-ghost--panel` (базовые классы/тень/perspective 220px — в `reorder.css`), reduced-motion; подключается после `cards.css` и `reorder.css`, до `console.css`. |
+| `css/layouts/cards-panels.css` | Сетка панелей «Карточек»: `#main` — 12/6/1 колонок, обёртки `display: contents`, fallback-ширины через `--cards-panel-span`, ручки `.cards-panel__handle`, акцентная щель `.cards-panel-gap`, большая карточка-призрак `.reorder-ghost--panel` (базовые классы/тень/perspective 220px — в `reorder.css`), eye-off-зона `.cards-panel-hidezone` (132×78, bottom 24, `pointer-events: none`, `.is-visible/.is-hot/.is-leaving`, светлая тема, reduced-motion), reduced-motion; подключается после `cards.css` и `reorder.css`, до `console.css`. |
 
 ## Модель состояния
 
@@ -280,9 +280,10 @@ state = {
       sort: { key: 'name'|'genre'|'bitrate'|'favorite', dir: 'asc'|'desc' },
       accent: 'auto'|'warm'|'graphite'|'green',           // auto — «Из фона»
     },
-    cardsPanels: {                         // панели «Карточек»: порядок и ширины
+    cardsPanels: {                         // панели «Карточек»: порядок, ширины и видимость
       order: ['player', 'views', 'quick', 'info', 'groups'],   // последовательность панелей
       spans: { player: 12, views: 8, quick: 4, info: 8, groups: 4 }, // 12|8|6|4
+      hidden: ['quick'],                   // id скрытых пользователем панелей (по умолчанию [])
     },
     nav: { console: NavState, cards: NavState }, // память навигации компоновок (T04)
     quality: { mode: 'auto'|'limit'|'manual', limitKbps, manualUrl },  // F2
@@ -410,13 +411,18 @@ state = {
   сбрасывает выбор вкладки/фильтра «Карточек». `ui.pult` нормализуется:
   известные панели/колонки, допустимый ключ/направление сортировки и акцент;
   старые снимки получают дефолты.
-- `ui.cardsPanels` — порядок и ширины панелей «Карточек»: только известные id
-  (`config.cardsPanels.ids`) без дублей, недостающие дописываются в конец,
-  ширины — только из `config.cardsPanels.spansAllowed` (12/8/6/4); мусор при
-  `hydrate` отбрасывается, старый снимок без поля получает дефолт
-  (player 12 → views 8 + quick 4 → info 8 + groups 4). Меняется только
-  действиями `setCardsPanels`/`moveCardsPanel`; событие `ui` эмитится при
-  реальном изменении, `save` — через общий persist.
+- `ui.cardsPanels` — порядок, ширина и видимость панелей «Карточек»: только
+  известные id (`config.cardsPanels.ids`) без дублей, недостающие
+  дописываются в конец, ширины — только из
+  `config.cardsPanels.spansAllowed` (12/8/6/4), `hidden` — известные id без
+  дублей; мусор при `hydrate` отбрасывается, старый снимок без поля получает
+  дефолт (player 12 → views 8 + quick 4 → info 8 + groups 4, `hidden: []`).
+  Меняется только действиями `setCardsPanels`/`setCardsPanelHidden`/
+  `moveCardsPanel`; событие `ui` эмитится при реальном изменении, `save` —
+  через общий persist. Стор принимает любую комбинацию `hidden` (снимок
+  совместим), а «минимум одна видимая панель» держит UI: команда
+  `cards:panel-toggle` и eye-off-drop не скрывают последнюю, чекбокс меню
+  `disabled`.
 - `ui.newyear.layouts` — отдельный профиль на каждую компоновку
   (`{enabled, snow, garland, player}`); изменение одной компоновки не влияет
   на другую. `enabled` — мастер: при `false` три эффекта не работают, но их
@@ -866,8 +872,9 @@ CORS `*`, без ключа); адаптер выбирается по доме�
 поэтому DOM и id прежние, а раскладку задают ширины панелей. Модуль —
 `js/ui/cards-panels.js`, стили — `css/layouts/cards-panels.css`.
 
-1. **Порядок и ширины.** Источник истины — `ui.cardsPanels` (`{order, spans}`),
-   действия — только `store.setCardsPanels`/`store.moveCardsPanel`. Дефолт:
+1. **Порядок, ширины и видимость.** Источник истины — `ui.cardsPanels`
+   (`{order, spans, hidden}`), действия — только
+   `store.setCardsPanels`/`store.setCardsPanelHidden`/`store.moveCardsPanel`. Дефолт:
    player 12, затем views 8 + quick 4, затем info 8 + groups 4. Ширины —
    12/8/6/4 из `config.cardsPanels.spansAllowed`; на ≤980 сетка 6 колонок
    (панели 6/3), на ≤720 — одна колонка.
@@ -876,7 +883,9 @@ CORS `*`, без ключа); адаптер выбирается по доме�
    последовательность панелей не меняется. Если `#info-card` временно уехала
    в «Пульт» через `MR.domHost`, модуль просто не находит узел в `#main` —
    упаковка не ломается, а `MutationObserver` переприменяет раскладку после
-   возврата.
+   возврата. `planLayout` фильтрует `hidden`; `apply` ставит скрытым узлам
+   `hidden`, снимает grid-стили и ручку, а видимым возвращает их и
+   пересобирает упаковку без дыр.
 3. **Жест.** `pointerdown` на панели (кнопки и интерактивные элементы
    игнорируются) запускает удержание 400 мс с допуском 7 px; до этого жест
    отменяют движение или `pointerup`. После удержания панель получает
@@ -892,6 +901,17 @@ CORS `*`, без ключа); адаптер выбирается по доме�
    клик после drag подавляется. На ручке панели (`.cards-panel__handle`)
    работает клавиатура `Ctrl`/`⌘`+`↑`/`↓`, новая позиция озвучивается в
    `#cards-panels-live`. `prefers-reduced-motion` отключает FLIP и наклон.
+5. **Скрытие (eye-off).** Пока жест активен и видимых панелей больше одной,
+   внизу по центру создаётся временная `#cards-panel-hidezone`
+   (`.cards-panel-hidezone`, 132×78, `bottom: 24px`, `z-index: 470`,
+   `pointer-events: none`) с inline-SVG перечёркнутого глаза. Наведение
+   считается по геометрии (`hideZoneRect`/`isPointInHideZone`), а не
+   hit-test'ом перекрывающего узла; над зоной предпросмотр раскладки
+   замирает, зона получает `.is-hot` (`--danger`). Drop на неё вызывает
+   `store.setCardsPanelHidden(id, true)` — `order` не меняется, призрак
+   гаснет, `#cards-panels-live` объявляет возврат через «Вид → Интерфейс».
+   `Esc`/`pointercancel` ничего не скрывают. У последней видимой панели зона
+   не создаётся, а команда меню показывает info-тост.
 
 ### Перетаскивание групп в библиотеке «Пульта»
 
@@ -1500,7 +1520,7 @@ strict TypeError). Смена режима/интервала пересозда
 ## Тесты
 
 **Единый прогон:** `node tests/run-all.js` — `node --check` для
-всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 102 набора,
+всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 103 набора,
 77 JS-файлов) и затем браузерный smoke: скрипт сам находит Chrome
 (стандартные пути Windows, затем PATH), поднимает headless-экземпляр со
 свободным CDP-портом и запускает `tests/browser-smoke.js` (T4). Chrome не
@@ -1553,11 +1573,19 @@ strict TypeError). Смена режима/интервала пересозда
   панели-контейнеры не цели, сохранение transition-списков, reduced-motion,
   reorder (18).
 - `tests/cards-panels.test.js` — панели «Карточек»: дефолт `ui.cardsPanels`
-  (12 / 8+4 / 8+4), hydrate/serialize и мусор, `setCardsPanels`/
-  `moveCardsPanel`, автоупаковка `planLayout` без внутренних дыр,
-  брейкпоинты 980/720, индекс вставки и ширины drop,
+  (12 / 8+4 / 8+4), hydrate/serialize и мусор + `hidden`,
+  `setCardsPanels`/`setCardsPanelHidden`/`moveCardsPanel`, apply скрывает/
+  возвращает и пересчитывает упаковку, команда `cards:panel-toggle` и
+  `aria-checked`/`disabled` меню, drop на eye-off-зону и `Esc` над ней,
+  запрет скрытия последней панели, автоупаковка `planLayout` без внутренних
+  дыр, брейкпоинты 980/720, индекс вставки и ширины drop,
   DOM/перерисовка/`#info-card`, `Esc`/drop, общая пружина наклона,
-  клавиатура с `#cards-panels-live` (17).
+  клавиатура с `#cards-panels-live` (23).
+- `tests/cards-panel-visibility.test.js` — меню «Вид → Интерфейс»: пять
+  чекбоксов панелей (`data-command`/`data-panel-id`, `.cards-only`), перенос
+  «Минималистичного режима», PiP в обеих компоновках, синхронизация
+  `aria-checked`/`disabled` в `nav.js`, геометрия `hideZoneRect` и
+  CSS-контракт eye-off-зоны (5).
 - `tests/pult-group-drag.test.js` — перетаскивание групп «Пульта»: слот по
   серединам строк, цели до/после и своё место, `moveGroup`, линия без
   перестановки до drop, перерисовка `groups` во время жеста, `is-active`

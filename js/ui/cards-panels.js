@@ -23,6 +23,15 @@
  * #info-card иногда временно переносится MR.domHost в «Пульт»: модуль ищет
  * панели только внутри #main, поэтому отсутствие узла не ломает упаковку, а
  * MutationObserver переприменяет раскладку, когда узел вернулся.
+ *
+ * Видимость панелей — `ui.cardsPanels.hidden` (id известных панелей):
+ * скрытая панель получает `hidden`, не участвует в упаковке, не имеет ручки
+ * и не становится источником drag. Скрыть/показать можно из меню
+ * «Вид → Интерфейс» (команда `cards:panel-toggle`) или бросив панель на
+ * зону `#cards-panel-hidezone` с перечёркнутым глазом внизу экрана.
+ * Минимум одна панель обязана остаться видимой — это правило UI: команда
+ * и drop последней панели не скрывают её (info-тост/зона не появляется),
+ * а стор принимает любую комбинацию (снимок/импорт остаётся совместимым).
  */
 (function (global) {
   "use strict";
@@ -41,6 +50,11 @@
   const LIFT_MS = 130;
   const LIFT_FROM = 0.94;
   const EXIT_MS = 150;
+  const HIDE_ZONE_W = 132;      // зона скрытия: фиксированная геометрия,
+  const HIDE_ZONE_H = 78;       //   по ней же считается hit-test во время drag
+  const HIDE_ZONE_BOTTOM = 24;
+  const HIDE_ZONE_OUT_MS = 160;
+  const HIDE_ZONE_CLASS = "cards-panel-hidezone";
 
   /* --- Панели ----------------------------------------------------------- */
   const PANEL_SPECS = [
@@ -94,6 +108,7 @@
   let resizeTimer = null;
   let applyScheduled = false;
   let mutationObserver = null;
+  let hideZoneExitTimer = null;
 
   /* ------------------------------------------------------------------------
      Чистые функции раскладки (экспортируются для тестов)
@@ -145,7 +160,14 @@
       spans[id] = allowed.indexOf(value) !== -1 ? value : defaultSpan(id);
     });
 
-    return { order: order, spans: spans };
+    const hidden = [];
+    (Array.isArray(source.hidden) ? source.hidden : []).forEach(function (value) {
+      const id = typeof value === "string" ? value : "";
+      if (!known.has(id) || hidden.indexOf(id) !== -1) return;
+      hidden.push(id);
+    });
+
+    return { order: order, spans: spans, hidden: hidden };
   }
 
   /**
@@ -193,7 +215,10 @@
     const normalized = normalizeLayout(layout);
     const spec = bp && bp.cols ? bp : breakpointFor(1280);
     const cols = spec.cols;
-    const items = normalized.order.map(function (id) {
+    const hidden = hiddenIds(normalized);
+    const items = normalized.order.filter(function (id) {
+      return hidden.indexOf(id) === -1;
+    }).map(function (id) {
       return { id: id, desired: toAllowedSpan(normalized.spans[id], spec) };
     });
 
@@ -451,6 +476,59 @@
     return SPEC_BY_ID[id] ? SPEC_BY_ID[id].label : "Панель";
   }
 
+  function hiddenIds(layout) {
+    return layout && Array.isArray(layout.hidden) ? layout.hidden : [];
+  }
+
+  /**
+   * Видимые панели в порядке раскладки, которые реально есть в #main.
+   * Используется упаковкой, drag-источниками и счётчиком для правила
+   * «минимум одна видимая».
+   */
+  function visiblePanelIds(layout, nodes) {
+    const hidden = hiddenIds(layout);
+    return layout.order.filter(function (id) {
+      return Boolean(nodes[id]) && hidden.indexOf(id) === -1;
+    });
+  }
+
+  /** Можно ли скрыть панель, не оставив #main без единой панели. */
+  function canHidePanel(layout, id) {
+    if (!layout || !SPEC_BY_ID[id]) return false;
+    const hidden = hiddenIds(layout);
+    if (hidden.indexOf(id) !== -1) return false;
+    const total = Array.isArray(layout.order) ? layout.order.length : 0;
+    return total - hidden.length > 1;
+  }
+
+  /** Переключатели панелей в меню «Вид → Интерфейс». */
+  function menuPanelToggles() {
+    return document.querySelectorAll('[data-command="cards:panel-toggle"]');
+  }
+
+  /**
+   * Синхронизация галочек/disabled меню с текущим `hidden`. nav.js делает
+   * то же при открытии меню и событии `ui`; здесь — чтобы состояние было
+   * верным и без nav (тесты/повторная инициализация).
+   */
+  function syncMenuToggles() {
+    const toggles = menuPanelToggles();
+    if (!toggles.length) return;
+    const layout = MR.store && typeof MR.store.getCardsPanels === "function"
+      ? MR.store.getCardsPanels()
+      : normalizeLayout(null);
+    const hidden = hiddenIds(layout);
+    const total = toggles.length;
+    Array.prototype.forEach.call(toggles, function (item) {
+      const id = item.getAttribute("data-panel-id");
+      const isHidden = hidden.indexOf(id) !== -1;
+      const disabled = !isHidden && hidden.length >= total - 1;
+      item.setAttribute("aria-checked", String(!isHidden));
+      item.disabled = disabled;
+      item.setAttribute("aria-disabled", String(disabled));
+    });
+  }
+
   /**
    * Переставляет узлы в плоский порядок #main. Пока порядок совпадает,
    * DOM не трогаем: иначе MutationObserver зациклился бы на собственных
@@ -480,9 +558,14 @@
       : normalizeLayout(store && store.state ? store.state.ui.cardsPanels : null);
     const present = layout.order.filter(function (id) { return Boolean(nodes[id]); });
     if (!present.length) return;
+    const hidden = hiddenIds(layout);
+    const visible = visiblePanelIds(layout, nodes);
 
     const bp = breakpointFor(global.innerWidth);
-    const plan = planLayout({ order: present, spans: layout.spans }, bp);
+    // Упаковка считает только видимые панели: скрытая не оставляет дыру.
+    const plan = visible.length
+      ? planLayout({ order: layout.order, spans: layout.spans, hidden: hidden }, bp)
+      : { rows: [], positions: [] };
     const byId = {};
     plan.positions.forEach(function (position) { byId[position.id] = position; });
 
@@ -491,12 +574,25 @@
       if (!node) return;
       node.classList.add(PANEL_CLASS);
       node.setAttribute("data-cards-panel", id);
+      if (hidden.indexOf(id) !== -1) {
+        // Скрытая панель: без сеточных координат и без ручки, чтобы не
+        // попадала в Tab-порядок и не могла стать источником drag.
+        node.hidden = true;
+        node.style.gridRow = "";
+        node.style.gridColumn = "";
+        node.style.removeProperty("--cards-panel-span");
+        const handle = node.querySelector("." + HANDLE_CLASS);
+        if (handle && handle.parentNode) handle.parentNode.removeChild(handle);
+        return;
+      }
+      node.hidden = false;
       writePanelStyle(node, byId[id]);
       ensureHandle(node, SPEC_BY_ID[id] || { label: panelLabel(id) });
     });
 
-    ensureFlatOrder(nodes, present);
+    ensureFlatOrder(nodes, visible);
     root.classList.add("cards-panels-host");
+    syncMenuToggles();
   }
 
   function scheduleApply() {
@@ -517,6 +613,133 @@
       apply();
       if (session && session.active) refreshGeometry(session);
     }, 120);
+  }
+
+  /* ------------------------------------------------------------------------
+     Зона скрытия (eye-off) внизу экрана
+     ------------------------------------------------------------------------ */
+
+  /**
+   * Геометрия зоны по viewport. Чистая функция: та же формула, что в
+   * css/layouts/cards-panels.css (`width/height/bottom`), поэтому hit-test
+   * не зависит от реального узла и работает в FakeNode-тестах.
+   */
+  function hideZoneRect(viewportWidth, viewportHeight) {
+    const width = Number(viewportWidth) > 0 ? Number(viewportWidth) : 1280;
+    const height = Number(viewportHeight) > 0 ? Number(viewportHeight) : 800;
+    const zoneWidth = Math.min(HIDE_ZONE_W, Math.max(0, width - 24));
+    const left = (width - zoneWidth) / 2;
+    const bottom = height - HIDE_ZONE_BOTTOM;
+    return {
+      left: left,
+      right: left + zoneWidth,
+      top: bottom - HIDE_ZONE_H,
+      bottom: bottom,
+      width: zoneWidth,
+      height: HIDE_ZONE_H,
+    };
+  }
+
+  function isPointInHideZone(rect, x, y) {
+    if (!rect) return false;
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  }
+
+  function buildEyeOffIcon() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "30");
+    svg.setAttribute("height", "30");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    [
+      "M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94",
+      "M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19",
+      "M14.12 14.12a3 3 0 1 1-4.24-4.24",
+      "M1 1l22 22",
+    ].forEach(function (d) {
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", d);
+      svg.appendChild(path);
+    });
+    return svg;
+  }
+
+  function clearHideZoneExit() {
+    if (hideZoneExitTimer) {
+      clearTimeout(hideZoneExitTimer);
+      hideZoneExitTimer = null;
+    }
+    const stale = document.querySelector("." + HIDE_ZONE_CLASS + ".is-leaving");
+    if (stale && stale.parentNode) stale.parentNode.removeChild(stale);
+  }
+
+  function buildHideZone(s) {
+    clearHideZoneExit();
+    const zone = document.createElement("div");
+    zone.id = "cards-panel-hidezone";
+    zone.className = HIDE_ZONE_CLASS;
+    zone.setAttribute("aria-hidden", "true");
+
+    const icon = document.createElement("span");
+    icon.className = "cards-panel-hidezone__icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.appendChild(buildEyeOffIcon());
+
+    const label = document.createElement("span");
+    label.className = "cards-panel-hidezone__label";
+    label.textContent = "Скрыть панель";
+
+    zone.appendChild(icon);
+    zone.appendChild(label);
+    document.body.appendChild(zone);
+
+    s.hideZone = zone;
+    s.hideRect = hideZoneRect(global.innerWidth, global.innerHeight);
+    s.overHide = false;
+    // Класс is-visible добавляем следующим тиком: CSS-переход должен
+    // увидеть стартовое состояние (opacity 0 / scale 0.92).
+    s.zoneTimer = setTimeout(function () {
+      s.zoneTimer = null;
+      if (s.hideZone === zone) zone.classList.add("is-visible");
+    }, 20);
+  }
+
+  function setHideZoneHot(s, hot) {
+    if (!s || !s.hideZone) return;
+    if (s.overHide === hot) return;
+    s.overHide = hot;
+    s.hideZone.classList.toggle("is-hot", hot);
+    if (root) root.classList.toggle("is-cards-panels-over-hide", hot);
+  }
+
+  function removeHideZone(s) {
+    if (s.zoneTimer) {
+      clearTimeout(s.zoneTimer);
+      s.zoneTimer = null;
+    }
+    const zone = s.hideZone;
+    s.hideZone = null;
+    s.overHide = false;
+    if (root) root.classList.remove("is-cards-panels-over-hide");
+    if (!zone) return;
+    if (s.reduced) {
+      if (zone.parentNode) zone.parentNode.removeChild(zone);
+      return;
+    }
+    clearHideZoneExit();
+    zone.classList.remove("is-visible");
+    zone.classList.add("is-leaving");
+    hideZoneExitTimer = setTimeout(function () {
+      hideZoneExitTimer = null;
+      if (zone.parentNode) zone.parentNode.removeChild(zone);
+    }, HIDE_ZONE_OUT_MS);
   }
 
   /* ------------------------------------------------------------------------
@@ -773,6 +996,7 @@
     if (!s || !s.active || session !== s) return;
     const rootRect = root.getBoundingClientRect();
     s.rootRect = rootRect;
+    s.hideRect = hideZoneRect(global.innerWidth, global.innerHeight);
     s.slots = s.available.map(function (id) {
       const node = s.nodes[id];
       return {
@@ -817,6 +1041,7 @@
     const handle = target.closest("." + HANDLE_CLASS);
     const node = target.closest(PANEL_SELECTOR);
     if (!node || !root.contains(node)) return;
+    if (node.hidden) return;
     if (!handle && target.closest(IGNORE_SELECTOR)) return;
 
     const id = node.getAttribute("data-cards-panel");
@@ -885,6 +1110,11 @@
       scaleT: 0,
       reduced: utils.prefersReducedMotion(),
       needsPreview: true,
+      hideZone: null,
+      hideRect: null,
+      overHide: false,
+      canHide: false,
+      zoneTimer: null,
     };
 
     const s = session;
@@ -925,14 +1155,17 @@
       ? MR.store.getCardsPanels()
       : normalizeLayout(null);
     s.nodes = panelNodes();
-    s.available = s.layout.order.filter(function (id) {
-      return id !== s.id && Boolean(s.nodes[id]);
-    });
-    s.insertIndex = Math.max(0, Math.min(s.available.length, s.layout.order.indexOf(s.id)));
+    const visibleOrder = visiblePanelIds(s.layout, s.nodes);
+    s.available = visibleOrder.filter(function (id) { return id !== s.id; });
+    s.insertIndex = Math.max(0, Math.min(s.available.length, visibleOrder.indexOf(s.id)));
     s.span = toAllowedSpan(s.layout.spans[s.id], s.bp);
+    // Минимум одна видимая панель: последнюю не скрываем ни drop'ом, ни
+    // меню; зона скрытия в этом случае не появляется.
+    s.canHide = visibleOrder.length > 1 && canHidePanel(s.layout, s.id);
 
     buildGhost(s);
     buildGap(s);
+    if (s.canHide) buildHideZone(s);
     s.node.classList.add("is-panel-dragging");
     root.classList.add("is-cards-panels-dragging");
     document.body.classList.add("is-reordering");
@@ -978,6 +1211,12 @@
     s.px = s.targetX;
     s.py = s.targetY;
     paintGhost(s);
+    if (s.hideZone) {
+      setHideZoneHot(s, isPointInHideZone(s.hideRect, x, y));
+      // Над зоной скрытия раскладка не пересобирается: drop здесь скроет
+      // панель, а не переставит её.
+      if (s.overHide) return;
+    }
     preview(s);
   }
 
@@ -988,6 +1227,9 @@
     if (!s.active) {
       cancelPreparation();
       return;
+    }
+    if (s.hideZone && event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      setHideZoneHot(s, isPointInHideZone(s.hideRect, event.clientX, event.clientY));
     }
     finish(s, true);
   }
@@ -1079,6 +1321,7 @@
       s.rafId = null;
     }
     clearFlip(s);
+    removeHideZone(s);
 
     document.removeEventListener("pointermove", handlePointerMove);
     document.removeEventListener("pointerup", handlePointerUp);
@@ -1124,6 +1367,20 @@
     }
 
     suppressNextClick();
+
+    // Drop на зону eye-off: панель скрывается без перестановки.
+    if (s.overHide && s.canHide) {
+      const id = s.id;
+      const hideResult = MR.store && typeof MR.store.setCardsPanelHidden === "function"
+        ? MR.store.setCardsPanelHidden(id, true)
+        : null;
+      teardown(s, true);
+      if (hideResult && hiddenIds(hideResult).indexOf(id) !== -1) {
+        announce("Панель «" + panelLabel(id) + "» скрыта. Вернуть — Вид → Интерфейс.");
+      }
+      return;
+    }
+
     const before = s.layout ? s.layout : normalizeLayout(null);
     const applied = MR.store && typeof MR.store.moveCardsPanel === "function"
       ? MR.store.moveCardsPanel(s.id, s.insertIndex, s.span)
@@ -1167,7 +1424,10 @@
       ? MR.store.getCardsPanels()
       : normalizeLayout(null);
     const nodes = panelNodes();
-    const order = layout.order.filter(function (item) { return Boolean(nodes[item]); });
+    const hidden = hiddenIds(layout);
+    const order = layout.order.filter(function (item) {
+      return Boolean(nodes[item]) && hidden.indexOf(item) === -1;
+    });
     const current = order.indexOf(id);
     if (current === -1) return;
 
@@ -1204,6 +1464,46 @@
     prepare(event);
   }
 
+  /**
+   * Команда `cards:panel-toggle` из меню «Вид → Интерфейс»: скрывает или
+   * показывает панель по `data-panel-id`. Последнюю видимую панель не
+   * скрывает — info-тост, состояние меню не меняется.
+   */
+  function togglePanelFromMenu(payload) {
+    const source = payload && payload.source;
+    const id = source && typeof source.getAttribute === "function"
+      ? source.getAttribute("data-panel-id")
+      : (payload && payload.dataset ? payload.dataset.panelId : "");
+    if (!id || !SPEC_BY_ID[id] || !MR.store) return false;
+
+    const layout = typeof MR.store.getCardsPanels === "function"
+      ? MR.store.getCardsPanels()
+      : normalizeLayout(null);
+    const hidden = hiddenIds(layout);
+    const isHidden = hidden.indexOf(id) !== -1;
+
+    if (!isHidden && !canHidePanel(layout, id)) {
+      MR.store.emit("notice", {
+        level: "info",
+        message: "Нельзя скрыть последнюю видимую панель.",
+      });
+      syncMenuToggles();
+      return false;
+    }
+
+    const next = typeof MR.store.setCardsPanelHidden === "function"
+      ? MR.store.setCardsPanelHidden(id, !isHidden)
+      : null;
+    if (!next) return false;
+
+    const nowHidden = hiddenIds(next).indexOf(id) !== -1;
+    syncMenuToggles();
+    announce(nowHidden
+      ? "Панель «" + panelLabel(id) + "» скрыта. Вернуть — Вид → Интерфейс."
+      : "Панель «" + panelLabel(id) + "» показана.");
+    return true;
+  }
+
   /* ------------------------------------------------------------------------
      Публичный API
      ------------------------------------------------------------------------ */
@@ -1220,6 +1520,10 @@
     scope.on(document, "touchmove", onTouchMove, { passive: false });
     scope.on(document, "contextmenu", onContextMenu);
     scope.on(global, "resize", onResize);
+
+    if (MR.commands && typeof MR.commands.register === "function") {
+      MR.commands.register("cards:panel-toggle", togglePanelFromMenu);
+    }
 
     if (typeof global.MutationObserver === "function") {
       mutationObserver = new global.MutationObserver(scheduleApply);
@@ -1241,6 +1545,11 @@
       resizeTimer = null;
     }
     removeClickSuppressor();
+    clearHideZoneExit();
+    Array.prototype.forEach.call(document.querySelectorAll("." + HIDE_ZONE_CLASS),
+      function (zone) {
+        if (zone.parentNode) zone.parentNode.removeChild(zone);
+      });
     if (live && live.parentNode) live.parentNode.removeChild(live);
     live = null;
     if (scope) {
@@ -1277,5 +1586,10 @@
     computeInsertIndex: computeInsertIndex,
     resolveDropSpan: resolveDropSpan,
     moveOrder: moveOrder,
+    // Видимость панелей и зона скрытия — для тестов/переиспользования.
+    visiblePanelIds: visiblePanelIds,
+    canHidePanel: canHidePanel,
+    hideZoneRect: hideZoneRect,
+    isPointInHideZone: isPointInHideZone,
   };
 })(window);

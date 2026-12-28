@@ -20,6 +20,10 @@
  *     drop пишет порядок/ширину одним действием;
  *  9. статический контракт: общий UI-модуль не содержит литералов компоновок,
  *     скрипт и CSS подключены в index.html в правильном порядке.
+ * 10. видимость панелей (`ui.cardsPanels.hidden`): hydrate/serialize,
+ *     setCardsPanelHidden, apply скрывает/возвращает и пересчитывает упаковку,
+ *     команда `cards:panel-toggle` + aria-checked/disabled меню, drop на
+ *     eye-off-зону, Esc над зоной, запрет скрытия последней панели.
  */
 "use strict";
 
@@ -67,6 +71,7 @@ const MODULES = [
   "js/core/state.js",
   "js/core/dom.js",
   "js/core/lifecycle.js",
+  "js/ui/commands.js",
   "js/ui/shared/ghost-tilt.js",
   "js/ui/cards-panels.js",
 ];
@@ -550,6 +555,247 @@ test("17. клавиатура: Ctrl+↓ на ручке меняет позиц
   assert.ok(live, "нет живой области #cards-panels-live");
   assert.ok(/Плеер: позиция 2 из 5/.test(live.textContent),
     "живая область не озвучила позицию: " + live.textContent);
+});
+
+/* --------------------------------------------------------------------------
+   10. Видимость панелей: hidden, команда и eye-off-зона
+   -------------------------------------------------------------------------- */
+
+test("18. hidden: hydrate/serialize, мусор и старый снимок без поля", function () {
+  const app = boot({ init: false });
+  app.MR.store.hydrate({
+    ui: { cardsPanels: { hidden: ["groups", "nope", 42, "groups", null] } },
+  });
+  assert.deepStrictEqual(app.MR.store.getCardsPanels().hidden, ["groups"],
+    "hidden не отбросил мусор/дубли/неизвестные id");
+
+  app.MR.store.hydrate({ ui: {} });
+  assert.deepStrictEqual(app.MR.store.getCardsPanels().hidden, [],
+    "старый снимок без hidden не получил пустой массив");
+
+  app.MR.store.hydrate({ ui: { cardsPanels: { hidden: ["views"] } } });
+  app.MR.store.setCardsPanels({ order: app.MR.store.getCardsPanels().order });
+  assert.deepStrictEqual(app.MR.store.getCardsPanels().hidden, ["views"],
+    "частичный патч без hidden сбросил скрытые панели");
+
+  app.MR.store.setCardsPanelHidden("quick", true);
+  const snapshot = app.MR.store.serialize();
+  assert.deepStrictEqual(snapshot.ui.cardsPanels.hidden, ["views", "quick"],
+    "serialize не сохранил hidden");
+
+  const reloaded = boot({ init: false });
+  reloaded.MR.store.hydrate(JSON.parse(JSON.stringify(snapshot)));
+  assert.deepStrictEqual(reloaded.MR.store.getCardsPanels().hidden, ["views", "quick"],
+    "hydrate не восстановил hidden из снимка");
+
+  reloaded.MR.store.hydrate({ ui: { cardsPanels: { hidden: "views" } } });
+  assert.deepStrictEqual(reloaded.MR.store.getCardsPanels().hidden, [],
+    "невалидный hidden (строка) не откатился к пустому массиву");
+});
+
+test("19. setCardsPanelHidden: валидация id и событие только при изменении", function () {
+  const app = boot({ init: false });
+  const store = app.MR.store;
+  let events = 0;
+  store.on("ui", function () { events += 1; });
+
+  const hidden = store.setCardsPanelHidden("groups", true);
+  assert.deepStrictEqual(hidden.hidden, ["groups"], "панель не скрылась");
+  assert.strictEqual(events, 1, "скрытие не опубликовало ровно одно событие ui");
+
+  store.setCardsPanelHidden("groups", true);
+  assert.strictEqual(events, 1, "повторное скрытие дало лишнее событие");
+
+  assert.strictEqual(store.setCardsPanelHidden("nope", true), null,
+    "неизвестный id не отклонён");
+  assert.strictEqual(events, 1, "неизвестный id изменил состояние");
+
+  const shown = store.setCardsPanelHidden("groups", false);
+  assert.deepStrictEqual(shown.hidden, [], "панель не вернулась");
+  assert.strictEqual(events, 2, "возврат панели не опубликовал событие ui");
+});
+
+test("20. apply скрывает/возвращает панель и пересчитывает упаковку", function () {
+  const app = boot();
+  const store = app.MR.store;
+  const cards = app.MR.cardsPanels;
+  const quick = panelNode(app, ".quick-card");
+
+  store.setCardsPanelHidden("quick", true);
+  assert.strictEqual(quick.hidden, true, "скрытая панель не получила hidden");
+  assert.strictEqual(quick.style.gridRow, "", "у скрытой панели остался grid-row");
+  assert.strictEqual(quick.style.gridColumn, "", "у скрытой панели остался grid-column");
+  assert.strictEqual(quick.querySelector(".cards-panel__handle"), null,
+    "у скрытой панели осталась ручка");
+
+  const layout = store.getCardsPanels();
+  const plan = cards.planLayout({ order: layout.order, spans: layout.spans, hidden: layout.hidden },
+    cards.breakpointFor(1280));
+  plan.positions.forEach(function (position) {
+    const selector = {
+      player: ".player-card", views: ".views-card", info: "#info-card", groups: ".groups-card",
+    }[position.id];
+    const node = panelNode(app, selector);
+    assert.strictEqual(node.style.gridRow, String(position.row + 1),
+      "упаковка не пересчиталась для " + position.id);
+  });
+
+  store.setCardsPanelHidden("quick", false);
+  assert.strictEqual(quick.hidden, false, "панель не вернулась");
+  assert.ok(quick.querySelector(".cards-panel__handle"),
+    "вернувшейся панели не вернули ручку");
+  assert.notStrictEqual(quick.style.gridRow, "", "вернувшейся панели не дали grid-row");
+
+  // Снимок/импорт может содержать все панели скрытыми — apply не падает.
+  assert.doesNotThrow(function () {
+    store.setCardsPanels({ hidden: ["player", "views", "quick", "info", "groups"] });
+    cards.apply();
+  }, "apply упал при всех скрытых панелях");
+  [".player-card", ".views-card", ".quick-card", "#info-card", ".groups-card"].forEach(function (selector) {
+    assert.strictEqual(panelNode(app, selector).hidden, true,
+      "панель " + selector + " не скрылась при пустом #main");
+  });
+  store.setCardsPanels({ hidden: [] });
+  assert.strictEqual(panelNode(app, ".player-card").hidden, false,
+    "панели не вернулись после пустого hidden");
+});
+
+test("21. команда cards:panel-toggle и состояние чекбоксов меню", function () {
+  const app = boot();
+  const store = app.MR.store;
+  const button = app.document.querySelector(
+    '[data-command="cards:panel-toggle"][data-panel-id="quick"]'
+  );
+  assert.ok(button, "в меню нет переключателя панели quick");
+  assert.strictEqual(app.MR.commands.has("cards:panel-toggle"), true,
+    "команда cards:panel-toggle не зарегистрирована");
+  assert.strictEqual(button.getAttribute("aria-checked"), "true",
+    "видимая панель не отмечена галочкой");
+
+  app.MR.commands.run("cards:panel-toggle", { source: button, dataset: button.dataset });
+  assert.ok(store.getCardsPanels().hidden.indexOf("quick") !== -1,
+    "команда не скрыла панель");
+  assert.strictEqual(button.getAttribute("aria-checked"), "false",
+    "галочка меню не снялась после скрытия");
+  assert.strictEqual(panelNode(app, ".quick-card").hidden, true,
+    "DOM не скрыл панель по команде");
+
+  app.MR.commands.run("cards:panel-toggle", { source: button, dataset: button.dataset });
+  assert.strictEqual(store.getCardsPanels().hidden.indexOf("quick"), -1,
+    "команда не вернула панель");
+  assert.strictEqual(button.getAttribute("aria-checked"), "true",
+    "галочка меню не вернулась");
+
+  // Оставляем одну видимую панель: её чекбокс disabled, команда даёт info.
+  ["player", "views", "info", "groups"].forEach(function (id) {
+    store.setCardsPanelHidden(id, true);
+  });
+  assert.strictEqual(button.disabled, true,
+    "чекбокс последней видимой панели не заблокирован");
+  assert.strictEqual(button.getAttribute("aria-disabled"), "true",
+    "нет aria-disabled у последней видимой панели");
+
+  let notice = null;
+  store.on("notice", function (payload) { notice = payload; });
+  app.MR.commands.run("cards:panel-toggle", { source: button, dataset: button.dataset });
+  assert.strictEqual(store.getCardsPanels().hidden.indexOf("quick"), -1,
+    "последняя видимая панель всё-таки скрылась");
+  assert.ok(notice && /последнюю видимую/.test(notice.message),
+    "нет info-тоста о запрете скрытия последней панели");
+});
+
+test("22. drop на eye-off-зону скрывает панель без перестановки", function () {
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const store = app.MR.store;
+  const player = panelNode(app, ".player-card");
+  const orderBefore = store.getCardsPanels().order.slice();
+
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест не начался");
+
+  const zone = app.document.getElementById("cards-panel-hidezone");
+  assert.ok(zone, "зона скрытия не создана при перетаскивании");
+  harness.flushTimers(40);
+  assert.ok(zone.classList.contains("is-visible"), "зона скрытия не проявилась");
+
+  const bounds = cards.hideZoneRect(1280, 800);
+  const centerX = (bounds.left + bounds.right) / 2;
+  const centerY = (bounds.top + bounds.bottom) / 2;
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: centerX, clientY: centerY, timeStamp: 40,
+  }));
+  assert.ok(zone.classList.contains("is-hot"), "зона не подсветилась под указателем");
+
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: centerX, clientY: centerY, timeStamp: 48,
+  }));
+
+  const layout = store.getCardsPanels();
+  assert.ok(layout.hidden.indexOf("player") !== -1, "drop на зону не скрыл панель");
+  assert.deepStrictEqual(layout.order, orderBefore,
+    "drop на зону изменил порядок панелей");
+  assert.strictEqual(panelNode(app, ".player-card").hidden, true,
+    "DOM не скрыл панель после drop на зону");
+
+  harness.flushTimers(40);
+  const live = app.document.getElementById("cards-panels-live");
+  assert.ok(live && /Панель «Плеер» скрыта\. Вернуть — Вид → Интерфейс/.test(live.textContent),
+    "живая область не озвучила скрытие: " + (live && live.textContent));
+
+  harness.flushTimers(220);
+  assert.strictEqual(app.document.getElementById("cards-panel-hidezone"), null,
+    "зона скрытия не убралась после drop");
+});
+
+test("23. Esc над зоной не скрывает панель; последняя панель — без зоны", function () {
+  const app = boot();
+  installRects(app);
+  const store = app.MR.store;
+  const cards = app.MR.cardsPanels;
+  const groups = panelNode(app, ".groups-card");
+  const orderBefore = store.getCardsPanels().order.slice();
+
+  groups.dispatchEvent(pointer("pointerdown", groups, { clientX: 700, clientY: 800 }));
+  harness.flushTimers(450);
+  const bounds = cards.hideZoneRect(1280, 800);
+  const centerX = (bounds.left + bounds.right) / 2;
+  const centerY = (bounds.top + bounds.bottom) / 2;
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: centerX, clientY: centerY, timeStamp: 40,
+  }));
+  assert.strictEqual(cards.isDragging(), true, "жест прервался над зоной");
+
+  app.document.dispatchEvent({
+    type: "keydown", key: "Escape", ctrlKey: false, metaKey: false,
+    preventDefault: function () {}, stopPropagation: function () {},
+  });
+  assert.deepStrictEqual(store.getCardsPanels().hidden, [],
+    "Esc над зоной скрыл панель");
+  assert.deepStrictEqual(store.getCardsPanels().order, orderBefore,
+    "Esc над зоной изменил порядок");
+  harness.flushTimers(220); // зона скрытия гаснет 160 мс
+
+  // Минимум одна видимая: у последней панели зоны нет, drop её не скрывает.
+  ["views", "quick", "info", "groups"].forEach(function (id) {
+    store.setCardsPanelHidden(id, true);
+  });
+  const player = panelNode(app, ".player-card");
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест последней панели не начался");
+  assert.strictEqual(app.document.getElementById("cards-panel-hidezone"), null,
+    "зона скрытия появилась для последней видимой панели");
+
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 640, clientY: 720, timeStamp: 48,
+  }));
+  assert.strictEqual(panelNode(app, ".player-card").hidden, false,
+    "drop последней панели её скрыл");
+  assert.strictEqual(store.getCardsPanels().hidden.length, 4,
+    "набор скрытых панелей изменился");
 });
 
 /* --------------------------------------------------------------------------

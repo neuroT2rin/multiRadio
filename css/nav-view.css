@@ -267,6 +267,95 @@ html[data-theme="light"] .nav-menu--view {
   border-color: var(--accent);
 }
 
+/* --- «Интерфейс»: переключатели панелей «Карточек» -----------------------
+   Пять строк-чекбоксов + perf/PiP в прежнем двухколоночном ряду
+   .view-section--row. В «Пульте» все .cards-only скрыты, поэтому ряд
+   разворачивается в одну колонку (только «Плавающий мини-плеер»). */
+
+.nav-menu--view .view-panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav-menu--view .nav-item.view-panel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 0;
+  padding: 8px 10px;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  text-align: left;
+  background: var(--view-tile-bg);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+}
+
+.nav-menu--view .nav-item.view-panel-toggle:hover {
+  background: var(--view-tile-hover);
+  border-color: var(--border-strong);
+}
+
+.nav-menu--view .nav-item.view-panel-toggle[aria-checked="true"] {
+  background: var(--view-active-bg);
+  border-color: var(--view-accent-line);
+}
+
+.nav-menu--view .nav-item.view-panel-toggle[aria-checked="true"]:hover {
+  background: var(--view-active-hover);
+}
+
+.nav-menu--view .nav-item.view-panel-toggle[disabled] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.nav-menu--view .view-panel-toggle__ico {
+  flex: 0 0 18px;
+  width: 18px;
+  font-size: 0.9rem;
+  line-height: 1;
+  text-align: center;
+}
+
+.nav-menu--view .view-panel-toggle__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.nav-menu--view .view-panel-toggle__check {
+  display: inline-flex;
+  flex: 0 0 18px;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: transparent;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.nav-menu--view .view-panel-toggle[aria-checked="true"] .view-panel-toggle__check {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.nav-menu--view .view-section--interface .view-section--row {
+  margin-top: 6px;
+}
+
+html[data-layout="console"] .nav-menu--view .view-section--interface .view-section--row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* --- Индикаторы: в плитке/сегментах «галочка» из layouts/base.css не нужна --- */
 
 .nav-menu--view .nav-item[aria-checked]::after {

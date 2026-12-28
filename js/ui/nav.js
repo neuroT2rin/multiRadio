@@ -200,6 +200,9 @@
     const willOpen = !group.classList.contains("is-open");
     closeGroups(group);
     setExpanded(group, willOpen);
+    // Открытие меню — точка синхронизации: состояние могло измениться,
+    // пока меню было закрыто (например, drop на зону скрытия).
+    if (willOpen) syncChecked();
   }
 
   function focusItem(group, index) {
@@ -243,6 +246,26 @@
     nav.querySelectorAll('[data-command="ui:perf-mode"]').forEach(function (item) {
       item.setAttribute("aria-checked", String(Boolean(state.ui.perfMode)));
     });
+
+    // «Вид → Интерфейс»: галочки видимости панелей «Карточек». Последняя
+    // видимая панель не скрывается — её чекбокс disabled.
+    const panelToggles = nav.querySelectorAll('[data-command="cards:panel-toggle"]');
+    if (panelToggles.length) {
+      const cardsPanels = typeof store.getCardsPanels === "function"
+        ? store.getCardsPanels()
+        : null;
+      const hidden = cardsPanels && Array.isArray(cardsPanels.hidden)
+        ? cardsPanels.hidden
+        : [];
+      panelToggles.forEach(function (item) {
+        const id = item.dataset.panelId;
+        const isHidden = hidden.indexOf(id) !== -1;
+        const disabled = !isHidden && hidden.length >= panelToggles.length - 1;
+        item.setAttribute("aria-checked", String(!isHidden));
+        item.disabled = disabled;
+        item.setAttribute("aria-disabled", String(disabled));
+      });
+    }
   }
 
   function onDocumentClick(event) {
