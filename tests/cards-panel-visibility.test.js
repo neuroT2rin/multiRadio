@@ -5,8 +5,8 @@
  *
  * Запуск: node tests/cards-panel-visibility.test.js
  * Без браузера (FakeNode-DOM из tests/_harness.js):
- *  1. пункт-меню «Интерфейс»: button role=menuitem с aria-expanded/aria-controls,
- *     старой надписи-заголовка нет, пять чекбоксов панелей;
+ *  1. пункт-меню «Интерфейс»: первый элемент меню «Вид», button role=menuitem с
+ *     aria-expanded/aria-controls, старой надписи-заголовка нет, пять чекбоксов;
  *  2. вложенная панель: role=group, aria-labelledby, hidden по умолчанию,
  *     порядок/подписи, «Минималистичный режим» (.cards-only) и PiP;
  *  3. раскрытие/закрытие кликом, Enter/Space, фокус остаётся на пункте;
@@ -175,6 +175,13 @@ test("1. «Интерфейс» — пункт-меню с aria-expanded/aria-co
   assert.ok(toggle.querySelector(".view-submenu__chev"),
     "у пункта-меню нет шеврона");
 
+  const menu = app.document.querySelector(".nav-menu--view");
+  const firstElement = Array.from(menu.children).filter(function (child) {
+    return child.nodeType === 1;
+  })[0];
+  assert.strictEqual(firstElement, toggle.closest(".view-submenu"),
+    "пункт-меню «Интерфейс» должен быть первым элементом меню «Вид»");
+
   const labels = Array.from(app.document.querySelectorAll(".nav-menu--view .nav-menu__label"))
     .map(function (label) { return label.textContent.trim(); });
   assert.strictEqual(labels.indexOf("Интерфейс"), -1,
@@ -332,11 +339,19 @@ test("5. клавиатура: скрытые пункты подменю не �
   const first = toggles(app)[0];
   const bgToggle = app.document.querySelector(".view-bg-toggle");
   const pip = app.document.getElementById("view-pip-toggle");
+  const allItems = Array.from(app.document.querySelectorAll(".nav-menu--view .nav-item"))
+    .filter(function (node) { return !node.disabled; });
+  const last = allItems[allItems.length - 1];
+
+  parts.button.focus();
+  fire(parts.button, "keydown", { key: "ArrowDown" });
+  assert.strictEqual(app.document.activeElement, toggle,
+    "первый ArrowDown в меню «Вид» не попал на «Интерфейс»");
 
   toggle.focus();
   fire(toggle, "keydown", { key: "ArrowDown" });
   assert.strictEqual(app.document.activeElement, bgToggle,
-    "в свёрнутом меню ArrowDown с последнего пункта не перешёл к первому видимому");
+    "в свёрнутом меню ArrowDown с «Интерфейса» не перешёл к «Фоновой визуализации»");
 
   toggle.focus();
   fire(toggle, "keydown", { key: "Enter" });
@@ -344,11 +359,12 @@ test("5. клавиатура: скрытые пункты подменю не �
   assert.strictEqual(app.document.activeElement, first,
     "ArrowDown не вошёл в раскрытое подменю");
   fire(first, "keydown", { key: "Home" });
-  assert.strictEqual(app.document.activeElement, bgToggle,
-    "Home не ушёл к первому видимому пункту меню");
-  fire(bgToggle, "keydown", { key: "End" });
-  assert.strictEqual(app.document.activeElement, pip,
-    "End не ушёл к последнему видимому пункту (PiP)");
+  assert.strictEqual(app.document.activeElement, toggle,
+    "Home не ушёл к первому пункту меню — «Интерфейсу»");
+  fire(toggle, "keydown", { key: "End" });
+  assert.strictEqual(app.document.activeElement, last,
+    "End не ушёл к последнему видимому пункту меню");
+  pip.focus();
   fire(pip, "keydown", { key: "ArrowUp" });
   assert.strictEqual(app.document.activeElement, app.document.querySelector(".view-perf-toggle"),
     "ArrowUp не перешёл к предыдущему пункту подменю");
@@ -616,6 +632,8 @@ test("8. CSS-контракт: пункт-меню, подменю, темы, 39
     "нет стилей компактной строки-пункта «Интерфейс»");
   assert.ok(navCss.includes(".nav-menu--view .view-submenu__chev"),
     "нет стилей шеврона пункта-меню");
+  assert.ok(/\.nav-menu--view \.view-submenu\s*\{[\s\S]*?margin-top:\s*0;[\s\S]*?margin-bottom:\s*var\(--view-gap\)/.test(navCss),
+    "у первого пункта «Интерфейс» не убран верхний отступ и потерян зазор до «Фоновой визуализации»");
   assert.ok(HTML.includes('<span class="view-submenu__chev" aria-hidden="true">▸</span>'),
     "шеврон пункта-меню должен быть ▸ (указывает в сторону раскрытия)");
   assert.ok(navCss.includes(".view-submenu__toggle[aria-expanded=\"true\"] .view-submenu__chev"),

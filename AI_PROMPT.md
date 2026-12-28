@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.20.12** · обновлено: 2026-12-28 (архитектура компоновок
+> Версия проекта: **3.20.13** · обновлено: 2026-12-28 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -288,7 +288,7 @@ MultiRadio — одностраничное интернет-радио **без
   подавляется (поток не трогаем); позиция стоит — через 15 с переход к
   следующему источнику, вернувшийся звук отменяет переключение.
 - Три уровня прозрачности панелей (плотные / полупрозрачные / стекло),
-  компактное меню «Вид» с плиткой режимов и пунктом-меню «Интерфейс»
+  компактное меню «Вид» с плиткой режимов и пунктом-меню «Интерфейс» первым
   (на десктопе подменю открывается в сторону, в drawer — в потоке).
 - Фоны (только URL, файлов в проекте нет): галерея готовых фонов и свои ссылки,
   выбор в настройках, передача ссылкой (`#share=` и прямая `#bg=`). Акцентные
@@ -1568,11 +1568,12 @@ aria-hidden, 24 `.newyear-snow__flake`, каждая четвёртая —
 На ≤980 сетка 6 колонок (панели 6/3), на ≤720 — одна колонка. Статистика и
 поиск — модальные панели, не сайдбар. Отдельной панели визуализации нет:
 режимы и фон — в меню «Вид» и в настройках. Меню «Вид» — компактный поповер
-(≈344 px). Порядок:
-1) строка-переключатель «Фоновая визуализация» (`ui:toggle-bg`) — первая,
-   без заголовка «Фон»; 2) плитка 3×2 «Режим визуализации» (`ui:mode`);
-3) ряд «Полоса потока» (`ui:mini-mode`); 4) ряд «Панели» (`ui:panel-opacity`);
-5) пункт-меню «Интерфейс» (`.view-submenu`,
+(≈344 px). Порядок (3.20.13):
+1) пункт-меню «Интерфейс» (`.view-submenu`) — первый элемент меню;
+2) строка-переключатель «Фоновая визуализация» (`ui:toggle-bg`) — сразу
+   под ним, без заголовка «Фон»; 3) плитка 3×2 «Режим визуализации» (`ui:mode`);
+4) ряд «Полоса потока» (`ui:mini-mode`); 5) ряд «Панели» (`ui:panel-opacity`).
+   Пункт-меню «Интерфейс» (`.view-submenu`,
    `#view-submenu-interface-toggle`, `aria-expanded`/`aria-controls`,
    раскрывается кликом/Enter/Space, Esc сворачивает и возвращает фокус;
    на десктопе панель — боковой flyout справа от меню (`position: absolute`,
@@ -1889,7 +1890,7 @@ fade/scale 160–180 мс, `prefers-reduced-motion` — без анимации.
 | Импорт | `.import-drop`, `.is-dragover` |
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]`, `.mini-visualizer.is-focused` (№26: фокус-режим, `.viz-hint[.is-visible]` — подсказка долгого наведения; вне фокуса элементы тайм-машины скрыты `visibility`), `.mini-visualizer.is-buffer-live` (BUG[8], 3.17.38: звучит буфер → LIVE видна и вне фокуса), `.pult-wave__controls/.pult-wave__ctrl--mode/--pause/.pult-wave__ctrl-label` («Пульт», №26), `.pult-wave--paused` (заморозка кадра), `.pult-player__wave.is-focused` |
 | Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default` (BUG[2], 3.17.48: подпись дефолтной плитки зависит от `capabilities().backgroundVisualizer` — в «Пульте» (false) это «Без фона» с нейтральным превью-квадратом, в «Карточках» — «Визуализация»; выбор только через capabilities, не по названию компоновки), `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
-| Меню «Вид» | `.nav-menu--view`, `.view-section`, `.view-submenu`/`.view-submenu__toggle` (`role=menuitem`, `aria-expanded`/`aria-controls`)/`.view-submenu__chev`/`.view-submenu__panel` (`role=group`, `[hidden]`; на десктопе — боковой flyout, в drawer — в потоке), `.view-section--interface`, `.view-panel-list`, `.view-panel-toggle[aria-checked][disabled]` (`__ico/__text/__check`), `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API; в «Пульте» `.cards-only` скрывает панели/perf, ряд разворачивается в одну колонку) |
+| Меню «Вид» | `.nav-menu--view` (первый элемент — `.view-submenu` «Интерфейс»), `.view-section`, `.view-submenu`/`.view-submenu__toggle` (`role=menuitem`, `aria-expanded`/`aria-controls`)/`.view-submenu__chev`/`.view-submenu__panel` (`role=group`, `[hidden]`; на десктопе — боковой flyout, в drawer — в потоке), `.view-section--interface`, `.view-panel-list`, `.view-panel-toggle[aria-checked][disabled]` (`__ico/__text/__check`), `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API; в «Пульте» `.cards-only` скрывает панели/perf, ряд разворачивается в одну колонку) |
 | Пульт (U3) | `html[data-layout="console"]`, `#pult-root`, `.pult-topbar`, `.pult-menubar*`, `.pult-brand*`, `.pult-iconbtn`, `.pult-tree__item[.is-active]`, `.pult-group*`, `.pult-main*`, `.pult-heading*`, `.pult-toolbar`, `.pult-search*`, `.pult-toolbtn`, `.pult-table`, `.pult-th*`, `.pult-row*`, `.pult-col--*`, `.pult-empty*`, `.pult-player*`, `.pult-playbtn`, `.pult-status*`, `.pult-menu*`, `.pult-modal*`, `.pult-settings*`, `.pult-segmented*`, `.pult-checkbox*`, `.pult-accent*`, `.pult-background`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--perf`, `.pult--sidebar-open`, `.pult-panel-layer` (B03), `.pult-main--layered`, `.pult-layer__head/__title/__subtitle/__back/__body/__actions` (№4: `__close` удалён — закрывают «Назад» и Esc); плюс скрытие старого экрана в `console` |
 | Переход компоновки | `[data-layout-surface]` (`.app-container#main` — `cards`, `#pult-root` — `console`: весь «Пульт» целиком, включая топбар/библиотеку/плеер/статус), `html.is-layout-transition`, `.is-layout-zooming-out`, `.is-layout-zooming-in`, `--mr-layout-origin-x/y`, `aria-busy` на поверхности; `css/layout-transition.css` |
 | Прозрачность | `html[data-panels="solid\|soft\|glass"]`, `--lvl-<уровень>-*` → `--panel-bg-a/--panel-bg-b/--panel-blur/--panel-filter`, `--sheet-*`, `--menu-*`, `--edge`/`--rim` |
@@ -2694,7 +2695,7 @@ VPN точно определить нельзя — не обещать это�
 | Автопроверка станций | `services/health.js` (метки, триггеры), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js` | `tests/autocheck.test.js`, добавить/изменить станцию → проверяется только она, reload |
 | Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`, `replaceSource`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы; F11: `tests/repair-replace.test.js` — режим замены при 6/6, отмена сохраняет прежний URL, замена ровно одного источника |
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
-| Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` (`isPersistentMenuItem`), `ui/pult/menus.js` (меню «Вид» «Пульта») | те же | плитка 3×2, сегменты, пункт-меню «Интерфейс» с подменю (desktop flyout / ≤1080 inline), клавиатура, 390px drawer; чекбоксы/`aria-pressed` не закрывают меню (и в «Пульте»), радио/действия закрывают (3.20.12) |
+| Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` (`isPersistentMenuItem`), `ui/pult/menus.js` (меню «Вид» «Пульта») | те же | пункт-меню «Интерфейс» — первый в меню (3.20.13), затем «Фоновая визуализация», плитка 3×2, сегменты; подменю (desktop flyout / ≤1080 inline), клавиатура (Home → «Интерфейс»), 390px drawer; чекбоксы/`aria-pressed` не закрывают меню (и в «Пульте»), радио/действия закрывают (3.20.12) |
 | Минималистичный режим | `js/ui/performance.js`, `css/performance.css`, `state.js` (`perfMode`) | те же + все сервисы, которые он глушит | §10.1: цикл rAF стоп, проверки/буфер/запись/статистика/поиск отключены, избранное (порядок перетаскивается), вкладки заменены заголовком «Избранные», reload |
 | Сезонное новогоднее оформление (1 декабря – 15 января) | `js/ui/newyear.js` (`createSettings`, `onSeasonChange`, активный профиль по `MR.layouts.activeId()`/`onChange`), `css/newyear.css`, `core/state.js` (`ui.newyear.layouts[id]` = `{enabled,snow,garland,player}`, `getNewyearPrefs`, `setNewyearPrefs(patch, layoutId)`, `setNewyearLayoutPrefs`, hydrate/serialize/миграция плоского снимка), `ui/settings.js` (`ensureNewyearSettings` → `#setting-newyear-settings` для профиля своей компоновки, `layoutId` из `ui.layout`), `ui/pult/settings.js` (сезонная вкладка «Новогоднее» → `#pult-newyear-settings`, `layoutId` активной компоновки, `activeTab`/fallback), `index.html` (script после settings.js, css последним), `main.js` (init до settingsUI.init, dispose в cleanup) | те же | `tests/newyear.test.js` (33): сезонность (1 дек/15 янв да; 30 ноя/16 янв нет), persist/hydrate/миграция, профили компоновок и смена, мастер off/on, независимые выключатели, pult-checkbox/Pult CSS-чекбоксы, отсутствие DOM/таймеров вне сезона, снятие 16 января, подписка на смену сезона, CSS/perf/reduced-motion; `tests/pult.test.js` (3 проверки вкладки: в сезон/после окончания/после reload); вручную 390/1440, обе темы, обе компоновки |
 | Плавающий мини-плеер (PiP, U4) | `ui/pip.js`, `index.html` (меню «Вид», порядок script), `ui/command-palette.js` (пункт `ui:pip`), `main.js` | те же | `tests/pip.test.js` (13): скрытие пункта/тост без API, открытие и пульт, кнопки зовут toggle/next/setVolume/toggleMute, события стора обновляют PiP, закрытие чистит слушатели, повторное открытие без дублей, dispose, warning при NotAllowedError, тема light/dark, команда из шины |
@@ -3891,7 +3892,9 @@ node tests/cards-panels.test.js         # 44 passed — панели «Карт�
                                         #   двух видимых, щель занимает слот панели, «конец
                                         #   списка» не залипает
 node tests/cards-panel-visibility.test.js # 12 passed — меню «Вид → Интерфейс» (5 чекбоксов
-                                        #   панелей, .cards-only, порядок/подписи), подменю
+                                        #   панелей, .cards-only, порядок/подписи), «Интерфейс» —
+                                        #   первый элемент меню (3.20.13; Home → «Интерфейс», End →
+                                        #   последний пункт), подменю
                                         #   (desktop flyout / ≤1080 inline), перенос perf
                                         #   и доступность PiP в обеих компоновках, nav.js aria-checked/
                                         #   disabled, hideZoneRect/isPointInHideZone, CSS eye-off-зоны;
