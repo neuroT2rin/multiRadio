@@ -2177,6 +2177,50 @@ test("T5: выбор группы в подменю перемещает ста�
   assert.strictEqual(menus.isRowOpen(), false);
 });
 
+console.log("\nМеню «Вид»: переключатели не закрывают меню (3.20.12)");
+
+test("T7: галочки панелей «Вид» оставляют меню открытым и меняют состояние", () => {
+  menus.openTop("view", envA.anchor);
+  assert.strictEqual(menus.isOpen(), true, "меню «Вид» не открылось");
+
+  const before = findMenuItem(envA.menu, "Библиотека");
+  assert.ok(before, "в меню «Вид» нет галочки «Библиотека»");
+  assert.strictEqual(before.getAttribute("role"), "menuitemcheckbox",
+    "галочка панели без role=menuitemcheckbox");
+  assert.strictEqual(before.getAttribute("aria-checked"), "true",
+    "панель «Библиотека» должна быть отмечена");
+
+  fire(before, "click", makeEvent("click", before));
+  assert.strictEqual(envA.menu.hidden, false, "галочка закрыла меню «Вид»");
+  assert.strictEqual(menus.isOpen(), true, "меню «Вид» перестало быть открытым");
+  assert.strictEqual(store.state.ui.pult.panels.sidebar, false,
+    "галочка не изменила состояние панели");
+
+  const after = findMenuItem(envA.menu, "Библиотека");
+  assert.ok(after, "после клика в меню пропала галочка «Библиотека»");
+  assert.notStrictEqual(after, before, "меню не пересобрано после переключателя");
+  assert.strictEqual(after.getAttribute("aria-checked"), "false",
+    "aria-checked галочки не обновился");
+  assert.strictEqual(fakeActiveNode, after,
+    "фокус не остался на галочке панели после пересборки меню");
+
+  // Повторный клик возвращает панель и тоже не закрывает меню.
+  fire(after, "click", makeEvent("click", after));
+  assert.strictEqual(menus.isOpen(), true, "повторная галочка закрыла меню");
+  assert.strictEqual(store.state.ui.pult.panels.sidebar, true,
+    "повторная галочка не вернула панель");
+  const again = findMenuItem(envA.menu, "Библиотека");
+  assert.strictEqual(again.getAttribute("aria-checked"), "true",
+    "aria-checked не вернулся после повторного клика");
+
+  // Обычный пункт-действие по-прежнему закрывает меню.
+  const settingsItem = findMenuItem(envA.menu, "Настройки пульта…");
+  assert.ok(settingsItem, "в меню «Вид» нет пункта «Настройки пульта…»");
+  fire(settingsItem, "click", makeEvent("click", settingsItem));
+  assert.strictEqual(envA.menu.hidden, true, "обычный пункт не закрыл меню");
+  assert.strictEqual(menus.isOpen(), false, "меню осталось открытым после действия");
+});
+
 /* --- Тест B: отложенный рендер таблицы (index.js + заглушки Pult.*) --- */
 
 let pultRenderCount = 0;

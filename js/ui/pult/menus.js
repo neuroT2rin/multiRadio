@@ -3,8 +3,9 @@
  *
  * Это не старые .nav-menu: пункты строятся под представление «Пульт»,
  * отмечают состояние панелей/категорий и закрываются по клику вне, Esc
- * и выбору. Команды вызываются через общую шину MR.commands, данные — из
- * общего MR.store.
+ * и выбору. Пункты-переключатели (menuitemcheckbox/aria-pressed) меню не
+ * закрывают — как в ui/nav.js с 3.20.12. Команды вызываются через общую
+ * шину MR.commands, данные — из общего MR.store.
  */
 (function (global) {
   "use strict";
@@ -59,6 +60,18 @@
     return dom.el("span", { class: "pult-icon pult-menu__icon", "data-pult-icon": name, attrs: { "aria-hidden": "true" } });
   }
 
+  /**
+   * Пункт-переключатель, который не закрывает меню: чекбокс состояния
+   * (`role="menuitemcheckbox"`) или кнопка с `aria-pressed`. Правило — по
+   * ARIA-роли/атрибуту, а не по классам/порядку; обычные пункты и
+   * радиопункты (`menuitemradio`) закрывают меню как раньше.
+   */
+  function isPersistentMenuItem(node) {
+    if (!node || typeof node.getAttribute !== "function") return false;
+    return node.getAttribute("role") === "menuitemcheckbox" ||
+      node.getAttribute("aria-pressed") !== null;
+  }
+
   function item(options) {
     const opts = options || {};
     const checkable = typeof opts.checked === "boolean";
@@ -93,6 +106,16 @@
       if (opts.keepOpen) {
         if (typeof opts.onClick === "function") opts.onClick(event);
         renderMenuBody();
+        return;
+      }
+      if (isPersistentMenuItem(button)) {
+        // Пересобираем меню, чтобы обновить галочку/aria-checked, но оставляем
+        // его открытым и возвращаем фокус на тот же по позиции пункт.
+        const index = menuItems().indexOf(button);
+        if (typeof opts.onClick === "function") opts.onClick(event);
+        // Действие могло само закрыть меню (например, перенос в группу).
+        if (!menuEl || menuEl.hidden) return;
+        renderMenuBody(index);
         return;
       }
       closeAll({ restoreFocus: true });
@@ -443,8 +466,16 @@
     if (ctx.icons) ctx.icons.apply(menuEl);
   }
 
-  function renderMenuBody() {
+  /** Пересобирает меню; index — позиция пункта, который вернёт фокус. */
+  function renderMenuBody(index) {
     buildMenuBody();
+    if (typeof index === "number") {
+      const items = menuItems();
+      if (items.length) {
+        items[Math.max(0, Math.min(index, items.length - 1))].focus();
+      }
+      return;
+    }
     focusFirstItem();
   }
 

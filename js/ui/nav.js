@@ -318,6 +318,19 @@
     if (options && options.restoreFocus && toggle) toggle.focus();
   }
 
+  /**
+   * Пункт-переключатель, который не закрывает меню при нажатии: чекбокс
+   * состояния (`role="menuitemcheckbox"`) или кнопка с `aria-pressed`
+   * (вкл/выкл). Радиопункты `menuitemradio` и обычные действия меню
+   * закрывают его как раньше. Определяем по ARIA-роли/атрибуту, а не по
+   * порядку или набору классов: состояния и команды у пунктов разные.
+   */
+  function isPersistentMenuItem(item) {
+    if (!item) return false;
+    return item.getAttribute("role") === "menuitemcheckbox" ||
+      item.getAttribute("aria-pressed") !== null;
+  }
+
   function syncChecked() {
     const state = store.state;
 
@@ -480,13 +493,19 @@
         toggleGroup(button.closest(".nav-group"));
         return;
       }
+      const item = event.target.closest(".nav-item[data-command]");
+      if (item) {
+        // Переключатель (чекбокс/aria-pressed) оставляет меню и подменю
+        // открытыми: команда выполнится общей шиной, aria-checked обновится,
+        // фокус останется на пункте — можно нажать несколько пунктов подряд.
+        if (isPersistentMenuItem(item)) return;
+        // Обычное действие и радиопункт закрывают все меню, как раньше.
+        closeAll();
+        return;
+      }
       // Клик по другому пункту/пустому месту меню закрывает вложенный список,
       // но не само меню «Вид» (его закроет команда пункта или клик вне).
       if (!event.target.closest(".view-submenu__panel")) closeSubmenus();
-      if (event.target.closest(".nav-item[data-command]")) {
-        // Команда выполнится общей шиной; меню закрываем сразу.
-        closeAll();
-      }
     });
 
     nav.addEventListener("keydown", function (event) {

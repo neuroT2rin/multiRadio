@@ -18,6 +18,11 @@
  *  8. CSS-контракт: строка-пункт, шеврон, боковой flyout на десктопе,
  *     inline-подменю в drawer, светлая тема, 420px, prefers-reduced-motion
  *     и eye-off-зона.
+ *  9. v3.20.12: пункты-переключатели (menuitemcheckbox/aria-pressed) не
+ *     закрывают меню и подменю, команда выполняется, aria-checked меняется;
+ * 10. Enter/Space на переключателе (нативный click) меню не закрывают;
+ * 11. обычный пункт и радиопункт по-прежнему закрывают меню;
+ * 12. мобильный drawer остаётся открытым на переключателе.
  */
 "use strict";
 
@@ -75,6 +80,27 @@ function boot() {
   MR.store.init();
   MR.cardsPanels.init();
   MR.navUI.init();
+  // Шина команд нужна, чтобы клик по пункту реально выполнял команду:
+  // без неё nav.js закрывает меню, но состояние не меняется.
+  MR.commands.register("ui:toggle-bg", function () {
+    MR.store.toggleBg();
+  });
+  MR.commands.register("ui:mode", function (payload) {
+    const mode = payload && payload.dataset ? payload.dataset.mode : "";
+    if (mode) MR.store.setVisualizerMode(mode);
+  });
+  MR.commands.register("ui:perf-mode", function () {
+    MR.store.setPerfMode(!MR.store.state.ui.perfMode);
+  });
+  MR.commands.register("ui:pip", function (payload) {
+    const source = payload && payload.source;
+    if (!source) return;
+    source.setAttribute("aria-checked",
+      source.getAttribute("aria-checked") === "true" ? "false" : "true");
+  });
+  // Обычное действие меню: проверяем, что клик по нему меню закрывает.
+  MR.commands.register("station:add", function () {});
+  MR.commands.init();
   return { MR: MR, document: global.document };
 }
 
@@ -112,6 +138,13 @@ function viewParts(app) {
 function openViewMenu(app) {
   const parts = viewParts(app);
   fire(parts.button, "click");
+  return parts;
+}
+
+/** Открыть меню «Вид» и подменю «Интерфейс». */
+function openInterface(app) {
+  const parts = openViewMenu(app);
+  fire(parts.toggle, "click");
   return parts;
 }
 
@@ -263,8 +296,10 @@ test("4. клик вне, другой пункт и Esc закрывают по
   app = boot();
   parts = openViewMenu(app);
   fire(parts.toggle, "click");
-  const bgToggle = app.document.querySelector(".view-bg-toggle");
-  fire(bgToggle, "click");
+  // Радиопункт режима визуализации — обычный «другой пункт»: закрывает и
+  // подменю, и меню. Чекбокс (3.20.12) меню больше не закрывает.
+  const modeRadio = app.document.querySelector('[data-command="ui:mode"]');
+  fire(modeRadio, "click");
   assert.strictEqual(parts.toggle.getAttribute("aria-expanded"), "false",
     "переход к другому пункту не свернул подменю");
   assert.strictEqual(parts.group.classList.contains("is-open"), false,
@@ -320,7 +355,171 @@ test("5. клавиатура: скрытые пункты подменю не �
 });
 
 /* --------------------------------------------------------------------------
-   3. nav.js: aria-checked/disabled
+   3. v3.20.12: переключатели не закрывают меню
+   -------------------------------------------------------------------------- */
+
+/** Общие проверки «меню и подменю остались открыты». */
+function assertMenuStaysOpen(app, parts, message) {
+  assert.strictEqual(parts.group.classList.contains("is-open"), true,
+    message + ": меню «Вид» закрылось");
+  assert.strictEqual(parts.toggle.getAttribute("aria-expanded"), "true",
+    message + ": подменю «Интерфейс» свернулось");
+  assert.strictEqual(parts.panel.hidden, false,
+    message + ": панель подменю стала hidden");
+}
+
+test("9. переключатели панели/фона/perf/PiP и aria-pressed не закрывают меню", function () {
+  const app = boot();
+  const parts = openInterface(app);
+
+  // Пять чекбоксов панелей: клик скрывает панель, но меню/подменю на месте.
+  const panel = toggles(app)[0];
+  panel.focus();
+  fire(panel, "click");
+  assertMenuStaysOpen(app, parts, "чекбокс панели");
+  assert.strictEqual(panel.getAttribute("aria-checked"), "false",
+    "чекбокс панели не снял aria-checked");
+  assert.strictEqual(app.document.activeElement, panel,
+    "фокус ушёл с чекбокса панели");
+
+  // «Фоновая визуализация» вне подменю: подменю тоже остаётся раскрытым.
+  const bgToggle = app.document.querySelector(".view-bg-toggle");
+  bgToggle.focus();
+  fire(bgToggle, "click");
+  assertMenuStaysOpen(app, parts, "«Фоновая визуализация»");
+  assert.strictEqual(bgToggle.getAttribute("aria-checked"), "false",
+    "«Фоновая визуализация» не обновила aria-checked");
+  assert.strictEqual(app.document.activeElement, bgToggle,
+    "фокус ушёл с «Фоновой визуализации»");
+
+  // «Минималистичный режим».
+  const perf = app.document.querySelector(".view-perf-toggle");
+  perf.focus();
+  fire(perf, "click");
+  assertMenuStaysOpen(app, parts, "«Минималистичный режим»");
+  assert.strictEqual(perf.getAttribute("aria-checked"), "true",
+    "«Минималистичный режим» не обновил aria-checked");
+  assert.strictEqual(app.document.activeElement, perf,
+    "фокус ушёл с «Минималистичного режима»");
+
+  // «Плавающий мини-плеер».
+  const pip = app.document.getElementById("view-pip-toggle");
+  pip.focus();
+  fire(pip, "click");
+  assertMenuStaysOpen(app, parts, "«Плавающий мини-плеер»");
+  assert.strictEqual(pip.getAttribute("aria-checked"), "true",
+    "PiP-переключатель не обновил aria-checked");
+  assert.strictEqual(app.document.activeElement, pip,
+    "фокус ушёл с PiP-переключателя");
+
+  // Запасная ветка правила: кнопка с aria-pressed (роли menuitemcheckbox нет).
+  const pressed = app.document.createElement("button");
+  pressed.className = "nav-item";
+  pressed.setAttribute("type", "button");
+  pressed.setAttribute("data-command", "test:keep-open");
+  pressed.setAttribute("aria-pressed", "false");
+  app.document.querySelector(".nav-menu--view").appendChild(pressed);
+  app.MR.commands.register("test:keep-open", function (payload) {
+    const source = payload && payload.source;
+    if (source) source.setAttribute("aria-pressed", "true");
+  });
+  pressed.focus();
+  fire(pressed, "click");
+  assertMenuStaysOpen(app, parts, "кнопка с aria-pressed");
+  assert.strictEqual(pressed.getAttribute("aria-pressed"), "true",
+    "команда кнопки с aria-pressed не выполнилась");
+  assert.strictEqual(app.document.activeElement, pressed,
+    "фокус ушёл с кнопки с aria-pressed");
+});
+
+test("10. Enter/Space на переключателе (нативный click) не закрывают меню", function () {
+  const app = boot();
+  const parts = openInterface(app);
+  const bgToggle = app.document.querySelector(".view-bg-toggle");
+  const panel = toggles(app)[0];
+
+  // Enter нативно порождает click; проверяем и keydown, и click.
+  bgToggle.focus();
+  fire(bgToggle, "keydown", { key: "Enter" });
+  assertMenuStaysOpen(app, parts, "Enter на «Фоновой визуализации»");
+  fire(bgToggle, "click");
+  assertMenuStaysOpen(app, parts, "нативный click после Enter");
+  assert.strictEqual(bgToggle.getAttribute("aria-checked"), "false",
+    "Enter на «Фоновой визуализации» не выполнил команду");
+
+  panel.focus();
+  fire(panel, "keydown", { key: " " });
+  assertMenuStaysOpen(app, parts, "Space на чекбоксе панели");
+  fire(panel, "click");
+  assertMenuStaysOpen(app, parts, "нативный click после Space");
+  assert.strictEqual(panel.getAttribute("aria-checked"), "false",
+    "Space на чекбоксе панели не выполнил команду");
+  assert.strictEqual(app.document.activeElement, panel,
+    "после Space фокус ушёл с чекбокса панели");
+});
+
+test("11. обычный пункт и радиопункт по-прежнему закрывают меню", function () {
+  const app = boot();
+  const executed = [];
+  app.MR.commands.register("station:add", function () {
+    executed.push("station:add");
+  });
+
+  // Обычное действие «Радио → Добавить станцию».
+  const radioGroup = app.document.querySelectorAll(".nav-group")[0];
+  fire(radioGroup.querySelector(".nav-btn"), "click");
+  assert.strictEqual(radioGroup.classList.contains("is-open"), true,
+    "меню «Радио» не открылось");
+  fire(app.document.querySelector('[data-command="station:add"]'), "click");
+  assert.strictEqual(radioGroup.classList.contains("is-open"), false,
+    "обычный пункт не закрыл меню");
+  assert.deepStrictEqual(executed, ["station:add"],
+    "команда обычного пункта не выполнилась");
+
+  // Радиопункт режима визуализации: меню закрывается, aria-checked меняется.
+  const parts = openViewMenu(app);
+  const aurora = app.document.querySelector('[data-command="ui:mode"][data-mode="aurora"]');
+  fire(aurora, "click");
+  assert.strictEqual(parts.group.classList.contains("is-open"), false,
+    "радиопункт не закрыл меню «Вид»");
+  assert.strictEqual(aurora.getAttribute("aria-checked"), "true",
+    "радиопункт не обновил aria-checked");
+});
+
+test("12. мобильный drawer: переключатель оставляет drawer и подменю открытыми", function () {
+  const app = boot();
+  const header = app.document.getElementById("app-header");
+  fire(app.document.getElementById("nav-toggle"), "click");
+  assert.strictEqual(header.classList.contains("is-nav-open"), true,
+    "drawer не открылся");
+
+  const viewGroup = app.document.querySelector(".nav-group--view");
+  fire(viewGroup.querySelector(".nav-btn"), "click");
+  const parts = viewParts(app);
+  fire(parts.toggle, "click");
+  assert.strictEqual(parts.toggle.getAttribute("aria-expanded"), "true",
+    "подменю «Интерфейс» не раскрылось в drawer");
+
+  const bgToggle = app.document.querySelector(".view-bg-toggle");
+  bgToggle.focus();
+  fire(bgToggle, "click");
+  assert.strictEqual(header.classList.contains("is-nav-open"), true,
+    "переключатель закрыл мобильный drawer");
+  assertMenuStaysOpen(app, parts, "переключатель в drawer");
+  assert.strictEqual(bgToggle.getAttribute("aria-checked"), "false",
+    "переключатель в drawer не обновил aria-checked");
+  assert.strictEqual(app.document.activeElement, bgToggle,
+    "в drawer фокус ушёл с переключателя");
+
+  // Обычный пункт закрывает drawer, как до 3.20.12.
+  fire(viewGroup.querySelector(".nav-btn"), "click");
+  fire(app.document.querySelector('[data-command="station:add"]'), "click");
+  assert.strictEqual(header.classList.contains("is-nav-open"), false,
+    "обычный пункт не закрыл drawer");
+});
+
+/* --------------------------------------------------------------------------
+   5. nav.js: aria-checked/disabled
    -------------------------------------------------------------------------- */
 
 test("6. nav.js синхронизирует галочки и disabled последней видимой панели", function () {
@@ -356,7 +555,7 @@ test("6. nav.js синхронизирует галочки и disabled посл
 });
 
 /* --------------------------------------------------------------------------
-   4. Геометрия и CSS eye-off-зоны
+   6. Геометрия и CSS eye-off-зоны
    -------------------------------------------------------------------------- */
 
 test("7. hideZoneRect: низ по центру, hit-test и узкий viewport", function () {
