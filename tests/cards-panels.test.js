@@ -25,6 +25,12 @@
  *     setCardsPanelHidden, apply скрывает/возвращает и пересчитывает упаковку,
  *     команда `cards:panel-toggle` + aria-checked/disabled меню, drop на
  *     eye-off-зону, Esc над зоной, запрет скрытия последней панели.
+ * 11. аудит жеста и автоупаковки (3.20.6): Esc во время подготовки, второй
+ *     указатель (pointercancel/pointerup), потеря pointer capture, drop без
+ *     изменений (ни события, ни объявления), скрытые панели в предпросмотре
+ *     (итог = предпросмотр), ширины на планшете/телефоне не перезаписывают
+ *     раскладку 12 колонок, resize во время drag, aria-live считает видимые
+ *     панели, идемпотентность apply и отключение MutationObserver в dispose.
  */
 "use strict";
 
@@ -584,7 +590,14 @@ test("12. удержание поднимает призрак, Esc отменя
   assert.strictEqual(app.MR.cardsPanels.isDragging(), true, "удержание не подняло панель");
   assert.ok(app.document.querySelector(".reorder-ghost--panel"), "призрак панели не создан");
   assert.ok(player.classList.contains("is-panel-dragging"), "исходная панель не скрыта");
-  assert.ok(app.document.querySelector(".cards-panel-gap"), "щель не создана");
+  const gap = app.document.querySelector(".cards-panel-gap");
+  assert.ok(gap, "щель не создана");
+  assert.strictEqual(gap.style.gridRow, player.style.gridRow,
+    "щель не заняла строку исходной панели (соседи прыгнут вверх)");
+  assert.strictEqual(gap.style.gridColumn, player.style.gridColumn,
+    "щель не заняла колонку исходной панели");
+  assert.strictEqual(gap.style.minHeight, "200px",
+    "щель не сохранила высоту панели — слоты под ней сместятся");
 
   app.document.dispatchEvent({
     type: "keydown", key: "Escape", ctrlKey: false, metaKey: false,
@@ -1161,6 +1174,550 @@ test("26. reduced-motion: призрак фиксированного разме
   cards.cancel();
   assert.strictEqual(app.document.querySelector(".reorder-ghost--panel"), null,
     "reduced-motion: призрак не удалён сразу после отмены");
+});
+
+/* --------------------------------------------------------------------------
+   11. Аудит жеста и автоупаковки (3.20.6)
+   -------------------------------------------------------------------------- */
+
+/**
+ * Итоговая сетка: id + hidden + строки/колонки — для сверки предпросмотра.
+ * Сортировка по id: во время drag DOM ещё не переставлен (визуальный порядок
+ * задаёт сетка), поэтому сравниваем именно ячейки, а не порядок узлов.
+ */
+function gridSignature(app) {
+  return Array.from(app.document.querySelectorAll("[data-cards-panel]"))
+    .map(function (node) {
+      return {
+        id: node.getAttribute("data-cards-panel"),
+        text: node.getAttribute("data-cards-panel") +
+          (node.hidden ? "[hidden]" : "") +
+          ":" + node.style.gridRow + ":" + node.style.gridColumn,
+      };
+    })
+    .sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; })
+    .map(function (item) { return item.text; })
+    .join(" | ");
+}
+
+function escapeEvent() {
+  return {
+    type: "keydown", key: "Escape", ctrlKey: false, metaKey: false,
+    preventDefault: function () {}, stopPropagation: function () {},
+  };
+}
+
+/** pointerdown → удержание → pointermove → pointerup в заданные точки. */
+function dragPanel(app, selector, start, end) {
+  const node = panelNode(app, selector);
+  node.dispatchEvent(pointer("pointerdown", node, { clientX: start[0], clientY: start[1] }));
+  harness.flushTimers(450);
+  assert.strictEqual(app.MR.cardsPanels.isDragging(), true, selector + ": жест не начался");
+  if (end) {
+    app.document.dispatchEvent(pointer("pointermove", app.document, {
+      clientX: end[0], clientY: end[1], timeStamp: 32,
+    }));
+  }
+}
+
+test("27. Esc до удержания отменяет подготовку: панель не поднимается", function () {
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const player = panelNode(app, ".player-card");
+
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  assert.strictEqual(cards.isBusy(), true, "жест не подготовился");
+
+  app.document.dispatchEvent(escapeEvent());
+  assert.strictEqual(cards.isBusy(), false, "Esc не снял подготовку жеста");
+  harness.flushTimers(500);
+  assert.strictEqual(cards.isDragging(), false, "после Esc панель всё-таки поднялась");
+  assert.strictEqual(app.document.querySelector(".reorder-ghost--panel"), null,
+    "после Esc появился призрак панели");
+  assert.strictEqual(app.document.querySelector(".cards-panel-gap"), null,
+    "после Esc появилась щель");
+  assert.strictEqual(player.classList.contains("is-panel-dragging"), false,
+    "после Esc исходная панель осталась скрытой");
+  assert.deepStrictEqual(app.MR.store.getCardsPanels().order,
+    ["player", "views", "quick", "info", "groups"], "подготовка жеста изменила раскладку");
+
+  // Потеря фокуса окна во время активного жеста — отмена без записи в стор.
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "повторный жест не начался");
+  global.dispatchEvent({ type: "blur" });
+  assert.strictEqual(cards.isBusy(), false, "blur окна не завершил жест");
+  assert.deepStrictEqual(app.MR.store.getCardsPanels().order,
+    ["player", "views", "quick", "info", "groups"], "blur окна изменил раскладку");
+});
+
+test("28. второй указатель (pointercancel/pointerup) не срывает активный жест", function () {
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const groups = panelNode(app, ".groups-card");
+
+  groups.dispatchEvent(pointer("pointerdown", groups, { clientX: 700, clientY: 800 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест не начался");
+
+  // Повторное нажатие вторым указателем не подменяет активный жест.
+  const quick = panelNode(app, ".quick-card");
+  quick.dispatchEvent(pointer("pointerdown", quick, { pointerId: 2, clientX: 740, clientY: 370 }));
+  assert.strictEqual(cards.isDragging(), true, "второй pointerdown прервал жест");
+
+  app.document.dispatchEvent(pointer("pointercancel", app.document, {
+    pointerId: 2, clientX: 200, clientY: 200,
+  }));
+  assert.strictEqual(cards.isDragging(), true, "pointercancel второго пальца прервал жест");
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    pointerId: 2, clientX: 200, clientY: 200, timeStamp: 40,
+  }));
+  assert.strictEqual(cards.isDragging(), true, "pointerup второго пальца завершил жест");
+  assert.ok(app.document.querySelector(".reorder-ghost--panel"), "призрак пропал после второго указателя");
+
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    pointerId: 1, clientX: 200, clientY: 20, timeStamp: 48,
+  }));
+  assert.strictEqual(cards.isDragging(), false, "свой pointerup не завершил жест");
+  assert.strictEqual(app.MR.store.getCardsPanels().order[0], "groups",
+    "drop после второго указателя не сработал");
+});
+
+test("29. drop без изменений: ни записи в стор, ни live-объявления", function () {
+  const app = boot();
+  installRects(app);
+  const store = app.MR.store;
+  let events = 0;
+  store.on("ui", function () { events += 1; });
+  const before = store.getCardsPanels();
+  const player = panelNode(app, ".player-card");
+
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  harness.flushTimers(450);
+  assert.strictEqual(app.MR.cardsPanels.isDragging(), true, "жест не начался");
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 200, clientY: 80, timeStamp: 48,
+  }));
+  harness.flushTimers(40);
+
+  assert.deepStrictEqual(store.getCardsPanels(), before,
+    "drop без изменений изменил раскладку");
+  assert.strictEqual(events, 0, "drop без изменений опубликовал событие ui");
+  const live = app.document.getElementById("cards-panels-live");
+  assert.ok(live, "нет живой области #cards-panels-live");
+  assert.strictEqual(live.textContent, "",
+    "drop без изменений озвучил позицию: " + JSON.stringify(live.textContent));
+});
+
+test("30. скрытая панель: предпросмотр совпадает с итогом, её ширина не меняется", function () {
+  const app = boot();
+  installRects(app);
+  const store = app.MR.store;
+  const cards = app.MR.cardsPanels;
+  store.setCardsPanelHidden("views", true);
+  const hiddenSpan = store.getCardsPanels().spans.views;
+  assert.strictEqual(hiddenSpan, 8, "скрытая панель потеряла ширину до жеста");
+
+  const player = panelNode(app, ".player-card");
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 450, clientY: 80 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест не начался");
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 720, clientY: 640, timeStamp: 32,
+  }));
+  const preview = gridSignature(app);
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 720, clientY: 640, timeStamp: 48,
+  }));
+
+  assert.strictEqual(gridSignature(app), preview,
+    "при скрытой панели итог после drop не совпал с предпросмотром");
+  assert.strictEqual(store.getCardsPanels().spans.views, hiddenSpan,
+    "drop изменил ширину скрытой панели (" +
+    store.getCardsPanels().spans.views + " вместо " + hiddenSpan + ")");
+  const visible = store.getCardsPanels().order.filter(function (id) {
+    return store.getCardsPanels().hidden.indexOf(id) === -1;
+  });
+  visible.forEach(function (id) {
+    const node = {
+      player: ".player-card", quick: ".quick-card", info: "#info-card", groups: ".groups-card",
+    }[id];
+    assert.notStrictEqual(panelNode(app, node).style.gridRow, "",
+      "видимая панель " + id + " осталась без строки сетки");
+  });
+});
+
+test("31. drop на планшете/телефоне не перезаписывает ширины 12-колоночной сетки", function () {
+  const tablet = boot();
+  installRects(tablet);
+  global.innerWidth = 900;
+  global.innerHeight = 800;
+  const tabletBefore = tablet.MR.store.getCardsPanels();
+  dragPanel(tablet, ".groups-card", [700, 800], [450, 10]);
+  tablet.document.dispatchEvent(pointer("pointerup", tablet.document, {
+    clientX: 450, clientY: 10, timeStamp: 48,
+  }));
+  const tabletAfter = tablet.MR.store.getCardsPanels();
+  assert.deepStrictEqual(tabletAfter.order, ["groups", "player", "views", "quick", "info"],
+    "планшет: drop не переставил панель в начало");
+  assert.deepStrictEqual(tabletAfter.spans, tabletBefore.spans,
+    "планшет: drop перезаписал десктопные ширины (" +
+    JSON.stringify(tabletAfter.spans) + ")");
+
+  const mobile = boot();
+  installRects(mobile);
+  global.innerWidth = 390;
+  global.innerHeight = 844;
+  mobile.MR.store.setCardsPanels({ spans: { views: 6, quick: 6, info: 6, groups: 6 } });
+  const mobileBefore = mobile.MR.store.getCardsPanels().spans;
+  dragPanel(mobile, ".groups-card", [700, 800], [300, 10]);
+  mobile.document.dispatchEvent(pointer("pointerup", mobile.document, {
+    clientX: 300, clientY: 10, timeStamp: 48,
+  }));
+  const mobileAfter = mobile.MR.store.getCardsPanels();
+  assert.deepStrictEqual(mobileAfter.order, ["groups", "player", "views", "quick", "info"],
+    "телефон: drop не переставил панель в начало");
+  assert.deepStrictEqual(mobileAfter.spans, mobileBefore,
+    "телефон: drop откатил сохранённые ширины (" +
+    JSON.stringify(mobileAfter.spans) + ")");
+});
+
+test("32. планшет: предпросмотр совпадает с итогом, выбранная ширина 3 сохраняется", function () {
+  const app = boot();
+  installRects(app);
+  global.innerWidth = 900;
+  global.innerHeight = 800;
+  const cards = app.MR.cardsPanels;
+  const store = app.MR.store;
+  const groups = panelNode(app, ".groups-card");
+
+  groups.dispatchEvent(pointer("pointerdown", groups, { clientX: 700, clientY: 800 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "планшетный жест не начался");
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 100, clientY: 880, timeStamp: 32,
+  }));
+  const meta = app.document.querySelector(".reorder-ghost__meta-text");
+  assert.ok(meta && /Ширина 3 из 6/.test(meta.textContent),
+    "планшет: призрак не показал узкую ширину 3: " + (meta && meta.textContent));
+  const preview = gridSignature(app);
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 100, clientY: 880, timeStamp: 48,
+  }));
+  const layout = store.getCardsPanels();
+  assert.strictEqual(layout.spans.groups, 3,
+    "планшет: выбранная ширина 3 не сохранилась (" + layout.spans.groups + ")");
+  assert.strictEqual(layout.spans.player, 12,
+    "планшет: drop перезаписал ширину соседа player");
+  assert.strictEqual(layout.spans.views, 8,
+    "планшет: drop перезаписал ширину соседа views");
+  assert.strictEqual(gridSignature(app), preview,
+    "планшет: итог после drop не совпал с предпросмотром");
+});
+
+test("33. resize во время drag: брейкпоинт, призрак и предпросмотр обновляются", function () {
+  const app = boot();
+  installRects(app);
+  global.innerWidth = 1440;
+  global.innerHeight = 900;
+  const cards = app.MR.cardsPanels;
+  const store = app.MR.store;
+  const groups = panelNode(app, ".groups-card");
+
+  groups.dispatchEvent(pointer("pointerdown", groups, { clientX: 700, clientY: 800 }));
+  harness.flushTimers(450);
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 880, clientY: 300, timeStamp: 32,
+  }));
+  const desktopGhost = assertAnchorUnderPointer(app, 880, 300, "resize: десктоп");
+  assert.strictEqual(desktopGhost.ghost.style.width, "340px", "десктоп: призрак не 340px");
+
+  global.innerWidth = 390;
+  global.innerHeight = 844;
+  global.dispatchEvent({ type: "resize" });
+  harness.flushTimers(220);
+
+  assert.strictEqual(cards.isDragging(), true, "resize прервал жест");
+  assert.strictEqual(app.document.querySelectorAll(".reorder-ghost--panel").length, 1,
+    "после resize остался лишний призрак");
+  const mobileGhost = app.document.querySelector(".reorder-ghost--panel");
+  assert.strictEqual(mobileGhost.style.width, "260px",
+    "после resize призрак не перестроился на 260px");
+  const meta = app.document.querySelector(".reorder-ghost__meta-text");
+  assert.ok(meta && /из 1$/.test(meta.textContent),
+    "после resize метка ширины не перешла на одну колонку: " + (meta && meta.textContent));
+  Array.from(app.document.querySelectorAll("[data-cards-panel]")).forEach(function (node) {
+    if (node.hidden) return;
+    assert.ok(/span 1$/.test(node.style.gridColumn),
+      "панель не перестроилась в одну колонку: " + node.style.gridColumn);
+  });
+  // Указатель переезжает в мобильный viewport — точка захвата остаётся под ним.
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 195, clientY: 300, timeStamp: 40,
+  }));
+  assertAnchorUnderPointer(app, 195, 300, "resize: телефон");
+
+  const spansBefore = store.getCardsPanels().spans;
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 195, clientY: 300, timeStamp: 48,
+  }));
+  assert.deepStrictEqual(store.getCardsPanels().spans, spansBefore,
+    "drop после resize на телефоне перезаписал ширины");
+});
+
+test("34. aria-live: позиция считается по видимым панелям", function () {
+  const app = boot();
+  installRects(app);
+  const store = app.MR.store;
+  store.setCardsPanelHidden("quick", true);
+  store.setCardsPanelHidden("info", true);
+
+  dragPanel(app, ".groups-card", [700, 800], [450, 10]);
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 450, clientY: 10, timeStamp: 48,
+  }));
+  harness.flushTimers(40);
+  const live = app.document.getElementById("cards-panels-live");
+  assert.ok(live && /Группы станций: позиция 1 из 3\./.test(live.textContent),
+    "живая область считает скрытые панели: " + (live && live.textContent));
+});
+
+test("35. pointer capture: захват на старте, release в teardown, потеря отменяет жест", function () {
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const store = app.MR.store;
+  const main = app.document.querySelector("#main");
+  const calls = [];
+  let captured = null;
+  main.setPointerCapture = function (id) { captured = id; calls.push("capture:" + id); };
+  main.hasPointerCapture = function (id) { return captured === id; };
+  main.releasePointerCapture = function (id) {
+    if (captured === id) captured = null;
+    calls.push("release:" + id);
+  };
+
+  const player = panelNode(app, ".player-card");
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  assert.deepStrictEqual(calls, [],
+    "захват на простом нажатии перенацелит click на #main: " + JSON.stringify(calls));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест не начался");
+  assert.ok(calls.indexOf("capture:1") !== -1,
+    "нет захвата указателя при подъёме панели: " + JSON.stringify(calls));
+
+  // Потеря захвата (браузер/система) отменяет жест, но не пишет в стор.
+  const before = store.getCardsPanels();
+  captured = null;
+  main.dispatchEvent({ type: "lostpointercapture", pointerId: 1, bubbles: true, cancelable: true });
+  harness.flushTimers(20);
+  assert.strictEqual(cards.isBusy(), false, "потеря pointer capture не завершила жест");
+  assert.deepStrictEqual(store.getCardsPanels(), before,
+    "потеря pointer capture изменила раскладку");
+  harness.flushTimers(220); // призрак гаснет ~150 мс
+  assert.ok(!app.document.querySelector(".reorder-ghost--panel"),
+    "после потери capture остался призрак");
+
+  // Чужой pointerId в lostpointercapture жест не трогает.
+  const second = boot();
+  installRects(second);
+  const main2 = second.document.querySelector("#main");
+  let captured2 = null;
+  main2.setPointerCapture = function (id) { captured2 = id; calls.push("capture:" + id); };
+  main2.hasPointerCapture = function (id) { return captured2 === id; };
+  main2.releasePointerCapture = function (id) {
+    if (captured2 === id) captured2 = null;
+    calls.push("release:" + id);
+  };
+  const groups = panelNode(second, ".groups-card");
+  groups.dispatchEvent(pointer("pointerdown", groups, { clientX: 700, clientY: 800 }));
+  harness.flushTimers(450);
+  main2.dispatchEvent({ type: "lostpointercapture", pointerId: 2, bubbles: true });
+  harness.flushTimers(20);
+  assert.strictEqual(second.MR.cardsPanels.isDragging(), true,
+    "чужой lostpointercapture прервал жест");
+  second.document.dispatchEvent(pointer("pointerup", second.document, {
+    clientX: 200, clientY: 20, timeStamp: 48,
+  }));
+  assert.ok(calls.indexOf("release:1") !== -1,
+    "захват не снят после drop: " + JSON.stringify(calls));
+  assert.strictEqual(second.MR.cardsPanels.isBusy(), false, "жест не завершился");
+});
+
+test("36. apply идемпотентен, MutationObserver отключается в dispose", function () {
+  const observers = [];
+  global.MutationObserver = class FakeMutationObserver {
+    constructor(callback) {
+      this.callback = callback;
+      this.observed = null;
+      this.disconnected = false;
+      observers.push(this);
+    }
+    observe(node, options) { this.observed = { node: node, options: options }; }
+    disconnect() { this.disconnected = true; }
+    takeRecords() { return []; }
+  };
+  try {
+    const app = boot();
+    assert.strictEqual(observers.length, 1, "init не создал MutationObserver");
+    assert.ok(observers[0].observed && observers[0].observed.options.subtree === true,
+      "MutationObserver не наблюдает поддерево #main");
+
+    const main = app.document.querySelector("#main");
+    const append = harness.spy(main, "appendChild");
+    app.MR.store.setCardsPanels({ order: ["groups", "player", "views", "quick", "info"] });
+    const moved = append.calls.length;
+    assert.ok(moved >= 1, "смена порядка не переставила узлы");
+    app.MR.cardsPanels.apply();
+    assert.strictEqual(append.calls.length, moved,
+      "повторный apply снова переставил узлы (риск цикла MutationObserver)");
+    append.restore();
+
+    app.MR.cardsPanels.dispose();
+    assert.strictEqual(observers[0].disconnected, true,
+      "dispose не отключил MutationObserver");
+  } finally {
+    delete global.MutationObserver;
+  }
+});
+
+test("37. повторный init/dispose снимает слушатели, классы и временные узлы", function () {
+  const app = boot({ init: false });
+  const cards = app.MR.cardsPanels;
+  const doc = app.document;
+  cards.init();
+  assert.ok(doc.querySelector("#main").classList.contains("cards-panels-host"),
+    "init не включил сетку панелей");
+  assert.ok(doc.getElementById("cards-panels-live"), "init не создал живую область");
+
+  cards.dispose();
+  assert.strictEqual(doc.querySelector(".cards-panels-host"), null,
+    "dispose оставил класс сетки панелей");
+  assert.strictEqual(doc.getElementById("cards-panels-live"), null,
+    "dispose оставил живую область");
+  ["pointermove", "pointerup", "pointercancel", "lostpointercapture"].forEach(function (type) {
+    assert.strictEqual((doc._listeners[type] || []).length, 0,
+      "dispose оставил слушатель " + type);
+  });
+  assert.strictEqual((global._listeners.blur || []).length, 0,
+    "dispose оставил слушатель blur");
+
+  cards.init();
+  assert.strictEqual(doc.querySelectorAll("[data-cards-panel]").length, 5,
+    "повторный init не собрал панели");
+  assert.ok(doc.getElementById("cards-panels-live"), "повторный init не вернул живую область");
+  cards.dispose();
+});
+
+test("38. #info-card вне #main: остальные пакуются без дыры и встают на место", function () {
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const main = app.document.querySelector("#main");
+  const info = panelNode(app, "#info-card");
+  const layout = app.MR.store.getCardsPanels();
+
+  info.remove();
+  app.body.appendChild(info);
+  cards.apply();
+
+  const withoutInfo = cards.planLayout(
+    { order: layout.order, spans: layout.spans, hidden: ["info"] },
+    cards.breakpointFor(global.innerWidth)
+  );
+  assertNoInternalHoles(withoutInfo, 12, "без #info-card");
+  withoutInfo.positions.forEach(function (position) {
+    const selector = {
+      player: ".player-card", views: ".views-card", quick: ".quick-card", groups: ".groups-card",
+    }[position.id];
+    const node = panelNode(app, selector);
+    assert.strictEqual(node.style.gridRow, String(position.row + 1),
+      position.id + ": строка не пересчитана без отсутствующей панели");
+    assert.strictEqual(node.style.gridColumn, (position.col + 1) + " / span " + position.span,
+      position.id + ": колонка не пересчитана без отсутствующей панели");
+  });
+
+  main.appendChild(info);
+  cards.apply();
+  const withInfo = cards.planLayout(
+    { order: layout.order, spans: layout.spans, hidden: [] },
+    cards.breakpointFor(global.innerWidth)
+  );
+  withInfo.positions.forEach(function (position) {
+    const selector = {
+      player: ".player-card", views: ".views-card", info: "#info-card",
+      quick: ".quick-card", groups: ".groups-card",
+    }[position.id];
+    const node = panelNode(app, selector);
+    assert.strictEqual(node.style.gridRow, String(position.row + 1),
+      position.id + ": после возврата панели строка не пересчитана");
+    assert.strictEqual(node.style.gridColumn, (position.col + 1) + " / span " + position.span,
+      position.id + ": после возврата панели колонка не пересчитана");
+  });
+  assert.deepStrictEqual(panelOrder(app), layout.order,
+    "после возврата панели порядок узлов не совпал с раскладкой");
+});
+
+test("39. eye-off при двух видимых панелях; у последней зоны нет", function () {
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const store = app.MR.store;
+  ["views", "quick", "info"].forEach(function (id) { store.setCardsPanelHidden(id, true); });
+  assert.deepStrictEqual(store.getCardsPanels().hidden, ["views", "quick", "info"],
+    "подготовка сценария: скрыты не те панели");
+
+  dragPanel(app, ".player-card", [200, 80], null);
+  const zone = app.document.getElementById("cards-panel-hidezone");
+  assert.ok(zone, "при двух видимых панелях зона скрытия не создана");
+  const bounds = cards.hideZoneRect(global.innerWidth, global.innerHeight);
+  const centerX = (bounds.left + bounds.right) / 2;
+  const centerY = (bounds.top + bounds.bottom) / 2;
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: centerX, clientY: centerY, timeStamp: 32,
+  }));
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: centerX, clientY: centerY, timeStamp: 48,
+  }));
+  assert.deepStrictEqual(store.getCardsPanels().hidden, ["views", "quick", "info", "player"],
+    "drop на зону не скрыл панель при двух видимых");
+
+  // Осталась одна видимая панель: зона не создаётся, drop её не скрывает.
+  dragPanel(app, ".groups-card", [700, 800], null);
+  assert.strictEqual(app.document.getElementById("cards-panel-hidezone"), null,
+    "зона скрытия появилась для последней видимой панели");
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: centerX, clientY: centerY, timeStamp: 48,
+  }));
+  assert.strictEqual(panelNode(app, ".groups-card").hidden, false,
+    "drop последней панели её скрыл");
+  assert.strictEqual(store.getCardsPanels().hidden.length, 4,
+    "набор скрытых панелей изменился после drop последней");
+});
+
+test("40. конец списка не залипает: над последним слотом вставка рядом с ним", function () {
+  const app = boot({ init: false });
+  const cards = app.MR.cardsPanels;
+  const slots = [
+    { id: "a", rect: rect(0, 0, 500, 100) },
+    { id: "b", rect: rect(0, 120, 500, 220) },
+  ];
+
+  // Панель уже в конце (index === slots.length): верхняя половина последнего
+  // слота не удерживает «конец», а вставляет перед ним (на одной колонке —
+  // единственный способ поднять последнюю панель на позицию выше).
+  assert.deepStrictEqual(cards.resolveInsertion(slots, 250, 140, { currentIndex: 2, margin: 12 }),
+    { index: 1, side: "before" }, "верх последнего слота не отпустил «конец»");
+  // Нижняя половина и зона ниже — по-прежнему конец.
+  assert.deepStrictEqual(cards.resolveInsertion(slots, 250, 210, { currentIndex: 2, margin: 12 }),
+    { index: 2, side: "after" }, "низ последнего слота должен оставаться концом");
+  assert.deepStrictEqual(cards.resolveInsertion(slots, 250, 280, { currentIndex: 2, margin: 12 }),
+    { index: 2, side: "after" }, "ниже последнего слота — конец");
+  // Одна колонка: чуть выше середины последнего слота «конец» уже отпущен.
+  assert.deepStrictEqual(cards.resolveInsertion(slots, 400, 165, { currentIndex: 2, margin: 12, singleColumn: true }),
+    { index: 1, side: "before" }, "на одной колонке верхняя половина слота не отпустила «конец»");
 });
 
 /* --------------------------------------------------------------------------

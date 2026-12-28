@@ -23,6 +23,10 @@
  * станций/групп (ui/shared/ghost-tilt.js, классы css/reorder.css). На месте
  * панели — акцентная щель; остальные панели перетекают FLIP-анимацией 180 мс.
  * Drop пишет итог одним действием стора, Esc/pointercancel возвращают раскладку.
+ * Указатель захватывается на #main (pointer capture): pointerup доставляется,
+ * даже если курсор ушёл за окно, а внешняя потеря захвата корректно завершает
+ * жест. Esc отменяет и активный жест, и подготовку (до срабатывания удержания);
+ * события второго указателя (multi-touch) жест не трогают.
  *
  * #info-card иногда временно переносится MR.domHost в «Пульт»: модуль ищет
  * панели только внутри #main, поэтому отсутствие узла не ломает упаковку, а
@@ -36,6 +40,11 @@
  * Минимум одна панель обязана остаться видимой — это правило UI: команда
  * и drop последней панели не скрывают её (info-тост/зона не появляется),
  * а стор принимает любую комбинацию (снимок/импорт остаётся совместимым).
+ *
+ * Ширины хранятся в шкале 12-колоночной сетки. Предпросмотр и drop считают
+ * ширину для текущего брейкпоинта, но коммитят базовую (десктопную), если
+ * показанная ширина — лишь проекция сохранённой (8→6 на планшете, любая→1 на
+ * телефоне): иначе drop на узком экране перезаписывал бы раскладку 12 колонок.
  */
 (function (global) {
   "use strict";
@@ -377,7 +386,11 @@
       }
       if (current === slots.length) {
         const last = slots[slots.length - 1].rect;
-        if (last && y >= last.top && y <= last.bottom + margin * 3) {
+        // «Конец» держим только у нижней половины последнего слота и ниже:
+        // иначе на одной колонке (панели друг под другом) последняя панель
+        // залипала в конце, пока курсор шёл над предыдущей панелью, и
+        // переставить её на позицию выше было нельзя.
+        if (last && y >= last.top + last.height / 2 && y <= last.bottom + margin * 3) {
           return { index: current, side: "after" };
         }
       }
@@ -553,6 +566,21 @@
   }
 
   /**
+   * Отпечаток раскладки для «drop без изменений»: порядок, видимость и ширины
+   * в сравнимом виде (JSON раскладки содержит ещё и hidden, поэтому простое
+   * сравнение объектов давало ложное «изменилось» и лишнее объявление).
+   */
+  function layoutSignature(layout) {
+    const source = layout && typeof layout === "object" ? layout : {};
+    const spans = source.spans && typeof source.spans === "object" ? source.spans : {};
+    const spanText = Object.keys(spans).sort().map(function (id) {
+      return id + ":" + spans[id];
+    }).join(",");
+    return (Array.isArray(source.order) ? source.order : []).join(">") + "|" +
+      (Array.isArray(source.hidden) ? source.hidden : []).join(">") + "|" + spanText;
+  }
+
+  /**
    * Видимые панели в порядке раскладки, которые реально есть в #main.
    * Используется упаковкой, drag-источниками и счётчиком для правила
    * «минимум одна видимая».
@@ -635,8 +663,14 @@
 
     const bp = breakpointFor(global.innerWidth);
     // Упаковка считает только видимые панели: скрытая не оставляет дыру.
+    // Панель, которой сейчас нет в #main (например, #info-card уехала в
+    // «Пульт» через MR.domHost), пакуется как скрытая — иначе её ячейка
+    // осталась бы пустым местом, пока узла нет.
+    const packingHidden = hidden.concat(layout.order.filter(function (id) {
+      return !nodes[id];
+    }));
     const plan = visible.length
-      ? planLayout({ order: layout.order, spans: layout.spans, hidden: hidden }, bp)
+      ? planLayout({ order: layout.order, spans: layout.spans, hidden: packingHidden }, bp)
       : { rows: [], positions: [] };
     const byId = {};
     plan.positions.forEach(function (position) { byId[position.id] = position; });
@@ -884,6 +918,22 @@
     float.style.transformOrigin = Math.round(s.anchorX) + "px " + Math.round(s.anchorY) + "px";
   }
 
+  /**
+   * Пересборка призрака под новый брейкпоинт (resize во время жеста):
+   * размеры, точка захвата и transform-origin считаются от GHOST_SIZES,
+   * поэтому меняются вместе с сеткой.
+   */
+  function rebuildGhost(s) {
+    if (!s || !s.ghost) return;
+    const ghost = s.ghost;
+    if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+    s.ghost = null;
+    s.ghostFloat = null;
+    s.ghostMeta = null;
+    buildGhost(s);
+    paintGhost(s);
+  }
+
   function updateTargetPoint(s) {
     const maxX = Math.max(GHOST_MARGIN, global.innerWidth - s.ghostW - GHOST_MARGIN);
     const maxY = Math.max(GHOST_MARGIN, global.innerHeight - s.ghostH - GHOST_MARGIN);
@@ -905,10 +955,22 @@
       " scale(" + Math.round(s.scale * 1000) / 1000 + ")";
   }
 
+  /**
+   * Щель занимает ровно тот слот, где панель была: те же grid-row/column и
+   * высоту. Иначе на время жеста строка без панели схлопывается до
+   * min-height 84 px, соседи прыгают вверх, а кеш слотов (`refreshGeometry`
+   * читает rect'ы сразу после подъёма) смещается — drop начинает вставлять
+   * панель не туда, куда указывает курсор.
+   */
   function buildGap(s) {
     const gap = document.createElement("div");
     gap.className = "reorder-gap " + GAP_CLASS;
     gap.setAttribute("aria-hidden", "true");
+    if (s.node) {
+      if (s.node.style.gridRow) gap.style.gridRow = s.node.style.gridRow;
+      if (s.node.style.gridColumn) gap.style.gridColumn = s.node.style.gridColumn;
+    }
+    if (s.rect && s.rect.height) gap.style.minHeight = Math.round(s.rect.height) + "px";
     if (s.node && s.node.parentNode) s.node.parentNode.insertBefore(gap, s.node);
     s.gap = gap;
   }
@@ -1055,14 +1117,24 @@
     const order = moveOrder(s.available, s.id, index);
     const spans = Object.assign({}, s.layout.spans);
     spans[s.id] = span;
-    const plan = planLayout({ order: order, spans: spans }, bp, { pin: s.id });
+    // Скрытые панели не участвуют в упаковке — ровно как в apply(): иначе
+    // предпросмотр считал бы их соседями, и после drop раскладка «прыгала».
+    const plan = planLayout({ order: order, spans: spans, hidden: s.hidden }, bp, { pin: s.id });
     const byId = {};
     plan.positions.forEach(function (position) { byId[position.id] = position; });
     const actual = byId[s.id] ? byId[s.id].span : span;
     s.previewOrder = order;
     s.previewSpans = Object.assign({}, s.layout.spans);
     plan.positions.forEach(function (position) {
-      s.previewSpans[position.id] = position.span;
+      if (s.hidden.indexOf(position.id) !== -1) return;
+      // Ширина, совпавшая с проекцией сохранённой на текущий брейкпоинт, —
+      // не выбор пользователя, а следствие сетки (8→6 на планшете, любая→1
+      // на телефоне). Коммитим базовую: drop на узком экране не должен
+      // перезаписывать раскладку 12 колонок.
+      const base = s.layout.spans[position.id];
+      s.previewSpans[position.id] = toAllowedSpan(base, bp) === position.span
+        ? base
+        : position.span;
     });
     if (s.ghostMeta) s.ghostMeta.textContent = "Ширина " + actual + " из " + bp.cols;
     applyPreview(s, plan);
@@ -1073,6 +1145,13 @@
     const rootRect = root.getBoundingClientRect();
     s.rootRect = rootRect;
     s.hideRect = hideZoneRect(global.innerWidth, global.innerHeight);
+    // Resize мог сменить брейкпоинт: зоны ширины, призрак и метка должны
+    // соответствовать новой сетке (span 12 на одной колонке — overflow).
+    const bp = breakpointFor(global.innerWidth);
+    if (!s.bp || bp.name !== s.bp.name) {
+      s.bp = bp;
+      rebuildGhost(s);
+    }
     s.slots = s.available.map(function (id) {
       const node = s.nodes[id];
       return {
@@ -1105,6 +1184,33 @@
     if (value < min) return min;
     if (value > max) return max;
     return value;
+  }
+
+  /**
+   * Захват указателя на #main. Панель-источник при подъёме получает
+   * display:none, а #main остаётся в потоке, поэтому pointerup/pointercancel
+   * доставляются даже при уходе курсора за окно — жест не залипает.
+   */
+  function capturePointer(s) {
+    if (!root || !s || typeof root.setPointerCapture !== "function") return;
+    if (s.pointerId === undefined || s.pointerId === null) return;
+    try {
+      root.setPointerCapture(s.pointerId);
+      s.captured = true;
+    } catch (error) {
+      s.captured = false;
+    }
+  }
+
+  function releasePointer(s) {
+    if (!root || !s || !s.captured) return;
+    s.captured = false;
+    try {
+      if (typeof root.hasPointerCapture === "function" && !root.hasPointerCapture(s.pointerId)) return;
+      root.releasePointerCapture(s.pointerId);
+    } catch (error) {
+      // Указатель уже отпущен — освобождать нечего.
+    }
   }
 
   function prepare(event) {
@@ -1191,6 +1297,8 @@
       overHide: false,
       canHide: false,
       zoneTimer: null,
+      hidden: [],
+      captured: false,
     };
 
     const s = session;
@@ -1202,6 +1310,7 @@
     document.addEventListener("keydown", handleKeyDown, true);
     document.addEventListener("scroll", handleScrollLike, true);
     global.addEventListener("blur", handleWindowBlur);
+    document.addEventListener("lostpointercapture", handleLostPointerCapture);
   }
 
   function cancelPreparation() {
@@ -1231,6 +1340,9 @@
       ? MR.store.getCardsPanels()
       : normalizeLayout(null);
     s.nodes = panelNodes();
+    s.hidden = hiddenIds(s.layout).concat(s.layout.order.filter(function (id) {
+      return !s.nodes[id];
+    }));
     const visibleOrder = visiblePanelIds(s.layout, s.nodes);
     s.available = visibleOrder.filter(function (id) { return id !== s.id; });
     s.insertIndex = Math.max(0, Math.min(s.available.length, visibleOrder.indexOf(s.id)));
@@ -1243,6 +1355,9 @@
     buildGap(s);
     if (s.canHide) buildHideZone(s);
     s.node.classList.add("is-panel-dragging");
+    // Захват указателя — только на поднятой панели: обычный клик по панели
+    // не должен перенацеливать свой click на #main.
+    capturePointer(s);
     root.classList.add("is-cards-panels-dragging");
     document.body.classList.add("is-reordering");
 
@@ -1304,15 +1419,31 @@
       cancelPreparation();
       return;
     }
-    if (s.hideZone && event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
-      setHideZoneHot(s, isPointInHideZone(s.hideRect, event.clientX, event.clientY));
+    if (event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      // Точка отпускания — последняя точка предпросмотра: иначе drop отставал
+      // бы от курсора на последний pointermove (и на eye-off-зону тоже).
+      s.x = event.clientX;
+      s.y = event.clientY;
+      updateTargetPoint(s);
+      s.px = s.targetX;
+      s.py = s.targetY;
+      paintGhost(s);
+      if (s.hideZone) {
+        setHideZoneHot(s, isPointInHideZone(s.hideRect, s.x, s.y));
+        if (s.overHide) {
+          finish(s, true);
+          return;
+        }
+      }
+      preview(s);
     }
     finish(s, true);
   }
 
-  function handlePointerCancel() {
+  function handlePointerCancel(event) {
     const s = session;
     if (!s) return;
+    if (event && event.pointerId !== undefined && event.pointerId !== s.pointerId) return;
     if (!s.active) {
       cancelPreparation();
       return;
@@ -1330,9 +1461,36 @@
     finish(s, false);
   }
 
+  /**
+   * Браузер снял захват не по нашей воле (жест отобрали, узел пересоздан):
+   * жест надо корректно завершить. Проверка отложена на тик: при обычном
+   * pointerup захват снимается ПОСЛЕ pointerup, и отменять уже нечего.
+   */
+  function handleLostPointerCapture(event) {
+    const s = session;
+    if (!s) return;
+    if (event && event.pointerId !== undefined && event.pointerId !== s.pointerId) return;
+    if (event && event.target && root && event.target !== root) return;
+    s.captured = false;
+    if (!s.active) {
+      cancelPreparation();
+      return;
+    }
+    setTimeout(function () {
+      if (session === s && s.active) finish(s, false);
+    }, 0);
+  }
+
   function handleKeyDown(event) {
     if (event.key !== "Escape" && event.key !== "Esc") return;
-    if (!session || !session.active) return;
+    if (!session) return;
+    if (!session.active) {
+      // Esc до удержания: снимаем подготовку, иначе таймер удержания
+      // поднимет панель уже после отмены.
+      event.preventDefault();
+      cancelPreparation();
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     finish(session, false);
@@ -1422,6 +1580,8 @@
     document.removeEventListener("keydown", handleKeyDown, true);
     document.removeEventListener("scroll", handleScrollLike, true);
     global.removeEventListener("blur", handleWindowBlur);
+    document.removeEventListener("lostpointercapture", handleLostPointerCapture);
+    releasePointer(s);
 
     if (s.gap && s.gap.parentNode) s.gap.parentNode.removeChild(s.gap);
     if (s.node) s.node.classList.remove("is-panel-dragging");
@@ -1438,6 +1598,7 @@
     s.nodes = {};
     s.available = [];
     s.slots = [];
+    s.hidden = [];
 
     if (session === s) session = null;
     if (applyFinal) apply();
@@ -1494,14 +1655,13 @@
     teardown(s, true);
     restoreFocus(focusedBefore);
 
-    if (applied) {
-      const changed = JSON.stringify({
-        order: before.order,
-        spans: before.spans,
-      }) !== JSON.stringify(applied);
-      if (changed) {
-        announce(panelLabel(s.id) + ": позиция " + (s.insertIndex + 1) + " из " + applied.order.length + ".");
-      }
+    if (applied && layoutSignature(applied) !== layoutSignature(before)) {
+      // Позиция — среди видимых панелей: скрытые в счёте «из M» не участвуют.
+      const hiddenAfter = hiddenIds(applied);
+      const visibleTotal = applied.order.filter(function (id) {
+        return hiddenAfter.indexOf(id) === -1;
+      }).length;
+      announce(panelLabel(s.id) + ": позиция " + (s.insertIndex + 1) + " из " + visibleTotal + ".");
     }
   }
 

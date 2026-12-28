@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.20.5** · обновлено: 2026-12-28 (архитектура компоновок
+> Версия проекта: **3.20.6** · обновлено: 2026-12-28 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -153,10 +153,22 @@ in → out origin сохраняется); CSS-правило возврата �
 на ≤980 — 6 колонок, на ≤720 — одна. Скрытая панель (`hidden: true`)
 исключается из упаковки и drag; при возврате встаёт по
 своему месту в `order`. Перетаскивание — удержание 400 мс (допуск 7 px),
-большая карточка-призрак (классы `reorder-ghost--panel`, общий наклон
+большая карточка-призрак фиксированного размера 340×132 / 300×120 / 260×108
+(классы `reorder-ghost--panel`, общий наклон
 `ui/shared/ghost-tilt.js`, `perspective: 220px`), акцентная щель
 `.cards-panel-gap` и FLIP соседей 180 мс. Drop — одно действие стора,
-Esc/`pointercancel` отменяют. Пока панель поднята, внизу по центру
+`Esc`/`pointercancel` отменяют. Ширины хранятся в шкале 12 колонок: на
+планшете/телефоне они лишь проецируются (`toAllowedSpan`), а drop коммитит
+базовую ширину, если показанная — проекция (иначе перенос на узком экране
+перезаписывал бы десктопную раскладку); явно выбранная узкая ширина (3)
+сохраняется. Указатель захватывается на `#main` (`setPointerCapture`),
+`lostpointercapture`/`blur` завершают жест, Esc отменяет и подготовку, второй
+указатель игнорируется; drop берёт точку отпускания, а без изменений —
+молчит (`#cards-panels-live` считает видимые панели). Щель занимает слот
+панели (её `grid-row/column` и высоту) — иначе соседи прыгают вверх и кеш
+слотов смещается. Захват — только на поднятой панели (клик не перенацеливается
+на `#main`); «конец списка» удерживается лишь у нижней половины последнего
+слота. Пока панель поднята, внизу по центру
 появляется зона `#cards-panel-hidezone` с перечёркнутым глазом: drop на
 неё скрывает панель без перестановки. `#info-card` может уезжать в
 «Пульт» через `MR.domHost`: модуль ищет панели только внутри `#main`,
@@ -713,7 +725,7 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
 | `js/ui/commands.js` | Шина `data-command` → обработчик | `init`, `register`, `registerMany`, `run`, `has` |
 | `js/ui/shared/dom-host.js` | Перенос общего узла в чужой каркас (T07): ставит comment-якорь на место узла, возвращает `insertBefore` при размонтировании; один активный слот на хост, идемпотентность, сохранение/восстановление `hidden`, `className`, `aria-hidden`, возврат фокуса; никогда не бросает (`null` при ошибке) | `MR.domHost.mount({id, nodeOrFactory, host, className?, hidden?, focusReturn?}) → {id, restore(), isMounted()} \| null`, `unmount(id)`, `returnAll()`, `isMounted(id)`, `mountedId()` |
 | `js/ui/shared/ghost-tilt.js` | Общая пружина 3D-наклона призраков перетаскивания (reorder + панели «Карточек»): затухание скорости, rotateX/Y/Z, клампы; позиция призрака остаётся жёсткой | `MR.ghostTilt.DEFAULTS`, `MR.ghostTilt.step(state, dt, {max?, zMax?})` |
-| `js/ui/cards-panels.js` | Сетка панелей «Карточек»: `display: contents` обёрток, автоупаковка `planLayout` без внутренних дыр (только видимые панели; `options.pin` сохраняет ширину drag-панели), ширины 12/8/6/4 (6/3 на планшете, 1 на телефоне), drag по удержанию 400 мс с большой карточкой-призраком (общий наклон `ghost-tilt`), акцентная щель, FLIP 180 мс, озвучивание переноса/скрытия в `aria-live`; #info-card вне `#main` не ломает упаковку; `hidden`-панели без сетки, команда `cards:panel-toggle`, eye-off-зона `#cards-panel-hidezone` с hit-test по геометрии | `MR.cardsPanels.init`, `dispose`, `apply`, `cancel`, `isDragging`, `isBusy`, `normalizeLayout`, `breakpointFor`, `planLayout`, `computeInsertIndex`, `resolveInsertion`, `resolveDropSpan`, `moveOrder`, `PANEL_SPECS`, `visiblePanelIds`, `canHidePanel`, `hideZoneRect`, `isPointInHideZone` |
+| `js/ui/cards-panels.js` | Сетка панелей «Карточек»: `display: contents` обёрток, автоупаковка `planLayout` без внутренних дыр (только видимые панели — `hidden` фильтруется и в `apply`, и в предпросмотре; `options.pin` сохраняет ширину drag-панели), ширины 12/8/6/4 (6/3 на планшете, 1 на телефоне), хранение ширин в шкале 12 колонок (drop на узком экране коммитит базовую, если показанная — проекция), drag по удержанию 400 мс с карточкой-призраком фиксированного размера (общий наклон `ghost-tilt`), pointer capture на `#main` (`lostpointercapture` завершает жест), Esc отменяет и подготовку, второй указатель игнорируется, resize во время drag пересобирает призрак, drop из точки отпускания без объявления при отсутствии изменений, акцентная щель, FLIP 180 мс, озвучивание переноса/скрытия в `aria-live`; #info-card вне `#main` не ломает упаковку; `hidden`-панели без сетки, команда `cards:panel-toggle`, eye-off-зона `#cards-panel-hidezone` с hit-test по геометрии | `MR.cardsPanels.init`, `dispose`, `apply`, `cancel`, `isDragging`, `isBusy`, `normalizeLayout`, `breakpointFor`, `planLayout`, `computeInsertIndex`, `resolveInsertion`, `resolveDropSpan`, `moveOrder`, `PANEL_SPECS`, `visiblePanelIds`, `canHidePanel`, `hideZoneRect`, `isPointInHideZone` |
 | `js/ui/toast.js` | Тосты; слушает `notice`; `show(message, {type, timeout, action:{label, onClick}})` рисует кнопку действия (например, «Вернуть») и закрывает тост после клика | `init`, `show`, `success`, `error`, `warning`, `info` |
 | `js/ui/modal.js` | Модалки, focus trap, `confirm()`; 3.17.36: Escape при открытом меню назначения радиокнопки уступает событие shortcuts.js (без preventDefault/close — слот снимает меню, повторный Esc закрывает окно) | `init`, `open`, `close`, `closeAll`, `confirm`, `isOpen`, `hasOpen` |
 | `js/ui/views.js` | Вкладки «Станции/Избранные/Эквалайзер/Записи»; T13: команды `view:*` сначала идут через `MR.layouts.route("openView", view)` (активный адаптер решает, куда вести: категории библиотеки «Пульта» или вкладки «Карточек»), fallback `store.setView` — для ранней загрузки | `init`, `apply`, `set(view)` |
@@ -900,7 +912,7 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
 | Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setLayout(value, options?)` (U3/T14: валидирует `config.layouts`, пишет `ui.layout`, emit `ui`, save; `{silent: true}` — тихий откат без эмита `ui`, чтобы не было повторного `apply`; по умолчанию и первым идёт `console`; не трогает звук), `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light'\|'auto')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `getNewyearPrefs(layoutId?)` → копия профиля `{enabled, snow, garland, player}` (без id — активная `ui.layout`), `setNewyearPrefs({enabled?, snow?, garland?, player?}, layoutId?)` → копия применённого профиля (без id — активная компоновка; emit `ui`, save; мусор → true; соседние профили не меняются), `setNewyearLayoutPrefs(layoutId, patch)` — явный вариант для настроек компоновки, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
-| Панели «Карточек» | `getCardsPanels()` → копия `{order, spans, hidden}`; `setCardsPanels({order?, spans?, hidden?})` — объединение/валидация (известные id без дублей, недостающие дописываются, ширины из `config.cardsPanels.spansAllowed`, `hidden` — известные id без дублей, мусор/неизвестные отбрасываются), emit `ui` + save только при реальном изменении; `setCardsPanelHidden(id, hidden)` — скрыть/показать одну панель (id из `config.cardsPanels.ids`, иначе `null`; emit `ui` + save только при изменении; правило «минимум одна видимая» — в UI); `moveCardsPanel(id, index, span?)` — `index` в списке БЕЗ перемещаемой панели (0..n-1, как считает UI); неизвестный id → `null`, мусорная ширина игнорируется |
+| Панели «Карточек» | `getCardsPanels()` → копия `{order, spans, hidden}`; `setCardsPanels({order?, spans?, hidden?})` — объединение/валидация (известные id без дублей, недостающие дописываются, ширины из `config.cardsPanels.spansAllowed`, `hidden` — известные id без дублей, мусор/неизвестные отбрасываются), emit `ui` + save только при реальном изменении; `setCardsPanelHidden(id, hidden)` — скрыть/показать одну панель (id из `config.cardsPanels.ids`, иначе `null`; emit `ui` + save только при изменении; правило «минимум одна видимая» — в UI); `moveCardsPanel(id, index, span?)` — `index` в списке БЕЗ перемещаемой панели (0..n-1, как считает UI); неизвестный id → `null`, мусорная ширина игнорируется. `spans` — всегда в шкале 12 колонок (на узком экране UI лишь проецирует их через `toAllowedSpan` и коммитит базовую ширину, если предпросмотр показал проекцию); стор не знает про брейкпоинты и не хранит их отдельно |
 | Данные | `exportData() → v2-объект`, `previewImport(obj)` и `importData(obj)` (replace и merge) проходят единую структурную проверку `validateSnapshot` до записи бэкапа и остановки звука: не-объект, неизвестная версия, `{version:2}` без списка станций и `stations:null` отклоняются; валидный v1 и пустой v2 (`stations:[]`) принимаются; `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null` (битая копия = отсутствие копии), `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
 ### 5.3 Входные данные
@@ -1556,7 +1568,15 @@ aria-hidden, 24 `.newyear-snow__flake`, каждая четвёртая —
 слева — зеркально 8/6/4, верхний слот — 12, центр всегда даёт 6/6.
 `resolveInsertion` определяет сторону, `planLayout(layout, bp, {pin})` не
 откатывает выбранную ширину drag-панели; drop коммитит показанный предпросмотр
-одним `setCardsPanels`.
+одним `setCardsPanels`. Ширины живут в шкале 12 колонок: на ≤980/≤720
+показанная ширина — проекция сохранённой (`toAllowedSpan`), поэтому drop
+коммитит базовую (иначе 12/8/4 превращались бы в 6/6/6, а на телефоне стор
+отбрасывал бы 1 и откатывал ширины к дефолтам); отклонение от проекции —
+это выбор пользователя (например, 3 на планшете) и сохраняется. Предпросмотр
+считается только по видимым панелям, поэтому итог после drop = предпросмотр
+и после reload. Drop без изменений (`layoutSignature` совпал) не пишет стор
+и не объявляет позицию — объявление считает видимые панели («1 из 3», а не
+«1 из 5»).
 
 **Скрытие панели перетаскиванием (eye-off).** После удержания 400 мс внизу
 по центру появляется `#cards-panel-hidezone` (`.cards-panel-hidezone`,
@@ -2580,7 +2600,7 @@ VPN точно определить нельзя — не обещать это�
 | Реестр компоновок и переключение (T03/T14) | `ui/layouts/manager.js`, `ui/layouts/transition.js`, `core/state.js` (`ui.layout`, `ui.nav`, `setLayout`), `core/lifecycle.js`, `main.js` (порядок `pult.init → layouts.init`), `index.html` (порядок скриптов) | те же + `config/app.js` (`layouts`, `layoutLabels`) + `index.html` (`data-layout-surface` у поверхностей) | `tests/layouts.test.js` (17), `tests/layout-baseline.test.js` (18), `tests/layout-freeze.test.js` (7), `tests/layout-routing.test.js` (7), `tests/layout-switch.test.js` (6), `tests/layout-switch-safety.test.js` (8), `tests/mock-layout.test.js` (6), `tests/layout-transition.test.js` (12); `data-layout` пишет только менеджер, откат при ошибке `activate` |
 | Переход при смене компоновки (анимация) | `ui/layouts/transition.js`, `ui/layouts/manager.js` (обёртка `run(performSwap)`, `pendingId`), `ui/settings.js` (мгновенное закрытие панели с `#setting-layout` до `store.setLayout` + `whenIdle` перед тостом), `css/layout-transition.css`, `index.html` (`data-layout-surface`, порядок css/script) | те же | `tests/layout-transition.test.js` (12): out → заморозка `HOLD_MS` → swap → in (1400 мс), очистка классов/`aria-busy`, частые клики, `prefers-reduced-motion`, ошибка `activate`, `whenIdle`, origin по нетрансформированному rect и его сохранение при перехвате, специфичность CSS-правила in (720 мс / ease-out), синхронность CSS-дублей с `OUT_MS`/`IN_MS`, статический контракт; `tests/layout-switch-safety.test.js` (8): панель с `#setting-layout` закрывается мгновенно, переход стартует уже без неё, компоновка меняется после заморозки; вручную — 390/720/1440, обе темы, прокрутка, без горизонтального скролла, звук не прерывается |
 | Новая компоновка / представление | §23 плана, `ui/layouts/manager.js` (контракт), `ui/layouts/console.js` (пример), `core/lifecycle.js`, `ui/shared/dom-host.js`, `css/layouts/console.css` | новый `ui/layouts/<id>.js`, `index.html` (скрипт после manager), `config/app.js` (`layouts`), новый `css/layouts/<id>.css` | `tests/mock-layout.test.js`; чек-лист §23: 11 ключей capabilities, `init` без активации, подписки через scope, узлы только через domHost, `manager.js`/`state.js`/`main.js` не меняются |
-| Панели «Карточек»: порядок, ширины, видимость, перетаскивание | `js/ui/cards-panels.js`, `js/ui/shared/ghost-tilt.js`, `css/layouts/cards-panels.css`, `css/reorder.css` (общий призрак/щель), `css/nav-view.css` (раздел «Интерфейс»), `js/core/state.js` (`ui.cardsPanels.hidden`, `getCardsPanels`/`setCardsPanels`/`setCardsPanelHidden`/`moveCardsPanel`), `js/config/app.js` (`cardsPanels`), `index.html` (script/link, меню «Вид»), `js/ui/nav.js` (aria-checked/disabled), `js/main.js` (init после `layouts.init`) | те же + `AI_PROMPT.md` | `tests/cards-panels.test.js` (23): дефолт, hydrate/serialize/мусор, set/move, hidden и setCardsPanelHidden, apply скрывает/возвращает и пересчитывает упаковку, команда `cards:panel-toggle` + aria-checked/disabled, drop на eye-off-зону, Esc над зоной, запрет последней панели, автоупаковка без дыр, брейкпоинты, insertion index, ширины drop, DOM/перерисовка/#info-card, общая пружина наклона, отсутствие ручек и озвучивание drop в aria-live; `tests/cards-panel-visibility.test.js` (5): раздел «Интерфейс», PiP/perf, nav-синхронизация, геометрия и CSS eye-off-зоны; `tests/layout-routing.test.js` (нет литералов компоновок), `tests/hover-proximity.test.js` (панели без scale), `tests/drag-visual.js` (общий призрак не сломан) |
+| Панели «Карточек»: порядок, ширины, видимость, перетаскивание | `js/ui/cards-panels.js`, `js/ui/shared/ghost-tilt.js`, `css/layouts/cards-panels.css`, `css/reorder.css` (общий призрак/щель), `css/nav-view.css` (раздел «Интерфейс»), `js/core/state.js` (`ui.cardsPanels.hidden`, `getCardsPanels`/`setCardsPanels`/`setCardsPanelHidden`/`moveCardsPanel`), `js/config/app.js` (`cardsPanels`), `index.html` (script/link, меню «Вид»), `js/ui/nav.js` (aria-checked/disabled), `js/main.js` (init после `layouts.init`) | те же + `AI_PROMPT.md` | `tests/cards-panels.test.js` (43): дефолт, hydrate/serialize/мусор, set/move, hidden и setCardsPanelHidden, apply скрывает/возвращает и пересчитывает упаковку, команда `cards:panel-toggle` + aria-checked/disabled, drop на eye-off-зону, Esc над зоной, запрет последней панели, автоупаковка без дыр, брейкпоинты, insertion index, ширины drop, DOM/перерисовка/#info-card, общая пружина наклона, отсутствие ручек и озвучивание drop в aria-live, фиксированный призрак 340×132/300×120/260×108, reduced-motion, аудит 3.20.6 (Esc до удержания, второй указатель, pointer capture, пустой drop, скрытая панель в предпросмотре, ширины на планшете/телефоне, resize, aria-live по видимым, идемпотентность apply, повторный init/dispose, отсутствующая в #main панель без дыры, eye-off при двух видимых); `tests/cards-panel-visibility.test.js` (8): раздел «Интерфейс», PiP/perf, nav-синхронизация, геометрия и CSS eye-off-зоны; `tests/layout-routing.test.js` (нет литералов компоновок), `tests/hover-proximity.test.js` (панели без scale), `tests/drag-visual.js` (общий призрак не сломан) |
 | Навигация и категории (T04) | `core/state.js` (`nav`, `getNav`, `setNav`, `deriveFilters`, `deriveView`, `getNavMemory`, `setNavMemory`), `ui/pult/index.js`, `ui/layouts/cards.js` | те же | `tests/nav-model.test.js` (49), `tests/layout-baseline.test.js`; `setNav` эмитит `filters` всегда, `view` — только для `equalizer`/`recordings`; память — `ui.nav.<layout>`; B21: `settings`/`stats` — равноправные scope, память «Пульта» обновляется на каждое изменение nav |
 | Панельные слои «Пульта» (B03/T11/B21) | `ui/pult/panels.js` (`open`/`close`/`isOpen`), `ui/pult/index.js` (`syncPageLayer`, `openSettings`/`openStatsPage`, `openGeneralSettings`, `Pult.isPageLayerOpen`), `ui/stats.js` (`mountPanel`/`unmountPanel`), `css/layouts/console.css` (`.pult-panel-layer`, `.pult-main--layered`, `.pult-layer__*`, `html[data-layout="console"] .toast-region` с `--pult-player-offset`), `ui/pult/icons.js` (`arrowLeft`), `index.html` (`#info-card`, `#pult-panel-modal`) | те же | `tests/pult-panels.test.js` (22), `tests/pult.test.js` (секции 8, 8.5, 8.7 + 3.18.8): API-контракт, CSS-контракт, open/close/reuse на FakeNode-DOM, `#pult-info` → слой, №4: слой без `.pult-layer__close`; B21: настройки/статистика — scope, без «Назад», плавающие панели не сбрасывают; «Общие настройки…» — плавающая панель с `#settings-panel-general` и возвратом узла; вручную — плеер кликабелен при открытом слое, тосты не наезжают на плеер/статус |
 | Мобильная библиотека «Пульта» (T11) | `ui/pult/sidebar.js`, `css/layouts/console.css` (`.pult--sidebar-open`, inert-состояния) | те же | `tests/pult-panels.test.js` (секция sidebar: toggle/inert/focus trap/Esc), `tests/pult-render-zones.test.js` (7); вручную 390/720: scrim, возврат фокуса на `#pult-sidebar-toggle` |
@@ -3343,8 +3363,45 @@ VPN точно определить нельзя — не обещать это�
   `grid-auto-flow: dense` не используй: он отрывает визуальный порядок от
   порядка стора, и drop начинает вставлять панель «не туда». Не оставляй
   внутренних дыр в строках — их проверяет `tests/cards-panels.test.js`.
-  Ширина при drop выбирается по зоне указателя (лево 8, середина 6, право 4,
-  верхний слот 12), а не пользовательским ресайзом.
+  Ширина при drop выбирается по стороне вставки и горизонтальной трети
+  указателя (справа от соседа 4/6/8, слева зеркально 8/6/4, верхний слот 12),
+  а не пользовательским ресайзом. Ширины — в шкале 12 колонок: не коммить
+  проекции брейкпоинта (8→6 на планшете, любая→1 на телефоне), иначе один
+  drag на узком экране переписывает десктопную раскладку (на планшете все
+  панели становились 6, на телефоне стор отбрасывал 1 и откатывал ширины к
+  дефолтам). Коммитится базовая ширина, если предпросмотр показал ровно
+  проекцию; отклонение (3 на планшете) — реальный выбор.
+- **Предпросмотр панелей считается с `hidden`.** `planLayout` в `preview`
+  обязан получать `{hidden}` так же, как `apply`: иначе скрытая панель
+  дописывается в конец упаковки, меняет ширины соседей и свою собственную
+  (8→4), и итог после drop не совпадает с предпросмотром. Ширины скрытых
+  панелей не коммить.
+- **Drop без изменений должен молчать.** Сравнивай раскладку по
+  `layoutSignature` (order+hidden+spans), а не по JSON части объекта: иначе
+  `aria-live` объявляет позицию на каждый pickup-release. Позиция в
+  объявлении — среди видимых панелей, не среди всех.
+- **Жизненный цикл жеста.** Указатель захватывается на `#main`
+  (`setPointerCapture`): панель-источник получает `display:none`, а `#main`
+  нет, поэтому `pointerup` доставляется и из-за окна; `lostpointercapture`
+  завершает жест (проверяй `target`/`pointerId` и откладывай проверку на тик —
+  браузер снимает захват после `pointerup`). `Esc` до удержания обязан снимать
+  подготовку (иначе таймер поднимет панель после отмены), события второго
+  указателя (`pointercancel`/`pointerup` с чужим `pointerId`) жест не трогают.
+  Захват ставь только после подъёма панели (в `start`), не в `pointerdown`:
+  иначе click по панели перенацелится на `#main` (capture переписывает target
+  и mousedown/mouseup, и click).
+  Resize во время drag обновляет брейкпоинт, размер призрака, метку ширины и
+  предпросмотр (иначе `span 12` остаётся на одной колонке). Drop берёт
+  координаты `pointerup`, а не последний `pointermove`.
+- **Щель должна занимать слот исходной панели.** `buildGap` ставит
+  `grid-row`/`grid-column` панели и `min-height` её высоты. Без этого строка
+  без панели схлопывается до `min-height: 84px`, соседи прыгают вверх, а
+  `refreshGeometry` (читает rect'ы сразу после подъёма) кеширует смещённые
+  слоты: drop вставляет панель не под курсором (в CDP сдвиг был ~100 px).
+- **«Конец списка» не должен залипать.** Ветка `current === slots.length`
+  удерживает конец только у нижней половины последнего слота (`y >= top +
+  height/2`); иначе на одной колонке последняя панель не поднималась выше —
+  пока курсор шёл над предыдущей панелью, цель оставалась «в конец».
 - **Скрытые панели — только через `hidden`.** Не удаляй узел и не пиши
   `display:none` в `state`: `apply` ставит `node.hidden`, снимает
   grid-стили и упаковывает лишь видимые. `planLayout` фильтрует
@@ -3752,7 +3809,7 @@ node tests/hover-proximity.test.js      # 18 passed — Hover Proximity «Кар
                                         #   --cards-hover-prox-*, transition-списки, reduced-motion,
                                         #   reorder, запас списков
 node tests/boot-t6.test.js              # 11 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
-node tests/cards-panels.test.js         # 23 passed — панели «Карточек»: дефолт (12 / 8+4 / 8+4),
+node tests/cards-panels.test.js         # 43 passed — панели «Карточек»: дефолт (12 / 8+4 / 8+4),
                                         #   hydrate/serialize/мусор + hidden, setCardsPanels/
                                         #   moveCardsPanel/setCardsPanelHidden, apply скрывает/
                                         #   возвращает и пересчитывает упаковку, команда
@@ -3762,8 +3819,17 @@ node tests/cards-panels.test.js         # 23 passed — панели «Карт�
                                         #   insertion index/ширины drop, DOM/перерисовка/#info-card,
                                         #   Esc и drop одним действием стора, общая пружина наклона,
                                         #   отсутствие ручек/грипа, фокус после drop и aria-live,
-                                        #   отсутствие литералов компоновок
-node tests/cards-panel-visibility.test.js # 5 passed — меню «Вид → Интерфейс» (5 чекбоксов
+                                        #   отсутствие литералов компоновок, фиксированный призрак
+                                        #   340×132/300×120/260×108, reduced-motion; аудит 3.20.6:
+                                        #   Esc до удержания, второй указатель, pointer capture,
+                                        #   пустой drop без объявления, скрытая панель в
+                                        #   предпросмотре, ширины на планшете/телефоне, resize во
+                                        #   время drag, счёт видимых в aria-live, идемпотентность
+                                        #   apply/MutationObserver, повторный init/dispose,
+                                        #   отсутствующая в #main панель без дыры, eye-off при
+                                        #   двух видимых, щель занимает слот панели, «конец
+                                        #   списка» не залипает
+node tests/cards-panel-visibility.test.js # 8 passed — меню «Вид → Интерфейс» (5 чекбоксов
                                         #   панелей, .cards-only, порядок/подписи), перенос perf
                                         #   и доступность PiP в обеих компоновках, nav.js aria-checked/
                                         #   disabled, hideZoneRect/isPointInHideZone, CSS eye-off-зоны
@@ -4050,6 +4116,26 @@ DOM-id, режим визуализации), **сразу обнови §3–§
   поэтому перенос разметки «Интерфейса» вынуждает сохранять прежние
   классы/порядок правил в `css/nav-view.css`. Стоит проверять поведение
   (grid/переносы) через вычисленные стили или более устойчивые селекторы.
+- [ ] **Ширины панелей — одна шкала 12 колонок (аудит 3.20.6).** На планшете
+  выбор ширины 3 сохраняется как 3 (на десктопе рендерится как 4), а
+  упаковщик может сузить соседа, чтобы уложить панель без дыр — то есть drop
+  на планшете способен изменить десктопную ширину соседа. Полное решение —
+  per-breakpoint ширины в снимке (`ui.cardsPanels.spans` по брейкпоинтам) с
+  миграцией; это меняет формат состояния, поэтому не делалось.
+- [ ] **`ui/reorder.js` не защищён от чужих pointer-событий** так, как панели
+  после 3.20.6: `handlePointerCancel` без проверки `pointerId`, нет
+  `setPointerCapture`/`lostpointercapture` и `dispose` (см. пункт выше).
+  Жест панелей и жест плашек не пересекаются, поэтому в этой задаче reorder не
+  трогали.
+- [ ] **Скрытые панели остаются в DOM на старом месте.** `ensureFlatOrder`
+  переставляет только видимые узлы, поэтому после drop скрытые могут оказаться
+  перед видимыми (`order` в сторе при этом верный, при показе панель встаёт на
+  место). На сетку/скринридер не влияет (`hidden`), но DOM-порядок не совпадает
+  с `order` — расчищать отдельной задачей.
+- [ ] **Подготовка жеста (до 400 мс) без pointer capture.** Захват ставится
+  только на поднятой панели (иначе обычный клик перенацеливается на `#main`).
+  Если курсор ушёл за окно и кнопку отпустили в первые 400 мс, `pointerup`
+  может не дойти — подготовку снимут `blur` или следующее движение > 7 px.
 
 #### Статистика — когда, сколько и что я слушал
 
