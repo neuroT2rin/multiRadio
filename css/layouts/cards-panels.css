@@ -8,8 +8,8 @@
    • строки/колонки каждой панели пишет js/ui/cards-panels.js (grid-row /
      grid-column + --cards-panel-span), CSS оставляет безопасный дефолт;
    • классы призрака — общие из css/reorder.css (perspective 220px, тень,
-     стекло), здесь только вариант «панели» и карточка-призрак одного
-     среднего размера (оболочку 340×132 / 300×120 / 260×108 задаёт JS —
+     стекло), здесь только вариант «панели» и компактная карточка-призрак
+     одного размера (оболочку 272×106 / 240×96 / 208×86 задаёт JS —
      GHOST_SIZES в cards-panels.js, одинаково для всех панелей);
    • prefers-reduced-motion отключает перетекание/наклон, жест работает.
 
@@ -63,8 +63,9 @@ html[data-layout="cards"] #main :where(.player-card, .views-card, #info-card, .q
 /* --------------------------------------------------------------------------
    Карточка-призрак панели (общий стиль — css/reorder.css).
    Ширину/высоту оболочки задаёт JS по брейкпоинту (GHOST_SIZES), а не rect
-   исходной панели. Внутренние размеры ниже рассчитаны и на самый узкий
-   мобильный призрак 260×108; длинное название обрезается многоточием
+   исходной панели. 3.20.10: карточка компактнее на 20 % (272×106 / 240×96 /
+   208×86) — отступы, иконка и шрифт уменьшены вместе с ней, чтобы текст не
+   обрезался некрасиво; длинное название по-прежнему обрезается многоточием
    (правила .reorder-ghost__name/__meta-text — в reorder.css).
    -------------------------------------------------------------------------- */
 
@@ -75,16 +76,17 @@ html[data-layout="cards"] #main :where(.player-card, .views-card, #info-card, .q
 }
 
 .reorder-ghost__card--panel {
-  gap: 14px;
+  gap: 12px;
   min-height: 0;
-  padding: 16px 18px 16px 22px;
+  padding: 14px 16px 14px 19px;
+  border-radius: 13px;
 }
 
 .cards-panel-ghost__accent {
   position: absolute;
-  top: 12px;
-  bottom: 12px;
-  left: 8px;
+  top: 10px;
+  bottom: 10px;
+  left: 7px;
   width: 4px;
   background: var(--accent);
   border-radius: 4px;
@@ -92,41 +94,77 @@ html[data-layout="cards"] #main :where(.player-card, .views-card, #info-card, .q
 }
 
 .reorder-ghost__card--panel .cards-panel-ghost__icon {
-  width: 44px;
-  height: 44px;
-  font-size: 1.3rem;
-  border-radius: 13px;
+  width: 40px;
+  height: 40px;
+  font-size: 1.2rem;
+  border-radius: 12px;
 }
 
 .reorder-ghost__card--panel .reorder-ghost__name {
-  font-size: 15px;
+  font-size: 14px;
+  line-height: 1.25;
 }
 
 .reorder-ghost__card--panel .cards-panel-ghost__meta {
+  font-size: 11px;
   color: var(--text-muted);
 }
 
-@media (max-width: 720px) {
+/* Планшет: призрак 240×96. */
+@media (max-width: 980px) {
   .reorder-ghost__card--panel {
-    gap: 12px;
-    padding: 14px 14px 14px 20px;
-  }
-
-  .reorder-ghost__card--panel .cards-panel-ghost__icon {
-    width: 40px;
-    height: 40px;
-    font-size: 1.15rem;
+    gap: 11px;
+    padding: 12px 14px 12px 18px;
     border-radius: 12px;
   }
 
+  .reorder-ghost__card--panel .cards-panel-ghost__icon {
+    width: 36px;
+    height: 36px;
+    font-size: 1.05rem;
+    border-radius: 11px;
+  }
+
   .reorder-ghost__card--panel .reorder-ghost__name {
-    font-size: 14px;
+    font-size: 13.5px;
   }
 
   .cards-panel-ghost__accent {
-    top: 10px;
-    bottom: 10px;
-    left: 7px;
+    top: 9px;
+    bottom: 9px;
+    left: 6px;
+    width: 3px;
+  }
+}
+
+/* Телефон: призрак 208×86. */
+@media (max-width: 720px) {
+  .reorder-ghost__card--panel {
+    gap: 9px;
+    padding: 11px 12px 11px 16px;
+    border-radius: 11px;
+  }
+
+  .reorder-ghost__card--panel .cards-panel-ghost__icon {
+    width: 32px;
+    height: 32px;
+    font-size: 1rem;
+    border-radius: 10px;
+  }
+
+  .reorder-ghost__card--panel .reorder-ghost__name {
+    font-size: 13px;
+  }
+
+  .reorder-ghost__card--panel .cards-panel-ghost__meta {
+    font-size: 10.5px;
+  }
+
+  .cards-panel-ghost__accent {
+    top: 8px;
+    bottom: 8px;
+    left: 6px;
+    width: 3px;
   }
 }
 

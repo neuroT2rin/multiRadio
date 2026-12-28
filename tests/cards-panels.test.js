@@ -1016,6 +1016,39 @@ test("23. Esc над зоной не скрывает панель; послед
     "набор скрытых панелей изменился");
 });
 
+/* 3.20.5 → 3.20.10: оболочка призрака уменьшена ровно на 20 % по каждой
+   стороне; пропорции сохранены, поэтому пары «базовая/текущая» держим рядом. */
+const GHOST_BASE = {
+  desktop: { width: 340, height: 132 },
+  tablet: { width: 300, height: 120 },
+  mobile: { width: 260, height: 108 },
+};
+const GHOST_SIZE = {
+  desktop: { width: 272, height: 106 },
+  tablet: { width: 240, height: 96 },
+  mobile: { width: 208, height: 86 },
+};
+
+/** Вырезает CSS-блок по селектору (от него до парной закрывающей скобки). */
+function cssBlock(css, selector) {
+  const start = css.indexOf(selector);
+  assert.ok(start !== -1, "в CSS нет селектора " + selector);
+  let depth = 0;
+  for (let i = css.indexOf("{", start); i < css.length; i += 1) {
+    if (css[i] === "{") depth += 1;
+    else if (css[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  assert.fail("не закрыт CSS-блок " + selector);
+}
+
+/** Вырезает тело media-блока (без вложенных @media). */
+function cssMedia(css, width) {
+  return cssBlock(css, "@media (max-width: " + width + "px)");
+}
+
 test("24. призрак панели фиксированного размера одинаков для панелей разной ширины, anchor под курсором", function () {
   const app = boot();
   installRects(app);
@@ -1036,14 +1069,21 @@ test("24. призрак панели фиксированного размер�
     assert.strictEqual(cards.isDragging(), true, selector + ": жест не начался");
 
     const parts = assertAnchorUnderPointer(app, x, y, selector);
-    assert.strictEqual(parts.ghost.style.width, "340px",
-      selector + ": ширина призрака не 340px (исходная ширина " + box.width + ")");
-    assert.strictEqual(parts.ghost.style.height, "132px",
-      selector + ": высота призрака не 132px (исходная высота " + box.height + ")");
-    assert.ok(parts.anchorX >= 10 && parts.anchorX <= 330,
+    assert.strictEqual(parts.ghost.style.width, "272px",
+      selector + ": ширина призрака не 272px (исходная ширина " + box.width + ")");
+    assert.strictEqual(parts.ghost.style.height, "106px",
+      selector + ": высота призрака не 106px (исходная высота " + box.height + ")");
+    assert.ok(parts.anchorX >= 10 && parts.anchorX <= 262,
       selector + ": anchorX вне клампа 10px");
-    assert.ok(parts.anchorY >= 10 && parts.anchorY <= 122,
+    assert.ok(parts.anchorY >= 10 && parts.anchorY <= 96,
       selector + ": anchorY вне клампа 10px");
+    // Призрак не вылезает за viewport 1440×900 (GHOST_MARGIN = 8).
+    assert.ok(parts.left >= 8 && parts.left + 272 <= global.innerWidth - 8,
+      selector + ": призрак вылез за viewport по X (" + parts.left + "…" +
+      (parts.left + 272) + " из " + global.innerWidth + ")");
+    assert.ok(parts.top >= 8 && parts.top + 106 <= global.innerHeight - 8,
+      selector + ": призрак вылез за viewport по Y (" + parts.top + "…" +
+      (parts.top + 106) + " из " + global.innerHeight + ")");
     assert.ok(app.document.getElementById("cards-panel-hidezone"),
       selector + ": eye-off-зона не создана");
     sizes.push(parts.ghost.style.width + "×" + parts.ghost.style.height);
@@ -1054,32 +1094,44 @@ test("24. призрак панели фиксированного размер�
       clientX: x + 12, clientY: y + 8, timeStamp: 32,
     }));
     const moved = assertAnchorUnderPointer(app, x + 12, y + 8, selector + " после движения");
-    assert.strictEqual(moved.ghost.style.width, "340px",
+    assert.strictEqual(moved.ghost.style.width, "272px",
       selector + ": ширина призрака изменилась при движении");
-    assert.strictEqual(moved.ghost.style.height, "132px",
+    assert.strictEqual(moved.ghost.style.height, "106px",
       selector + ": высота призрака изменилась при движении");
 
     cards.cancel();
     harness.flushTimers(220);
   });
 
-  assert.deepStrictEqual(Array.from(new Set(sizes)), ["340px×132px"],
+  assert.deepStrictEqual(Array.from(new Set(sizes)), ["272px×106px"],
     "призраки панелей разной ширины получили разные размеры");
 
   const panelsCss = read("css/layouts/cards-panels.css");
   const hideZoneRule = /\.cards-panel-hidezone\s*\{[\s\S]*?z-index:\s*(\d+)/.exec(panelsCss);
-  assert.ok(hideZoneRule && Number(hideZoneRule[1]) > 480,
-    "eye-off-зона должна быть выше призрака (z-index > 480)");
+  assert.ok(hideZoneRule && Number(hideZoneRule[1]) === 490,
+    "eye-off-зона должна иметь z-index 490");
 
   const reorderCss = read("css/reorder.css");
+  const ghostRule = /\.reorder-ghost\s*\{[\s\S]*?z-index:\s*(\d+)/.exec(reorderCss);
+  assert.ok(ghostRule && Number(ghostRule[1]) === 480,
+    "призрак должен жить на z-index 480");
+  assert.ok(Number(hideZoneRule[1]) > Number(ghostRule[1]),
+    "eye-off-зона должна быть выше призрака (490 > 480)");
+
   const nameRule = /\.reorder-ghost__name\s*\{[^}]*\}/.exec(reorderCss);
   assert.ok(nameRule && /overflow:\s*hidden/.test(nameRule[0]) &&
     /text-overflow:\s*ellipsis/.test(nameRule[0]) &&
     /white-space:\s*nowrap/.test(nameRule[0]),
   "длинное название призрака должно обрезаться многоточием, а не вылезать");
+
+  const metaRule = /\.reorder-ghost__meta-text\s*\{[^}]*\}/.exec(reorderCss);
+  assert.ok(metaRule && /overflow:\s*hidden/.test(metaRule[0]) &&
+    /text-overflow:\s*ellipsis/.test(metaRule[0]) &&
+    /white-space:\s*nowrap/.test(metaRule[0]),
+  "мета ширины призрака должна обрезаться многоточием, а не вылезать");
 });
 
-test("25. на 390 призрак 260×108: anchor под курсором, размер не зависит от панели", function () {
+test("25. на 390 призрак 208×86: anchor под курсором, размер не зависит от панели", function () {
   const app = boot();
   global.innerWidth = 390;
   global.innerHeight = 844;
@@ -1096,23 +1148,46 @@ test("25. на 390 призрак 260×108: anchor под курсором, ра
   });
 
   assert.deepStrictEqual(cards.ghostSizeFor(cards.breakpointFor(1440)),
-    { width: 340, height: 132 }, "desktop-призрак не 340×132");
+    { width: 272, height: 106 }, "desktop-призрак не 272×106");
   assert.deepStrictEqual(cards.ghostSizeFor(cards.breakpointFor(900)),
-    { width: 300, height: 120 }, "tablet-призрак не 300×120");
+    { width: 240, height: 96 }, "tablet-призрак не 240×96");
   assert.deepStrictEqual(cards.ghostSizeFor(cards.breakpointFor(390)),
-    { width: 260, height: 108 }, "mobile-призрак не 260×108");
+    { width: 208, height: 86 }, "mobile-призрак не 208×86");
+
+  // 3.20.10: оболочка заметно компактнее прежней, но не «иконка» — 18–25 %
+  // по каждой стороне на всех брейкпоинтах.
+  [["desktop", 1440], ["tablet", 900], ["mobile", 390]].forEach(function (pair) {
+    const name = pair[0];
+    const size = cards.ghostSizeFor(cards.breakpointFor(pair[1]));
+    const base = GHOST_BASE[name];
+    assert.deepStrictEqual(size, GHOST_SIZE[name],
+      name + ": ghostSizeFor вернул не " + GHOST_SIZE[name].width + "×" + GHOST_SIZE[name].height);
+    const shrinkW = 1 - size.width / base.width;
+    const shrinkH = 1 - size.height / base.height;
+    assert.ok(shrinkW >= 0.18 && shrinkW <= 0.25,
+      name + ": ширина призрака уменьшена на " + Math.round(shrinkW * 100) + "%, ждали 18–25%");
+    assert.ok(shrinkH >= 0.18 && shrinkH <= 0.25,
+      name + ": высота призрака уменьшена на " + Math.round(shrinkH * 100) + "%, ждали 18–25%");
+  });
 
   const player = panelNode(app, ".player-card");
   player.dispatchEvent(pointer("pointerdown", player, { clientX: 195, clientY: 95 }));
   harness.flushTimers(450);
   assert.strictEqual(cards.isDragging(), true, "мобильный жест не начался");
   let parts = assertAnchorUnderPointer(app, 195, 95, "мобильный плеер");
-  assert.strictEqual(parts.ghost.style.width, "260px", "мобильная ширина призрака не 260px");
-  assert.strictEqual(parts.ghost.style.height, "108px", "мобильная высота призрака не 108px");
-  assert.ok(parts.anchorX >= 10 && parts.anchorX <= 250,
+  assert.strictEqual(parts.ghost.style.width, "208px", "мобильная ширина призрака не 208px");
+  assert.strictEqual(parts.ghost.style.height, "86px", "мобильная высота призрака не 86px");
+  assert.ok(parts.anchorX >= 10 && parts.anchorX <= 198,
     "мобильный anchorX вне клампа 10px");
-  assert.ok(parts.anchorY >= 10 && parts.anchorY <= 98,
+  assert.ok(parts.anchorY >= 10 && parts.anchorY <= 76,
     "мобильный anchorY вне клампа 10px");
+  // На 390 призрак целиком помещается в viewport и не накрывает eye-off-зону.
+  assert.ok(parts.left >= 8 && parts.left + 208 <= global.innerWidth - 8,
+    "мобильный призрак вылез за viewport по X (" + parts.left + "…" +
+    (parts.left + 208) + " из " + global.innerWidth + ")");
+  assert.ok(parts.top >= 8 && parts.top + 86 <= global.innerHeight - 8,
+    "мобильный призрак вылез за viewport по Y (" + parts.top + "…" +
+    (parts.top + 86) + " из " + global.innerHeight + ")");
   cards.cancel();
   harness.flushTimers(220);
 
@@ -1122,10 +1197,10 @@ test("25. на 390 призрак 260×108: anchor под курсором, ра
   harness.flushTimers(450);
   assert.strictEqual(cards.isDragging(), true, "мобильный жест views не начался");
   parts = assertAnchorUnderPointer(app, 195, 344, "мобильные станции");
-  assert.strictEqual(parts.ghost.style.width, "260px",
-    "views: мобильная ширина призрака не 260px");
-  assert.strictEqual(parts.ghost.style.height, "108px",
-    "views: мобильная высота призрака не 108px");
+  assert.strictEqual(parts.ghost.style.width, "208px",
+    "views: мобильная ширина призрака не 208px");
+  assert.strictEqual(parts.ghost.style.height, "86px",
+    "views: мобильная высота призрака не 86px");
   cards.cancel();
   harness.flushTimers(220);
 });
@@ -1152,8 +1227,8 @@ test("26. reduced-motion: призрак фиксированного разме
   harness.flushTimers(450);
   assert.strictEqual(cards.isDragging(), true, "жест с reduced-motion не начался");
   let parts = assertAnchorUnderPointer(app, 450, 100, "reduced-motion");
-  assert.strictEqual(parts.ghost.style.width, "340px", "reduced-motion: ширина не 340px");
-  assert.strictEqual(parts.ghost.style.height, "132px", "reduced-motion: высота не 132px");
+  assert.strictEqual(parts.ghost.style.width, "272px", "reduced-motion: ширина не 272px");
+  assert.strictEqual(parts.ghost.style.height, "106px", "reduced-motion: высота не 106px");
   assert.ok(/rotateX\(0deg\)/.test(parts.float.style.transform),
     "reduced-motion: rotateX не обнулён: " + parts.float.style.transform);
   assert.ok(/rotateY\(0deg\)/.test(parts.float.style.transform),
@@ -1174,6 +1249,41 @@ test("26. reduced-motion: призрак фиксированного разме
   cards.cancel();
   assert.strictEqual(app.document.querySelector(".reorder-ghost--panel"), null,
     "reduced-motion: призрак не удалён сразу после отмены");
+});
+
+test("26a. компактная карточка: внутренние размеры подогнаны под новую оболочку", function () {
+  const panelsCss = read("css/layouts/cards-panels.css");
+
+  const cardRule = cssBlock(panelsCss, ".reorder-ghost__card--panel");
+  assert.ok(/gap:\s*12px/.test(cardRule) &&
+    /padding:\s*14px 16px 14px 19px/.test(cardRule),
+  "desktop: отступы карточки не подогнаны под 272×106: " + cardRule);
+
+  const iconRule = cssBlock(panelsCss, ".reorder-ghost__card--panel .cards-panel-ghost__icon");
+  assert.ok(/width:\s*40px/.test(iconRule) && /height:\s*40px/.test(iconRule),
+    "desktop: иконка не уменьшена до 40×40: " + iconRule);
+
+  const nameRule = cssBlock(panelsCss, ".reorder-ghost__card--panel .reorder-ghost__name");
+  assert.ok(/font-size:\s*14px/.test(nameRule),
+    "desktop: имя не подогнано под компактную карточку: " + nameRule);
+
+  const tablet = cssMedia(panelsCss, 980);
+  assert.ok(/padding:\s*12px 14px 12px 18px/.test(tablet),
+    "планшет: отступы карточки не подогнаны под 240×96");
+  assert.ok(/\.reorder-ghost__card--panel \.cards-panel-ghost__icon\s*\{[^}]*width:\s*36px/.test(tablet),
+    "планшет: иконка не уменьшена до 36px");
+  assert.ok(/font-size:\s*13\.5px/.test(tablet),
+    "планшет: имя не подогнано под 240×96");
+
+  const mobile = cssMedia(panelsCss, 720);
+  assert.ok(/padding:\s*11px 12px 11px 16px/.test(mobile),
+    "телефон: отступы карточки не подогнаны под 208×86");
+  assert.ok(/\.reorder-ghost__card--panel \.cards-panel-ghost__icon\s*\{[^}]*width:\s*32px/.test(mobile),
+    "телефон: иконка не уменьшена до 32px");
+  assert.ok(/font-size:\s*13px/.test(mobile),
+    "телефон: имя не подогнано под 208×86");
+  assert.ok(/\.cards-panel-ghost__accent\s*\{[^}]*top:\s*8px/.test(mobile),
+    "телефон: акцентная полоска не укорочена вместе с карточкой");
 });
 
 /* --------------------------------------------------------------------------
@@ -1432,7 +1542,8 @@ test("33. resize во время drag: брейкпоинт, призрак и �
     clientX: 880, clientY: 300, timeStamp: 32,
   }));
   const desktopGhost = assertAnchorUnderPointer(app, 880, 300, "resize: десктоп");
-  assert.strictEqual(desktopGhost.ghost.style.width, "340px", "десктоп: призрак не 340px");
+  assert.strictEqual(desktopGhost.ghost.style.width, "272px", "десктоп: призрак не 272px");
+  assert.strictEqual(desktopGhost.ghost.style.height, "106px", "десктоп: призрак не 106px");
 
   global.innerWidth = 390;
   global.innerHeight = 844;
@@ -1443,8 +1554,10 @@ test("33. resize во время drag: брейкпоинт, призрак и �
   assert.strictEqual(app.document.querySelectorAll(".reorder-ghost--panel").length, 1,
     "после resize остался лишний призрак");
   const mobileGhost = app.document.querySelector(".reorder-ghost--panel");
-  assert.strictEqual(mobileGhost.style.width, "260px",
-    "после resize призрак не перестроился на 260px");
+  assert.strictEqual(mobileGhost.style.width, "208px",
+    "после resize призрак не перестроился на 208px");
+  assert.strictEqual(mobileGhost.style.height, "86px",
+    "после resize призрак не перестроился на 86px");
   const meta = app.document.querySelector(".reorder-ghost__meta-text");
   assert.ok(meta && /из 1$/.test(meta.textContent),
     "после resize метка ширины не перешла на одну колонку: " + (meta && meta.textContent));
