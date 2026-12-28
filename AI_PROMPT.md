@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.19.15** · обновлено: 2026-12-28 (архитектура компоновок
+> Версия проекта: **3.20.0** · обновлено: 2026-12-28 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -570,7 +570,7 @@ js/
               group-edit.js · panels.js · sidebar.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (101 набор *.test.js, по алфавиту)
+tests/  (102 набора *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · auto-theme.test.js
         background-catalog.test.js · backgrounds.test.js · backup.test.js
@@ -1508,7 +1508,7 @@ aria-hidden, 24 `.newyear-snow__flake`, каждая четвёртая —
 висит над canvas, снег не спорит с частицами; при выходе из режима всё
 возвращается само. rAF модуль не использует.
 
-**Раскладка (3.19.15+):** пять панелей «Карточек» — одна 12-колоночная сетка
+**Раскладка (3.20.0+):** пять панелей «Карточек» — одна 12-колоночная сетка
 `#main`; `.content-grid/.content-main/.content-side` под
 `html[data-layout="cards"]` — `display: contents`, поэтому прежнее деление
 на main/side сохраняется только визуально через ширины панелей. Порядок и
