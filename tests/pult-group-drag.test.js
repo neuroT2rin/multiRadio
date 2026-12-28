@@ -10,8 +10,9 @@
  *   2. жест: удержание (260 мс), линия-указатель, отсутствие перестановки
  *      до drop, `moveGroup` ровно один раз с правильными аргументами,
  *      мгновенный итог без кадра отката;
- *   2a. линия показывается только для реального переноса: на своём месте
- *      (до/после себя, первая/последняя строка, единственная группа) её нет;
+ *   2a. линия — обычный индикатор места вставки: показывается и на текущей
+ *      позиции группы (до/после себя, первая/последняя строка, единственная
+ *      оставшаяся видимая строка), а drop на своём месте стор не трогает;
  *   3. отмена: движение до удержания (это скролл/клик), Esc, pointercancel;
  *   4. клик после drag не выбирает группу (и не доходит до ✎);
  *   5. клавиатура Ctrl/⌘ + ↑/↓, фокус и озвучивание через #reorder-live;
@@ -231,12 +232,6 @@ function dragCopy(app) {
   return app.doc.querySelector(".pult-group-drag-copy");
 }
 
-/** Линии нет или она скрыта: drop на этот слот порядок не изменит. */
-function lineHidden(app) {
-  const line = dropLine(app);
-  return !line || line.style.display === "none";
-}
-
 function startHold(app, x, y) {
   const ids = domOrder(app);
   pointer(mainOf(app, ids[1]), "pointerdown", x, y);
@@ -402,26 +397,32 @@ test("жест: drop на своё место не трогает стор", fun
   }
 });
 
-test("линия: на своём месте скрыта, на реальном слоте снова видна", function () {
+test("линия: на своём месте видна, как и на реальном слоте", function () {
   const app = setup(["Alpha", "Beta", "Gamma"]);
   const ids = domOrder(app);
   layout(app, 100, 27);
   const move = harness.spy(app.store, "moveGroup");
   try {
     // Указатель в пределах своей строки: слот 1 — это место Beta.
+    // 3.20.14: линия стоит на ближайшей границе и на своём месте — между
+    // Alpha и Gamma (27 − 2/2 = 26).
     pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
     harness.flushTimers(HOLD_MS);
     assert.ok(dropLine(app), "линия должна существовать во время жеста");
-    assert.ok(lineHidden(app), "линия показана на собственном месте");
+    assert.strictEqual(dropLine(app).style.display, "", "линия скрыта на собственном месте");
+    assert.strictEqual(dropLine(app).style.top, "26px", "линия не на границе своего места");
 
     // Вниз, за середину Gamma: реальный перенос — линия на нижней границе.
     docEvent(app, "pointermove", 20, 175);
     assert.strictEqual(dropLine(app).style.display, "", "линия не показана при переносе");
     assert.strictEqual(dropLine(app).style.top, "53px", "линия не на границе конца списка");
 
-    // Назад в свою строку: снова своё место — линии нет.
+    // Назад в свою строку: снова своё место — линия остаётся индикатором.
     docEvent(app, "pointermove", 20, 139);
-    assert.ok(lineHidden(app), "линия осталась на собственном месте");
+    assert.strictEqual(dropLine(app).style.display, "",
+      "линия исчезла на собственном месте");
+    assert.strictEqual(dropLine(app).style.top, "26px",
+      "линия не встала на границу своего места");
 
     // Вверх, выше середины Alpha: реальный перенос в начало.
     docEvent(app, "pointermove", 20, 110);
@@ -430,7 +431,8 @@ test("линия: на своём месте скрыта, на реальном
 
     // Отпускание на своём месте ничего не пишет в стор.
     docEvent(app, "pointermove", 20, 139);
-    assert.ok(lineHidden(app), "линия показана перед drop на своё место");
+    assert.strictEqual(dropLine(app).style.display, "",
+      "линия скрыта перед drop на своё место");
     docEvent(app, "pointerup", 20, 139);
     assert.strictEqual(move.count(), 0, "drop на своё место тронул стор");
     assert.deepStrictEqual(storeOrder(app), ["Alpha", "Beta", "Gamma"]);
@@ -439,16 +441,19 @@ test("линия: на своём месте скрыта, на реальном
   }
 });
 
-test("линия: первая и последняя строка — на своём месте скрыта", function () {
+test("линия: первая и последняя строка — на своём месте видна", function () {
   const app = setup(["Alpha", "Beta", "Gamma"]);
   const ids = domOrder(app);
   layout(app, 100, 27);
   const move = harness.spy(app.store, "moveGroup");
   try {
-    // Первая строка: слот 0 — своё место, линии нет.
+    // Первая строка: слот 0 — своё место, линия на верхней границе (0 − 1).
     pointer(mainOf(app, ids[0]), "pointerdown", 20, 110);
     harness.flushTimers(HOLD_MS);
-    assert.ok(lineHidden(app), "линия показана на месте первой строки");
+    assert.strictEqual(dropLine(app).style.display, "",
+      "линия скрыта на месте первой строки");
+    assert.strictEqual(dropLine(app).style.top, "-1px",
+      "линия не на верхней границе своего места");
     // После скрытия Alpha остались Beta (0..27) и Gamma (27..54).
     // Слот 1 (между Beta и Gamma): середина границы 27 → top 26.
     docEvent(app, "pointermove", 20, 130);
@@ -461,17 +466,24 @@ test("линия: первая и последняя строка — на св�
     assert.strictEqual(move.count(), 1, "перенос первой строки в конец не сработал");
     assert.deepStrictEqual(storeOrder(app), ["Beta", "Gamma", "Alpha"]);
 
-    // Последняя строка (теперь Alpha): своё место — слот 2, линии нет.
+    // Последняя строка (теперь Alpha): своё место — слот 2, линия в конце
+    // списка (54 − 1).
     layout(app, 100, 27);
     pointer(mainOf(app, ids[0]), "pointerdown", 20, 170);
     harness.flushTimers(HOLD_MS);
-    assert.ok(lineHidden(app), "линия показана на месте последней строки");
+    assert.strictEqual(dropLine(app).style.display, "",
+      "линия скрыта на месте последней строки");
+    assert.strictEqual(dropLine(app).style.top, "53px",
+      "линия не на нижней границе своего места");
     // Слот 0 — реальный перенос в начало.
     docEvent(app, "pointermove", 20, 110);
     assert.strictEqual(dropLine(app).style.display, "", "линия не показана при переносе в начало");
     assert.strictEqual(dropLine(app).style.top, "-1px", "линия не на верхней границе");
     docEvent(app, "pointermove", 20, 170);
-    assert.ok(lineHidden(app), "линия не скрылась при возврате на своё место");
+    assert.strictEqual(dropLine(app).style.display, "",
+      "линия исчезла при возврате на своё место");
+    assert.strictEqual(dropLine(app).style.top, "53px",
+      "линия не встала на границу своего места");
     docEvent(app, "pointerup", 20, 170);
     assert.strictEqual(move.count(), 1, "drop на своё место после переноса тронул стор");
   } finally {
@@ -1147,7 +1159,12 @@ test("строка: две группы — слоты без скрытой с�
     assert.ok(mainOf(app, ids[0]).parentNode.classList.contains("is-drag-source"),
       "первая из двух групп не скрыта");
     assert.strictEqual(visibleRows(app).length, 1, "должна остаться одна строка");
-    assert.ok(lineHidden(app), "линия показана на своём месте (слот 0)");
+    // 3.20.14: единственная оставшаяся видимая строка — слот 0, своё место;
+    // линия на её верхней границе (0 − 1).
+    assert.strictEqual(dropLine(app).style.display, "",
+      "линия скрыта на своём месте (слот 0)");
+    assert.strictEqual(dropLine(app).style.top, "-1px",
+      "линия не на верхней границе единственной строки");
 
     // Скрытая Alpha: осталась Beta 0..27; слот 1 — её нижняя граница.
     docEvent(app, "pointermove", 20, 170);
