@@ -16,10 +16,13 @@
  * меняется только акцентная линия между строками. С 3.20.7 под курсором
  * едет точная копия плашки (cloneNode строки, 1:1 по DOM/размеру/шрифту/
  * фону) — без наклона, тени и масштаба; копия схвачена за ту же точку,
- * где был pointerdown. Геометрия строк кешируется на старте жеста и при
- * resize; в кадре нет чтения layout (копия позиционируется по указателю).
- * Линия — только для реального переноса: слот, на котором drop не изменит
- * порядок (своё место), индикатора не получает.
+ * где был pointerdown. С 3.20.8 исходная строка на время активного жеста
+ * уходит из потока (`.is-drag-source` → `display: none`), список смыкается,
+ * а геометрия слотов/линии пересчитывается без неё. Геометрия строк
+ * кешируется на старте жеста и при resize; в кадре нет чтения layout
+ * (копия позиционируется по указателю). Линия — только для реального
+ * переноса: слот, на котором drop не изменит порядок (своё место),
+ * индикатора не получает.
  * Своего rAF-цикла модуль не создаёт: автопрокрутка к краю — короткая
  * цепочка setTimeout, живущая только во время жеста.
  */
@@ -46,6 +49,7 @@
   const SCROLL_MS = 16;         // период цепочки автопрокрутки
   const CLICK_GUARD_MS = 420;   // сколько гасим клик после drop
   const DRAG_CLASS = "is-group-dragging";
+  const SOURCE_CLASS = "is-drag-source";
   const LINE_CLASS = "pult-group-drop-line";
   const COPY_CLASS = "pult-group-drag-copy";
   const LINE_THICKNESS = 2;
@@ -281,6 +285,33 @@
     return text || "Группа";
   }
 
+  /**
+   * 3.20.8: исходная строка на время активного жеста вне потока. Класс, а не
+   * inline display, — состояние снимается одной операцией (drop/отмена) и не
+   * задевает чужие стили строки. Скрытая строка получает нулевой rect, поэтому
+   * `measure()` сам исключает её из кеша слотов и линии.
+   */
+  function toggleSourceRow(d, hidden) {
+    if (!groupsHost) return;
+    groupRows().forEach(function (row) {
+      const main = row.querySelector(".pult-group__main");
+      const id = main ? main.getAttribute("data-pult-group") : "";
+      const source = Boolean(d && d.id && id === d.id);
+      row.classList.toggle(SOURCE_CLASS, Boolean(hidden) && source);
+      if (source) d.row = row;
+    });
+  }
+
+  function hideSourceRow(d) {
+    if (!d) return;
+    toggleSourceRow(d, true);
+  }
+
+  /** Возврат строки в список: drop, отмена, dispose и любая перерисовка. */
+  function restoreSourceRow(d) {
+    toggleSourceRow(d, false);
+  }
+
   function logError(message, error) {
     if (global.console && typeof global.console.error === "function") {
       global.console.error("[MultiRadio] " + message, error);
@@ -456,6 +487,7 @@
     d.scope = null;
     removeLine();
     removeCopy();
+    restoreSourceRow(d);
     if (groupsHost) groupsHost.classList.remove(DRAG_CLASS);
   }
 
@@ -543,7 +575,12 @@
 
     d.active = true;
     groupsHost.classList.add(DRAG_CLASS);
+    // Копия строится, пока строка ещё в потоке: её rect нужен для 1:1
+    // размера и точки захвата. Затем оригинал уходит из списка, и геометрия
+    // пересчитывается уже по сомкнувшимся строкам.
     buildCopy(d);
+    hideSourceRow(d);
+    measure(d);
     showLine();
     d.slot = currentSlot(d);
     updateLine(d);
@@ -887,6 +924,9 @@
       cancelDrag();
       return;
     }
+    // Перерисовка создаёт новую строку без класса: прячем её заново до
+    // замера, иначе список «воскресит» оригинал и геометрия будет со сдвигом.
+    hideSourceRow(d);
     measure(d);
     d.slot = currentSlot(d);
     if (!dropLine || dropLine.parentNode !== groupsHost) showLine();

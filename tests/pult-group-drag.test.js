@@ -22,6 +22,9 @@
  *      тексту, без id/data-хуков и drag-эффектов, схвачена за точку pointerdown,
  *      следует за указателем, переживает перерисовку/скрытие строки и
  *      удаляется на drop/cancel/Esc/blur/dispose.
+ *   9. исходная строка (3.20.8): до удержания видима, после — вне потока
+ *      (`.is-drag-source`), копия независима; слоты/линия считаются без неё,
+ *      drop/отмена/render возвращают строку, автопрокрутка берёт новый max.
  */
 "use strict";
 
@@ -127,14 +130,30 @@ function setup(names) {
   };
 }
 
-/** Раскладывает строки списка: top — верх контейнера, height — высота строки. */
+/**
+ * Раскладывает строки списка: top — верх контейнера, height — высота строки.
+ * Геометрия вычисляется лениво: скрытая (3.20.8, `.is-drag-source`) строка
+ * получает нулевой rect, остальные смыкаются — как display:none в браузере.
+ */
 function layout(app, top, height) {
   const rows = app.host.querySelectorAll(".pult-group");
   app.host.getBoundingClientRect = function () {
     return { top: top, left: 0, right: 320, bottom: top + 600, width: 320, height: 600 };
   };
-  rows.forEach(function (row, index) {
+  function isHidden(node) {
+    return node.hidden || node.classList.contains("is-drag-source");
+  }
+  rows.forEach(function (row) {
     row.getBoundingClientRect = function () {
+      if (isHidden(row)) {
+        return { top: top, left: 0, right: 300, bottom: top, width: 300, height: 0 };
+      }
+      let index = 0;
+      const nodes = app.host.querySelectorAll(".pult-group");
+      for (let i = 0; i < nodes.length; i += 1) {
+        if (nodes[i] === row) break;
+        if (!isHidden(nodes[i])) index += 1;
+      }
       return {
         top: top + index * height,
         left: 0,
@@ -184,6 +203,13 @@ function domOrder(app) {
   return app.host.querySelectorAll(".pult-group").map(function (row) {
     const main = row.querySelector(".pult-group__main");
     return main ? main.getAttribute("data-pult-group") : "";
+  });
+}
+
+/** Строки, которые реально остаются в потоке (без `.is-drag-source`). */
+function visibleRows(app) {
+  return app.host.querySelectorAll(".pult-group").filter(function (row) {
+    return !row.classList.contains("is-drag-source");
   });
 }
 
@@ -322,10 +348,12 @@ test("жест: линия-указатель, плашки не двигают�
     assert.ok(app.host.classList.contains("is-group-dragging"), "нет класса жеста");
     assert.strictEqual(move.count(), 0, "стор тронут до drop");
 
-    // Ведём вниз: линия у нижней границы последней строки (конец списка).
+    // Ведём вниз: линия у нижней границы последней видимой строки (конец
+    // списка). Исходная Beta скрыта, поэтому остались Alpha (0..27) и
+    // Gamma (27..54): 54 − 2/2 = 53.
     docEvent(app, "pointermove", 20, 175);
     const line = app.doc.querySelector(".pult-group-drop-line");
-    assert.strictEqual(line.style.top, "80px", "линия не на нижней границе (27×3 − 1)");
+    assert.strictEqual(line.style.top, "53px", "линия не на нижней границе (54 − 1)");
     assert.strictEqual(app.doc.querySelectorAll(".pult-group-drop-line").length, 1,
       "линия должна оставаться одна");
 
@@ -360,9 +388,10 @@ test("жест: drop на своё место не трогает стор", fun
   try {
     pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
     harness.flushTimers(HOLD_MS);
-    // Указатель остаётся в пределах своей строки: слот = own position.
-    docEvent(app, "pointermove", 20, 141);
-    docEvent(app, "pointerup", 20, 141);
+    // Указатель остаётся в пределах своей строки: слот = own position
+    // (после скрытия Beta между Alpha и Gamma — середина Gamma на 40.5).
+    docEvent(app, "pointermove", 20, 139);
+    docEvent(app, "pointerup", 20, 139);
     assert.strictEqual(move.count(), 0, "moveGroup не должен вызываться");
     assert.deepStrictEqual(storeOrder(app), ["Alpha", "Beta", "Gamma"]);
   } finally {
@@ -385,10 +414,10 @@ test("линия: на своём месте скрыта, на реальном
     // Вниз, за середину Gamma: реальный перенос — линия на нижней границе.
     docEvent(app, "pointermove", 20, 175);
     assert.strictEqual(dropLine(app).style.display, "", "линия не показана при переносе");
-    assert.strictEqual(dropLine(app).style.top, "80px", "линия не на границе конца списка");
+    assert.strictEqual(dropLine(app).style.top, "53px", "линия не на границе конца списка");
 
     // Назад в свою строку: снова своё место — линии нет.
-    docEvent(app, "pointermove", 20, 141);
+    docEvent(app, "pointermove", 20, 139);
     assert.ok(lineHidden(app), "линия осталась на собственном месте");
 
     // Вверх, выше середины Alpha: реальный перенос в начало.
@@ -397,9 +426,9 @@ test("линия: на своём месте скрыта, на реальном
     assert.strictEqual(dropLine(app).style.top, "-1px", "линия не на верхней границе");
 
     // Отпускание на своём месте ничего не пишет в стор.
-    docEvent(app, "pointermove", 20, 141);
+    docEvent(app, "pointermove", 20, 139);
     assert.ok(lineHidden(app), "линия показана перед drop на своё место");
-    docEvent(app, "pointerup", 20, 141);
+    docEvent(app, "pointerup", 20, 139);
     assert.strictEqual(move.count(), 0, "drop на своё место тронул стор");
     assert.deepStrictEqual(storeOrder(app), ["Alpha", "Beta", "Gamma"]);
   } finally {
@@ -417,13 +446,14 @@ test("линия: первая и последняя строка — на св�
     pointer(mainOf(app, ids[0]), "pointerdown", 20, 110);
     harness.flushTimers(HOLD_MS);
     assert.ok(lineHidden(app), "линия показана на месте первой строки");
-    // Слот 1 (между Beta и Gamma) — реальный перенос.
-    docEvent(app, "pointermove", 20, 160);
+    // После скрытия Alpha остались Beta (0..27) и Gamma (27..54).
+    // Слот 1 (между Beta и Gamma): середина границы 27 → top 26.
+    docEvent(app, "pointermove", 20, 130);
     assert.strictEqual(dropLine(app).style.display, "", "линия не показана при переносе");
-    assert.strictEqual(dropLine(app).style.top, "53px", "линия не на границе Beta/Gamma");
+    assert.strictEqual(dropLine(app).style.top, "26px", "линия не на границе Beta/Gamma");
     // Слот 2 — конец списка, тоже перенос.
     docEvent(app, "pointermove", 20, 200);
-    assert.strictEqual(dropLine(app).style.top, "80px", "линия не в конце списка");
+    assert.strictEqual(dropLine(app).style.top, "53px", "линия не в конце списка");
     docEvent(app, "pointerup", 20, 200);
     assert.strictEqual(move.count(), 1, "перенос первой строки в конец не сработал");
     assert.deepStrictEqual(storeOrder(app), ["Beta", "Gamma", "Alpha"]);
@@ -467,7 +497,7 @@ test("жест: перерисовка по событию groups не срыв�
     // DOM раскладываем их заново и просим библиотеку перемерить геометрию.
     layout(app, 100, 27);
     global.dispatchEvent({ type: "resize" });
-    assert.strictEqual(app.doc.querySelector(".pult-group-drop-line").style.top, "80px",
+    assert.strictEqual(app.doc.querySelector(".pult-group-drop-line").style.top, "53px",
       "цель потерялась после перерисовки");
 
     docEvent(app, "pointerup", 20, 175);
@@ -537,6 +567,10 @@ test("отмена: Esc во время жеста не меняет поряд�
     assert.strictEqual(app.doc.querySelectorAll(".pult-group-drop-line").length, 0,
       "линия не снята по Esc");
     assert.strictEqual(move.count(), 0, "Esc не должен менять порядок");
+    assert.strictEqual(mainOf(app, ids[1]).parentNode.classList.contains("is-drag-source"), false,
+      "Esc оставил исходную строку скрытой");
+    assert.strictEqual(visibleRows(app).length, 3,
+      "после Esc список не вернул строку в поток");
     assert.deepStrictEqual(storeOrder(app), ["Alpha", "Beta", "Gamma"]);
     harness.flushTimers(200);
     assert.deepStrictEqual(storeOrder(app), ["Alpha", "Beta", "Gamma"]);
@@ -687,6 +721,8 @@ test("одна группа: жест не стартует, клик работ
   harness.flushTimers(600);
   assert.strictEqual(app.doc.querySelectorAll(".pult-group-drop-line").length, 0,
     "для одной группы линия не нужна");
+  assert.strictEqual(mainOf(app, ids[0]).parentNode.classList.contains("is-drag-source"), false,
+    "единственная группа не должна скрываться");
   pointer(mainOf(app, ids[0]), "click", 20, 110);
   assert.deepStrictEqual(app.calls.selectGroup, [ids[0]]);
 });
@@ -758,6 +794,12 @@ test("CSS-гейт: линия только в console.css и вне «Карт�
   assert.ok(/\.pult-group-drag-copy[^{]*\{[^}]*z-index:\s*350/.test(CONSOLE_CSS),
     "копия должна быть выше списка и ниже меню/модалок (z-index 350)");
 
+  // 3.20.8: исходная строка — только console-скоуп и только display:none.
+  assert.ok(CONSOLE_CSS.indexOf("is-drag-source") !== -1,
+    "нет класса скрытой исходной строки в css/layouts/console.css");
+  assert.ok(/html\[data-layout="console"\] \.pult-group\.is-drag-source\s*\{[^}]*display:\s*none/.test(CONSOLE_CSS),
+    "исходная строка должна скрываться только под console-скоупом");
+
   [["cards.css", CARDS_CSS], ["components.css", COMPONENTS_CSS], ["reorder.css", REORDER_CSS]]
     .forEach(function (entry) {
       assert.strictEqual(entry[1].indexOf("pult-group-drop-line"), -1,
@@ -766,6 +808,8 @@ test("CSS-гейт: линия только в console.css и вне «Карт�
         entry[0] + " не должен знать о классе жеста групп");
       assert.strictEqual(entry[1].indexOf("pult-group-drag-copy"), -1,
         entry[0] + " не должен знать о копии группы «Пульта»");
+      assert.strictEqual(entry[1].indexOf("is-drag-source"), -1,
+        entry[0] + " не должен знать о скрытии исходной строки «Пульта»");
     });
 });
 
@@ -869,11 +913,20 @@ test("копия: схвачена за точку pointerdown и идёт за 
   assert.strictEqual(copy.style.width, "300px", "размер копии изменился в жесте");
   assert.strictEqual(copy.style.height, "27px", "высота копии изменилась в жесте");
 
-  // Исходная строка при этом на месте (3.20.8 её ещё не прячет).
+  // 3.20.8: исходная строка скрыта из потока, но остаётся в DOM — вернуть её
+  // на drop/отмене можно без перерисовки. Копия живёт отдельно и видима.
   assert.strictEqual(mainOf(app, ids[1]).parentNode, row,
-    "исходная строка пропала из списка во время жеста");
+    "исходная строка неожиданно исчезла из DOM во время жеста");
+  assert.ok(row.classList.contains("is-drag-source"),
+    "исходная строка не скрыта на время жеста");
   assert.strictEqual(app.host.querySelectorAll(".pult-group").length, 3,
-    "список потерял строки во время жеста");
+    "список потерял строку из DOM во время жеста");
+  assert.strictEqual(visibleRows(app).length, 2,
+    "в потоке остались все строки, список не сомкнулся");
+  assert.strictEqual(copy.closest(".is-drag-source"), null,
+    "копия оказалась потомком скрытой строки");
+  assert.strictEqual(copy.style.display, "",
+    "копия скрыта вместе с оригиналом");
 });
 
 test("копия: переживает перерисовку/скрытие строки, scroll и resize", function () {
@@ -928,35 +981,194 @@ test("копия: удаляется на drop, Esc, pointercancel, blur и disp
     pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
     harness.flushTimers(HOLD_MS);
     assert.ok(dragCopy(app), "копия не создалась для сценария удаления");
+    assert.ok(mainOf(app, ids[1]).parentNode.classList.contains("is-drag-source"),
+      "исходная строка не скрыта на время жеста");
     return ids;
   }
 
   let app = setup(["Alpha", "Beta", "Gamma"]);
-  start(app);
+  let ids = start(app);
   docEvent(app, "pointerup", 20, 140);
   assert.strictEqual(dragCopy(app), null, "drop не удалил копию");
+  assert.strictEqual(mainOf(app, ids[1]).parentNode.classList.contains("is-drag-source"), false,
+    "drop не вернул исходную строку в список");
 
   app = setup(["Alpha", "Beta", "Gamma"]);
-  start(app);
+  ids = start(app);
   docEvent(app, "keydown", 0, 0, { key: "Escape" });
   assert.strictEqual(dragCopy(app), null, "Esc не удалил копию");
+  assert.strictEqual(mainOf(app, ids[1]).parentNode.classList.contains("is-drag-source"), false,
+    "Esc не вернул исходную строку в список");
 
   app = setup(["Alpha", "Beta", "Gamma"]);
-  start(app);
+  ids = start(app);
   docEvent(app, "pointercancel");
   assert.strictEqual(dragCopy(app), null, "pointercancel не удалил копию");
+  assert.strictEqual(mainOf(app, ids[1]).parentNode.classList.contains("is-drag-source"), false,
+    "pointercancel не вернул исходную строку в список");
 
   app = setup(["Alpha", "Beta", "Gamma"]);
-  start(app);
+  ids = start(app);
   global.dispatchEvent({ type: "blur" });
   assert.strictEqual(dragCopy(app), null, "blur не удалил копию");
+  assert.strictEqual(mainOf(app, ids[1]).parentNode.classList.contains("is-drag-source"), false,
+    "blur не вернул исходную строку в список");
 
   app = setup(["Alpha", "Beta", "Gamma"]);
-  start(app);
+  ids = start(app);
   app.library.dispose();
   assert.strictEqual(dragCopy(app), null, "dispose не удалил копию");
   assert.strictEqual(app.doc.querySelectorAll(".pult-group-drop-line").length, 0,
     "dispose оставил линию");
+  assert.strictEqual(mainOf(app, ids[1]).parentNode.classList.contains("is-drag-source"), false,
+    "dispose не вернул исходную строку в список");
+});
+
+/* --------------------------------------------------------------------------
+   9. Исходная строка вне потока (3.20.8)
+   -------------------------------------------------------------------------- */
+
+test("строка: до удержания видима, после — скрыта, копия независима", function () {
+  const app = setup(["Alpha", "Beta", "Gamma"]);
+  const ids = domOrder(app);
+  layout(app, 100, 27);
+  const row = mainOf(app, ids[1]).parentNode;
+
+  assert.strictEqual(row.classList.contains("is-drag-source"), false,
+    "строка скрыта до старта жеста");
+  assert.strictEqual(visibleRows(app).length, 3, "список неполный до жеста");
+
+  pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
+  harness.flushTimers(HOLD_MS - 1);
+  assert.strictEqual(row.classList.contains("is-drag-source"), false,
+    "строка скрыта раньше удержания");
+  assert.strictEqual(visibleRows(app).length, 3, "строка пропала до удержания");
+  assert.strictEqual(dragCopy(app), null, "копия появилась до удержания");
+
+  harness.flushTimers(1);
+  assert.ok(row.classList.contains("is-drag-source"),
+    "после удержания исходная строка не скрыта");
+  assert.strictEqual(visibleRows(app).length, 2, "строки не сомкнулись");
+  assert.ok(row.parentNode, "строка удалена из DOM вместо скрытия");
+
+  const copy = dragCopy(app);
+  assert.ok(copy, "копия исчезла вместе с оригиналом");
+  assert.strictEqual(copy.closest(".is-drag-source"), null,
+    "копия — потомок скрываемой строки");
+  assert.strictEqual(copy.style.display, "", "копия получила display: none");
+  assert.strictEqual(app.host.contains(copy), false, "копия попала внутрь списка");
+
+  // Drop меняет порядок и немедленно возвращает строку в поток.
+  docEvent(app, "pointermove", 20, 175);
+  docEvent(app, "pointerup", 20, 175);
+  assert.strictEqual(row.classList.contains("is-drag-source"), false,
+    "drop не вернул исходную строку");
+  assert.strictEqual(visibleRows(app).length, 3, "после drop список неполный");
+  assert.deepStrictEqual(storeOrder(app), ["Alpha", "Gamma", "Beta"]);
+  assert.deepStrictEqual(domOrder(app), namesToIds(app, ["Alpha", "Gamma", "Beta"]));
+});
+
+test("строка: две группы — слоты без скрытой строки, drop на конец", function () {
+  const app = setup(["Alpha", "Beta"]);
+  const ids = domOrder(app);
+  layout(app, 100, 27);
+  const move = harness.spy(app.store, "moveGroup");
+  try {
+    pointer(mainOf(app, ids[0]), "pointerdown", 20, 110);
+    harness.flushTimers(HOLD_MS);
+    assert.ok(mainOf(app, ids[0]).parentNode.classList.contains("is-drag-source"),
+      "первая из двух групп не скрыта");
+    assert.strictEqual(visibleRows(app).length, 1, "должна остаться одна строка");
+    assert.ok(lineHidden(app), "линия показана на своём месте (слот 0)");
+
+    // Скрытая Alpha: осталась Beta 0..27; слот 1 — её нижняя граница.
+    docEvent(app, "pointermove", 20, 170);
+    assert.strictEqual(dropLine(app).style.display, "", "линия не показана для переноса");
+    assert.strictEqual(dropLine(app).style.top, "26px", "линия не на границе единственной строки");
+
+    docEvent(app, "pointerup", 20, 170);
+    assert.strictEqual(move.count(), 1, "drop не вызвал moveGroup");
+    assert.deepStrictEqual(move.calls[0], [ids[0], ids[1], "after"],
+      "неверные аргументы переноса в конец");
+    assert.deepStrictEqual(storeOrder(app), ["Beta", "Alpha"]);
+    assert.strictEqual(mainOf(app, ids[0]).parentNode.classList.contains("is-drag-source"), false,
+      "строка не вернулась после drop");
+    assert.strictEqual(visibleRows(app).length, 2, "после drop не обе строки");
+  } finally {
+    move.restore();
+  }
+});
+
+test("строка: перерисовка groups во время жеста не воскрешает оригинал", function () {
+  const app = setup(["Alpha", "Beta", "Gamma"]);
+  const ids = domOrder(app);
+  layout(app, 100, 27);
+  const move = harness.spy(app.store, "moveGroup");
+  try {
+    pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
+    harness.flushTimers(HOLD_MS);
+    const copy = dragCopy(app);
+    assert.ok(copy, "копия не создалась");
+
+    app.library.render();
+    assert.strictEqual(app.host.querySelectorAll(".is-drag-source").length, 1,
+      "после перерисовки скрыта не ровно одна строка");
+    assert.ok(mainOf(app, ids[1]).parentNode.classList.contains("is-drag-source"),
+      "перерисовка воскресила исходную строку в списке");
+    assert.strictEqual(visibleRows(app).length, 2, "список после перерисовки не сомкнулся");
+    assert.strictEqual(dragCopy(app), copy, "перерисовка пересоздала копию");
+    assert.strictEqual(copy.parentNode, app.doc.querySelector("#pult-sidebar"),
+      "копия перестала быть независимой от списка");
+
+    layout(app, 100, 27);
+    global.dispatchEvent({ type: "resize" });
+    docEvent(app, "pointermove", 20, 175);
+    assert.strictEqual(dropLine(app).style.top, "53px",
+      "линия после перерисовки посчитана со скрытой строкой");
+
+    docEvent(app, "pointerup", 20, 175);
+    assert.strictEqual(move.count(), 1, "drop после перерисовки не сработал");
+    assert.deepStrictEqual(storeOrder(app), ["Alpha", "Gamma", "Beta"]);
+    assert.strictEqual(mainOf(app, ids[1]).parentNode.classList.contains("is-drag-source"), false,
+      "после drop строка осталась скрытой");
+  } finally {
+    move.restore();
+  }
+});
+
+test("строка: автопрокрутка пересчитывает max без скрытой строки", function () {
+  const app = setup(["Alpha", "Beta", "Gamma", "Delta", "Epsilon"]);
+  const ids = domOrder(app);
+  layout(app, 100, 27);
+  const host = app.host;
+  host.clientHeight = 100;
+  Object.defineProperty(host, "scrollHeight", {
+    configurable: true,
+    get: function () { return visibleRows(app).length * 27; },
+  });
+  const move = harness.spy(app.store, "moveGroup");
+  try {
+    // До жеста: 5 строк = 135, запас 35. После скрытия исходной — 108, запас 8.
+    assert.strictEqual(host.scrollHeight - host.clientHeight, 35, "неверный стартовый max");
+    pointer(mainOf(app, ids[2]), "pointerdown", 20, 140);
+    harness.flushTimers(HOLD_MS);
+    assert.strictEqual(host.scrollHeight - host.clientHeight, 8,
+      "max не пересчитан без скрытой строки");
+
+    docEvent(app, "pointermove", 20, 680);
+    harness.flushTimers(400);
+    assert.strictEqual(host.scrollTop, 8,
+      "автопрокрутка ушла за пересчитанный max (залипание/прыжок)");
+
+    docEvent(app, "pointerup", 20, 680);
+    const after = host.scrollTop;
+    harness.flushTimers(300);
+    assert.strictEqual(host.scrollTop, after, "прокрутка продолжилась после drop");
+    assert.strictEqual(mainOf(app, ids[2]).parentNode.classList.contains("is-drag-source"), false,
+      "drop не вернул строку в поток");
+  } finally {
+    move.restore();
+  }
 });
 
 /* --------------------------------------------------------------------------
