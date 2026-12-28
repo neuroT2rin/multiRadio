@@ -25,8 +25,8 @@
  * MutationObserver переприменяет раскладку, когда узел вернулся.
  *
  * Видимость панелей — `ui.cardsPanels.hidden` (id известных панелей):
- * скрытая панель получает `hidden`, не участвует в упаковке, не имеет ручки
- * и не становится источником drag. Скрыть/показать можно из меню
+ * скрытая панель получает `hidden`, не участвует в упаковке и не становится
+ * источником drag. Скрыть/показать можно из меню
  * «Вид → Интерфейс» (команда `cards:panel-toggle`) или бросив панель на
  * зону `#cards-panel-hidezone` с перечёркнутым глазом внизу экрана.
  * Минимум одна панель обязана остаться видимой — это правило UI: команда
@@ -70,14 +70,12 @@
 
   const PANEL_SELECTOR = PANEL_SPECS.map(function (spec) { return spec.selector; }).join(", ");
   const PANEL_CLASS = "cards-panel";
-  const HANDLE_CLASS = "cards-panel__handle";
   const GAP_CLASS = "cards-panel-gap";
   const LIVE_ID = "cards-panels-live";
 
   /**
    * Внутри этих узлов жест не начинается: кнопки, поля, ссылки, списки и
-   * прокручиваемые области должны работать как обычно. Ручка панели —
-   * исключение (она и создана для drag/клавиатуры).
+   * прокручиваемые области должны работать как обычно.
    */
   const IGNORE_SELECTOR = [
     "a",
@@ -426,27 +424,6 @@
     node.style.setProperty("--cards-panel-span", String(position.span));
   }
 
-  function ensureHandle(node, spec) {
-    if (!node || !node.querySelector) return;
-    let handle = node.querySelector("." + HANDLE_CLASS);
-    if (!handle) {
-      handle = document.createElement("button");
-      handle.className = HANDLE_CLASS;
-      handle.setAttribute("type", "button");
-      const grip = document.createElement("span");
-      grip.className = "cards-panel__grip";
-      grip.setAttribute("aria-hidden", "true");
-      grip.textContent = "⠿";
-      handle.appendChild(grip);
-      node.appendChild(handle);
-    }
-    handle.setAttribute(
-      "aria-label",
-      "Перетащить панель «" + spec.label + "». Ctrl или ⌘ + стрелка вверх/вниз меняет позицию."
-    );
-    handle.title = "Перетащить панель. Ctrl/⌘ + ↑/↓ — порядок";
-  }
-
   function ensureLive() {
     if (live && live.parentNode) return live;
     const existing = document.getElementById(LIVE_ID);
@@ -575,19 +552,15 @@
       node.classList.add(PANEL_CLASS);
       node.setAttribute("data-cards-panel", id);
       if (hidden.indexOf(id) !== -1) {
-        // Скрытая панель: без сеточных координат и без ручки, чтобы не
-        // попадала в Tab-порядок и не могла стать источником drag.
+        // Скрытая панель: без сеточных координат и не источник drag.
         node.hidden = true;
         node.style.gridRow = "";
         node.style.gridColumn = "";
         node.style.removeProperty("--cards-panel-span");
-        const handle = node.querySelector("." + HANDLE_CLASS);
-        if (handle && handle.parentNode) handle.parentNode.removeChild(handle);
         return;
       }
       node.hidden = false;
       writePanelStyle(node, byId[id]);
-      ensureHandle(node, SPEC_BY_ID[id] || { label: panelLabel(id) });
     });
 
     ensureFlatOrder(nodes, visible);
@@ -1038,11 +1011,10 @@
 
     const target = event.target;
     if (!target || !target.closest) return;
-    const handle = target.closest("." + HANDLE_CLASS);
     const node = target.closest(PANEL_SELECTOR);
     if (!node || !root.contains(node)) return;
     if (node.hidden) return;
-    if (!handle && target.closest(IGNORE_SELECTOR)) return;
+    if (target.closest(IGNORE_SELECTOR)) return;
 
     const id = node.getAttribute("data-cards-panel");
     if (!id || !SPEC_BY_ID[id]) return;
@@ -1286,6 +1258,23 @@
     setTimeout(removeClickSuppressor, 500);
   }
 
+  /**
+   * Узел, на котором был фокус до перестановки, остаётся в документе —
+   * возвращаем фокус после apply(): DOM-перестановка не должна «терять»
+   * клавиатурную цель.
+   */
+  function restoreFocus(node) {
+    if (!node || node === document.body) return;
+    if (typeof document.contains === "function" && !document.contains(node)) return;
+    if (typeof node.closest === "function" && node.closest("[hidden]")) return;
+    if (document.activeElement === node || typeof node.focus !== "function") return;
+    try {
+      node.focus({ preventScroll: true });
+    } catch (error) {
+      node.focus();
+    }
+  }
+
   function leaveGhost(s) {
     const ghost = s.ghost;
     const float = s.ghostFloat;
@@ -1367,6 +1356,7 @@
     }
 
     suppressNextClick();
+    const focusedBefore = document.activeElement;
 
     // Drop на зону eye-off: панель скрывается без перестановки.
     if (s.overHide && s.canHide) {
@@ -1375,6 +1365,7 @@
         ? MR.store.setCardsPanelHidden(id, true)
         : null;
       teardown(s, true);
+      restoreFocus(focusedBefore);
       if (hideResult && hiddenIds(hideResult).indexOf(id) !== -1) {
         announce("Панель «" + panelLabel(id) + "» скрыта. Вернуть — Вид → Интерфейс.");
       }
@@ -1387,6 +1378,7 @@
       : null;
 
     teardown(s, true);
+    restoreFocus(focusedBefore);
 
     if (applied) {
       const changed = JSON.stringify({
@@ -1397,56 +1389,6 @@
         announce(panelLabel(s.id) + ": позиция " + (s.insertIndex + 1) + " из " + applied.order.length + ".");
       }
     }
-  }
-
-  /* ------------------------------------------------------------------------
-     Клавиатура: Ctrl/⌘ + ↑/↓ на ручке панели
-     ------------------------------------------------------------------------ */
-
-  function onKeyDown(event) {
-    if (!(event.ctrlKey || event.metaKey)) return;
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-    if (event.altKey || event.shiftKey) return;
-    if (session) return;
-
-    const active = document.activeElement;
-    if (!active || !active.closest) return;
-    const node = active.closest("." + PANEL_CLASS);
-    if (!node || !root || !root.contains(node)) return;
-    // Порядок меняет только ручка панели: кнопки внутри панели не должны
-    // переставлять её от Ctrl+↑/↓.
-    if (!active.closest("." + HANDLE_CLASS)) return;
-
-    const id = node.getAttribute("data-cards-panel");
-    if (!id || !SPEC_BY_ID[id]) return;
-
-    const layout = MR.store && typeof MR.store.getCardsPanels === "function"
-      ? MR.store.getCardsPanels()
-      : normalizeLayout(null);
-    const nodes = panelNodes();
-    const hidden = hiddenIds(layout);
-    const order = layout.order.filter(function (item) {
-      return Boolean(nodes[item]) && hidden.indexOf(item) === -1;
-    });
-    const current = order.indexOf(id);
-    if (current === -1) return;
-
-    const delta = event.key === "ArrowUp" ? -1 : 1;
-    const target = current + delta;
-    if (target < 0 || target >= order.length) return;
-
-    event.preventDefault();
-    const applied = MR.store && typeof MR.store.moveCardsPanel === "function"
-      ? MR.store.moveCardsPanel(id, target, null)
-      : null;
-    if (!applied) return;
-
-    apply();
-    const handle = node.querySelector("." + HANDLE_CLASS);
-    if (handle && typeof handle.focus === "function") {
-      try { handle.focus({ preventScroll: true }); } catch (error) { handle.focus(); }
-    }
-    announce(panelLabel(id) + ": позиция " + (target + 1) + " из " + order.length + ".");
   }
 
   function onTouchMove(event) {
@@ -1515,7 +1457,6 @@
 
     scope = MR.lifecycle.createScope("cardsPanels");
     scope.on(root, "pointerdown", onPointerDown);
-    scope.on(root, "keydown", onKeyDown);
     scope.store("ui", apply);
     scope.on(document, "touchmove", onTouchMove, { passive: false });
     scope.on(document, "contextmenu", onContextMenu);

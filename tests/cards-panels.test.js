@@ -13,8 +13,9 @@
  *     6/3 на планшете, одна колонка на мобильном;
  *  5. computeInsertIndex: верх/низ/середина панели, гистерезис, одна колонка;
  *  6. resolveDropSpan: зоны указателя и верхний слот, брейкпоинты;
- *  7. init/apply: 5 ручек, data-cards-panel, grid-row/grid-column, порядок
- *     узлов; сохранение при перерисовке и при переносе #info-card через
+ *  7. init/apply: data-cards-panel, grid-row/grid-column, порядок узлов и
+ *     отсутствие кнопок-ручек (Tab не упирается в панель); сохранение при
+ *     перерисовке и при переносе #info-card через
  *     domHost (узел вне #main не ломает упаковку);
  *  8. жест: удержание поднимает призрак, Esc отменяет без записи в стор,
  *     drop пишет порядок/ширину одним действием;
@@ -355,7 +356,7 @@ test("9. resolveDropSpan: зоны указателя, верхний слот �
    7. DOM: применение, перерисовка, перенос #info-card
    -------------------------------------------------------------------------- */
 
-test("10. init/apply: 5 ручек, data-атрибуты и сеточные позиции", function () {
+test("10. init/apply: data-атрибуты, сеточные позиции и отсутствие ручек", function () {
   const app = boot();
   const nodes = app.document.querySelectorAll("[data-cards-panel]");
   assert.strictEqual(nodes.length, 5, "не все панели получили data-cards-panel");
@@ -366,10 +367,13 @@ test("10. init/apply: 5 ручек, data-атрибуты и сеточные п
     assert.ok(node.classList.contains("cards-panel"), "панель без класса cards-panel");
     assert.notStrictEqual(node.style.gridRow, "", "grid-row не должен быть пустым");
     assert.ok(node.style.gridColumn.indexOf("span") !== -1, "нет grid-column span");
-    assert.ok(node.querySelector(".cards-panel__handle"), "у панели нет ручки");
-    const label = node.querySelector(".cards-panel__handle").getAttribute("aria-label");
-    assert.ok(label && label.indexOf("Ctrl") !== -1, "ручка без подписи клавиатуры");
+    assert.strictEqual(node.querySelector(".cards-panel__handle"), null,
+      "у панели появилась кнопка-ручка");
+    assert.strictEqual(node.querySelector(".cards-panel__grip"), null,
+      "у панели появилась иконка-грип ручки");
   });
+  assert.strictEqual(app.document.querySelectorAll(".cards-panel__handle").length, 0,
+    "в Tab-порядке осталась несуществующая цель перетаскивания");
 
   const player = panelNode(app, ".player-card");
   assert.strictEqual(player.style.gridRow, "1", "плеер не в первой строке");
@@ -526,29 +530,35 @@ test("16. общая пружина наклона: скорость довор�
   assert.ok(/MR\.ghostTilt\.step\(/.test(reorder), "reorder.js не использует общую пружину");
 });
 
-test("17. клавиатура: Ctrl+↓ на ручке меняет позицию и озвучивает её", function () {
+test("17. drop озвучивает позицию и не оставляет ручек и потерянного фокуса", function () {
   const app = boot();
+  installRects(app);
   const player = panelNode(app, ".player-card");
-  const handle = player.querySelector(".cards-panel__handle");
-  assert.ok(handle, "у плеера нет ручки");
-  handle.focus();
-  assert.strictEqual(app.document.activeElement, handle, "ручка не получила фокус");
+  const focusTarget = app.document.querySelector('[data-command="stations:view"]');
+  assert.ok(focusTarget, "в «Станциях и разделах» нет кнопки для проверки фокуса");
+  focusTarget.focus();
+  assert.strictEqual(app.document.activeElement, focusTarget, "кнопка не получила фокус");
 
-  handle.dispatchEvent({
-    type: "keydown",
-    key: "ArrowDown",
-    ctrlKey: true,
-    metaKey: false,
-    altKey: false,
-    shiftKey: false,
-    preventDefault: function () {},
-    stopPropagation: function () {},
-  });
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  harness.flushTimers(450);
+  assert.strictEqual(app.MR.cardsPanels.isDragging(), true, "жест не начался");
+
+  // Отпускание в верхней части «Быстрых действий» ставит плеер вторым.
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 700, clientY: 280, timeStamp: 32,
+  }));
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 700, clientY: 280, timeStamp: 48,
+  }));
 
   const layout = app.MR.store.getCardsPanels();
   assert.deepStrictEqual(layout.order, ["views", "player", "quick", "info", "groups"],
-    "Ctrl+↓ не переставил панель на одну позицию вниз");
+    "drop не переставил панель на одну позицию вниз");
   assert.deepStrictEqual(panelOrder(app), layout.order, "DOM не совпал с новым порядком");
+  assert.strictEqual(app.document.querySelector(".cards-panel__handle"), null,
+    "после drop появилась кнопка-ручка");
+  assert.strictEqual(app.document.activeElement, focusTarget,
+    "фокус после drop потерялся");
 
   harness.flushTimers(40);
   const live = app.document.getElementById("cards-panels-live");
@@ -626,7 +636,7 @@ test("20. apply скрывает/возвращает панель и перес
   assert.strictEqual(quick.style.gridRow, "", "у скрытой панели остался grid-row");
   assert.strictEqual(quick.style.gridColumn, "", "у скрытой панели остался grid-column");
   assert.strictEqual(quick.querySelector(".cards-panel__handle"), null,
-    "у скрытой панели осталась ручка");
+    "у скрытой панели появилась кнопка-ручка");
 
   const layout = store.getCardsPanels();
   const plan = cards.planLayout({ order: layout.order, spans: layout.spans, hidden: layout.hidden },
@@ -642,8 +652,8 @@ test("20. apply скрывает/возвращает панель и перес
 
   store.setCardsPanelHidden("quick", false);
   assert.strictEqual(quick.hidden, false, "панель не вернулась");
-  assert.ok(quick.querySelector(".cards-panel__handle"),
-    "вернувшейся панели не вернули ручку");
+  assert.strictEqual(quick.querySelector(".cards-panel__handle"), null,
+    "вернувшейся панели добавили кнопку-ручку");
   assert.notStrictEqual(quick.style.gridRow, "", "вернувшейся панели не дали grid-row");
 
   // Снимок/импорт может содержать все панели скрытыми — apply не падает.

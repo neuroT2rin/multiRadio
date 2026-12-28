@@ -43,53 +43,6 @@ html[data-layout="cards"] #main :where(.player-card, .views-card, #info-card, .q
 }
 
 /* --------------------------------------------------------------------------
-   Ручка панели: видимая, подписанная, не мешает содержимому
-   -------------------------------------------------------------------------- */
-
-.cards-panel__handle {
-  position: absolute;
-  top: 50%;
-  left: 6px;
-  z-index: 3;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 30px;
-  padding: 0;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1;
-  color: var(--text-muted);
-  cursor: grab;
-  background: color-mix(in srgb, var(--surface-3, #1b2b45) 72%, transparent);
-  border: 1px solid var(--edge, rgba(255, 255, 255, 0.12));
-  border-radius: 8px;
-  opacity: 0.55;
-  transform: translateY(-50%);
-  transition: opacity 160ms ease, color 160ms ease, border-color 160ms ease;
-}
-
-.cards-panel:hover .cards-panel__handle,
-.cards-panel__handle:focus-visible {
-  color: var(--text);
-  border-color: var(--accent);
-  opacity: 1;
-}
-
-.cards-panel__handle:active {
-  cursor: grabbing;
-}
-
-.cards-panel__grip {
-  pointer-events: none;
-}
-
-/* #info-card переезжает в «Пульт»; ручка панели там не нужна. */
-html[data-layout="console"] .cards-panel__handle {
-  display: none;
-}
-
-/* --------------------------------------------------------------------------
    Жест: исходная панель скрыта, на её месте щель
    -------------------------------------------------------------------------- */
 
@@ -245,21 +198,11 @@ html[data-theme="light"] .cards-panel-hidezone {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
-
-  .cards-panel__handle {
-    left: 4px;
-    width: 16px;
-    height: 28px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .cards-panel-gap {
     animation: none;
-  }
-
-  .cards-panel__handle {
-    transition: none;
   }
 
   .cards-panel-hidezone {
