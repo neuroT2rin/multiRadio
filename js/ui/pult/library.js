@@ -20,7 +20,9 @@
  * уходит из потока (`.is-drag-source` → `display: none`), список смыкается,
  * а геометрия слотов/линии пересчитывается без неё. Геометрия строк
  * кешируется на старте жеста и при resize; в кадре нет чтения layout
- * (копия позиционируется по указателю). Линия — только для реального
+ * (копия позиционируется по указателю). С 3.20.9 копия — чистая плашка:
+ * кнопки ✎ и счётчика станций в ней нет, имя занимает всю ширину (flex),
+ * а сама строка списка остаётся с ✎ и числом. Линия — только для реального
  * переноса: слот, на котором drop не изменит порядок (своё место),
  * индикатора не получает.
  * Своего rAF-цикла модуль не создаёт: автопрокрутка к краю — короткая
@@ -59,6 +61,8 @@
   const COPY_Z = 350;
   // Кнопка ✎ — часть полосы, но не ручка перетаскивания.
   const IGNORE_DRAG_SELECTOR = ".pult-group__edit";
+  // 3.20.9: в копии для drag этих элементов нет — только иконка и имя.
+  const COPY_CHROME_SELECTOR = ".pult-group__edit, .pult-group__count";
 
   let drag = null;
   let dropLine = null;
@@ -411,8 +415,6 @@
     }
     [
       [".pult-group__main", "color", "color"],
-      [".pult-group__edit", "opacity", "opacity"],
-      [".pult-group__count", "marginRight", "margin-right"],
     ].forEach(function (entry) {
       const from = source.querySelector(entry[0]);
       const to = copy.querySelector(entry[0]);
@@ -420,6 +422,21 @@
       const style = computedStyleOf(from);
       const value = style ? style[entry[1]] : "";
       if (value) to.style[entry[2]] = value;
+    });
+  }
+
+  /**
+   * 3.20.9: копия — обычная плашка без правых элементов. Удаляем из клона
+   * кнопку ✎ и счётчик станций (в текущей разметке обёрток нет: ✎ лежит
+   * прямо в `.pult-group`, число — в `.pult-group__main`). Имя в копии уже
+   * `flex: 1 1 auto`, поэтому занимает освободившееся место; сама строка
+   * списка не меняется — ✎ и число остаются в ней.
+   */
+  function stripCopyChrome(copy) {
+    if (!copy || typeof copy.querySelectorAll !== "function") return;
+    const nodes = copy.querySelectorAll(COPY_CHROME_SELECTOR);
+    Array.prototype.forEach.call(nodes, function (node) {
+      if (node && node.parentNode) node.parentNode.removeChild(node);
     });
   }
 
@@ -442,6 +459,7 @@
     try { rect = d.row.getBoundingClientRect(); } catch (error) { rect = null; }
     const copy = d.row.cloneNode(true);
     if (!copy) return;
+    stripCopyChrome(copy);
     stripCopyHooks(copy);
     neutralizeCopyFocus(copy);
     copy.classList.add(COPY_CLASS);

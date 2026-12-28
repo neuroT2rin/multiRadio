@@ -19,12 +19,15 @@
  *   7. CSS-гейт: линия объявлена только под html[data-layout="console"],
  *      в «Карточках» её нет.
  *   8. копия плашки (3.20.7): появляется после удержания, 1:1 по DOM/размеру/
- *      тексту, без id/data-хуков и drag-эффектов, схвачена за точку pointerdown,
+ *      фону, без id/data-хуков и drag-эффектов, схвачена за точку pointerdown,
  *      следует за указателем, переживает перерисовку/скрытие строки и
  *      удаляется на drop/cancel/Esc/blur/dispose.
  *   9. исходная строка (3.20.8): до удержания видима, после — вне потока
  *      (`.is-drag-source`), копия независима; слоты/линия считаются без неё,
  *      drop/отмена/render возвращают строку, автопрокрутка берёт новый max.
+ *   10. копия без правых элементов (3.20.9): в копии нет ✎ и счётчика, имя и
+ *      иконка на месте, ширина/высота/позиция/anchor как у строки; сама
+ *      строка списка сохраняет ✎ и число, копия удаляется на drop/Esc.
  */
 "use strict";
 
@@ -828,12 +831,11 @@ test("статика: Pult.dispose освобождает библиотеку",
    8. Копия плашки (3.20.7)
    -------------------------------------------------------------------------- */
 
-test("копия: появляется после удержания, 1:1 по DOM/размеру/тексту", function () {
+test("копия: появляется после удержания, 1:1 по размеру/фону, без правых элементов", function () {
   const app = setup(["Alpha", "Beta", "Gamma"]);
   const ids = domOrder(app);
   layout(app, 100, 27);
   const row = mainOf(app, ids[1]).parentNode;
-  const text = row.textContent;
 
   pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
   harness.flushTimers(HOLD_MS - 1);
@@ -845,15 +847,10 @@ test("копия: появляется после удержания, 1:1 по D
   assert.strictEqual(app.doc.querySelectorAll(".pult-group-drag-copy").length, 1,
     "копия должна быть одна");
   assert.ok(copy.classList.contains("pult-group"), "копия не унаследовала .pult-group");
-  assert.strictEqual(copy.textContent, text, "текст копии отличается от строки");
   assert.strictEqual(copy.querySelector(".pult-group__name").textContent,
     row.querySelector(".pult-group__name").textContent, "имя в копии другое");
-  assert.strictEqual(copy.querySelector(".pult-group__count").textContent,
-    row.querySelector(".pult-group__count").textContent, "счётчик в копии другой");
   assert.strictEqual(copy.querySelector(".pult-group__main").className,
     row.querySelector(".pult-group__main").className, "класс кнопки в копии другой");
-  assert.strictEqual(copy.querySelector(".pult-group__edit").className,
-    row.querySelector(".pult-group__edit").className, "класс ✎ в копии другой");
 
   // Размер зафиксирован по строке, а не пересчитан fixed-позиционированием.
   assert.strictEqual(copy.style.width, "300px", "ширина копии не как у строки");
@@ -885,6 +882,77 @@ test("копия: появляется после удержания, 1:1 по D
   assert.strictEqual(copy.style.position, "fixed", "копия не fixed");
   assert.strictEqual(copy.style.pointerEvents, "none", "копия перехватывает указатель");
   assert.strictEqual(copy.style.zIndex, "350", "неверный слой копии");
+});
+
+test("копия 3.20.9: без ✎ и счётчика, имя/иконка на месте, геометрия 1:1", function () {
+  const app = setup(["Alpha", "Beta", "Gamma"]);
+  const ids = domOrder(app);
+  layout(app, 100, 27);
+  const row = mainOf(app, ids[1]).parentNode;
+  const name = row.querySelector(".pult-group__name").textContent;
+  const count = row.querySelector(".pult-group__count").textContent;
+  // Геометрия строки до жеста: после старта она скрыта и rect нулевой.
+  const rect = row.getBoundingClientRect();
+
+  pointer(mainOf(app, ids[1]), "pointerdown", 20, 140);
+  harness.flushTimers(HOLD_MS);
+  const copy = dragCopy(app);
+  assert.ok(copy, "нет копии после удержания");
+
+  // 3.20.9: правых элементов в копии нет — ни ✎, ни числа станций.
+  assert.strictEqual(copy.querySelector(".pult-group__edit"), null, "в копии осталась ✎");
+  assert.strictEqual(copy.querySelector(".pult-group__count"), null,
+    "в копии остался счётчик станций");
+  assert.strictEqual(copy.querySelectorAll(".pult-group__edit, .pult-group__count").length, 0,
+    "в копии остались правые элементы");
+  assert.ok(copy.querySelector(".pult-group__name"), "в копии нет имени");
+  assert.ok(copy.querySelector(".pult-group__icon"), "в копии нет иконки папки");
+  assert.strictEqual(copy.querySelector(".pult-group__name").textContent, name,
+    "имя в копии другое");
+  assert.strictEqual(copy.querySelector(".pult-group__icon").className,
+    row.querySelector(".pult-group__icon").className, "класс иконки в копии другой");
+  assert.strictEqual(copy.textContent, name, "в копии лишний текст (например, число)");
+
+  // Имя занимает освободившееся место: явное flex-правило для копии.
+  assert.ok(CONSOLE_CSS.indexOf(".pult-group-drag-copy .pult-group__name") !== -1,
+    "в console.css нет правила «имя копии занимает ширину»");
+
+  // 1:1 по размеру/фону и та же точка захвата; курсор — grabbing.
+  assert.strictEqual(copy.style.width, rect.width + "px", "ширина копии не как у строки");
+  assert.strictEqual(copy.style.height, rect.height + "px", "высота копии не как у строки");
+  assert.strictEqual(copy.style.left, "0px", "копия не схвачена за X pointerdown");
+  assert.strictEqual(copy.style.top, "127px", "копия не схвачена за Y pointerdown");
+  assert.strictEqual(copy.style.cursor, "grabbing", "у копии не grabbing");
+  assert.strictEqual(copy.querySelector(".pult-group__main").style.color,
+    global.getComputedStyle(row.querySelector(".pult-group__main")).color,
+    "цвет кнопки в копии не 1:1");
+
+  // Сама строка списка не меняется: ✎ и число остаются на время жеста.
+  assert.ok(row.querySelector(".pult-group__edit"), "✎ пропала из строки списка");
+  assert.strictEqual(row.querySelector(".pult-group__count").textContent, count,
+    "число станций пропало из строки списка");
+  assert.ok(row.classList.contains("is-drag-source"), "исходная строка не скрыта");
+
+  // Drop удаляет копию, строка возвращается с ✎ и числом.
+  docEvent(app, "pointerup", 20, 140);
+  assert.strictEqual(dragCopy(app), null, "drop не удалил копию");
+  assert.ok(row.querySelector(".pult-group__edit"), "после drop ✎ пропала из строки");
+  assert.strictEqual(row.querySelector(".pult-group__count").textContent, count,
+    "после drop число станций пропало из строки");
+  assert.strictEqual(row.classList.contains("is-drag-source"), false,
+    "после drop строка осталась скрытой");
+
+  // Esc: копия удаляется тем же путём, строка не теряет правые элементы.
+  const app2 = setup(["Alpha", "Beta", "Gamma"]);
+  const ids2 = domOrder(app2);
+  layout(app2, 100, 27);
+  pointer(mainOf(app2, ids2[1]), "pointerdown", 20, 140);
+  harness.flushTimers(HOLD_MS);
+  assert.ok(dragCopy(app2), "нет копии перед Esc");
+  docEvent(app2, "keydown", 0, 0, { key: "Escape" });
+  assert.strictEqual(dragCopy(app2), null, "Esc не удалил копию");
+  assert.ok(mainOf(app2, ids2[1]).parentNode.querySelector(".pult-group__edit"),
+    "после Esc ✎ пропала из строки");
 });
 
 test("копия: схвачена за точку pointerdown и идёт за указателем 1:1", function () {
