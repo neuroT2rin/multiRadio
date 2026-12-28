@@ -167,48 +167,57 @@
               </div>
             </section>
 
-            <section class="view-section view-section--interface" role="group" aria-label="Интерфейс">
-              <p class="nav-menu__label">Интерфейс</p>
-              <div class="view-panel-list" role="none">
-                <button class="nav-item view-panel-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="true" data-command="cards:panel-toggle" data-panel-id="player" title="Показать или скрыть панель «Плеер»">
-                  <span class="nav-item__ico view-panel-toggle__ico" aria-hidden="true">▶</span>
-                  <span class="view-panel-toggle__text">Плеер</span>
-                  <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
-                </button>
-                <button class="nav-item view-panel-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="true" data-command="cards:panel-toggle" data-panel-id="views" title="Показать или скрыть панель «Станции и разделы»">
-                  <span class="nav-item__ico view-panel-toggle__ico" aria-hidden="true">▤</span>
-                  <span class="view-panel-toggle__text">Станции и разделы</span>
-                  <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
-                </button>
-                <button class="nav-item view-panel-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="true" data-command="cards:panel-toggle" data-panel-id="quick" title="Показать или скрыть панель «Быстрые действия»">
-                  <span class="nav-item__ico view-panel-toggle__ico" aria-hidden="true">⚡</span>
-                  <span class="view-panel-toggle__text">Быстрые действия</span>
-                  <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
-                </button>
-                <button class="nav-item view-panel-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="true" data-command="cards:panel-toggle" data-panel-id="info" title="Показать или скрыть панель «Источники и сеть»">
-                  <span class="nav-item__ico view-panel-toggle__ico" aria-hidden="true">◎</span>
-                  <span class="view-panel-toggle__text">Источники и сеть</span>
-                  <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
-                </button>
-                <button class="nav-item view-panel-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="true" data-command="cards:panel-toggle" data-panel-id="groups" title="Показать или скрыть панель «Группы станций»">
-                  <span class="nav-item__ico view-panel-toggle__ico" aria-hidden="true">▦</span>
-                  <span class="view-panel-toggle__text">Группы станций</span>
-                  <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
-                </button>
+            <div class="view-submenu view-submenu--interface" data-view-submenu role="none">
+              <button class="nav-item view-submenu__toggle" type="button" role="menuitem"
+                id="view-submenu-interface-toggle" aria-haspopup="true" aria-expanded="false"
+                aria-controls="view-submenu-interface-panel">
+                <span class="nav-item__ico" aria-hidden="true">🎛</span>
+                <span class="view-submenu__label">Интерфейс</span>
+                <span class="view-submenu__chev" aria-hidden="true">▾</span>
+              </button>
+              <div class="view-submenu__panel view-section--interface" id="view-submenu-interface-panel"
+                role="group" aria-labelledby="view-submenu-interface-toggle" hidden>
+                <div class="view-panel-list" role="none">
+                  <button class="nav-item view-panel-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="true" data-command="cards:panel-toggle" data-panel-id="player" title="Показать или скрыть панель «Плеер»">
+                    <span class="nav-item__ico view-panel-toggle__ico" aria-hidden="true">▶</span>
+                    <span class="view-panel-toggle__text">Плеер</span>
+                    <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
+                  </button>
+                  <button class="nav-item view-panel-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="true" data-command="cards:panel-toggle" data-panel-id="views" title="Показать или скрыть панель «Станции и разделы»">
+                    <span class="nav-item__ico view-panel-toggle__ico" aria-hidden="true">▤</span>
+                    <span class="view-panel-toggle__text">Станции и разделы</span>
+                    <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
+                  </button>
+                  <button class="nav-item view-panel-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="true" data-command="cards:panel-toggle" data-panel-id="quick" title="Показать или скрыть панель «Быстрые действия»">
+                    <span class="nav-item__ico view-panel-toggle__ico" aria-hidden="true">⚡</span>
+                    <span class="view-panel-toggle__text">Быстрые действия</span>
+                    <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
+                  </button>
+                  <button class="nav-item view-panel-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="true" data-command="cards:panel-toggle" data-panel-id="info" title="Показать или скрыть панель «Источники и сеть»">
+                    <span class="nav-item__ico view-panel-toggle__ico" aria-hidden="true">◎</span>
+                    <span class="view-panel-toggle__text">Источники и сеть</span>
+                    <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
+                  </button>
+                  <button class="nav-item view-panel-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="true" data-command="cards:panel-toggle" data-panel-id="groups" title="Показать или скрыть панель «Группы станций»">
+                    <span class="nav-item__ico view-panel-toggle__ico" aria-hidden="true">▦</span>
+                    <span class="view-panel-toggle__text">Группы станций</span>
+                    <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
+                  </button>
+                </div>
+                <div class="view-section--row view-panel-modes">
+                  <button class="nav-item view-perf-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="false" data-command="ui:perf-mode" title="Только плеер и избранные станции, без визуализации и проверок">
+                    <span class="nav-item__ico" aria-hidden="true">⚡</span>
+                    <span class="view-perf-toggle__text">Минималистичный режим</span>
+                    <span class="view-perf-toggle__check" aria-hidden="true">✓</span>
+                  </button>
+                  <button class="nav-item view-pip-toggle" type="button" id="view-pip-toggle" role="menuitemcheckbox" aria-checked="false" data-command="ui:pip" title="Мини-плеер поверх других окон (Document PiP)">
+                    <span class="nav-item__ico" aria-hidden="true">🪟</span>
+                    <span class="view-pip-toggle__text">Плавающий мини-плеер</span>
+                    <span class="view-pip-toggle__check" aria-hidden="true">✓</span>
+                  </button>
+                </div>
               </div>
-              <div class="view-section--row view-panel-modes">
-                <button class="nav-item view-perf-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="false" data-command="ui:perf-mode" title="Только плеер и избранные станции, без визуализации и проверок">
-                  <span class="nav-item__ico" aria-hidden="true">⚡</span>
-                  <span class="view-perf-toggle__text">Минималистичный режим</span>
-                  <span class="view-perf-toggle__check" aria-hidden="true">✓</span>
-                </button>
-                <button class="nav-item view-pip-toggle" type="button" id="view-pip-toggle" role="menuitemcheckbox" aria-checked="false" data-command="ui:pip" title="Мини-плеер поверх других окон (Document PiP)">
-                  <span class="nav-item__ico" aria-hidden="true">🪟</span>
-                  <span class="view-pip-toggle__text">Плавающий мини-плеер</span>
-                  <span class="view-pip-toggle__check" aria-hidden="true">✓</span>
-                </button>
-              </div>
-            </section>
+            </div>
           </div>
         </div>
 
@@ -622,7 +631,7 @@
       <div class="footer-meta">
         <span>MultiRadio · интернет-радио на Web Audio API</span>
         <!-- B4: номер версии приложения — заполняется из MR.config.version при загрузке. -->
-      <span id="footer-version" class="footer-version">v3.20.3</span>
+        <span id="footer-version" class="footer-version">v3.20.4</span>
         <a
           class="footer-link"
           href="https://github.com/neuroT2rin/multiRadio"
@@ -934,7 +943,7 @@
         <section class="settings-section" aria-labelledby="settings-about">
           <h3 class="settings-section__title" id="settings-about">О приложении</h3>
           <dl class="settings-list">
-        <div><dt>Версия</dt><dd id="settings-version">3.20.3</dd></div>
+              <div><dt>Версия</dt><dd id="settings-version">3.20.4</dd></div>
             <div><dt>Локальное хранилище</dt><dd id="settings-storage">—</dd></div>
             <div><dt>Технологии</dt><dd>HTML, CSS, Web Audio API, Canvas 2D</dd></div>
           </dl>

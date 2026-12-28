@@ -839,6 +839,10 @@ test("21. команда cards:panel-toggle и состояние чекбокс
     '[data-command="cards:panel-toggle"][data-panel-id="quick"]'
   );
   assert.ok(button, "в меню нет переключателя панели quick");
+  assert.ok(button.closest(".view-submenu__panel"),
+    "переключатель панели не лежит в подменю «Интерфейс»");
+  assert.ok(button.closest(".view-submenu").querySelector(".view-submenu__toggle"),
+    "у подменю «Интерфейс» нет пункта-меню");
   assert.strictEqual(app.MR.commands.has("cards:panel-toggle"), true,
     "команда cards:panel-toggle не зарегистрирована");
   assert.strictEqual(button.getAttribute("aria-checked"), "true",

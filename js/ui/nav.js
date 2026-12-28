@@ -55,6 +55,7 @@
   /** Фокусируемое в drawer: кнопки групп и пункты только открытых меню. */
   function isFocusableInDrawer(node) {
     if (node.disabled) return false;
+    if (isSubmenuCollapsed(node)) return false;
     const group = node.closest(".nav-group");
     if (!group || node.classList.contains("nav-btn")) return true;
     return group.classList.contains("is-open");
@@ -188,6 +189,9 @@
     const button = group.querySelector(".nav-btn");
     group.classList.toggle("is-open", expanded);
     if (button) button.setAttribute("aria-expanded", String(expanded));
+    // Закрытие группы сворачивает и её подменю: иначе при следующем
+    // открытии меню остался бы «висящий» aria-expanded.
+    if (!expanded) closeSubmenus(group);
   }
 
   function closeGroups(except) {
@@ -205,10 +209,103 @@
     if (willOpen) syncChecked();
   }
 
-  function focusItem(group, index) {
-    const items = dom.$$(".nav-item", group).filter(function (node) {
+  /* ------------------------------------------------------------------------
+     Подменю «Вид → Интерфейс»: пункт-меню раскрывает вложенный список.
+     ------------------------------------------------------------------------ */
+
+  /** Панель подменю, которой управляет кнопка (aria-controls → id). */
+  function submenuPanel(toggle) {
+    const id = toggle && toggle.getAttribute("aria-controls");
+    if (!id) return null;
+    try {
+      return document.getElementById(id);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function isSubmenuToggle(node) {
+    return Boolean(node && node.classList &&
+      node.classList.contains("view-submenu__toggle"));
+  }
+
+  /** Пункт внутри свёрнутого подменю не должен получать фокус со стрелок/Tab. */
+  function isSubmenuCollapsed(node) {
+    if (!node || typeof node.closest !== "function") return false;
+    const panel = node.closest(".view-submenu__panel");
+    return Boolean(panel && (panel.hidden || panel.hasAttribute("hidden")));
+  }
+
+  function setSubmenuExpanded(toggle, expanded) {
+    if (!toggle) return;
+    const wrapper = toggle.closest(".view-submenu");
+    const panel = submenuPanel(toggle);
+    const open = Boolean(expanded);
+    toggle.setAttribute("aria-expanded", String(open));
+    if (wrapper) wrapper.classList.toggle("is-open", open);
+    if (panel) {
+      panel.hidden = !open;
+      if (open) panel.removeAttribute("hidden");
+      else panel.setAttribute("hidden", "");
+    }
+  }
+
+  /** Сворачивает подменю внутри root (по умолчанию — все в nav). */
+  function closeSubmenus(root) {
+    const scope = root || nav;
+    if (!scope) return;
+    dom.$$(".view-submenu", scope).forEach(function (wrapper) {
+      const toggle = wrapper.querySelector(".view-submenu__toggle");
+      if (toggle) setSubmenuExpanded(toggle, false);
+    });
+  }
+
+  function toggleSubmenu(toggle) {
+    const willOpen = toggle.getAttribute("aria-expanded") !== "true";
+    closeSubmenus();
+    setSubmenuExpanded(toggle, willOpen);
+  }
+
+  /** Фокус в первый/последний пункт открытого подменю. */
+  function focusSubmenuItem(toggle, index) {
+    const panel = submenuPanel(toggle);
+    if (!panel || panel.hidden) return;
+    const items = dom.$$(".nav-item", panel).filter(function (node) {
       return !node.disabled;
     });
+    if (!items.length) return;
+    const target = items[(index + items.length) % items.length];
+    try {
+      target.focus();
+    } catch (error) {
+      /* элемент мог исчезнуть — тихий отказ */
+    }
+  }
+
+  /** Приводит aria-expanded/hidden к фактическому состоянию разметки. */
+  function syncSubmenus() {
+    if (!nav) return;
+    dom.$$(".view-submenu", nav).forEach(function (wrapper) {
+      const toggle = wrapper.querySelector(".view-submenu__toggle");
+      if (!toggle) return;
+      const panel = submenuPanel(toggle);
+      const expanded = Boolean(panel && !panel.hidden &&
+        !panel.hasAttribute("hidden"));
+      toggle.setAttribute("aria-expanded", String(expanded));
+      wrapper.classList.toggle("is-open", expanded);
+      if (panel && !expanded) panel.setAttribute("hidden", "");
+    });
+  }
+
+  /** Пункты группы, доступные фокусу: скрытые подменю не считаются. */
+  function menuItems(group) {
+    return dom.$$(".nav-item", group).filter(function (node) {
+      return !node.disabled && !isSubmenuCollapsed(node);
+    });
+  }
+
+  function focusItem(group, index) {
+    const items = menuItems(group);
     if (!items.length) return;
     const target = items[(index + items.length) % items.length];
     target.focus();
@@ -216,6 +313,7 @@
 
   function closeAll(options) {
     closeGroups();
+    closeSubmenus();
     if (isDrawerOpen()) setDrawer(false);
     if (options && options.restoreFocus && toggle) toggle.focus();
   }
@@ -283,6 +381,8 @@
   }
 
   function onDocumentKeydown(event) {
+    // Nav уже обработал Esc (например, свернул подменю и оставил меню).
+    if (event.defaultPrevented) return;
     if (event.key !== "Escape") return;
     if (nav.querySelector(".nav-group.is-open") || isDrawerOpen()) {
       closeAll({ restoreFocus: true });
@@ -370,11 +470,19 @@
     });
 
     nav.addEventListener("click", function (event) {
+      const submenuToggle = event.target.closest(".view-submenu__toggle");
+      if (submenuToggle) {
+        toggleSubmenu(submenuToggle);
+        return;
+      }
       const button = event.target.closest(".nav-btn");
       if (button) {
         toggleGroup(button.closest(".nav-group"));
         return;
       }
+      // Клик по другому пункту/пустому месту меню закрывает вложенный список,
+      // но не само меню «Вид» (его закроет команда пункта или клик вне).
+      if (!event.target.closest(".view-submenu__panel")) closeSubmenus();
       if (event.target.closest(".nav-item[data-command]")) {
         // Команда выполнится общей шиной; меню закрываем сразу.
         closeAll();
@@ -422,8 +530,41 @@
       const item = event.target.closest(".nav-item");
       if (!item) return;
 
+      if (isSubmenuToggle(item)) {
+        if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
+          event.preventDefault();
+          toggleSubmenu(item);
+          return;
+        }
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          setSubmenuExpanded(item, true);
+          focusSubmenuItem(item, 0);
+          return;
+        }
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          setSubmenuExpanded(item, false);
+          return;
+        }
+      }
+
+      const itemSubmenuPanel = item.closest(".view-submenu__panel");
+      if (itemSubmenuPanel && (event.key === "ArrowLeft" || event.key === "Escape")) {
+        // Esc/← внутри подменю сворачивают только его и возвращают фокус на
+        // пункт-меню; повторный Esc закрывает меню «Вид» как раньше.
+        event.preventDefault();
+        const wrapper = itemSubmenuPanel.closest(".view-submenu");
+        const submenuToggle = wrapper
+          ? wrapper.querySelector(".view-submenu__toggle")
+          : null;
+        setSubmenuExpanded(submenuToggle, false);
+        if (submenuToggle) submenuToggle.focus();
+        return;
+      }
+
       const group = item.closest(".nav-group");
-      const items = dom.$$(".nav-item", group);
+      const items = menuItems(group);
       const index = items.indexOf(item);
 
       if (event.key === "ArrowDown") {
@@ -451,6 +592,8 @@
     toggle.addEventListener("click", function () {
       setDrawer(!isDrawerOpen());
     });
+
+    syncSubmenus();
 
     // Повторный init (тесты/пересборка DOM) не должен копить слушатели:
     // старые снимаем и вешаем на текущий document.

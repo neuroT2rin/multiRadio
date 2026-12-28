@@ -1,19 +1,22 @@
 /**
  * tests/cards-panel-visibility.test.js — видимость панелей «Карточек»:
- * меню «Вид → Интерфейс», синхронизация aria-checked/disabled в nav.js,
- * eye-off-зона и CSS-контракт.
+ * пункт-меню «Вид → Интерфейс» с подменю, синхронизация aria-checked/disabled
+ * в nav.js, eye-off-зона и CSS-контракт.
  *
  * Запуск: node tests/cards-panel-visibility.test.js
  * Без браузера (FakeNode-DOM из tests/_harness.js):
- *  1. новый раздел «Интерфейс»: пять чекбоксов панелей, порядок/подписи,
- *     role=menuitemcheckbox, data-command/data-panel-id, .cards-only;
- *  2. «Минималистичный режим» переехал туда же и помечен .cards-only,
- *     «Плавающий мини-плеер» остаётся в обеих компоновках (id/ui:pip);
- *  3. nav.js синхронизирует галочки и disabled последней видимой панели;
- *  4. геометрия eye-off-зоны (hideZoneRect/isPointInHideZone) совпадает
+ *  1. пункт-меню «Интерфейс»: button role=menuitem с aria-expanded/aria-controls,
+ *     старой надписи-заголовка нет, пять чекбоксов панелей;
+ *  2. вложенная панель: role=group, aria-labelledby, hidden по умолчанию,
+ *     порядок/подписи, «Минималистичный режим» (.cards-only) и PiP;
+ *  3. раскрытие/закрытие кликом, Enter/Space, фокус остаётся на пункте;
+ *  4. закрытие: клик вне, переход к другому пункту, Esc из подменю и меню;
+ *  5. клавиатура: пункты свёрнутого подменю не получают фокус, стрелки/Home/End;
+ *  6. nav.js синхронизирует галочки и disabled последней видимой панели;
+ *  7. геометрия eye-off-зоны (hideZoneRect/isPointInHideZone) совпадает
  *     с CSS и не зависит от размера viewport;
- *  5. CSS-контракт зоны: pointer-events: none, --danger, переходы,
- *     prefers-reduced-motion, 132×78/24px.
+ *  8. CSS-контракт: строка-пункт, шеврон, вложенный блок с отступом/линией,
+ *     светлая тема, 420px, prefers-reduced-motion и eye-off-зона.
  */
 "use strict";
 
@@ -78,32 +81,78 @@ function toggles(app) {
   return Array.from(app.document.querySelectorAll('[data-command="cards:panel-toggle"]'));
 }
 
+function makeEvent(type, props) {
+  const event = Object.assign({
+    type: type,
+    bubbles: true,
+    cancelable: true,
+    defaultPrevented: false,
+  }, props || {});
+  event.preventDefault = function () {
+    event.defaultPrevented = true;
+  };
+  return event;
+}
+
+function fire(node, type, props) {
+  return node.dispatchEvent(makeEvent(type, props));
+}
+
+function viewParts(app) {
+  const group = app.document.querySelector(".nav-group--view");
+  return {
+    group: group,
+    button: group.querySelector(".nav-btn"),
+    toggle: app.document.querySelector(".view-submenu__toggle"),
+    panel: app.document.getElementById("view-submenu-interface-panel"),
+  };
+}
+
+function openViewMenu(app) {
+  const parts = viewParts(app);
+  fire(parts.button, "click");
+  return parts;
+}
+
 /* --------------------------------------------------------------------------
-   1. Меню «Вид → Интерфейс»
+   1. Пункт-меню «Вид → Интерфейс»
    -------------------------------------------------------------------------- */
 
-test("1. раздел «Интерфейс»: пять чекбоксов панелей с data-panel-id", function () {
+test("1. «Интерфейс» — пункт-меню с aria-expanded/aria-controls, без заголовка", function () {
   const app = boot();
+  const parts = viewParts(app);
+  const toggle = parts.toggle;
+  assert.ok(toggle, "нет пункта-меню .view-submenu__toggle в меню «Вид»");
+  assert.strictEqual(toggle.tagName, "BUTTON", "пункт-меню должен быть button");
+  assert.strictEqual(toggle.getAttribute("type"), "button",
+    "у пункта-меню неверный type");
+  assert.strictEqual(toggle.getAttribute("role"), "menuitem",
+    "пункт-меню должен иметь role=menuitem");
+  assert.strictEqual(toggle.getAttribute("aria-haspopup"), "true",
+    "у пункта-меню нет aria-haspopup");
+  assert.strictEqual(toggle.getAttribute("aria-expanded"), "false",
+    "подменю должно быть свёрнуто по умолчанию");
+  const controls = toggle.getAttribute("aria-controls");
+  assert.ok(controls, "у пункта-меню нет aria-controls");
+  assert.strictEqual(app.document.getElementById(controls), parts.panel,
+    "aria-controls не указывает на панель подменю");
+  assert.strictEqual(toggle.querySelector(".view-submenu__label").textContent.trim(),
+    "Интерфейс", "подпись пункта-меню не «Интерфейс»");
+  assert.ok(toggle.querySelector(".view-submenu__chev"),
+    "у пункта-меню нет шеврона");
+
+  const labels = Array.from(app.document.querySelectorAll(".nav-menu--view .nav-menu__label"))
+    .map(function (label) { return label.textContent.trim(); });
+  assert.strictEqual(labels.indexOf("Интерфейс"), -1,
+    "старая надпись-заголовок «Интерфейс» осталась section-label");
   const section = app.document.querySelector(".view-section--interface");
-  assert.ok(section, "нет секции .view-section--interface в меню «Вид»");
-  assert.strictEqual(section.getAttribute("role"), "group", "секция без role=group");
-  assert.strictEqual(section.getAttribute("aria-label"), "Интерфейс",
-    "у секции неверная aria-label");
-  const label = section.querySelector(".nav-menu__label");
-  assert.ok(label && label.textContent.trim() === "Интерфейс",
-    "нет заголовка «Интерфейс»");
+  assert.ok(section, "пропала панель .view-section--interface");
+  assert.ok(!Array.from(section.children).some(function (child) {
+    return child.classList && child.classList.contains("nav-menu__label");
+  }), "у панели подменю остался прямой section-label");
 
   const items = toggles(app);
-  assert.strictEqual(items.length, 5, "в разделе не пять переключателей панелей");
-  assert.deepStrictEqual(items.map(function (item) {
-    return item.getAttribute("data-panel-id");
-  }), ["player", "views", "quick", "info", "groups"],
-  "порядок/идентификаторы переключателей не совпали");
-  assert.deepStrictEqual(items.map(function (item) {
-    return item.querySelector(".view-panel-toggle__text").textContent.trim();
-  }), ["Плеер", "Станции и разделы", "Быстрые действия", "Источники и сеть", "Группы станций"],
-  "подписи переключателей не совпали");
-
+  assert.strictEqual(items.length, 5, "в подменю не пять переключателей панелей");
   items.forEach(function (item) {
     assert.strictEqual(item.getAttribute("role"), "menuitemcheckbox",
       "переключатель панели без role=menuitemcheckbox");
@@ -118,33 +167,162 @@ test("1. раздел «Интерфейс»: пять чекбоксов пан
   });
 });
 
-test("2. perf переехал в «Интерфейс» как cards-only, PiP доступен обеим компоновкам", function () {
+test("2. вложенный список: group/labelledby/hidden, порядок и PiP", function () {
   const app = boot();
+  const parts = viewParts(app);
+  const panel = parts.panel;
+  assert.strictEqual(panel.getAttribute("role"), "group",
+    "панель подменю должна иметь role=group");
+  assert.strictEqual(panel.getAttribute("aria-labelledby"),
+    parts.toggle.getAttribute("id"),
+    "панель подменю не связана с пунктом-меню через aria-labelledby");
+  assert.strictEqual(panel.hidden, true, "подменю должно быть скрыто по умолчанию");
+  assert.ok(panel.parentNode.classList.contains("view-submenu"),
+    "панель подменю должна лежать внутри .view-submenu");
+
+  const items = toggles(app);
+  assert.deepStrictEqual(items.map(function (item) {
+    return item.getAttribute("data-panel-id");
+  }), ["player", "views", "quick", "info", "groups"],
+  "порядок/идентификаторы переключателей не совпали");
+  assert.deepStrictEqual(items.map(function (item) {
+    return item.querySelector(".view-panel-toggle__text").textContent.trim();
+  }), ["Плеер", "Станции и разделы", "Быстрые действия", "Источники и сеть", "Группы станций"],
+  "подписи переключателей не совпали");
+  assert.ok(items[0].closest(".view-submenu__panel") === panel,
+    "переключатели панелей не попали в подменю");
+
   const perf = app.document.querySelector(".view-perf-toggle");
   const pip = app.document.getElementById("view-pip-toggle");
   assert.ok(perf, "нет «Минималистичного режима»");
   assert.ok(pip, "нет кнопки «Плавающий мини-плеер»");
-
-  assert.ok(perf.closest(".view-section--interface"),
-    "«Минималистичный режим» не перенесён в раздел «Интерфейс»");
+  assert.strictEqual(perf.closest(".view-submenu__panel"), panel,
+    "«Минималистичный режим» не в подменю «Интерфейс»");
   assert.ok(perf.classList.contains("cards-only"),
     "«Минималистичный режим» должен быть .cards-only");
   assert.strictEqual(perf.getAttribute("data-command"), "ui:perf-mode",
     "у perf-переключателя неверная команда");
-
-  assert.ok(pip.closest(".view-section--interface"),
-    "«Плавающий мини-плеер» не в разделе «Интерфейс»");
+  assert.strictEqual(pip.closest(".view-submenu__panel"), panel,
+    "«Плавающий мини-плеер» не в подменю «Интерфейс»");
   assert.strictEqual(pip.getAttribute("data-command"), "ui:pip",
     "у PiP-переключателя неверная команда");
   assert.strictEqual(pip.className.indexOf("cards-only"), -1,
     "PiP не должен быть .cards-only — он работает и в «Пульте»");
+  assert.ok(panel.querySelector(".view-section--row").contains(perf) &&
+    panel.querySelector(".view-section--row").contains(pip),
+  "perf/PiP должны оставаться в ряду .view-section--row");
 });
 
 /* --------------------------------------------------------------------------
-   2. nav.js: aria-checked/disabled
+   2. Раскрытие, закрытие и фокус
    -------------------------------------------------------------------------- */
 
-test("3. nav.js синхронизирует галочки и disabled последней видимой панели", function () {
+test("3. клик/Enter/Space раскрывают и сворачивают подменю, фокус не теряется", function () {
+  const app = boot();
+  const parts = openViewMenu(app);
+  const toggle = parts.toggle;
+  const panel = parts.panel;
+
+  toggle.focus();
+  fire(toggle, "click");
+  assert.strictEqual(toggle.getAttribute("aria-expanded"), "true",
+    "клик не раскрыл подменю");
+  assert.strictEqual(panel.hidden, false, "панель подменю осталась hidden");
+  assert.ok(toggle.closest(".view-submenu").classList.contains("is-open"),
+    "у .view-submenu нет класса is-open");
+  assert.strictEqual(app.document.activeElement, toggle,
+    "фокус ушёл с пункта-меню при раскрытии");
+
+  fire(toggle, "click");
+  assert.strictEqual(toggle.getAttribute("aria-expanded"), "false",
+    "повторный клик не свернул подменю");
+  assert.strictEqual(panel.hidden, true, "панель подменю не скрылась");
+
+  fire(toggle, "keydown", { key: "Enter" });
+  assert.strictEqual(toggle.getAttribute("aria-expanded"), "true",
+    "Enter не раскрыл подменю");
+  fire(toggle, "keydown", { key: " " });
+  assert.strictEqual(toggle.getAttribute("aria-expanded"), "false",
+    "Space не свернул подменю");
+  fire(toggle, "keydown", { key: "Spacebar" });
+  assert.strictEqual(toggle.getAttribute("aria-expanded"), "true",
+    "Spacebar не раскрыл подменю");
+});
+
+test("4. клик вне, другой пункт и Esc закрывают подменю", function () {
+  let app = boot();
+  let parts = openViewMenu(app);
+  fire(parts.toggle, "click");
+  fire(app.document.body, "click");
+  assert.strictEqual(parts.toggle.getAttribute("aria-expanded"), "false",
+    "клик вне не свернул подменю");
+  assert.strictEqual(parts.group.classList.contains("is-open"), false,
+    "клик вне не закрыл меню «Вид»");
+
+  app = boot();
+  parts = openViewMenu(app);
+  fire(parts.toggle, "click");
+  const bgToggle = app.document.querySelector(".view-bg-toggle");
+  fire(bgToggle, "click");
+  assert.strictEqual(parts.toggle.getAttribute("aria-expanded"), "false",
+    "переход к другому пункту не свернул подменю");
+  assert.strictEqual(parts.group.classList.contains("is-open"), false,
+    "переход к другому пункту не закрыл меню «Вид»");
+
+  app = boot();
+  parts = openViewMenu(app);
+  fire(parts.toggle, "click");
+  const first = toggles(app)[0];
+  first.focus();
+  fire(first, "keydown", { key: "Escape" });
+  assert.strictEqual(parts.toggle.getAttribute("aria-expanded"), "false",
+    "Esc внутри подменю не свернул его");
+  assert.strictEqual(parts.group.classList.contains("is-open"), true,
+    "первый Esc должен оставить меню «Вид» открытым");
+  assert.strictEqual(app.document.activeElement, parts.toggle,
+    "после Esc фокус не вернулся на пункт-меню");
+
+  fire(parts.toggle, "keydown", { key: "Escape" });
+  assert.strictEqual(parts.group.classList.contains("is-open"), false,
+    "повторный Esc не закрыл меню «Вид»");
+  assert.strictEqual(app.document.activeElement, parts.button,
+    "после второго Esc фокус не вернулся на кнопку «Вид»");
+});
+
+test("5. клавиатура: скрытые пункты подменю не фокусируются, Home/End", function () {
+  const app = boot();
+  const parts = openViewMenu(app);
+  const toggle = parts.toggle;
+  const first = toggles(app)[0];
+  const bgToggle = app.document.querySelector(".view-bg-toggle");
+  const pip = app.document.getElementById("view-pip-toggle");
+
+  toggle.focus();
+  fire(toggle, "keydown", { key: "ArrowDown" });
+  assert.strictEqual(app.document.activeElement, bgToggle,
+    "в свёрнутом меню ArrowDown с последнего пункта не перешёл к первому видимому");
+
+  toggle.focus();
+  fire(toggle, "keydown", { key: "Enter" });
+  fire(toggle, "keydown", { key: "ArrowDown" });
+  assert.strictEqual(app.document.activeElement, first,
+    "ArrowDown не вошёл в раскрытое подменю");
+  fire(first, "keydown", { key: "Home" });
+  assert.strictEqual(app.document.activeElement, bgToggle,
+    "Home не ушёл к первому видимому пункту меню");
+  fire(bgToggle, "keydown", { key: "End" });
+  assert.strictEqual(app.document.activeElement, pip,
+    "End не ушёл к последнему видимому пункту (PiP)");
+  fire(pip, "keydown", { key: "ArrowUp" });
+  assert.strictEqual(app.document.activeElement, app.document.querySelector(".view-perf-toggle"),
+    "ArrowUp не перешёл к предыдущему пункту подменю");
+});
+
+/* --------------------------------------------------------------------------
+   3. nav.js: aria-checked/disabled
+   -------------------------------------------------------------------------- */
+
+test("6. nav.js синхронизирует галочки и disabled последней видимой панели", function () {
   const app = boot();
   const store = app.MR.store;
   const quick = app.document.querySelector('[data-panel-id="quick"]');
@@ -177,10 +355,10 @@ test("3. nav.js синхронизирует галочки и disabled посл
 });
 
 /* --------------------------------------------------------------------------
-   3. Геометрия и CSS eye-off-зоны
+   4. Геометрия и CSS eye-off-зоны
    -------------------------------------------------------------------------- */
 
-test("4. hideZoneRect: низ по центру, hit-test и узкий viewport", function () {
+test("7. hideZoneRect: низ по центру, hit-test и узкий viewport", function () {
   const app = boot();
   const cards = app.MR.cardsPanels;
   const rect = cards.hideZoneRect(1440, 900);
@@ -204,7 +382,7 @@ test("4. hideZoneRect: низ по центру, hit-test и узкий viewport
     "на 390px центр зоны не проходит hit-test");
 });
 
-test("5. CSS-контракт: зона eye-off и переключатели панелей в меню", function () {
+test("8. CSS-контракт: пункт-меню, подменю, темы, 390px и eye-off-зона", function () {
   const panelsCss = read("css/layouts/cards-panels.css");
   const navCss = read("css/nav-view.css");
 
@@ -233,6 +411,23 @@ test("5. CSS-контракт: зона eye-off и переключатели п
     "нет акцентного стиля выбранного переключателя");
   assert.ok(navCss.includes("html[data-layout=\"console\"] .nav-menu--view .view-section--interface"),
     "в «Пульте» ряд интерфейса не разворачивается в одну колонку (только PiP)");
+
+  assert.ok(navCss.includes(".nav-menu--view .nav-item.view-submenu__toggle"),
+    "нет стилей компактной строки-пункта «Интерфейс»");
+  assert.ok(navCss.includes(".nav-menu--view .view-submenu__chev"),
+    "нет стилей шеврона пункта-меню");
+  assert.ok(navCss.includes(".view-submenu__toggle[aria-expanded=\"true\"] .view-submenu__chev"),
+    "шеврон не поворачивается по aria-expanded");
+  assert.ok(/\.nav-menu--view \.view-submenu__panel\s*\{[\s\S]*?padding:[\s\S]*?border-left:/.test(navCss),
+    "вложенный блок подменю должен иметь отступ и разделитель");
+  assert.ok(navCss.includes("--view-submenu-line"),
+    "нет токена линии подменю");
+  assert.ok(navCss.includes("--view-submenu-line: rgba(11, 120, 168, 0.28)"),
+    "светлая тема не задаёт линию подменю");
+  assert.ok(/@media \(max-width: 420px\)[\s\S]*?\.view-submenu__toggle/.test(navCss),
+    "на 390px пункт-меню не подстраивается");
+  assert.ok(/prefers-reduced-motion[\s\S]*?\.view-submenu__chev/.test(navCss),
+    "prefers-reduced-motion не отключает анимацию шеврона");
 });
 
 /* --------------------------------------------------------------------------
