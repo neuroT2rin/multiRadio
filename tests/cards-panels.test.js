@@ -2271,6 +2271,25 @@ test("48. visibilitychange отменяет подготовку и активн
   let events = 0;
   store.on("ui", function () { events += 1; });
 
+  // document.hidden в настоящем DOM — только геттер; подменяем конфигурируемым
+  // свойством и восстанавливаем, чтобы стенд не зависел от FakeNode.
+  const hadOwnHidden = Object.prototype.hasOwnProperty.call(doc, "hidden");
+  const originalHidden = doc.hidden;
+  function setHidden(value) {
+    Object.defineProperty(doc, "hidden", {
+      configurable: true,
+      writable: true,
+      value: value,
+    });
+  }
+  function restoreHidden() {
+    Object.defineProperty(doc, "hidden", {
+      configurable: true,
+      writable: true,
+      value: hadOwnHidden ? originalHidden : false,
+    });
+  }
+
   // 1. Подготовка (до 400 мс): после ухода вкладки подъёма быть не должно.
   const views = panelNode(app, ".views-card");
   const box = views.getBoundingClientRect();
@@ -2279,9 +2298,9 @@ test("48. visibilitychange отменяет подготовку и активн
     clientY: box.top + box.height / 2,
     buttons: 1,
   }));
-  doc.hidden = true;
+  setHidden(true);
   doc.dispatchEvent({ type: "visibilitychange" });
-  doc.hidden = false;
+  restoreHidden();
   harness.flushTimers(450);
   assert.strictEqual(cards.isDragging(), false, "подготовка пережила уход вкладки в фон");
   assert.strictEqual(cards.isBusy(), false, "сессия подготовки не снята");
@@ -2297,9 +2316,9 @@ test("48. visibilitychange отменяет подготовку и активн
   app.document.dispatchEvent(pointer("pointermove", app.document, {
     clientX: box.left + 20, clientY: 850, timeStamp: 32, buttons: 1,
   }));
-  doc.hidden = true;
+  setHidden(true);
   doc.dispatchEvent({ type: "visibilitychange" });
-  doc.hidden = false;
+  restoreHidden();
   harness.flushTimers(400);
 
   assert.strictEqual(cards.isDragging(), false, "активный жест пережил уход вкладки в фон");
