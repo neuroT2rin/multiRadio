@@ -272,6 +272,22 @@
       MR.health.run({ manual: true });
     });
 
+    // Кнопка панели «Источники и сеть»: проверяем все источники ТЕКУЩЕЙ
+    // станции (включая резервы), а не всю коллекцию. Пункт меню остаётся
+    // на health:check (все станции).
+    MR.commands.register("health:check-station", function () {
+      const station = store.getCurrentStation();
+      if (!station) {
+        MR.toast.info("Нет станции для проверки.");
+        return;
+      }
+      MR.health.run({
+        manual: true,
+        stationIds: [station.id],
+        reason: "station-panel",
+      });
+    });
+
     subscribeStore();
 
     renderAll();

@@ -667,6 +667,39 @@ test("run({stationIds}) ограничивает проверку списком
   assert.strictEqual(Object.keys(store.state.health).length, 1, "остальные станции не тронуты");
 });
 
+test("run({stationIds}) проверяет все источники станции, включая резервы", async () => {
+  resetEnvironment({ auto: false });
+  bootHealth();
+  await tick(250);
+
+  const added = store.addStation({
+    name: "Три источника",
+    genre: "test",
+    emoji: "🎚",
+    sources: [
+      { url: "https://example.com/main.mp3", bitrate: 320 },
+      { url: "https://example.com/reserve-1.mp3", bitrate: 192 },
+      { url: "https://example.com/reserve-2.mp3", bitrate: 96 },
+    ],
+  });
+  assert.strictEqual(added.ok, true);
+  probed.length = 0;
+
+  const result = await health.run({ stationIds: [added.station.id] });
+  assert.strictEqual(result.ok, true);
+  assert.deepStrictEqual(
+    probed.slice().sort(),
+    [
+      "https://example.com/main.mp3",
+      "https://example.com/reserve-1.mp3",
+      "https://example.com/reserve-2.mp3",
+    ].sort(),
+    "проверены все источники станции, а не только основной"
+  );
+  assert.strictEqual(store.state.health[added.station.id].sources.length, 3,
+    "health содержит Probe для каждого источника");
+});
+
 /* ------------------------------------------------------------------------
    Приёмка H1: планировщик, повторная проверка видимых строк, паузы
    ------------------------------------------------------------------------ */

@@ -149,7 +149,7 @@ in → out origin сохраняется); CSS-правило возврата �
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 77/77, тесты 104/104, browser-smoke 137/137.
+Актуальный baseline: синтаксис 77/77, тесты 105/105, browser-smoke 137/137.
 
 **Панели «Карточек».** Пять панелей (`.player-card`, `.views-card`,
 `#info-card`, `.quick-card`, `.groups-card`) живут в одной 12-колоночной
@@ -322,6 +322,10 @@ MultiRadio — одностраничное интернет-радио **без
 - Проверка станций без таймера: автоматически проверяются только станции,
   которые ещё не проверялись (и новые/изменённые — сразу), прогресс —
   fixed-полоса внизу экрана (не двигает интерфейс, B1).
+- Ручная проверка: кнопка «Проверить сейчас» в панели «Источники и сеть»
+  (`#recheck-btn`, команда `health:check-station`) проверяет все источники
+  **текущей** станции, включая резервы; пункт меню «Проверить станции»
+  (`health:check`) по-прежнему проверяет все станции коллекции.
 - Автоповтор после возвращения сети: если все источники станции не загрузились
   (`playback.status === "error"`), событие `online` через 0.4 с пробует включить
   ту же станцию заново и сообщает об этом; пауза, стоп и удаление станции
@@ -660,7 +664,7 @@ js/
               group-edit.js · panels.js · sidebar.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (104 набора *.test.js, по алфавиту)
+tests/  (105 наборов *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · autocheck-queue.test.js
         · auto-theme.test.js
@@ -672,7 +676,8 @@ tests/  (104 набора *.test.js, по алфавиту)
         eq-presets.test.js · favicon.test.js · favorites-view-toggle.test.js
         focus-preserve.test.js · health-observability.test.js · health-queue.test.js
         hotkey-assign-toast.test.js · hotkeys-palette.test.js · hotkeys-shortcuts.test.js
-        hotkeys-store.test.js · hover-proximity.test.js · import-preview.test.js · layout-baseline.test.js
+        hotkeys-store.test.js · hover-proximity.test.js · import-preview.test.js
+        · info-check.test.js · layout-baseline.test.js
         layout-freeze.test.js · layout-routing.test.js · layouts.test.js
         layout-switch.test.js · layout-switch-safety.test.js
         layout-transition.test.js · lifecycle.test.js
@@ -824,7 +829,7 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп; BUG[3] (3.17.47/3.17.51): фильтры «Страна» и «Язык» — собственный компонент `createSearchDropdown(spec)` (триггеры `#search-country-trigger`/`#search-language-trigger`, списки `#search-country-list`/`#search-language-list` роль `listbox`, классы `.search-dropdown*`), 15 видимых строк с прокруткой, скрытые нативные `<select>` — носители значения (`value`/`change`/`collectFilters`/`resetFilters` не менялись), одновременно открыт один список, `Esc` закрывает список, не панель | `init`, `dispose`, `openPanel`, `createSearchDropdown` |
 | `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями (табы `.settings-scope` / `[data-settings-scope-tab]`, `aria-selected`, `hidden`, стрелки/Home/End; `activeScope` — локальная переменная модуля, при открытии «Общие»): `#settings-panel-general` (`data-settings-scope="general"`) — компоновка (`#setting-layout` → `store.setLayout`; перед ним панель-хозяин — ближайший открытый `.modal`, общая модалка или плавающая «Общие настройки» — мгновенно закрывается `MR.modal.close`, чтобы не висеть поверх перехода), тема (`#setting-theme` → `MR.themeUI.setMode`), compat, буфер, качество, проверка станций, данные, «О приложении»; `#settings-panel-layout` (`data-settings-scope="layout"`) — интерфейс «Карточек»: фоновая визуализация, `#setting-mode`, визуализация потока (`#setting-mini-mode` → `setMiniMode`, B13), минималистичный режим (`#setting-perf-mode`, 3.18.3 — в секции визуализации «Карточек», не в «Общих»), прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); `settings:open` идёт через `MR.layouts.route("openSettings")`, старое окно — только по `settings:open-legacy` (открывается на «Общих»); `open()` перед показом модалки возвращает `#settings-panel-general` из плавающей панели «Пульта» через `MR.domHost.unmount("settings-general")`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии; подпись дефолтной плитки — по `capabilities().backgroundVisualizer` (BUG[2], 3.17.48): «Без фона» в «Пульте», «Визуализация» в «Карточках», пересборка по событию `ui` и `syncBackgrounds()` при переносе. В сезон `ensureNewyearSettings()` добавляет в конец области «Компоновка» сезонную главу `#setting-newyear-settings` (через `MR.newyear.createSettings`, idPrefix `setting-newyear`, `layoutId` из `store.state.ui.layout` — секция редактирует только профиль своей компоновки; при несовпадении прежняя секция пересоздаётся); открытие модалки вызывает его, `init` — нет (до `layouts.init` активная компоновка ещё не определена) | `init`, `open`, `syncBackgrounds` |
 | `js/ui/newyear.js` | Сезонное новогоднее оформление (локальная дата 1 декабря – 15 января включительно; вне сезона НЕТ ни элементов оформления, ни секций настроек, ни подписки, ни таймеров). В сезон создаёт `#newyear-snow` (24 снежинки `.newyear-snow__flake`, из них 6 резных `.newyear-snow__flake--crystal` с SVG-маской; CSS-keyframes, без rAF) и по копии `.newyear-garland` в каждый слот `.newyear-garland-host` разметки (шапка «Карточек», топбар «Пульта»; без слотов — резерв в `body`): 8 дуг `.newyear-garland__swag` × 3 лампочки `.newyear-garland__bulb`, мерцание CSS. Профиль активной компоновки берётся через `MR.layouts.activeId()` (fallback — `ui.layout`), подписка `MR.layouts.onChange` перерисовывает атрибуты/слои при смене компоновки; названий компоновок в модуле нет. Ставит на `<html>` `data-newyear="on|off"` (off при выключенном мастере компоновки) + `data-newyear-snow|garland|player="on|off"`; плеер украшается только CSS. Слушает `ui` и синхронизирует чекбоксы (они же — `disabled` у трёх эффектов при выключенном мастере, строки получают `.is-disabled`); при выключенном пункте слой получает `hidden`. Секции настроек создают поверхности через `createSettings({idPrefix, hint, layoutId, control?, controlClass?})` — только в сезон, при окончании сезона модуль их снимает. `layoutId` — какой профиль редактирует секция; `control:"checkbox"` рисует нативный чекбокс с кастомной рамкой (`controlClass` — префикс классов, «Пульт» передаёт `pult-checkbox`), по умолчанию тумблер `.switch` («Карточки»). Подписка на `ui`, `MR.layouts.onChange` и таймер границы (≤6 ч) живут в `MR.lifecycle.createScope("newyear")` и только при активном сезоне. `MR.newyear`: `init({now?})`, `onSeasonChange(listener)`, `dispose`, `refresh`, `isInSeason(date)`, `isActive`, `getSettings(layoutId?)` (сохранённый профиль: мастер + три эффекта), `isEnabled(layoutId?)`, `isEffectEnabled(key, layoutId?)` (фактически, с учётом сезона и мастера), `createSettings`, `SNOW_COUNT=24`, `SNOW_CRYSTAL_EVERY=4`, `GARLAND_SWAGS=8`, `GARLAND_HOST_SELECTOR='.newyear-garland-host'`, `SETTINGS_KEYS=['snow','garland','player']`; `now` — инъекция часов для тестов, `isInSeason(NaN/мусор)` → false | `init` (в `main.js` до `settingsUI.init`), `dispose` (cleanup), `refresh`, `isInSeason`, `isActive`, `getSettings`, `isEnabled`, `isEffectEnabled`, `createSettings` |
-| `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
+| `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; кнопка панели `health:check-station` проверяет все источники текущей станции (`run({stationIds})`), пункт меню `health:check` — всю коллекцию; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
 | `js/ui/voice-search.js` | Голосовой подбор станции (Web Speech API + локальный матчер) | `init`, `start`, `stop`, `match(text)`, `supported`, `dispose` |
 | `js/ui/stats-heatmap.js` | Календарная тепловая карта прослушивания на Canvas (S2): рисует годовую решётку 53 недели × 7 дней из модели `statsUI.buildHeatmapModel` — клетки-скруглённые квадраты (radius ~3–4px при клетке 11–13px), уровни акцента через `--accent-3` + прозрачность (0.38/0.58/0.8/1), off-дни — тонкая рамка; подписи месяцев сверху и дней недели слева (Пн/Ср/Пт) рисуются в canvas; геометрия без скролла: клетка = (ширина − подписи) / 53 недели, зажата 7–14px, высота canvas вычислена — вся карта видна целиком; ширина контейнера — `clientWidth` (лейаутная, БЕЗ transform: `getBoundingClientRect` во время анимации открытия модалки даёт уменьшенный размер, из-за чего карта «прыгала» при первом выборе дня; fallback на rect — только тестовый DOM); DPR ≤2, `setTransform` после resize (ResizeObserver с fallback на window resize); интерактивность: клик по клетке → hit-test (координаты → клетка → dateKey) → `onSelect(dateKey)`; hit-test BUG[4] (3.17.44): клетка владеет всей ячейкой шага сетки (cell+gap) — индекс `floor((x−gridX)/step)` с клампом в [0..52]/[0..6], клик в зазор/скруглённый угол выбирает клетку слева/сверху, клик в поле рамки за правым/нижним краем сетки (RING_PAD внутри canvas) прижимается к крайней клетке, null — только подписи слева/сверху и точки за краем canvas; canvas — единственная точка Tab (`tabindex="0"`, `role="grid"`), стрелки двигают выделение, Enter — детали, Esc — `onEscape`; выбранная клетка рисуется с рамкой акцента, сегодня — пунктиром; цвета читаются из CSS-переменных через `getComputedStyle` (светлая тема по `html[data-theme]`); рисование по событию, без постоянного rAF-цикла; 3.19.0 — Hover Proximity Effect (только «Карточки», включает адаптер компоновки через `setHoverProximity(true)`): клетка под указателем плавно увеличивается на `HOVER_SCALE` (16%) вокруг центра за `HOVER_MS` (130 мс), tween идёт на requestAnimationFrame и сам останавливается (не постоянный цикл), при `prefers-reduced-motion` — без анимации; hit-test/выделение/клавиатура и выбор клетки не меняются, увеличенная клетка рисуется последней и может быть off-днем (рамка тоже растёт); touch не подсвечивается; при resize/смене модели/`dispose` hover сбрасывается, литералов названий компоновок в модуле нет; hover-подсказка при наведении (pointermove/mousemove, touch/pen не открывают): отдельный div#stats-heat-tooltip.stats-heat__tooltip в body — fixed-портал, поэтому overflow панели/модалки её не режет; текст — ТОЛЬКО длительность дня (`formatTipDuration`: «< 1 мин» / «45 мин» / «2 ч 15 мин») либо «Нет прослушивания»; появляется сразу без таймера/rAF, центр над клеткой, кламп к краям viewport; скрывается на pointerleave/mouseleave, scroll, resize, blur, pointerdown/keydown, при render/dispose и закрытии панели; 3.19.x — после `measure()`/ResizeObserver зовёт необязательный `options.onLayout(layout)`: панель деталей в «Пульте» получает высоту карты (равные высоты), сама карта содержимое деталей не читает и её геометрия от выбора дня не зависит | `init`, `dispose`, `render(model, {selected, onSelect, onEscape, onLayout})`, `computeLayout(availableWidth)`, `getLayout`, `hitTest(x, y)`, `hitCell`, `cellCenter`, `cellDateKey`, `findCellByKey`, `moveSelection(step)`, `onKeydown`, `onPointer`, `onPointerMove`, `onPointerLeave`, `setHoverProximity(enabled)`, `showTooltip(weekIndex, dayIndex)`, `hideTooltip()`, `isTooltipVisible()`, `tipTextForCell(cell)`, `formatTipDuration(seconds)`, `TOOLTIP_ID`, `TOOLTIP_CLASS`, `TOOLTIP_EMPTY`, `hoverState()`, `readThemeColors`, `isLightTheme`, `WEEKS`, `DAYS`, `CELL_MIN`, `CELL_MAX`, `HOVER_SCALE`, `HOVER_MS` |
@@ -1280,7 +1285,7 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 | `search:open` | `ui/station-search.js` |
 | `playback:toggle`, `playback:stop`, `playback:next`, `playback:prev`, `playback:random`, `playback:mute`, `player:favorite` | `ui/player.js` |
 | `eq:reset`, `eq:save-preset`, `eq:save-preset-confirm`, `eq:save-preset-cancel`, `eq:compat-reset` (B21: сброс режима совместимости из шапки EQ — `#eq-compat-reset`/`#pult-eq-compat-reset`, гейт compatMode) | `ui/equalizer.js` |
-| `health:check` | `ui/info.js` |
+| `health:check`, `health:check-station` | `ui/info.js` (`health:check` — все станции (меню); `health:check-station` — кнопка `#recheck-btn` панели «Источники и сеть»: `run({manual:true, stationIds:[current.id], reason:"station-panel"})`, без текущей станции — info-тост) |
 | `timer:start`, `timer:cancel` | `ui/sleep-timer.js` |
 | `search:voice` | `ui/voice-search.js` |
 | `stats:open`, `stats:reset`, `stats:export-json`, `stats:export-csv`, `stats:export-daily-csv`, `stats:import-stats` | `ui/stats.js` |
@@ -1504,7 +1509,8 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           import-cancel, import-drop, info-card (панель «Источники и сеть»,
           переносится в Пульт), info-connection, info-connection-state,
           info-source, info-bitrate, info-sources,
-          info-playback, info-health, recheck-btn, recheck-label,
+          info-playback, info-health, recheck-btn (data-command="health:check-station"
+          — проверка источников текущей станции), recheck-label,
           bg-visualizer, bg-canvas, bg-wallpaper, uptime, toast-region,
           modal-palette, palette-title, palette-input, palette-list,
           palette-empty, palette-close,
@@ -2696,12 +2702,14 @@ resize/смене модели/`dispose` hover сбрасывается, пов�
   идёт, новые/изменённые станции ставятся в очередь активного прогона
   (один отложенный прогон остаётся страховкой, когда добавить нечего);
 - переключатель — `#setting-auto-health` («Проверять новые станции в фоне»);
-  вручную — `MR.health.run({manual:true})`, работает всегда, кроме
+  вручную — `MR.health.run({manual:true})` (все станции) или
+  `run({manual:true, stationIds:[id], reason:"station-panel"})` (источники
+  текущей станции из панели «Источники и сеть»), работает всегда, кроме
   минималистичного режима;
 - `run({stationIds})` ограничивает прогон списком; `runUnverified(reason)` —
-  только непроверенные; повторный запуск при `running` игнорируется
-  (для manual — тост). Исключение внутри прогона не оставляет `running=true`
-  (обёртка try/catch);
+  только непроверенные; manual при `running` получает тост «Проверка уже идёт»,
+  а новые/изменённые станции не-manual прогона добавляются в активный прогон.
+  Исключение внутри прогона не оставляет `running=true` (обёртка try/catch);
 - в минималистичном режиме `run()` сразу возвращает `{ok:false, reason:"perf-mode"}`.
 - `runGeneration` растёт в `dispose()`: текущий прогон перестаёт писать
   `health`/`health:progress` и не сбрасывает `running`/очередь нового прогона.
@@ -2863,6 +2871,7 @@ VPN точно определить нельзя — не обещать это�
 | Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap` — AudioWorklet с fallback, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `css/layouts/cards.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`), worklet-захват PCM и fallback (`tests/t3-worklet.test.js`) |
 | Режимы визуализации потока (мини) | `visualizer/mini.js`, `config/app.js`, `state.js` (`miniMode`), `index.html` (меню «Вид») | те же | переключение, отрисовка в каждом режиме, reload |
 | Прогресс/статусы проверки | `ui/header.js`, `services/health.js`, `health:progress`, `ui/pult/player.js` (`renderCheck`, №1), `css/layouts/console.css` (`.pult-status__check*`) | `header.js`, `css/layouts/base.css`, `ui/pult/player.js`, `css/layouts/console.css` | ручная проверка, полоса; `tests/ui-fixes.test.js` (B1); `tests/pult.test.js` (№1: гейт полосы в «Пульте» + индикатор FakeNode-DOM) |
+| «Источники и сеть»: проверка текущей станции | `ui/info.js` (`health:check-station`), `index.html` (`#recheck-btn`), `services/health.js` (`run({stationIds})`) | те же | `tests/info-check.test.js` (4): кнопка — только id текущей станции, меню `health:check` — все, без станции — info-тост; `tests/autocheck.test.js` — `run({stationIds})` проверяет все источники, включая резервы |
 | Сеть/VPN-статус | `services/network.js`, `ui/header.js`, `ui/info.js` | те же | online/offline, бейдж |
 | Медиа-клавиши и метаданные ОС | `services/media-session.js`, `main.js`, `index.html` (порядок script) | те же | `tests/media-session.test.js`, кнопки play/pause/next/prev, `navigator.mediaSession.metadata` |
 | Текущий трек «в эфире» (F1) | `services/now-playing.js`, `ui/player.js` (`#station-track`), `services/media-session.js`, `main.js`, `index.html` (script + строка трека), `css/layouts/cards.css` (`.station-track`) | те же | `tests/now-playing.test.js`, `tests/media-session.test.js`: смена станции сбрасывает, поздний ответ игнорируется, отмотка не обновляет, пауза останавливает опрос, dispose чистит таймеры; вручную — SomaFM-станция играет, трек появляется, при отмотке исчезает |
@@ -4032,8 +4041,8 @@ Windows с обратными слэшами в headless иногда видит
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
 Актуальные числа после панелей «Карточек» и drag групп «Пульта»:
-**77 JS-файлов**, **104 набора** `*.test.js`, синтаксис `77/77`,
-тесты `104/104` (эталон —
+**77 JS-файлов**, **105 наборов** `*.test.js`, синтаксис `77/77`,
+тесты `105/105` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -4042,11 +4051,12 @@ smoke-скрипты ниже) запускаются отдельно.
 **Логика (обязательно при изменении store/config/сервисов):**
 ```bash
 node tests/store.test.js        # 58 passed
-node tests/autocheck.test.js    # 28 passed — A5 + H1: планировщик с управляемыми часами (200 станций, видимые 8, скрытые проверяются, повтор только видимых; №9: хвост доходит до первичной проверки, повторные не голодают)
+node tests/autocheck.test.js    # 29 passed — A5 + H1: планировщик с управляемыми часами (200 станций, видимые 8, скрытые проверяются, повтор только видимых; №9: хвост доходит до первичной проверки, повторные не голодают; run({stationIds}) проверяет все источники станции)
 node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 11 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode), изоляция проб health и поиска
 node tests/health-queue.test.js # 11 passed — H1: планировщик (одна проба за раз с паузой, чередование, звучащий URL, perfMode/тумблер, паузы без всплеска, приоритет manual, A5, dispose)
 node tests/autocheck-queue.test.js # 5 passed — очередь относительной проверки: новые/изменённые станции входят в активный прогон, скрытая не обгоняет новую видимую и снимается, absolute не изменён
+node tests/info-check.test.js   # 4 passed — «Проверить сейчас»: run только с id текущей станции, меню — все станции, без станции — info-тост
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 44 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 10 passed — плюс №28: Backquote → ui:command-palette,
