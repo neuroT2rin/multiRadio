@@ -34,6 +34,24 @@
     return Math.min(max, Math.max(min, value));
   }
 
+  /* Общий объект опций шага: переиспользуется между кадрами, чтобы не
+     аллоцировать копию DEFAULTS на каждый rAF (горячий путь жеста).
+     Поведение то же: сначала значения по умолчанию, затем переопределения. */
+  const STEP_OPTIONS = {};
+
+  function resolveOptions(options) {
+    let key;
+    for (key in DEFAULTS) {
+      if (Object.prototype.hasOwnProperty.call(DEFAULTS, key)) STEP_OPTIONS[key] = DEFAULTS[key];
+    }
+    if (options && typeof options === "object") {
+      for (key in options) {
+        if (Object.prototype.hasOwnProperty.call(options, key)) STEP_OPTIONS[key] = options[key];
+      }
+    }
+    return STEP_OPTIONS;
+  }
+
   /**
    * Один шаг физики. Мутирует поля состояния:
    * velX/velY, wantTiltX/Y/Z, tiltX/Y/Z, tiltVX/VY/VZ.
@@ -44,7 +62,7 @@
    * @param {{max?: number, zMax?: number}} [options] — клампы конкретного вида
    */
   function step(state, dt, options) {
-    const opts = Object.assign({}, DEFAULTS, options || {});
+    const opts = resolveOptions(options);
     const delta = dt > 0 ? dt : 1 / 60;
 
     // Скорость указателя затухает — наклон сам возвращается к нулю,

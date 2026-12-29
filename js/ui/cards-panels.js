@@ -80,6 +80,10 @@
   const HIDE_ZONE_OUT_MS = 160;
   const HIDE_ZONE_CLASS = "cards-panel-hidezone";
 
+  /* Клампы наклона призрака панели: общий объект, чтобы не создавать его
+     заново в каждом кадре rAF (MR.ghostTilt.step не аллоцирует под него). */
+  const GHOST_TILT = { max: 30, zMax: 9 };
+
   /* --- Панели ----------------------------------------------------------- */
   const PANEL_SPECS = [
     { id: "player", selector: ".player-card", label: "Плеер", icon: "▶" },
@@ -909,6 +913,11 @@
     s.ghost = wrapper;
     s.ghostFloat = float;
     s.ghostMeta = metaText;
+    // Новый узел стартует за экраном: сбрасываем кеш последней позиции,
+    // иначе paintGhostPosition посчитает её уже нарисованной и не тронет
+    // transform (после rebuildGhost при resize).
+    s.paintedX = null;
+    s.paintedY = null;
     // Размеры фиксированы и заданы выше: не читаем offsetWidth/offsetHeight,
     // чтобы anchor не зависел от измерений FakeNode/момента вставки в DOM.
     s.ghostW = width;
@@ -945,8 +954,26 @@
   }
 
   function paintGhost(s) {
+    paintGhostPosition(s);
+    paintGhostTilt(s);
+  }
+
+  /**
+   * Позиция призрака — жёсткая, пишется сразу в pointermove/pointerup.
+   * Если позиция не изменилась (кадр без движения), стиль не трогаем.
+   */
+  function paintGhostPosition(s) {
     if (!s.ghost) return;
-    s.ghost.style.transform = "translate3d(" + Math.round(s.px) + "px," + Math.round(s.py) + "px,0)";
+    const x = Math.round(s.px);
+    const y = Math.round(s.py);
+    if (s.paintedX === x && s.paintedY === y) return;
+    s.paintedX = x;
+    s.paintedY = y;
+    s.ghost.style.transform = "translate3d(" + x + "px," + y + "px,0)";
+  }
+
+  /** Наклон и масштаб — только из кадра: одна запись transform за кадр. */
+  function paintGhostTilt(s) {
     if (!s.ghostFloat) return;
     const tiltX = s.reduced ? 0 : s.tiltX;
     const tiltY = s.reduced ? 0 : s.tiltY;
@@ -991,7 +1018,7 @@
       updateTargetPoint(s);
       s.px = s.targetX;
       s.py = s.targetY;
-      MR.ghostTilt.step(s, dt, { max: 30, zMax: 9 });
+      MR.ghostTilt.step(s, dt, GHOST_TILT);
       if (s.scaleT < 1) {
         s.scaleT = Math.min(1, s.scaleT + dt / (LIFT_MS / 1000));
         const t = s.scaleT;
@@ -1018,6 +1045,12 @@
      Предпросмотр раскладки и FLIP
      ------------------------------------------------------------------------ */
 
+  /**
+   * Снимает FLIP-перетекания соседей. Кроме узлов текущей анимации чистим
+   * любой оставшийся inline-translate у панелей: он мог остаться от
+   * прерванного кадра, а getBoundingClientRect учитывает transform — иначе
+   * замеры слотов уезжают на величину сдвига (см. refreshGeometry).
+   */
   function clearFlip(s) {
     if (s.flipTimer) {
       clearTimeout(s.flipTimer);
@@ -1027,7 +1060,15 @@
       cancelAnimationFrame(s.flipRaf);
       s.flipRaf = null;
     }
-    (s.flipMoved || []).forEach(function (node) {
+    const nodes = (s.flipMoved || []).slice();
+    if (s.nodes) {
+      Object.keys(s.nodes).forEach(function (id) {
+        const node = s.nodes[id];
+        if (!node || !node.style || nodes.indexOf(node) !== -1) return;
+        if (/^\s*translate/.test(node.style.transform || "")) nodes.push(node);
+      });
+    }
+    nodes.forEach(function (node) {
       if (!node || !node.style) return;
       node.style.transition = "";
       node.style.transform = "";
@@ -1068,7 +1109,7 @@
     }, 0);
   }
 
-  function applyPreview(s, plan) {
+  function applyPreview(s, plan, beforeRects) {
     const byId = {};
     plan.positions.forEach(function (position) { byId[position.id] = position; });
 
@@ -1079,8 +1120,11 @@
     });
 
     if (!s.reduced) clearFlip(s);
-    const before = new Map();
-    if (!s.reduced) {
+    // «До»-rect'ы для FLIP: вызывающий (refreshGeometry) может передать уже
+    // снятые слоты — тогда второй проход замеров не нужен.
+    let before = beforeRects || null;
+    if (!s.reduced && !before) {
+      before = new Map();
       visible.forEach(function (node) {
         before.set(node, node.getBoundingClientRect());
       });
@@ -1096,8 +1140,12 @@
     if (!s.reduced) flipTo(s, visible, before);
   }
 
-  function preview(s) {
+  function preview(s, beforeRects) {
     if (!s.active) return;
+    // Подъём панели сам по себе — не изменение раскладки: до первого
+    // реального движения указателя (> допуска) щель уже стоит в её слоте,
+    // а предпросмотр не должен ничего переупаковывать и объявлять.
+    if (!s.moved) return;
     const slots = s.slots;
     const bp = s.bp;
     const insertion = resolveInsertion(slots, s.x, s.y, {
@@ -1110,8 +1158,16 @@
     const ratio = rootRect && rootRect.width
       ? (s.x - rootRect.left) / rootRect.width
       : 0.5;
-    const span = resolveDropSpan(index, bp, ratio, { side: insertion.side });
+    // Панель остаётся в своём слоте (index === sourceIndex) — ширину берём
+    // сохранённую в сторе (проекцию брейкпоинта), а не по точке нажатия:
+    // иначе подъём/отпускание без перестановки сужали панель и «сжимали»
+    // соседа ради отсутствия дыр.
+    const span = index === s.sourceIndex
+      ? toAllowedSpan(s.layout.spans[s.id], bp)
+      : resolveDropSpan(index, bp, ratio, { side: insertion.side });
 
+    // Ранний выход: порядок и ширина не изменились (ratio и сторона вставки
+    // уже свёрнуты в span) — новые копии order/spans/plan не нужны.
     if (index === s.insertIndex && span === s.span && !s.needsPreview) return;
     s.insertIndex = index;
     s.span = span;
@@ -1140,11 +1196,15 @@
         : position.span;
     });
     if (s.ghostMeta) s.ghostMeta.textContent = "Ширина " + actual + " из " + bp.cols;
-    applyPreview(s, plan);
+    applyPreview(s, plan, beforeRects);
   }
 
   function refreshGeometry(s) {
     if (!s || !s.active || session !== s) return;
+    // FLIP-трансформации соседей — временные inline-transform: мерить сквозь
+    // них нельзя, getBoundingClientRect вернёт уже сдвинутые слоты (как
+    // baseSlots в ui/reorder.js). Снимаем до замеров.
+    clearFlip(s);
     const rootRect = root.getBoundingClientRect();
     s.rootRect = rootRect;
     s.hideRect = hideZoneRect(global.innerWidth, global.innerHeight);
@@ -1155,19 +1215,23 @@
       s.bp = bp;
       rebuildGhost(s);
     }
+    // Один проход замеров: эти же rect'ы — «до»-состояние для FLIP.
+    const beforeRects = s.reduced ? null : new Map();
     s.slots = s.available.map(function (id) {
       const node = s.nodes[id];
-      return {
-        id: id,
-        rect: node ? node.getBoundingClientRect() : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 },
-      };
+      if (!node) {
+        return { id: id, rect: { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 } };
+      }
+      const rect = node.getBoundingClientRect();
+      if (beforeRects) beforeRects.set(node, rect);
+      return { id: id, rect: rect };
     });
     if (s.geometryTimer) {
       clearTimeout(s.geometryTimer);
       s.geometryTimer = null;
     }
     s.needsPreview = true;
-    preview(s);
+    preview(s, beforeRects);
   }
 
   function scheduleGeometry(s) {
@@ -1257,9 +1321,11 @@
       layout: null,
       bp: null,
       insertIndex: 0,
+      sourceIndex: 0,
       span: 12,
       previewOrder: [],
       previewSpans: null,
+      moved: false,
       active: false,
       holdTimer: null,
       geometryTimer: null,
@@ -1278,6 +1344,8 @@
       gap: null,
       px: event.clientX,
       py: event.clientY,
+      paintedX: null,
+      paintedY: null,
       targetX: event.clientX,
       targetY: event.clientY,
       velX: 0,
@@ -1321,6 +1389,13 @@
     teardown(session, false);
   }
 
+  /** Указатель реально сдвинулся с точки нажатия больше допуска? */
+  function hasMoved(s) {
+    const dx = s.x - s.startX;
+    const dy = s.y - s.startY;
+    return dx * dx + dy * dy > MOVE_CANCEL * MOVE_CANCEL;
+  }
+
   function start(s) {
     if (!s || session !== s || s.active) return;
     if (!s.node || !s.node.parentNode || !root || !root.contains(s.node)) {
@@ -1349,6 +1424,9 @@
     const visibleOrder = visiblePanelIds(s.layout, s.nodes);
     s.available = visibleOrder.filter(function (id) { return id !== s.id; });
     s.insertIndex = Math.max(0, Math.min(s.available.length, visibleOrder.indexOf(s.id)));
+    // Слот, в котором панель стоит сейчас: пока вставка туда же, ширина
+    // берётся сохранённая (см. preview).
+    s.sourceIndex = s.insertIndex;
     s.span = toAllowedSpan(s.layout.spans[s.id], s.bp);
     // Минимум одна видимая панель: последнюю не скрываем ни drop'ом, ни
     // меню; зона скрытия в этом случае не появляется.
@@ -1395,16 +1473,16 @@
     s.y = y;
 
     if (!s.active) {
-      const dx = x - s.startX;
-      const dy = y - s.startY;
-      if (Math.sqrt(dx * dx + dy * dy) > MOVE_CANCEL) cancelPreparation();
+      if (hasMoved(s)) cancelPreparation();
       return;
     }
 
+    if (!s.moved && hasMoved(s)) s.moved = true;
     updateTargetPoint(s);
     s.px = s.targetX;
     s.py = s.targetY;
-    paintGhost(s);
+    // Только позиция: наклон пишется в кадре (одна запись transform за кадр).
+    paintGhostPosition(s);
     if (s.hideZone) {
       setHideZoneHot(s, isPointInHideZone(s.hideRect, x, y));
       // Над зоной скрытия раскладка не пересобирается: drop здесь скроет
@@ -1427,10 +1505,11 @@
       // бы от курсора на последний pointermove (и на eye-off-зону тоже).
       s.x = event.clientX;
       s.y = event.clientY;
+      if (!s.moved && hasMoved(s)) s.moved = true;
       updateTargetPoint(s);
       s.px = s.targetX;
       s.py = s.targetY;
-      paintGhost(s);
+      paintGhostPosition(s);
       if (s.hideZone) {
         setHideZoneHot(s, isPointInHideZone(s.hideRect, s.x, s.y));
         if (s.overHide) {
@@ -1645,14 +1724,23 @@
     // подстроенные упаковщиком ширины соседей. Иначе apply()/reload заново
     // паковали бы раскладку и могли вернуть «зеркальную» ширину.
     let applied = null;
-    if (s.previewSpans && MR.store && typeof MR.store.setCardsPanels === "function") {
-      applied = MR.store.setCardsPanels({
-        order: orderAfterMove(before, s.id, s.insertIndex),
+    // Подъём/отпускание без перестановки предпросмотра не даёт (previewSpans
+    // null) — и стор трогать нечего. Если же итог совпал с исходным по
+    // order+hidden+spans, запись тоже не нужна: drop без изменений молчит.
+    if (s.previewSpans && MR.store) {
+      const nextOrder = orderAfterMove(before, s.id, s.insertIndex);
+      const changed = layoutSignature({
+        order: nextOrder,
         spans: s.previewSpans,
-      });
-    }
-    if (!applied && MR.store && typeof MR.store.moveCardsPanel === "function") {
-      applied = MR.store.moveCardsPanel(s.id, s.insertIndex, s.span);
+        hidden: hiddenIds(before),
+      }) !== layoutSignature(before);
+      if (changed) {
+        if (typeof MR.store.setCardsPanels === "function") {
+          applied = MR.store.setCardsPanels({ order: nextOrder, spans: s.previewSpans });
+        } else if (typeof MR.store.moveCardsPanel === "function") {
+          applied = MR.store.moveCardsPanel(s.id, s.insertIndex, s.span);
+        }
+      }
     }
 
     teardown(s, true);

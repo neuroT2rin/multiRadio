@@ -1477,6 +1477,90 @@ test("29. drop без изменений: ни записи в стор, ни li
     "drop без изменений озвучил позицию: " + JSON.stringify(live.textContent));
 });
 
+test("29a. подъём без движения: ширина из стора, стор/DOM/live не трогаются", function () {
+  // P1 (3.20.16): подъём панели раньше сразу выбирал ширину по точке нажатия
+  // (preview → resolveDropSpan), упаковщик сжимал соседа, а drop писал
+  // views:4/info:4 и объявлял позицию. Теперь до первого реального движения
+  // предпросмотра нет, а в своём слоте ширина берётся сохранённая.
+  [
+    { selector: ".views-card", id: "views" },
+    { selector: ".groups-card", id: "groups" },
+  ].forEach(function (scenario) {
+    const app = boot();
+    installRects(app);
+    const store = app.MR.store;
+    const cards = app.MR.cardsPanels;
+    const before = store.getCardsPanels();
+    const signature = gridSignature(app);
+    let events = 0;
+    store.on("ui", function () { events += 1; });
+    // Реальная ширина сетки: ratio указателя считается от rect #main, иначе
+    // дефолтные 320 px FakeNode-DOM дают другую треть.
+    app.document.querySelector("#main").getBoundingClientRect = function () {
+      return rect(0, 0, 900, 1000);
+    };
+
+    const node = panelNode(app, scenario.selector);
+    const box = node.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+
+    node.dispatchEvent(pointer("pointerdown", node, { clientX: x, clientY: y }));
+    harness.flushTimers(450);
+    assert.strictEqual(cards.isDragging(), true, scenario.id + ": жест не начался");
+    assert.strictEqual(gridSignature(app), signature,
+      scenario.id + ": подъём панели переупаковал сетку до движения");
+    assert.strictEqual(store.getCardsPanels().spans[scenario.id], before.spans[scenario.id],
+      scenario.id + ": подъём изменил сохранённую ширину");
+
+    app.document.dispatchEvent(pointer("pointerup", app.document, {
+      clientX: x, clientY: y, timeStamp: 48,
+    }));
+    harness.flushTimers(40);
+
+    assert.deepStrictEqual(store.getCardsPanels(), before,
+      scenario.id + ": отпускание без движения изменило раскладку");
+    assert.strictEqual(events, 0,
+      scenario.id + ": отпускание без движения опубликовало событие ui");
+    assert.strictEqual(store.getCardsPanels().spans[scenario.id], before.spans[scenario.id],
+      scenario.id + ": ширина панели перезаписана зональной");
+    assert.strictEqual(gridSignature(app), signature,
+      scenario.id + ": DOM изменился после отпускания без движения");
+    const live = app.document.getElementById("cards-panels-live");
+    assert.ok(live, scenario.id + ": нет живой области #cards-panels-live");
+    assert.strictEqual(live.textContent, "",
+      scenario.id + ": отпускание без движения озвучило позицию: " + JSON.stringify(live.textContent));
+  });
+
+  // Одна видимая панель (её ширина 12): тоже ни записи, ни объявления.
+  const app = boot();
+  installRects(app);
+  const store = app.MR.store;
+  ["views", "quick", "info", "groups"].forEach(function (id) {
+    store.setCardsPanelHidden(id, true);
+  });
+  const before = store.getCardsPanels();
+  assert.strictEqual(before.spans.player, 12, "подготовка: у единственной панели не ширина 12");
+  let events = 0;
+  store.on("ui", function () { events += 1; });
+  const player = panelNode(app, ".player-card");
+
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 450, clientY: 100 }));
+  harness.flushTimers(450);
+  assert.strictEqual(app.MR.cardsPanels.isDragging(), true, "единственная панель не поднялась");
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 450, clientY: 100, timeStamp: 48,
+  }));
+  harness.flushTimers(40);
+
+  assert.deepStrictEqual(store.getCardsPanels(), before,
+    "единственная видимая панель: отпускание изменило раскладку");
+  assert.strictEqual(events, 0, "единственная видимая панель: лишнее событие ui");
+  const live = app.document.getElementById("cards-panels-live");
+  assert.ok(live && live.textContent === "",
+    "единственная видимая панель: живая область заговорила: " + (live && live.textContent));
+});
+
 test("30. скрытая панель: предпросмотр совпадает с итогом, её ширина не меняется", function () {
   const app = boot();
   installRects(app);
@@ -1562,15 +1646,18 @@ test("32. планшет: предпросмотр совпадает с ито�
   groups.dispatchEvent(pointer("pointerdown", groups, { clientX: 700, clientY: 800 }));
   harness.flushTimers(450);
   assert.strictEqual(cards.isDragging(), true, "планшетный жест не начался");
+  // 3.20.16: drop в СВОЙ слот сохраняет ширину панели (зональный выбор —
+  // только при перестановке). Поэтому узкую половину выбираем, переставляя
+  // панель: верх «Источников и сети» + правая треть сетки → side before.
   app.document.dispatchEvent(pointer("pointermove", app.document, {
-    clientX: 100, clientY: 880, timeStamp: 32,
+    clientX: 250, clientY: 730, timeStamp: 32,
   }));
   const meta = app.document.querySelector(".reorder-ghost__meta-text");
   assert.ok(meta && /Ширина 3 из 6/.test(meta.textContent),
     "планшет: призрак не показал узкую ширину 3: " + (meta && meta.textContent));
   const preview = gridSignature(app);
   app.document.dispatchEvent(pointer("pointerup", app.document, {
-    clientX: 100, clientY: 880, timeStamp: 48,
+    clientX: 250, clientY: 730, timeStamp: 48,
   }));
   const layout = store.getCardsPanels();
   assert.strictEqual(layout.spans.groups, 3,
@@ -1614,6 +1701,10 @@ test("33. resize во время drag: брейкпоинт, призрак и �
     "после resize призрак не перестроился на 208px");
   assert.strictEqual(mobileGhost.style.height, "86px",
     "после resize призрак не перестроился на 86px");
+  const rebuiltTranslate = /translate3d\((-?[\d.]+)px,\s*(-?[\d.]+)px/.exec(mobileGhost.style.transform);
+  assert.ok(rebuiltTranslate && Number(rebuiltTranslate[1]) > -9000,
+    "пересобранный призрак остался за экраном (кеш позиции не сброшен): " +
+    mobileGhost.style.transform);
   const meta = app.document.querySelector(".reorder-ghost__meta-text");
   assert.ok(meta && /из 1$/.test(meta.textContent),
     "после resize метка ширины не перешла на одну колонку: " + (meta && meta.textContent));
@@ -1887,6 +1978,99 @@ test("40. конец списка не залипает: над последни
   // Одна колонка: чуть выше середины последнего слота «конец» уже отпущен.
   assert.deepStrictEqual(cards.resolveInsertion(slots, 400, 165, { currentIndex: 2, margin: 12, singleColumn: true }),
     { index: 1, side: "before" }, "на одной колонке верхняя половина слота не отпустила «конец»");
+});
+
+/* --------------------------------------------------------------------------
+   12. 3.20.16: кеш слотов при FLIP и горячий путь pointermove
+   -------------------------------------------------------------------------- */
+
+test("41. FLIP соседей не попадает в кеш слотов при scroll во время drag", function () {
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const doc = app.document;
+
+  // Стаб геометрии: базовый rect + translate из inline style.transform — ровно
+  // то, что оставляют FLIP-перетекания соседей. В FakeNode-DOM rect панели не
+  // зависит от grid-стилей, поэтому сдвиг эмулируем transform'ом.
+  const bases = new Map();
+  Array.from(doc.querySelectorAll("[data-cards-panel]")).forEach(function (node) {
+    const base = node.getBoundingClientRect();
+    bases.set(node, base);
+    node.getBoundingClientRect = function () {
+      const match = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(node.style.transform || "");
+      const dx = match ? Number(match[1]) : 0;
+      const dy = match ? Number(match[2]) : 0;
+      return rect(base.left + dx, base.top + dy, base.right + dx, base.bottom + dy);
+    };
+  });
+
+  dragPanel(app, ".groups-card", [700, 800], [200, 300]);
+  const gap = doc.querySelector(".cards-panel-gap");
+  assert.ok(gap, "щель не создана");
+  const signature = gridSignature(app);
+  const gapCell = gap.style.gridRow + ":" + gap.style.gridColumn;
+
+  // Соседи получили FLIP-translate после смены индекса вставки.
+  const neighbours = [".player-card", ".views-card", ".quick-card", "#info-card"];
+  neighbours.forEach(function (selector) {
+    panelNode(app, selector).style.transform = "translate(0px, 900px)";
+  });
+
+  doc.dispatchEvent({ type: "scroll", cancelable: true });
+  harness.flushTimers(120);
+
+  assert.strictEqual(cards.isDragging(), true, "scroll прервал жест");
+  assert.strictEqual(gridSignature(app), signature,
+    "scroll во время FLIP сдвинул кеш слотов и вставку");
+  assert.strictEqual(gap.style.gridRow + ":" + gap.style.gridColumn, gapCell,
+    "щель уехала после scroll во время FLIP");
+  neighbours.forEach(function (selector) {
+    assert.strictEqual(panelNode(app, selector).style.transform, "",
+      selector + ": FLIP-transform не снят перед замерами слотов");
+  });
+  cards.cancel();
+});
+
+test("42. pointermove: не больше двух проходов замеров, ранний выход вне смены зоны", function () {
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const nodes = Array.from(app.document.querySelectorAll("[data-cards-panel]"));
+  let reads = 0;
+  nodes.forEach(function (node) {
+    const original = node.getBoundingClientRect;
+    node.getBoundingClientRect = function () {
+      reads += 1;
+      return original.call(node);
+    };
+  });
+
+  const groups = panelNode(app, ".groups-card");
+  groups.dispatchEvent(pointer("pointerdown", groups, { clientX: 700, clientY: 800 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест не начался");
+
+  // Слотов-соседей N−1 (источник поднят): «до» для FLIP + «после» = не больше
+  // 2·(N−1) чтений getBoundingClientRect за одно движение.
+  const involved = nodes.length - 1;
+  reads = 0;
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 200, clientY: 300, timeStamp: 32,
+  }));
+  assert.ok(reads > 0, "замеры слотов при движении вообще не выполнялись");
+  assert.ok(reads <= 2 * involved,
+    "за один pointermove " + reads + " замеров (лимит " + (2 * involved) + ")");
+
+  // Повторный pointermove внутри той же зоны: index и span не изменились —
+  // раскладка не переупаковывается и геометрия не читается.
+  reads = 0;
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 205, clientY: 300, timeStamp: 48,
+  }));
+  assert.strictEqual(reads, 0,
+    "движение внутри той же зоны переупаковало раскладку: " + reads + " замеров");
+  cards.cancel();
 });
 
 /* --------------------------------------------------------------------------
