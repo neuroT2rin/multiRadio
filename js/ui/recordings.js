@@ -54,6 +54,8 @@
   let searchEl = null;
   let sortEl = null;
   let foundEl = null;
+  let autoplayBtn = null;
+  let repeatBtn = null;
   let offs = [];
   let loaded = false;
   let loadToken = 0;
@@ -385,6 +387,18 @@
     return list;
   }
 
+  /**
+   * Следующая запись в уже отфильтрованном и отсортированном видимом списке.
+   * Текущей записи нет в списке → первая видимая; следующей нет → null.
+   */
+  function pickNextEntry(list, currentId) {
+    const items = (Array.isArray(list) ? list : []).filter(Boolean);
+    if (!items.length) return null;
+    const index = items.findIndex(function (entry) { return entry.id === currentId; });
+    if (index === -1) return items[0];
+    return items[index + 1] || null;
+  }
+
   /** «Найдено: 3 записи · 4.51 МБ» — итог выдачи для счётчика. */
   function formatFound(count, bytes) {
     return "Найдено: " + (Number(count) || 0) + " " +
@@ -440,6 +454,46 @@
     return sortEl && sortEl.value === "size" ? "size" : "date";
   }
 
+  /** Текущий режим прослушивания архива (off, если стор ещё не подключён). */
+  function recordingsMode() {
+    const ui = store && store.state ? store.state.ui : null;
+    const value = ui ? ui.recordingsMode : "off";
+    return value === "next" || value === "repeat" ? value : "off";
+  }
+
+  /** Синхронизирует кнопки режима в шапке с ui.recordingsMode. */
+  function syncModeButtons() {
+    const mode = recordingsMode();
+
+    if (autoplayBtn) {
+      const on = mode === "next";
+      const label = "Автопродолжение: " + (on ? "включено" : "выключено");
+      autoplayBtn.setAttribute("aria-pressed", String(on));
+      autoplayBtn.setAttribute("aria-label", label);
+      autoplayBtn.setAttribute("title", label);
+    }
+
+    if (repeatBtn) {
+      const on = mode === "repeat";
+      const label = "Автоповтор: " + (on ? "включено" : "выключено");
+      repeatBtn.setAttribute("aria-pressed", String(on));
+      repeatBtn.setAttribute("aria-label", label);
+      repeatBtn.setAttribute("title", label);
+    }
+  }
+
+  function toggleRecordingsAutoplay() {
+    if (!store || typeof store.setRecordingsMode !== "function") return;
+    store.setRecordingsMode(recordingsMode() === "next" ? "off" : "next");
+    syncModeButtons();
+  }
+
+  function toggleRecordingsRepeat() {
+    if (!store || typeof store.setRecordingsMode !== "function") return;
+    store.setRecordingsMode(recordingsMode() === "repeat" ? "off" : "repeat");
+    syncModeButtons();
+  }
+
   /**
    * Счётчики и пустое состояние. Отличаем пустой архив («Архив пока пуст»)
    * от пустой выдачи поиска («Ничего не найдено»): при непустом архиве и
@@ -492,7 +546,7 @@
   function applyControls() {
     if (!listEl) return;
 
-    const visible = sortEntries(filterEntries(entries, currentQuery()), currentSort());
+    const visible = visibleEntries();
     const visibleIds = Object.create(null);
     visible.forEach(function (entry) {
       if (entry && entry.id) visibleIds[entry.id] = true;
@@ -511,6 +565,11 @@
     });
 
     updateChrome(visible);
+  }
+
+  /** Видимый порядок архива — тот же, что применяет applyControls. */
+  function visibleEntries() {
+    return sortEntries(filterEntries(entries, currentQuery()), currentSort());
   }
 
   /** Карточка записи в списке по id (или null). */
@@ -689,12 +748,35 @@
       MR.recorder.startPlayback(audio);
     }
 
+    /** Общий путь карточки: ленивая догрузка blob → startPlayback (арбитраж A1). */
+    function playStoredEntry() {
+      return ensureBlob().then(function (ok) {
+        if (!ok) {
+          store.emit("notice", {
+            level: "warning",
+            message: "Не удалось открыть запись — файл не найден в архиве.",
+          });
+          return false;
+        }
+        startPlayback();
+        return true;
+      });
+    }
+    player.playStoredEntry = playStoredEntry;
+
     function totalLabel() {
       return formatClock(player.durationSec * 1000);
     }
 
     function syncTime() {
       time.textContent = formatClock(audio.currentTime * 1000) + " / " + totalLabel();
+    }
+
+    /** Сброс позиции карточки в начало: звук, ползунок и подпись. */
+    function resetToStart() {
+      audio.currentTime = 0;
+      seek.value = "0";
+      syncTime();
     }
 
     function syncDuration() {
@@ -727,24 +809,35 @@
         }
       }
 
-      ensureBlob().then(function (ok) {
-        if (!ok) {
-          store.emit("notice", {
-            level: "warning",
-            message: "Не удалось открыть запись — файл не найден в архиве.",
-          });
-          return;
-        }
-        startPlayback();
-      });
+      playStoredEntry();
     });
 
     audio.addEventListener("play", function () { setPlaying(true); });
     audio.addEventListener("pause", function () { setPlaying(false); });
     audio.addEventListener("ended", function () {
-      audio.currentTime = 0;
-      seek.value = "0";
-      syncTime();
+      // В конце записи кнопка всегда возвращается в паузу: даже если браузер
+      // не прислал pause перед ended, UI не должен остаться с «⏸».
+      setPlaying(false);
+
+      const mode = recordingsMode();
+      if (mode === "repeat") {
+        resetToStart();
+        startPlayback();
+        return;
+      }
+
+      if (mode === "next") {
+        const next = pickNextEntry(visibleEntries(), entry.id);
+        const nextPlayer = next ? players.get(next.id) : null;
+        if (nextPlayer && typeof nextPlayer.playStoredEntry === "function") {
+          resetToStart();
+          nextPlayer.playStoredEntry();
+          return;
+        }
+      }
+
+      // off и next без следующей видимой записи — штатный сброс без тоста.
+      resetToStart();
       if (MR.recorder && typeof MR.recorder.stopPlayback === "function") {
         MR.recorder.stopPlayback();
       }
@@ -940,6 +1033,8 @@
 
   function load() {
     if (!listEl) return Promise.resolve();
+
+    syncModeButtons();
 
     const token = (loadToken += 1);
     loaded = false;
@@ -1139,8 +1234,16 @@
     searchEl = dom.$("#rec-search");
     sortEl = dom.$("#rec-sort");
     foundEl = dom.$("#rec-found");
+    autoplayBtn = dom.$("#recordings-autoplay");
+    repeatBtn = dom.$("#recordings-repeat");
 
     MR.commands.register("recordings:clear", clearAll);
+    MR.commands.register("recordings:autoplay", toggleRecordingsAutoplay);
+    MR.commands.register("recordings:repeat", toggleRecordingsRepeat);
+
+    // Кнопки режима синхронизируются по любому ui-событию: режим меняется
+    // только действием стора setRecordingsMode.
+    offs.push(store.on("ui", syncModeButtons));
 
     offs.push(store.on("view", function () {
       if (!active) return;
@@ -1159,6 +1262,7 @@
 
     updateChrome([]);
     entries = [];
+    syncModeButtons();
 
     if (isVisible()) load();
   }
@@ -1214,6 +1318,7 @@
     filterEntries: filterEntries,
     sortEntries: sortEntries,
     formatFound: formatFound,
+    pickNextEntry: pickNextEntry,
     // D3: окно «Архив заполнен» — для тестов сценария приёмки.
     openQuotaModal: openQuotaModal,
     preselectOldest: preselectOldest,

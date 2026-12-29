@@ -149,7 +149,7 @@ in → out origin сохраняется); CSS-правило возврата �
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 77/77, тесты 105/105, browser-smoke 137/137.
+Актуальный baseline: синтаксис 77/77, тесты 106/106, browser-smoke 137/137.
 
 **Панели «Карточек».** Пять панелей (`.player-card`, `.views-card`,
 `#info-card`, `.quick-card`, `.groups-card`) живут в одной 12-колоночной
@@ -450,6 +450,11 @@ MultiRadio — одностраничное интернет-радио **без
 - Архив записей эфира в IndexedDB и вкладка «Записи» (в «Пульте» — отдельная
   страница главной панели с кнопкой «Назад», см. §7; прослушивание с перемоткой,
   кнопка скорости `0.75×/1×/1.25×/1.5×/2×`, скачивание, переименование, удаление).
+  В шапке — две кнопки режима прослушивания: `#recordings-autoplay` (⏭,
+  автопродолжение) и `#recordings-repeat` (↻, автоповтор); общий режим
+  `ui.recordingsMode` = `off | next | repeat`. По окончании записи `next`
+  запускает следующую в текущем видимом порядке архива (поиск + сортировка),
+  `repeat` — ту же запись с начала через общий `startPlayback` (A1).
   Метаданные и blob хранятся раздельно (база v2, `list()` не тянет аудио),
   в шапке вкладки видно «Занято: …» по `navigator.storage.estimate()`, при
   нехватке квоты старые записи удаляются автоматически.
@@ -664,7 +669,7 @@ js/
               group-edit.js · panels.js · sidebar.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (105 наборов *.test.js, по алфавиту)
+tests/  (106 наборов *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · autocheck-queue.test.js
         · auto-theme.test.js
@@ -690,7 +695,7 @@ tests/  (105 наборов *.test.js, по алфавиту)
         pult-info-style.test.js · pult-light-transparency.test.js
         pult-panels.test.js · pult-render-zones.test.js · quality.test.js
         random-scroll.test.js · rec-beforeunload.test.js · recent.test.js
-        recorder.test.js · recordings.test.js · recordings-idb.test.js
+        recorder.test.js · recordings-autoplay.test.js · recordings.test.js · recordings-idb.test.js
         rec-pult-live.test.js · rec-quota.test.js · rec-search-filter.test.js
         repair-replace.test.js · search.test.js · search-filter-dropdowns.test.js
         search-utils.test.js · share.test.js · shortcuts.test.js
@@ -837,7 +842,7 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
 | `js/ui/theme.js` | Тема: тёмная/светлая/«как в системе» (`auto` из `prefers-color-scheme`); фактическая тема — атрибут `data-theme` на `<html>`, слушатель `matchMedia` переключает на лету (и пересчитывает акценты фона через `MR.wallpaper.apply`); кнопка в шапке переключает ровно 2 режима (dark ↔ light, `ORDER = ["dark", "light"]`; из `auto` уходит в `dark`), `auto` выбирается только в настройках; `colorScheme` и `meta theme-color` следуют фактической теме. Переключение (кнопка шапки, `#pult-theme`, сегмент темы в настройках «Пульта» через `setMode(mode, source)`) анимируется круговой волной View Transitions: `startViewTransition` + `clip-path: circle` из центра нажатого контрола (`payload.source` шины команд; fallback — центр видимой кнопки темы/экрана); на `<html>` ставятся `--theme-reveal-x/y/r`, после `finished` снимаются. На время волны `revealing`: повторные `toggle`/`setMode` возвращают `false` и не запускают второй переход, на `<html>` класс `is-theme-revealing`, у `#theme-toggle`/`#pult-theme` `aria-disabled="true"` (CSS — `pointer-events: none`); блокировка снимается один раз по `finished`, при исключении `startViewTransition` и страховочным `setTimeout(REVEAL_MS + 400)`, `dispose()` тоже снимает. Без API, при `prefers-reduced-motion`, при ошибке — мгновенная смена, как раньше (CSS: `@keyframes theme-reveal` от `circle(0px)`, базовый клип `::view-transition-new(root)` — полный круг по `--theme-reveal-r`, `animation-fill-mode: both`; синхронно с `REVEAL_MS = 560`) | `init`, `apply`, `dispose`, `toggle(payload?)`, `setMode(mode, source?)`, `isRevealing()`, `mode()`, `effectiveTheme()`, `systemTheme()`, `REVEAL_MS` |
 | `js/ui/theme.js` | Тема: тёмная/светлая/«как в системе» (`auto` из `prefers-color-scheme`); фактическая тема — атрибут `data-theme` на `<html>`, слушатель `matchMedia` переключает на лету (и пересчитывает акценты фона через `MR.wallpaper.apply`); кнопка в шапке переключает ровно 2 режима (dark ↔ light, `ORDER = ["dark", "light"]`; из `auto` уходит в `dark`), `auto` выбирается только в настройках; `colorScheme` и `meta theme-color` следуют фактической теме. Переключение (кнопка шапки, `#pult-theme`, сегмент темы в настройках «Пульта» через `setMode(mode, source)`) анимируется круговой волной View Transitions: `startViewTransition` + `clip-path: circle` из центра нажатого контрола (`payload.source` шины команд; fallback — центр видимой кнопки темы/экрана); на `<html>` ставятся `--theme-reveal-x/y/r`, после `finished` снимаются. Пока идёт волна `revealing=true`, на `<html>` класс `is-theme-revealing` (только CSS-пауза новогодних анимаций, см. `newyear.css`); кнопки темы остаются активными — без `aria-disabled`/`pointer-events: none`. Повторные `toggle`/`setMode` во время волны не теряются: последний выбор пишется в `pendingMode`/`pendingSource` и после `finished` запускает следующую волну (если совпал с уже применённым режимом — без лишней волны; два быстрых toggle возвращают исходную тему). Волну завершает `finished`/его reject, страховочный `setTimeout(REVEAL_MS + 400)` или `dispose()`; поздние `finished`/таймеры прошлой волны игнорируются по номеру `revealSeq`. При исключении `startViewTransition` — мгновенное применение и сброс очереди. Без API, при `prefers-reduced-motion`, при ошибке — мгновенная смена, как раньше (CSS: `@keyframes theme-reveal` от `circle(0px)`, базовый клип `::view-transition-new(root)` — полный круг по `--theme-reveal-r`, `animation-fill-mode: both`; синхронно с `REVEAL_MS = 560`) | `init`, `apply`, `dispose`, `toggle(payload?)`, `setMode(mode, source?)`, `isRevealing()`, `mode()`, `effectiveTheme()`, `systemTheme()`, `REVEAL_MS` |
 | `js/ui/recorder.js` | Кнопка записи и чип REC в плеере | `init`, `render`, `dispose` |
-| `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка по дате/размеру, счётчик найденного; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено»). B21: в «Пульте» это страница `scope "recordings"` — тот же узел `#panel-recordings` переносится в `#pult-panel-layer` (`openRecordingsLayer`, `load()` при открытии), внутренний заголовок панели в слое скрыт (шапка слоя уже называет страницу), «Назад» возвращает в прежнюю категорию; в «Карточках» вкладка не изменилась | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound` |
+| `js/ui/recordings.js` | Вкладка «Записи»: список, поиск по архиву (F12: по названию и станции через общий разбор ё→е, сортировка по дате/размеру, счётчик найденного; фильтрация только по метаданным `list()` без blob-ов), плеер с перемоткой, кнопка скорости `0.75×–2×` (`.record-card__speed`, `audio.playbackRate`), скачивание, inline-переименование (✎, Enter/blur — сохранить, Esc — отмена), удаление; blob догружается лениво через `get(id)` (▶/⤓/переименование), «Занято: …» в `#recordings-usage`; ввод в поиск не пересоздаёт карточки (hide/reorder) — звучащая запись не прерывается; пустой архив («Архив пока пуст») отличим от пустой выдачи («Ничего не найдено»); режим архива `ui.recordingsMode` и две кнопки в `.recordings-head__actions`: `#recordings-autoplay` (⏭, `recordings:autoplay`) и `#recordings-repeat` (↻, `recordings:repeat`), `aria-pressed`/`aria-label`/`title` синхронизируются по `ui` и в `init()`/`load()`; при `ended` `repeat` перезапускает ту же карточку с начала, `next` берёт следующую в видимом порядке (поиск+сортировка; нет текущей → первая, нет следующей → off-сброс без тоста) через ленивый `ensureBlob` → `startPlayback`, `off` — прежний сброс + `stopPlayback`. B21: в «Пульте» это страница `scope "recordings"` — тот же узел `#panel-recordings` переносится в `#pult-panel-layer` (`openRecordingsLayer`, `load()` при открытии), внутренний заголовок панели в слое скрыт (шапка слоя уже называет страницу), «Назад» возвращает в прежнюю категорию; в «Карточках» вкладка не изменилась | `init`, `dispose`, `render`, `filterEntries`, `sortEntries`, `formatFound`, `pickNextEntry` |
 | `js/ui/timemachine.js` | Поверхности тайм-машины с ОДНИМ состоянием: «Карточки» (`#timemachine`, `#timemachine-live`, `#timemachine-lag`, `#timemachine-export`, `#timemachine-clip`, слой `#timemachine-clip-*`) и «Пульт» (`pult-timemachine-*` в `#pult-wave-wrap`, классы `.pult-wave__tm*`); `render()` обходит поверхности, границы фрагмента и экспорт общие. Ползунок перемотки, кнопка LIVE и бейдж отставания от эфира, кнопка «⤓ WAV» и скачивание фрагмента буфера; BUG[8] (3.17.38): `render()` (по событию `timemachine`) ставит/снимает класс `.is-buffer-live` на виджете (`.mini-visualizer` / `#pult-wave-wrap`) по `MR.timemachine.isBufferPlaying()` — LIVE видна вне фокус-режима №26 (CSS в layouts/cards.css и console.css), бейдж/кнопки/ползунок остаются скрытыми; режим выбора фрагмента (F3): кнопка `#timemachine-clip` (`timemachine:clip`) поднимает слой `#timemachine-clip-layer` с ручками начала/конца и подсветкой диапазона, границы — отступы от живого края (`clipStart` ≥ `clipEnd` + 1), тянуть/кликать по шкале (два клика)/стрелки/Esc; экспорт диапазона — `exportClip(clipEnd, duration)`, вытесненное начало → warning без скачивания, позиция прослушивания не меняется. T12: `setActive(false)` «Карточек» замораживает только их отрисовку — подписка `timemachine` и слушатели документа общие, иначе поверхность «Пульта» в это время осталась бы без обновлений | `init`, `render`, `exportClip`, `dispose`, `toggleClipMode(force)`, `isClipMode`, `setClipBounds(start, end)`, `getClipBounds`, `clipStartDisplaced`, `exportClipRange` |
 | `js/visualizer/mini.js` | Визуализация потока в плеере (3 режима); адаптивное качество: DPR-лимит и число искр от профиля (`qualityProfile`) | `init`, `draw(analysis)`, `drawIdle`, `setMode`, `mode`, `resize`, `dispose`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}` |
 | `js/visualizer/background.js` | Полноэкранный canvas, 6 режимов (включая voice/туннель); адаптивное качество: DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искры, кеш градиентов, кольцевой буфер следа орбит; светлая тема (BUG[9]): `lightTheme` + усиление alpha ×2.5 (потолок 0.95) и насыщенности +8 в `hsla()`; 3.17.43 (BUG[7]): туннель — сглаженные по dt яркость (`tunnelEnergy`) и цвет дымки (`tunnelFogHue`), плавное проявление новых колец (`birth`-фаза, 0.65 с), плотность дальнего плана по режиму экрана (viz-mode — база `TUNNEL_RINGS` 44, панели — доля 0.7); 3.17.47 (BUG[7]): у кольца неизменная `worldZ` (глубина = worldZ − camera, порядок — `tunnelNearest`), цвет и градиент — функция от worldZ (hue непрерывен), `lineWidth = base * birth` (пол до birth), birth при пересборке отрицательный разнесённый | `init`, `draw(analysis, dt, now)`, `resize`, `setMode`, `onLayoutChanged()`, `mode`, `qualityProfile({width, saveData, narrow?}) → {dprCap, qualityScale}`, `hslaLight(h, s, l, a)` |
@@ -917,6 +922,7 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
         autoHealthCheck,                // по умолчанию true
         panelOpacity: 'solid'|'soft'|'glass',   // по умолчанию 'soft'
         perfMode,                       // минималистичный режим, по умолчанию false
+        recordingsMode: 'off'|'next'|'repeat', // режим прослушивания архива записей; дефолт/мусор → 'off'
         stationHotkeys,               // радиокнопки 1–9 (F15): { "1": stationId, … }
         pult,                         // настройки «Пульта» (U3): panels/columns/sort/accent +
                                       //   waveMode 'wave'|'ribbon'|'sparkle'|'spectrum'|'aurora'|'tunnel' (B13);
@@ -988,7 +994,7 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `setEqPreamp(value)` (P0: клампит в −12…0, событие `eq`, возвращает фактическое значение), `applyEqPreset(key)` (встроенный не трогает preamp, свой восстанавливает), `resetEq()` (обнуляет и preamp), `saveEqPreset(name) → {ok, preset?, updated?, errors}` (запоминает и preamp), `removeEqPreset(id)` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
-| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setLayout(value, options?)` (U3/T14: валидирует `config.layouts`, пишет `ui.layout`, emit `ui`, save; `{silent: true}` — тихий откат без эмита `ui`, чтобы не было повторного `apply`; по умолчанию и первым идёт `console`; не трогает звук), `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light'\|'auto')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `getNewyearPrefs(layoutId?)` → копия профиля `{enabled, snow, garland, player}` (без id — активная `ui.layout`), `setNewyearPrefs({enabled?, snow?, garland?, player?}, layoutId?)` → копия применённого профиля (без id — активная компоновка; emit `ui`, save; мусор → true; соседние профили не меняются), `setNewyearLayoutPrefs(layoutId, patch)` — явный вариант для настроек компоновки, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
+| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setLayout(value, options?)` (U3/T14: валидирует `config.layouts`, пишет `ui.layout`, emit `ui`, save; `{silent: true}` — тихий откат без эмита `ui`, чтобы не было повторного `apply`; по умолчанию и первым идёт `console`; не трогает звук), `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light'\|'auto')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setRecordingsMode('off'\|'next'\|'repeat')` → фактический режим (валидирует по массиву, emit `ui` + save только при изменении), `getNewyearPrefs(layoutId?)` → копия профиля `{enabled, snow, garland, player}` (без id — активная `ui.layout`), `setNewyearPrefs({enabled?, snow?, garland?, player?}, layoutId?)` → копия применённого профиля (без id — активная компоновка; emit `ui`, save; мусор → true; соседние профили не меняются), `setNewyearLayoutPrefs(layoutId, patch)` — явный вариант для настроек компоновки, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
 | Панели «Карточек» | `getCardsPanels()` → копия `{order, spans, hidden}`; `setCardsPanels({order?, spans?, hidden?})` — объединение/валидация (известные id без дублей, недостающие дописываются, ширины из `config.cardsPanels.spansAllowed`, `hidden` — известные id без дублей, мусор/неизвестные отбрасываются), emit `ui` + save только при реальном изменении; `setCardsPanelHidden(id, hidden)` — скрыть/показать одну панель (id из `config.cardsPanels.ids`, иначе `null`; emit `ui` + save только при изменении; правило «минимум одна видимая» — в UI); `moveCardsPanel(id, index, span?)` — `index` в списке БЕЗ перемещаемой панели по полному `order` (0..n−1, со скрытыми; UI пересчитывает индекс видимых слотов перед fallback); неизвестный id → `null`, мусорная ширина игнорируется. `spans` — всегда в шкале 12 колонок (на узком экране UI лишь проецирует их через `toAllowedSpan` и коммитит базовую ширину, если предпросмотр показал проекцию); стор не знает про брейкпоинты и не хранит их отдельно |
 | Данные | `exportData() → v2-объект`, `previewImport(obj)` и `importData(obj)` (replace и merge) проходят единую структурную проверку `validateSnapshot` до записи бэкапа и остановки звука: не-объект, неизвестная версия, `{version:2}` без списка станций и `stations:null` отклоняются; валидный v1 и пустой v2 (`stations:[]`) принимаются; `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null` (битая копия = отсутствие копии), `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
@@ -1062,7 +1068,7 @@ warning-тостом на запуск; при `mode:"manual"` выбранны�
 | `health` | — | результат проверки |
 | `health:progress` | `state.healthProgress`* | старт/шаг/финиш проверки |
 | `network` | `state.network`* | смена сети |
-| `ui` | — | фон/режим/мини-режим/выбранный фон/панели/compat/буфер/автопроверка/минималистичный режим/радиокнопки станций (F15)/компоновка `layout` (U3)/сезонное новогоднее оформление `newyear` |
+| `ui` | — | фон/режим/мини-режим/выбранный фон/панели/compat/буфер/автопроверка/минималистичный режим/радиокнопки станций (F15)/компоновка `layout` (U3)/сезонное новогоднее оформление `newyear`/режим архива записей `recordingsMode` (кнопки автопродолжения и автоповтора) |
 | `timemachine` | — | позиция в буфере эфира (живой эфир / отмотка) |
 | `stats` | — | обновилась статистика прослушивания |
 | `record` | — | старт/стоп записи (кнопка REC) |
@@ -1106,7 +1112,7 @@ replace. Схема:
   recent: [{ id, at }],
   volume, muted, eq: { gains: [10], preset, preamp, customPresets: [{ id, name, gains, preamp }] }, view,
   ui: { bgEnabled, mode, miniMode, wallpaper, stationView, theme, layout, compatMode,
-        bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode,
+        bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode, recordingsMode,
         stationHotkeys: { "1": stationId, … },
         cardsPanels: { order: [id, …], spans: { [id]: 12|8|6|4|3 }, hidden: [id, …] },
         newyear: { layouts: { console: Profile, cards: Profile } },  // Profile = { enabled, snow, garland, player }
@@ -1125,6 +1131,14 @@ replace. Схема:
 `exportData` = `serialize` — раскладка входит в экспорт;
 replace-импорт восстанавливает её через `hydrate`, merge-импорт оставляет
 локальные настройки представления (как остальные `ui`-поля).
+
+`ui.recordingsMode` — единый режим прослушивания архива записей:
+`"off"` (без перехода, дефолт) | `"next"` (следующая запись) | `"repeat"`
+(повторять с начала). Пишется в снимок (`serialize`/`exportData`), переживает
+reload; при `hydrate` допустимы только эти три строки, мусор и старые снимки
+без поля → `"off"`. Меняется только действием стора `setRecordingsMode(mode)`
+(emit `ui` и save при реальном изменении); `merge`-импорт оставляет локальное
+значение, как остальные `ui`-поля.
 
 `ui.newyear` (`{ layouts: { console: Profile, cards: Profile } }`,
 `Profile = { enabled, snow, garland, player }`, по умолчанию все `true`)
@@ -1291,7 +1305,7 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 | `stats:open`, `stats:reset`, `stats:export-json`, `stats:export-csv`, `stats:export-daily-csv`, `stats:import-stats` | `ui/stats.js` |
 | `ui:theme` | `ui/theme.js` |
 | `record:toggle` | `ui/recorder.js` |
-| `recordings:clear` | `ui/recordings.js` |
+| `recordings:clear`, `recordings:autoplay`, `recordings:repeat` | `ui/recordings.js` (`autoplay`/`repeat` — кнопки `#recordings-autoplay`/`#recordings-repeat` в шапке: переключают `ui.recordingsMode` через `store.setRecordingsMode`, режимы взаимоисключающие; нажатие активной кнопки → `off`) |
 | `settings:open`, `settings:open-legacy`, `settings:export`, `settings:import`, `settings:reset`, `settings:restore-stations`, `settings:restore-backup`, `playlist:export`, `playlist:export-xspf` | `ui/settings.js` (`settings:open` сначала идёт через `MR.layouts.route("openSettings", tab)`; «Пульт» открывает свои настройки, «Карточки» — прежнее окно; `settings:open-legacy` — всегда старое окно) |
 | `timemachine:export`, `timemachine:clip` | `ui/timemachine.js` (кнопки `#timemachine-export`/`#timemachine-clip` в «Карточках» и `#pult-timemachine-export`/`#pult-timemachine-clip` в «Пульте» — одна логика; `clip` включает/выключает режим выбора фрагмента F3) |
 | `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` (в «Пультах» `ui:toggle-bg`/`ui:mode` скрыты, фоновая визуализация и `viz-mode` не работают, полоса потока рисуется в `#pult-wave`) |
@@ -1430,7 +1444,8 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           favorites-list, favorites-empty, eq-presets, eq-preamp, eq-preamp-value, eq-controls, eq-hint, eq-save-preset,
           eq-save-row, eq-preset-name, eq-preset-save, eq-preset-cancel, eq-preset-error,
           recordings-usage, recordings-count, recordings-list, recordings-empty,
-          recordings-loading, recordings-fallback, recordings-clear
+          recordings-loading, recordings-fallback, recordings-clear,
+          recordings-autoplay, recordings-repeat
 Группы:   groups-list, groups-empty, groups-search, modal-group, group-form,
           group-modal-title,
           group-modal-subtitle, gr-name, group-station-options, group-submit,
@@ -2028,7 +2043,7 @@ console-правил, поэтому обходятся без `!important`. К�
 | Источники | `.sources-list`, `.source-row`, `.source-row__url/__rate/__bitrate/__check/__remove/__error/__probe`, `#st-add-source`, `.info-sources`, `.info-sources__title/__list`, `.info-source`, `.is-best`, `.is-current` |
 | Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-recheck[.is-busy]` (`.search-recheck__icon/__label`), `.search-error`, `.search-results` (№15: постоянная `height: 48vh` — центрируемая модалка не меняет высоту от выдачи; пустая выдача: `#search-results:empty` сворачивается, высоту держит `#search-empty` 48vh; в слое «Пульта» высота сбрасывается — css/layouts/console.css), `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__preview/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
 | Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty`, `.stats-heatmap`, `.stats-heat__*` (head, hint, wrap, canvas, empty, legend, legend-item, legend-swatch, legend-text, detail, detail-title, detail-row, detail-label, detail-value, tooltip — fixed-портал в body, z-index 1200, `pointer-events: none`, hidden → display:none, светлая пара через токены; скролл-контейнеры статистики (`#modal-stats .modal__body`, `html[data-layout="console"] .pult-layer__body:has(.stats-panel)`) держат `scrollbar-gutter: stable` — появление/исчезновение полосы при выборе дня не меняет ширину и не двигает карту; BUG[5]: в «Пульте» при ширине панели ≥1024px две колонки `minmax(0,1fr) minmax(300px,320px)` — карта слева, детали справа; ширина колонок НЕ по содержимому, смена дня не меняет геометрию карты; ≥1268px — `minmax(0,932px) minmax(300px,1fr)`: шкала упирается в CELL_MAX (≈932px) и прижата влево, описание растягивается на весь остаток; высота `__detail` = `layout.height` из `onLayout` (равные высоты, `overflow-y:auto`), уже 1024px — базовый фолбэк: детали под картой на всю ширину), `.stats-heat__legend-swatch--l0..l4` (уровни через `var(--accent-3)` и прозрачность), `.stats-heat__legend-swatch--off` (до учёта/будущее), `.stats-summary__*` (head, switch, period, metrics, metric, compare, coverage, genres, genres-empty, stations, station, station-btn, station-name, station-value) |
-| Записи | `.recordings-*` (карточка, плеер, range, действия), `.recordings-toolbar` (панель поиска F12: `.rec-search`, `.rec-sort`, счётчик найденного), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …»); в слое «Пульта» — `.pult-recordings-panel` (3.20.23: `min-height: 100%`, тянется на всю высоту `.pult-layer__body`, прокрутка только у тела слоя) |
+| Записи | `.recordings-*` (карточка, плеер, range, действия), `.recordings-toolbar` (панель поиска F12: `.rec-search`, `.rec-sort`, счётчик найденного), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …»), кнопки режима `#recordings-autoplay`/`#recordings-repeat` (`.icon-btn.icon-btn--sm`; активная — `[aria-pressed="true"]` с акцентной подсветкой через `--accent`/`--accent-soft`); в слое «Пульта» — `.pult-recordings-panel` (3.20.23: `min-height: 100%`, тянется на всю высоту `.pult-layer__body`, прокрутка только у тела слоя) |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`, `.share-qr-canvas` — QR на белом фоне, `hidden` вне показа) |
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
@@ -2866,7 +2881,7 @@ VPN точно определить нельзя — не обещать это�
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
 | Передача станции/группы | `services/share.js`, `services/qr.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубль → предложение «Добавить источники» (по имени и по URL, лимит 6, группа/★ сохраняются, отказ без изменений при конфликте), QR-код кнопкой, длинная ссылка → warning-тост, группа, битая ссылка → тост, `clearLocation()` сохраняет остальной query (`tests/share.test.js`) |
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
-| Архив записей | `services/recordings.js`, `services/recorder.js`, `ui/recordings.js`, `ui/views.js` | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`) |
+| Архив записей | `services/recordings.js`, `services/recorder.js` (`startPlayback`/`stopPlayback` — арбитраж A1), `ui/recordings.js`, `ui/views.js`, `core/state.js` (`ui.recordingsMode`, `setRecordingsMode`) | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`); режимы `off`/`next`/`repeat`, кнопки `#recordings-autoplay`/`#recordings-repeat`, команды и `ended` (`tests/recordings-autoplay.test.js`) |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `css/layouts/cards.css` | старт/стоп, файл, CORS-режим, сброс compat из тоста (№17, `tests/recorder.test.js`) |
 | Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap` — AudioWorklet с fallback, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `css/layouts/cards.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`), worklet-захват PCM и fallback (`tests/t3-worklet.test.js`) |
@@ -3448,6 +3463,20 @@ VPN точно определить нельзя — не обещать это�
   Enter/blur сохраняет, Esc отменяет; после успеха обновляются заголовок,
   `download`-имя и тост — без полной перерисовки архива.
   Тосты: лимит считается по `.toast:not(.is-leaving)`, иначе бесконечный цикл.
+- **Режим прослушивания архива (`ui.recordingsMode`) — `off | next | repeat`,
+  только через `store.setRecordingsMode(mode)`** (валидирует массив, emit `ui`
+  и save при изменении). Кнопки `#recordings-autoplay` и `#recordings-repeat`
+  в `.recordings-head__actions` — стандартные `.icon-btn.icon-btn--sm`;
+  `aria-pressed`/`aria-label`/`title` синхронизирует `ui/recordings.js` по
+  событию `ui` и в `init()`/`load()`. При `ended`: `repeat` — `currentTime=0`,
+  сброс seek/подписи и `startPlayback()` той же карточки; `next` — следующая
+  запись в `sortEntries(filterEntries(entries, currentQuery()), currentSort())`
+  (нет текущей → первая, нет следующей → off-сброс без тоста) через
+  `ensureBlob()` → `startPlayback()`; `off` — прежний сброс +
+  `stopPlayback()`. Второй `<audio>` не создавать, список не пересоздавать;
+  прошлая карточка возвращается в паузу по `pause` (и `setPlaying(false)` в
+  `ended`). `pickNextEntry(list, currentId)` — чистый helper (экспортирован для
+  тестов).
 - `voice` и `tunnel` живут в `background.js`; не добавляй им свой rAF. Туннель
   не гасит кольца по глубине — только bbox-culling с запасом; скорость — от BPM
   и энергии; цвет и появление колец — плавные: у кольца неизменная `worldZ`,
@@ -4042,8 +4071,8 @@ Windows с обратными слэшами в headless иногда видит
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
 Актуальные числа после панелей «Карточек» и drag групп «Пульта»:
-**77 JS-файлов**, **105 наборов** `*.test.js`, синтаксис `77/77`,
-тесты `105/105` (эталон —
+**77 JS-файлов**, **106 наборов** `*.test.js`, синтаксис `77/77`,
+тесты `106/106` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -4115,6 +4144,7 @@ node tests/hotkeys-palette.test.js   # 7 passed — F15: пункт «N · Им�
                                      #   переназначение, perfMode, перерисовка по ui — палитра, фильтр, MR.modal, клавиши;
                                      #   №28: Ё/` (Backquote) открывает палитру, Ctrl/⌘+K не работает
 node tests/recordings.test.js   # 10/10
+node tests/recordings-autoplay.test.js # 8 passed — режимы архива: hydrate/serialize/мусор ui.recordingsMode, setRecordingsMode (валидация/emit ui/save только при изменении), команды и взаимоисключающие кнопки с aria/title, pickNextEntry (видимый порядок/последняя/скрытая текущая), ended для off/next/repeat (ленивый get → startPlayback, без второго Audio и тоста)
 node tests/rec-search-filter.test.js # 9/9 — поиск по архиву (F12): фильтрация без blob (get не вызывается), звучащая запись не прерывается, пустой архив ≠ пустая выдача, сортировка date/size, счётчик «Найдено»
 node tests/recordings-idb.test.js # 7/7 — схема v2, миграция, квота, getUsage
 node tests/repair-replace.test.js  # 8 passed — F11: замена потока при заполненной станции

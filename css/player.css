@@ -155,6 +155,14 @@
   background: var(--accent-soft);
 }
 
+/* Кнопки режима прослушивания в шапке (автопродолжение/автоповтор):
+   активный режим подсвечивается акцентом; в светлой теме работают те же токены. */
+.recordings-head__actions .icon-btn[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
 .record-card__seek {
   flex: 1 1 auto;
   min-width: 56px;
@@ -613,6 +621,7 @@
 
   .recordings-head__actions {
     margin-left: 0;
+    flex-wrap: wrap;
   }
 
   .recordings-toolbar {
@@ -724,6 +733,12 @@ html[data-theme="light"] .record-card__seek::-moz-range-thumb {
 
 html[data-theme="light"] .record-card__toggle[aria-pressed="true"] {
   background: var(--accent-soft);
+}
+
+html[data-theme="light"] .recordings-head__actions .icon-btn[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
 }
 
 html[data-theme="light"] .recordings-fallback {

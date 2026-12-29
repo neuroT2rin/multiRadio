@@ -21,6 +21,9 @@
   let saveTimer = null;
   let initialized = false;
 
+  /** Режимы прослушивания архива записей: off — без перехода, next — следующая, repeat — с начала. */
+  const RECORDINGS_MODES = ["off", "next", "repeat"];
+
   /* ------------------------------------------------------------------------
      Ревизии для защиты от конфликтов двух вкладок (T2).
 
@@ -174,6 +177,11 @@
         autocheckIntervalSec: config.autocheckIntervalSecDefault,
         /** Минималистичный режим: только избранное и плеер, без визуализации и проверок. */
         perfMode: false,
+        /**
+         * Режим прослушивания архива записей: off — без перехода, next —
+         * следующая запись, repeat — повторять с начала. Старые снимки → off.
+         */
+        recordingsMode: "off",
         /**
          * Радиокнопки 1–9 (F15): цифра → id назначенной станции.
          * Хранится в снимке (persist); неизвестные id отбрасываются при hydrate.
@@ -817,6 +825,11 @@
       ? ui.autocheckMode
       : config.autocheckModes[0];
     const autocheckIntervalSec = normalizeAutocheckInterval(ui.autocheckIntervalSec);
+    // Режим прослушивания архива: только известные значения, иначе off
+    // (старые снимки без поля тоже получают off).
+    const recordingsMode = RECORDINGS_MODES.indexOf(ui.recordingsMode) !== -1
+      ? ui.recordingsMode
+      : "off";
     // Компоновка интерфейса: неизвестное значение (в т.ч. старый снимок
     // без поля) открывает основную компоновку из config.layouts.
     const layout = config.layouts.indexOf(ui.layout) !== -1 ? ui.layout : config.layouts[0];
@@ -876,6 +889,7 @@
       autocheckMode: autocheckMode,
       autocheckIntervalSec: autocheckIntervalSec,
       perfMode: Boolean(ui.perfMode),
+      recordingsMode: recordingsMode,
       stationHotkeys: stationHotkeys,
       pult: pult,
       cardsPanels: cardsPanels,
@@ -1133,6 +1147,8 @@
         autocheckMode: state.ui.autocheckMode,
         autocheckIntervalSec: state.ui.autocheckIntervalSec,
         perfMode: state.ui.perfMode,
+        // Режим прослушивания архива записей: off | next | repeat.
+        recordingsMode: state.ui.recordingsMode,
         // Радиокнопки 1–9 (F15): копия карты { "1": stationId }.
         stationHotkeys: getStationHotkeys(),
         // Настройки «Пульта» (U3): панели, колонки, сортировка, акцент.
@@ -3650,6 +3666,21 @@
   }
 
   /**
+   * Режим прослушивания архива записей: off (без перехода) | next (следующая
+   * запись) | repeat (повторять с начала). Неизвестное значение ничего не
+   * меняет; emit `ui` и save — только при реальном изменении.
+   * Возвращает фактический режим.
+   */
+  function setRecordingsMode(mode) {
+    if (RECORDINGS_MODES.indexOf(mode) === -1) return state.ui.recordingsMode;
+    if (state.ui.recordingsMode === mode) return mode;
+    state.ui = Object.assign({}, state.ui, { recordingsMode: mode });
+    emit("ui");
+    save();
+    return mode;
+  }
+
+  /**
    * Качество и экономия трафика (F2). Принимает { mode, limitKbps, manualUrl }
    * (все поля опциональны; значения проверяются как в normalizeQuality).
    * Невалидное поле не затирает текущее значение. Возвращает копию
@@ -4355,6 +4386,7 @@
     setAutocheckMode: setAutocheckMode,
     setAutocheckIntervalSec: setAutocheckIntervalSec,
     setPerfMode: setPerfMode,
+    setRecordingsMode: setRecordingsMode,
     setPultPrefs: setPultPrefs,
     /** Панели «Карточек»: чтение/запись раскладки (порядок + ширины). */
     getCardsPanels: getCardsPanels,
