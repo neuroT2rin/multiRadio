@@ -563,6 +563,14 @@ test("меню: свои верхние меню, панели и меню ст�
   assert.ok(menusJs.includes("openRow"));
   assert.ok(menusJs.includes("aria-checked"));
   assert.ok(menusJs.includes("ui:pip"));
+  // 3.20.23: «Настройки пульта…» — только в верхнем меню «Пульт», в «Виде» нет.
+  const viewMenu = menusJs.slice(menusJs.indexOf('if (name === "view")'),
+    menusJs.indexOf('if (name === "playback")'));
+  assert.ok(viewMenu.length > 0, "не найден блок меню «Вид»");
+  assert.ok(!viewMenu.includes('label: "Настройки пульта…"'),
+    "в меню «Вид» остался пункт «Настройки пульта…»");
+  assert.ok(viewMenu.includes('label: "Фон…"'), "в меню «Вид» нет пункта «Фон…»");
+  assert.ok(viewMenu.includes("ui:pip"), "в меню «Вид» нет пункта плавающего мини-плеера");
 });
 
 test("контроллер: активность, связка фильтров, inert/focus trap, общие панели", () => {
@@ -2230,12 +2238,105 @@ test("T7: галочки панелей «Вид» оставляют меню �
   assert.strictEqual(again.getAttribute("aria-checked"), "true",
     "aria-checked не вернулся после повторного клика");
 
+  // 3.20.23: в меню «Вид» больше нет «Настройки пульта…» — настройки
+  // остаются в верхнем меню «Пульт» и в левой библиотеке.
+  assert.strictEqual(findMenuItem(envA.menu, "Настройки пульта…"), null,
+    "в меню «Вид» остался пункт «Настройки пульта…»");
+
+  // Разделители не стоят в начале/конце и не дублируются.
+  const viewNodes = envA.menu.children;
+  assert.ok(viewNodes.length > 0, "меню «Вид» пустое");
+  assert.ok(!viewNodes[0].classList.contains("pult-menu__sep"),
+    "меню «Вид» начинается с разделителя");
+  assert.ok(!viewNodes[viewNodes.length - 1].classList.contains("pult-menu__sep"),
+    "меню «Вид» заканчивается разделителем");
+  for (let i = 1; i < viewNodes.length; i += 1) {
+    assert.ok(!(viewNodes[i].classList.contains("pult-menu__sep") &&
+      viewNodes[i - 1].classList.contains("pult-menu__sep")),
+      "в меню «Вид» два разделителя подряд");
+  }
+
   // Обычный пункт-действие по-прежнему закрывает меню.
-  const settingsItem = findMenuItem(envA.menu, "Настройки пульта…");
-  assert.ok(settingsItem, "в меню «Вид» нет пункта «Настройки пульта…»");
-  fire(settingsItem, "click", makeEvent("click", settingsItem));
+  const bgItem = findMenuItem(envA.menu, "Фон…");
+  assert.ok(bgItem, "в меню «Вид» нет пункта «Фон…»");
+  fire(bgItem, "click", makeEvent("click", bgItem));
   assert.strictEqual(envA.menu.hidden, true, "обычный пункт не закрыл меню");
   assert.strictEqual(menus.isOpen(), false, "меню осталось открытым после действия");
+
+  // PiP-пункт не потерян, клавиатура (Home/End/стрелки) и Esc работают.
+  const savedPip = MR.pip;
+  MR.pip = { supported: true };
+  try {
+    menus.openTop("view", envA.anchor);
+    assert.ok(findMenuItem(envA.menu, "Плавающий мини-плеер"),
+      "в меню «Вид» нет пункта «Плавающий мини-плеер» при поддержке PiP");
+    const viewItems = envA.menu.querySelectorAll(".pult-menu__item:not([disabled])");
+    assert.ok(viewItems.length >= 7, "в меню «Вид» пропали пункты");
+
+    envA.menu.onkeydown(makeEvent("keydown", envA.menu, { key: "End" }));
+    assert.strictEqual(fakeActiveNode, viewItems[viewItems.length - 1],
+      "End не встал на последний пункт меню «Вид»");
+    envA.menu.onkeydown(makeEvent("keydown", envA.menu, { key: "Home" }));
+    assert.strictEqual(fakeActiveNode, viewItems[0],
+      "Home не встал на первый пункт меню «Вид»");
+    envA.menu.onkeydown(makeEvent("keydown", envA.menu, { key: "ArrowDown" }));
+    assert.strictEqual(fakeActiveNode, viewItems[1],
+      "ArrowDown не перешёл на следующий пункт меню «Вид»");
+    envA.menu.onkeydown(makeEvent("keydown", envA.menu, { key: "ArrowUp" }));
+    assert.strictEqual(fakeActiveNode, viewItems[0],
+      "ArrowUp не вернулся на предыдущий пункт меню «Вид»");
+
+    fireDoc(envA.doc, "keydown", makeEvent("keydown", envA.doc.body, { key: "Escape" }));
+    assert.strictEqual(envA.menu.hidden, true, "Esc не закрыл меню «Вид»");
+    assert.strictEqual(fakeActiveNode, envA.anchor, "Esc не вернул фокус на кнопку меню");
+
+    // Верхнее меню «Пульт»: настройки на месте, «Общие настройки…» сразу под ним.
+    menus.openTop("app", envA.anchor);
+    const appSettings = findMenuItem(envA.menu, "Настройки пульта…");
+    const appGeneral = findMenuItem(envA.menu, "Общие настройки…");
+    assert.ok(appSettings, "в меню «Пульт» пропал пункт «Настройки пульта…»");
+    assert.ok(appGeneral, "в меню «Пульт» пропал пункт «Общие настройки…»");
+    assert.ok(envA.menu.children.indexOf(appGeneral) ===
+      envA.menu.children.indexOf(appSettings) + 1,
+      "«Общие настройки…» стоит не сразу под «Настройки пульта…»");
+    menus.closeAll();
+
+    // Мобильное меню собирается теми же пунктами: «Настройки пульта…» — только
+    // в секции «Пульт», в секции «Вид» его нет.
+    menus.openMobile(envA.anchor);
+    const mobileNodes = envA.menu.children;
+    let section = "";
+    let settingsInView = 0;
+    let settingsTotal = 0;
+    let hasBg = false;
+    let hasPip = false;
+    mobileNodes.forEach(function (node) {
+      if (node.classList.contains("pult-menu__heading")) {
+        section = node.textContent;
+        return;
+      }
+      const labelNode = node.querySelector(".pult-menu__label");
+      if (!labelNode) return;
+      const label = labelNode.textContent;
+      if (label === "Настройки пульта…") {
+        settingsTotal += 1;
+        if (section === "Вид") settingsInView += 1;
+      }
+      if (label === "Фон…") hasBg = true;
+      if (label === "Плавающий мини-плеер") hasPip = true;
+    });
+    assert.strictEqual(settingsInView, 0,
+      "в мобильном меню «Вид» остался пункт «Настройки пульта…»");
+    assert.strictEqual(settingsTotal, 1,
+      "«Настройки пульта…» должен остаться только в секции «Пульт»");
+    assert.ok(hasBg, "в мобильном меню пропал пункт «Фон…»");
+    assert.ok(hasPip, "в мобильном меню пропал пункт «Плавающий мини-плеер»");
+    menus.closeAll();
+  } finally {
+    if (savedPip === undefined) delete MR.pip;
+    else MR.pip = savedPip;
+    menus.closeAll();
+  }
 });
 
 /* --- Тест B: отложенный рендер таблицы (index.js + заглушки Pult.*) --- */

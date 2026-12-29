@@ -202,11 +202,6 @@
         icon: "image",
         onClick: function () { ctx.actions.openSettings("background"); },
       }));
-      nodes.push(item({
-        label: "Настройки пульта…",
-        icon: "settings",
-        onClick: function () { ctx.actions.openSettings("panels"); },
-      }));
       if (MR.pip && MR.pip.supported) {
         nodes.push(item({
           label: "Плавающий мини-плеер",
