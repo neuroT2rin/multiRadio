@@ -106,6 +106,12 @@
   const primaryUrls = new Map();
   /** url -> Set<stationId>: повторные задачи (видимые строки с истёкшим сроком). */
   const recheckUrls = new Map();
+  /**
+   * URL, которые в относительном режиме уже один раз переставлены в конец
+   * очереди из-за невидимости. Если задача снова дошла до головы и строка
+   * всё ещё скрыта — снимаем её (в visible-режиме скрытые не проверяются).
+   */
+  const deferredHidden = new Set();
   /** url -> { gen, manual }: идущие пробы (включая прямые, вне планировщика). */
   const inFlight = new Map();
   /** stationId -> { el, visible }: строки активной панели (от ui/stations.js). */
@@ -296,7 +302,13 @@
       who = new Set();
       target.set(url, who);
     }
-    stationIds.forEach(function (stationId) { who.add(stationId); });
+    stationIds.forEach(function (stationId) {
+      who.add(stationId);
+      // Станция, добавленная в очередь во время прогона, должна попасть в
+      // его perStation — иначе finishProbeUrl не найдёт её и результат
+      // пробы потеряется (актуальная подпись/URL фиксируются здесь же).
+      registerRunStation(store.findStation(stationId), kind);
+    });
   }
 
   /** Убирает URL из очередей (целиком или только перечисленные станции). */
@@ -311,6 +323,7 @@
         map.delete(url);
       }
     });
+    if (!primaryUrls.has(url) && !recheckUrls.has(url)) deferredHidden.delete(url);
   }
 
   function stationsWithUrl(perStation, url) {
@@ -335,17 +348,91 @@
    * не перебиваются потоком повторов (хвост списка доходит до проверки),
    * а повторные сами не голодают. Очередь без спроса не влияет на выбор.
    */
+  /**
+   * В относительном режиме скрытая строка не должна занимать голову очереди:
+   * сначала отдаём URL с видимой строкой. Полностью невидимый URL один раз
+   * переставляем в конец, а если он снова дошёл до головы — снимаем.
+   * Без наблюдателя видимость неизвестна, поэтому работает прежний FIFO
+   * (H1: первичная проверка включает и скрытые строки).
+   */
+  function visibilityKnown() {
+    return autocheckMode() !== "all" && observingRows();
+  }
+
+  function isStationHidden(stationId) {
+    if (!visibilityKnown()) return false;
+    const meta = observable.get(stationId);
+    return Boolean(meta) && !meta.visible;
+  }
+
+  function stationEligibleForBackground(station) {
+    return Boolean(station) && !isStationHidden(station.id);
+  }
+
+  function taskFullyHidden(map, url) {
+    if (!visibilityKnown()) return false;
+    const who = map.get(url);
+    if (!who || who.size === 0) return false;
+    let known = 0;
+    let hidden = true;
+    who.forEach(function (stationId) {
+      const meta = observable.get(stationId);
+      if (!meta) {
+        hidden = false;
+        return;
+      }
+      known += 1;
+      if (meta.visible) hidden = false;
+    });
+    return known > 0 && hidden;
+  }
+
+  function takeNextTask(map) {
+    if (!visibilityKnown()) return map.size > 0 ? map.keys().next().value : null;
+    let guard = map.size * 2 + 4;
+    while (map.size > 0 && guard > 0) {
+      guard -= 1;
+      const url = map.keys().next().value;
+      if (!taskFullyHidden(map, url)) return url;
+      if (deferredHidden.has(url)) {
+        removeFromQueue(url);
+        deferredHidden.delete(url);
+        continue;
+      }
+      deferredHidden.add(url);
+      const who = map.get(url);
+      map.delete(url);
+      map.set(url, who);
+    }
+    return map.size > 0 ? map.keys().next().value : null;
+  }
+
   function pickNextUrl() {
     const hasPrimary = primaryUrls.size > 0;
     const hasRecheck = recheckUrls.size > 0;
+    if (!hasPrimary && !hasRecheck) return null;
+
+    if (!visibilityKnown()) {
+      if (hasPrimary && hasRecheck) {
+        const share = recheckFairShare();
+        const target = runsSinceRecheck >= share - 1 ? recheckUrls : primaryUrls;
+        return target.keys().next().value;
+      }
+      if (hasPrimary) return primaryUrls.keys().next().value;
+      return recheckUrls.keys().next().value;
+    }
+
+    // Относительный режим: сначала видимые задачи. Строгий приоритет
+    // первичных и доля повторных (№9) сохранены для равной видимости.
     if (hasPrimary && hasRecheck) {
       const share = recheckFairShare();
-      const target = runsSinceRecheck >= share - 1 ? recheckUrls : primaryUrls;
-      return target.keys().next().value;
+      const preferred = runsSinceRecheck >= share - 1 ? recheckUrls : primaryUrls;
+      const other = preferred === primaryUrls ? recheckUrls : primaryUrls;
+      const first = takeNextTask(preferred);
+      if (first) return first;
+      return takeNextTask(other);
     }
-    if (hasPrimary) return primaryUrls.keys().next().value;
-    if (hasRecheck) return recheckUrls.keys().next().value;
-    return null;
+    return takeNextTask(hasPrimary ? primaryUrls : recheckUrls);
   }
 
   function clearProbeTimer() {
@@ -466,6 +553,7 @@
         notifyDrainIfEmpty();
         return;
       }
+      deferredHidden.delete(url);
 
       // Звучащий URL не проверяем повторно: второй запрос к тому же потоку
       // может оборвать вещание.
@@ -558,8 +646,14 @@
       return;
     }
 
-    runState.done += 1;
-    stationIds.forEach(function (stationId) {
+    countProbeDone(runState, url);
+    const ids = new Set(stationIds || []);
+    // Станция могла быть зарегистрирована в прогоне уже после старта пробы
+    // (новые/изменённые станции): общий URL получает результат по perStation.
+    runState.perStation.forEach(function (entry, stationId) {
+      if (entry.urls.indexOf(url) !== -1) ids.add(stationId);
+    });
+    ids.forEach(function (stationId) {
       const entry = runState.perStation.get(stationId);
       if (!entry) return;
       entry.urls.forEach(function (stationUrl, index) {
@@ -567,7 +661,7 @@
         entry.results[index] = result;
         entry.remaining -= 1;
       });
-      if (entry.remaining === 0 && entry.urls.length > 0 && !entry.finished) {
+      if (entry.remaining <= 0 && entry.urls.length > 0 && !entry.finished) {
         entry.finished = true;
         runState.stationsDone += 1;
         markStationChecked(runState, stationId, Date.now());
@@ -580,6 +674,94 @@
       stationsDone: runState.stationsDone,
     });
     notifyDrainIfEmpty();
+  }
+
+  /**
+   * Прогресс считает каждый URL один раз: повторная проба того же адреса
+   * в рамках одного прогона (recheck) не раздувает done сверх total.
+   */
+  function countProbeDone(runState, url) {
+    if (!runState.doneUrls) runState.doneUrls = new Set();
+    if (runState.doneUrls.has(url)) return;
+    runState.doneUrls.add(url);
+    runState.done += 1;
+  }
+
+  /**
+   * Регистрирует станцию в активном прогоне. Нужна для станций, которые
+   * появились/изменились (или попали в повторную очередь) посреди прогона:
+   * pump проверит их URL, а finishProbeUrl запишет результат по актуальной
+   * подписи (A5), не дожидаясь конца прогона и отложенного pendingRun.
+   * Возвращает true, если perStation получил новую/обновлённую запись.
+   */
+  function registerRunStation(station, kind) {
+    const runState = activeRun;
+    if (!running || !runState || !station) return false;
+    if (runState.gen !== runGeneration) return false;
+
+    const urls = store.getStationUrls(station);
+    const sig = sourcesSignature(station);
+    const existing = runState.perStation.get(station.id);
+    if (existing && existing.sig === sig && !existing.finished) return false;
+
+    if (!existing) {
+      runState.stationsTotal += 1;
+    } else if (existing.finished) {
+      runState.stationsDone = Math.max(0, runState.stationsDone - 1);
+    }
+
+    const entry = {
+      station: station,
+      sig: sig,
+      urls: urls,
+      results: new Array(urls.length).fill(null),
+      remaining: urls.length,
+      finished: false,
+      sharedInFlight: new Set(),
+      adopted: true,
+    };
+    runState.perStation.set(station.id, entry);
+    if (!runState.knownUrls) runState.knownUrls = new Set();
+
+    const playback = store.state.playback;
+    const playingUrl = playback.isPlaying && playback.url ? playback.url : "";
+    urls.forEach(function (url, index) {
+      if (url === playingUrl) {
+        entry.results[index] = { ok: true, reason: "now-playing" };
+        entry.remaining -= 1;
+        return;
+      }
+      if (!utils.isHttpUrl(url)) {
+        entry.results[index] = { ok: false, reason: "invalid-url" };
+        entry.remaining -= 1;
+        return;
+      }
+      if (!runState.knownUrls.has(url)) {
+        runState.knownUrls.add(url);
+        runState.totalToProbe += 1;
+      }
+      if (inFlight.has(url)) {
+        // Проба уже идёт: finishProbeUrl сам найдёт станцию по perStation.
+        entry.sharedInFlight.add(url);
+        return;
+      }
+      // URL уже в очереди — enqueue добавит станцию в его список ожидания.
+      enqueue(url, [station.id], kind);
+    });
+
+    if (entry.remaining <= 0 && urls.length > 0 && !entry.finished) {
+      entry.finished = true;
+      runState.stationsDone += 1;
+      markStationChecked(runState, station.id, Date.now());
+    }
+
+    store.setHealthProgress({
+      done: runState.done,
+      total: runState.totalToProbe,
+      stationsDone: runState.stationsDone,
+      stationsTotal: runState.stationsTotal,
+    });
+    return true;
   }
 
   /**
@@ -1079,16 +1261,35 @@
       return { ok: false, reason: "perf-mode" };
     }
 
-    if (running) {      if (manual) {
+    if (running) {
+      if (manual) {
         store.emit("notice", { level: "info", message: "Проверка уже идёт — дождитесь результата." });
-      } else {
-        // Станции, пришедшие во время прогона, проверим сразу после него.
-        pendingRun = true;
+        return { ok: false, reason: "busy" };
       }
+      // Станции, пришедшие/изменившиеся во время прогона, встают в его
+      // очередь сразу (perStation получает актуальную подпись и URL).
+      let adopted = 0;
+      if (requestedIds) {
+        selectStations(requestedIds).forEach(function (station) {
+          if (!stationEligibleForBackground(station)) return;
+          if (registerRunStation(station, "primary")) adopted += 1;
+        });
+      }
+      if (adopted > 0) {
+        kick();
+        return { ok: false, reason: "queued" };
+      }
+      // Нечего добавить в текущий прогон — прежний отложенный прогон.
+      pendingRun = true;
       return { ok: false, reason: "busy" };
     }
 
-    const stations = selectStations(requestedIds);
+    let stations = selectStations(requestedIds);
+    // В относительном режиме скрытые строки не проверяются. Без наблюдателя
+    // видимость неизвестна — сохраняем первичную проверку всех станций (H1).
+    if (background && visibilityKnown()) {
+      stations = stations.filter(stationEligibleForBackground);
+    }
 
     if (stations.length === 0) {
       if (manual) {
@@ -1126,6 +1327,7 @@
       stationsTotal: stations.length,
       startedAt: startedAt,
       totalUrls: totalUrls,
+      knownUrls: new Set(),
     };
     activeRun = runState;
 
@@ -1208,6 +1410,7 @@
     });
 
     runState.totalToProbe = uniqueUrls.size;
+    runState.knownUrls = new Set(uniqueUrls.keys());
 
     store.setHealthProgress({
       running: true,
@@ -1256,7 +1459,7 @@
           }
           // Прогон отменён (dispose) — не трогаем состояние и прогресс.
           if (gen !== runGeneration) return;
-          runState.done += 1;
+          countProbeDone(runState, url);
 
           perStation.forEach(function (entry, stationId) {
             let matched = false;
@@ -1268,7 +1471,7 @@
             });
             if (!matched) return;
 
-            if (entry.remaining === 0 && !entry.finished) {
+            if (entry.remaining <= 0 && !entry.finished) {
               entry.finished = true;
               runState.stationsDone += 1;
               markStationChecked(runState, stationId, Date.now());
@@ -1317,7 +1520,7 @@
         }),
         checkedAt: Date.now(),
       };
-      verifiedEntries.push({ id: stationId, sig: signatures.get(stationId) });
+      verifiedEntries.push({ id: stationId, sig: entry.sig });
     });
 
     if (Object.keys(results).length > 0) {
@@ -1328,7 +1531,7 @@
       done: runState.done,
       total: runState.totalToProbe,
       stationsDone: runState.stationsDone,
-      stationsTotal: stations.length,
+      stationsTotal: runState.stationsTotal,
       startedAt: startedAt,
       finishedAt: Date.now(),
     });
@@ -1371,9 +1574,16 @@
     if (!autoCheckEnabled()) return { ok: false, reason: "autocheck-disabled" };
 
     if (running) {
+      // Непроверенные станции добавляем в текущий прогон, а не ждём его
+      // конца: их URL уходят в очередь и проверяются тем же планировщиком.
+      let adopted = 0;
+      collectUnverified().forEach(function (station) {
+        if (!stationEligibleForBackground(station)) return;
+        if (registerRunStation(station, "primary")) adopted += 1;
+      });
       pendingRun = true;
       kick();
-      return { ok: false, reason: "busy" };
+      return { ok: false, reason: adopted > 0 ? "queued" : "busy" };
     }
 
     gateScheduler();
@@ -1435,8 +1645,14 @@
       const ids = Array.from(new Set(queuedIds || []));
       queuedIds = null;
       if (ids.length === 0) return;
+      // Относительный режим: скрытые строки не проверяются; без наблюдателя
+      // видимость неизвестна и сохраняется прежнее поведение.
+      const runIds = ids.filter(function (stationId) {
+        return stationEligibleForBackground(store.findStation(stationId));
+      });
+      if (runIds.length === 0) return;
       // Прямое следствие действия пользователя — тумблер здесь не проверяем.
-      const promise = run({ manual: false, stationIds: ids, reason: "stations" });
+      const promise = run({ manual: false, stationIds: runIds, reason: "stations" });
       if (promise && typeof promise.catch === "function") {
         promise.catch(function (error) {
           console.warn("[MultiRadio] Автопроверка станции не выполнена:", error);
@@ -1550,6 +1766,7 @@
     clearAutocheckTimer();
     primaryUrls.clear();
     recheckUrls.clear();
+    deferredHidden.clear();
     inFlight.clear();
     observable.clear();
     registeredFallback.clear();

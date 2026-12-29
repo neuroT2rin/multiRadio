@@ -149,7 +149,7 @@ in → out origin сохраняется); CSS-правило возврата �
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 77/77, тесты 103/103, browser-smoke 137/137.
+Актуальный baseline: синтаксис 77/77, тесты 104/104, browser-smoke 137/137.
 
 **Панели «Карточек».** Пять панелей (`.player-card`, `.views-card`,
 `#info-card`, `.quick-card`, `.groups-card`) живут в одной 12-колоночной
@@ -660,9 +660,10 @@ js/
               group-edit.js · panels.js · sidebar.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (103 набора *.test.js, по алфавиту)
+tests/  (104 набора *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
-        autocheck.test.js · autocheck-modes.test.js · auto-theme.test.js
+        autocheck.test.js · autocheck-modes.test.js · autocheck-queue.test.js
+        · auto-theme.test.js
         background-catalog.test.js · backgrounds.test.js · backup.test.js
         boot-t6.test.js · canvas-quality.test.js · cards-panel-visibility.test.js ·
         cards-panels.test.js
@@ -2652,8 +2653,10 @@ resize/смене модели/`dispose` hover сбрасывается, пов�
   второй запрос к тому же потоку может оборвать вещание;
 - **таймера полного обхода нет.** Автопроверка — один планировщик (H1) с двумя
   источниками задач в общей очереди ограниченной нагрузки:
-  1. Первичная проверка всех станций без отметки (`multiradio:autocheck:v1`)
-     для текущего набора URL — включая скрытые фильтром и вне экрана;
+  1. Первичная проверка станций без отметки (`multiradio:autocheck:v1`)
+     для текущего набора URL — в relative-режиме при известном наборе
+     видимых строк только они, без наблюдателя — все (включая скрытые
+     фильтром и вне экрана, H1);
      изменение URL (подпись `url|bitrate`) требует новой проверки. Триггеры
      прежние событийные: старт приложения (250 мс), `stations` (debounce
      500 мс), возврат сети/вкладки — непроверенные.
@@ -2669,6 +2672,20 @@ resize/смене модели/`dispose` hover сбрасывается, пов�
   обеих очередях (паттерн P P P P R — повторы не перебивают первичную проверку
   хвоста списка, но и не голодают); очередь без спроса не влияет;
   дедуплицирует совпадающие и звучащий URL, перед стартом сверяет подпись.
+  В относительном режиме (`visible`) при известном наборе видимых строк
+  (`setObservableStations`/`noteStationVisible`) сначала обслуживаются URL,
+  у которых есть видимая строка; полностью невидимый URL один раз
+  переставляется в конец очереди, а дойдя до головы снова — снимается
+  (скрытые строки не проверяются). FIFO среди видимых сохраняется, строгий
+  приоритет первичных/доля повторных (№9) и absolute-режим не меняются.
+  Без наблюдателя видимость неизвестна, поэтому первичная проверка
+  по-прежнему включает скрытые и внеэкранные строки (H1).
+  Станция, добавленная/изменённая во время активного фонового прогона,
+  сразу регистрируется в его `perStation` (актуальная подпись sources и URL)
+  и ставится в очередь — результат пишется существующей сверкой подписи A5,
+  не дожидаясь конца прогона; `stationsTotal`/прогресс учитывают её.
+  URL, уже стоящие в очереди/в работе, не дублируются, звучащий URL
+  (`now-playing`) не перепроверяется.
   Ручная проверка приоритетнее фоновой. При `perfMode` или отключённой
   автопроверке — таймеры и наблюдение сняты, фоновые пробы отменены без
   ложных ошибок; при `document.hidden`/офлайне/`connecting`/`buffering`
@@ -2676,7 +2693,8 @@ resize/смене модели/`dispose` hover сбрасывается, пов�
   без всплеска. Полный обход по таймеру не запускается.
   Фоновые триггеры уважают `state.ui.autoHealthCheck !== false`, а проверка
   только что добавленной/изменённой станции выполняется всегда. Пока прогон
-  идёт, новые запросы ставятся в очередь (один отложенный прогон);
+  идёт, новые/изменённые станции ставятся в очередь активного прогона
+  (один отложенный прогон остаётся страховкой, когда добавить нечего);
 - переключатель — `#setting-auto-health` («Проверять новые станции в фоне»);
   вручную — `MR.health.run({manual:true})`, работает всегда, кроме
   минималистичного режима;
@@ -2850,7 +2868,7 @@ VPN точно определить нельзя — не обещать это�
 | Текущий трек «в эфире» (F1) | `services/now-playing.js`, `ui/player.js` (`#station-track`), `services/media-session.js`, `main.js`, `index.html` (script + строка трека), `css/layouts/cards.css` (`.station-track`) | те же | `tests/now-playing.test.js`, `tests/media-session.test.js`: смена станции сбрасывает, поздний ответ игнорируется, отмотка не обновляет, пауза останавливает опрос, dispose чистит таймеры; вручную — SomaFM-станция играет, трек появляется, при отмотке исчезает |
 | Настройки, export/import | `ui/settings.js`, `state.js::exportData/importData` | те же + `modal-settings`/`modal-import`/`components.css` | экспорт→импорт, v1-файл, замена, слияние, drop файла в любое место окна, буфер, автопроверка |
 | Импорт/экспорт плейлиста M3U/PLS/XSPF | `services/playlist.js`, `ui/settings.js` (`isPlaylistFile`, `handlePlaylistText`, `exportPlaylist`, `exportXspf`), `index.html` (`#import-file`, `#import-drop`, кнопки `playlist:export`, `playlist:export-xspf`) | те же | `tests/playlist.test.js`, `tests/playlist-smoke.js` (`ok: true`), drop M3U/PLS/XSPF, дубль URL, пустой плейлист, JSON-импорт не сломан, экспорт M3U/XSPF только `store.getPanelStations()`, round-trip XSPF |
-| Автопроверка станций | `services/health.js` (метки, триггеры), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js` | `tests/autocheck.test.js`, добавить/изменить станцию → проверяется только она, reload |
+| Автопроверка станций | `services/health.js` (метки, триггеры, очередь visible), `config/app.js::health`, `ui/settings.js` | те же + `tests/autocheck.test.js`, `tests/autocheck-queue.test.js` | `tests/autocheck.test.js`, `tests/autocheck-queue.test.js`, добавить/изменить станцию → проверяется только она (во время прогона — сразу в его очереди), reload |
 | Корректировка станции | `ui/station-repair.js`, `services/radio-search.js`, `ui/station-form.js` (`getDraft`, `appendSources`, `replaceSource`), `index.html` (`#modal-repair`) | те же + `css/repair.css` | кнопка в edit-форме, найденные потоки, дедуп, лимит 6, сохранение формы; F11: `tests/repair-replace.test.js` — режим замены при 6/6, отмена сохраняет прежний URL, замена ровно одного источника |
 | Прозрачность панелей | `js/ui/panels.js`, `css/panels.css`, `state.js` (`panelOpacity`) | те же + `index.html` (меню/настройки), `ui/nav.js` | `html[data-panels]`, computed `backdrop-filter` у `.card`/`.nav-menu`/`.modal__panel`, плотность меню ≥ панели, светлая тема, reload |
 | Меню «Вид» (компактное) | `index.html` (nav-group--view), `css/nav-view.css`, `ui/nav.js` (`isPersistentMenuItem`), `ui/pult/menus.js` (меню «Вид» «Пульта») | те же | пункт-меню «Интерфейс» — первый в меню (3.20.13), затем «Фоновая визуализация», плитка 3×2, сегменты; подменю (desktop flyout / ≤1080 inline), клавиатура (Home → «Интерфейс»), 390px drawer; чекбоксы/`aria-pressed` не закрывают меню (и в «Пульте»), радио/действия закрывают (3.20.12); в «Пульте» в меню «Вид» нет «Настройки пульта…» (3.20.23) — они в меню «Пульт» и библиотеке |
@@ -4014,8 +4032,8 @@ Windows с обратными слэшами в headless иногда видит
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
 Актуальные числа после панелей «Карточек» и drag групп «Пульта»:
-**77 JS-файлов**, **103 набора** `*.test.js`, синтаксис `77/77`,
-тесты `103/103` (эталон —
+**77 JS-файлов**, **104 набора** `*.test.js`, синтаксис `77/77`,
+тесты `104/104` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -4028,6 +4046,7 @@ node tests/autocheck.test.js    # 28 passed — A5 + H1: планировщик 
 node tests/search.test.js       # 23 passed
 node tests/probe.test.js        # 11 passed — перебор источников, probeSource, изоляция отмены, dispose, refresh мимо кеша, гонка, кнопка «↻ Проверить видимые» (perfMode), изоляция проб health и поиска
 node tests/health-queue.test.js # 11 passed — H1: планировщик (одна проба за раз с паузой, чередование, звучащий URL, perfMode/тумблер, паузы без всплеска, приоритет manual, A5, dispose)
+node tests/autocheck-queue.test.js # 5 passed — очередь относительной проверки: новые/изменённые станции входят в активный прогон, скрытая не обгоняет новую видимую и снимается, absolute не изменён
 node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся новому поиску, общая проба переживает отмену первой карточки; A13: изоляция кеша и probePending после dispose→init
 node tests/share.test.js        # 44 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 10 passed — плюс №28: Backquote → ui:command-palette,
