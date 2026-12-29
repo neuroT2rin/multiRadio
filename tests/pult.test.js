@@ -322,6 +322,23 @@ test("css: нейтральные токены, тёплый акцент и «�
 test("css: таблица/панели/плеер/строка состояния и показ-скрытие панелей", () => {
   assert.ok(pultCss.includes(".pult-table"));
   assert.ok(pultCss.includes(".pult-table thead th"));
+  // 3.20.23: первая колонка — контентный отступ панели 16px, одной парой
+  // селекторов для th и td (синхронно); остальные колонки и ширины не тронуты.
+  const namePad = pultCss.match(
+    /\.pult-table thead th\.pult-col--name,\s*\.pult-td\.pult-col--name\s*\{([^}]*)\}/);
+  assert.ok(namePad, "нет правила отступа первой колонки (th и td синхронно)");
+  assert.ok(/padding-left:\s*16px/.test(namePad[1]),
+    "первая колонка без padding-left: 16px");
+  assert.ok(/\.pult-td \{[^}]*padding:\s*0 10px/.test(pultCss),
+    "общий padding ячеек изменён — остальные колонки сдвинулись");
+  assert.ok(/\.pult-table thead th \{[^}]*padding:\s*0 10px/.test(pultCss),
+    "общий padding шапки изменён — остальные колонки сдвинулись");
+  assert.ok(/\.pult-table \{[^}]*table-layout:\s*fixed/.test(pultCss),
+    "table-layout: fixed потерян");
+  assert.ok(/\.pult-table thead th \{[^}]*position:\s*sticky/.test(pultCss),
+    "sticky-шапка потеряна");
+  assert.ok(/\.pult-td \{[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis/.test(pultCss),
+    "ellipsis ячеек потерян");
   assert.ok(pultCss.includes(".pult-player__wave canvas"));
   assert.ok(pultCss.includes(".pult-status"));
   assert.ok(pultCss.includes(".pult--no-sidebar .pult-sidebar"));

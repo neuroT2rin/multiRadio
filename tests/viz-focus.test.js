@@ -579,6 +579,17 @@ test("index.html: виджеты фокусируемы, инструменты 
     'class="pult-wave__tm"',
   ].forEach((needle) => assert.ok(wave.indexOf(needle) !== -1,
     "в полосе «Пульта» нет " + needle));
+  // 3.20.23: LIVE — прямой потомок #pult-wave-wrap, а не участник flex-полосы
+  // .pult-wave__tm: идёт до полосы и без обёртки-div между полосой и кнопкой.
+  const liveAt = wave.indexOf('id="pult-timemachine-live"');
+  const tmAt = wave.indexOf('class="pult-wave__tm"');
+  const waveTagEnd = wave.indexOf(">") + 1;
+  assert.ok(liveAt !== -1 && tmAt !== -1 && liveAt < tmAt,
+    "LIVE должен идти до .pult-wave__tm (прямой потомок #pult-wave-wrap)");
+  assert.ok(!/<div\b/.test(wave.slice(waveTagEnd, liveAt)),
+    "между #pult-wave-wrap и LIVE не должно быть обёртки");
+  assert.strictEqual(html.split('id="pult-timemachine-live"').length - 1, 1,
+    "id=\"pult-timemachine-live\" должен встречаться один раз");
   assert.ok(/data-pult-icon="export"/.test(wave), "у WAV нет SVG-иконки «Пульта»");
   assert.ok(/data-pult-icon="scissors"/.test(wave), "у «Фрагмента» нет SVG-иконки с ножницами");
   const scriptAt = html.indexOf('src="js/ui/viz-focus.js"');
@@ -664,6 +675,17 @@ test("css/layouts/console.css: рамка, подсказка, полоса та
   // BUG[8]: LIVE доступна вне фокуса, пока звучит буфер (как у «Карточек»).
   assert.ok(css.indexOf(".pult-player__wave.is-buffer-live .pult-wave__tm-btn--live") !== -1,
     "нет LIVE-исключения для полосы «Пульта»");
+  // 3.20.23: LIVE вынесен из полосы в левый верхний угол #pult-wave-wrap:
+  // absolute top 2px/left 8px, в покое скрыт; показывают фокус и .is-buffer-live.
+  const liveRule = (css.match(/#pult-root \.pult-wave__tm-btn--live \{([^}]*)\}/) || [])[1] || "";
+  assert.ok(/position:\s*absolute/.test(liveRule), "LIVE не спозиционирован абсолютно");
+  assert.ok(/top:\s*2px/.test(liveRule), "LIVE не в верхнем углу (top: 2px)");
+  assert.ok(/left:\s*8px/.test(liveRule), "LIVE не у левого края (left: 8px)");
+  assert.ok(/visibility:\s*hidden/.test(liveRule), "LIVE должен быть скрыт вне фокуса/буфера");
+  assert.ok(css.indexOf("#pult-root .pult-player__wave.is-focused .pult-wave__tm-btn--live { visibility: visible; }") !== -1,
+    "в фокус-режиме LIVE не показывается");
+  assert.ok(css.includes(":has(.pult-wave__tm-btn--live:not([hidden])) .pult-wave__tm { left: 44px; }"),
+    "полоса .pult-wave__tm не уступает место LIVE — ползунок перекрыт");
   // Светлая пара обязательна для новых элементов.
   assert.ok(/html\[data-theme="light"\]\[data-layout="console"\] \.pult-wave__tm-btn/.test(css),
     "нет светлой пары для кнопок полосы «Пульта»");

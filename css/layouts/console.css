@@ -855,22 +855,18 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   width: 13px;
   height: 13px;
 }
-
 .pult-th__arrow {
   width: 10px;
   height: 10px;
   margin-left: auto;
   opacity: 0;
 }
-
 .pult-th__arrow.is-active {
   opacity: 0.85;
 }
-
 .pult-th[aria-sort="ascending"] .pult-th__arrow.is-active {
   transform: rotate(180deg);
 }
-
 .pult-col--name {
   width: auto;
 }
@@ -913,6 +909,8 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   text-align: center;
 }
 
+/* Первая колонка: контентный отступ панели 16px — th и td синхронно. */
+.pult-table thead th.pult-col--name, .pult-td.pult-col--name { padding-left: 16px; }
 .pult-row {
   cursor: pointer;
 }
@@ -1539,9 +1537,9 @@ html[data-pult-player-color="bg"] .pult-player .pult-player__wave {
    Фокус-режим полосы потока «Пульта» (№26). Двойной клик по полосе выделяет
    её акцентной рамкой (JS: ui/viz-focus.js), клик вне — снимает. В фокусе
    открывается компактная полоса тайм-машины .pult-wave__tm: те же данные и
-   действия, что у «Карточек» (общий ui/timemachine.js), но своими узлами,
-   id pult-timemachine-* и оформлением «Пульта» (B12 — без прежних кнопок
-   режима волны и паузы).
+   действия, что у «Карточек» (общий ui/timemachine.js), но своими узлами;
+   LIVE — отдельная кнопка в левом верхнем углу #pult-wave-wrap, а не в
+   полосе (id pult-timemachine-*; B12 — без прежних кнопок режима волны/паузы).
    -------------------------------------------------------------------------- */
 
 .pult-player__wave.is-focused {
@@ -1550,10 +1548,12 @@ html[data-pult-player-color="bg"] .pult-player .pult-player__wave {
 }
 
 /* №26: компактные инструменты тайм-машины в полосе — общий ui/timemachine.js
-   (вторая поверхность), свои id pult-timemachine-* и токены «Пульта».
-   Классы уникальны и живут под #pult-root (вне console он скрыт). */
+   (вторая поверхность), свои id pult-timemachine-* и токены «Пульта»; LIVE —
+   прямой потомок #pult-wave-wrap в левом верхнем углу (классы уникальны). */
 #pult-root .pult-wave__tm { position: absolute; right: 8px; bottom: 1px; left: 8px; display: flex; align-items: center; gap: 4px; visibility: hidden; }
+#pult-root .pult-player__wave:has(.pult-wave__tm-btn--live:not([hidden])) .pult-wave__tm { left: 44px; }
 #pult-root .pult-player__wave.is-focused .pult-wave__tm { visibility: visible; }
+#pult-root .pult-player__wave.is-focused .pult-wave__tm-btn--live { visibility: visible; }
 #pult-root .pult-player__wave.is-buffer-live .pult-wave__tm-btn--live { visibility: visible; }
 #pult-root .pult-wave__tm-track { position: relative; display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
 #pult-root .pult-wave__tm-range { flex: 1 1 auto; width: 100%; min-width: 0; height: 12px; margin: 0; color: inherit; background: transparent; appearance: none; cursor: pointer; }
@@ -1566,7 +1566,7 @@ html[data-pult-player-color="bg"] .pult-player .pult-player__wave {
 #pult-root .pult-wave__tm-range--clipping { pointer-events: none; }
 #pult-root .pult-wave__tm-btn { width: 20px; height: 20px; color: inherit; border: 1px solid color-mix(in srgb, currentColor 38%, transparent); border-radius: 2px; }
 #pult-root .pult-wave__tm-btn:hover { color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); }
-#pult-root .pult-wave__tm-btn--live { width: auto; padding: 0 5px; font-size: 9px; font-weight: 650; letter-spacing: 0.04em; }
+#pult-root .pult-wave__tm-btn--live { position: absolute; top: 2px; left: 8px; width: auto; padding: 0 5px; font-size: 9px; font-weight: 650; letter-spacing: 0.04em; visibility: hidden; }
 #pult-root .pult-wave__tm-btn[aria-pressed="true"] { color: var(--pult-accent-ink); background: var(--pult-accent); border-color: transparent; }
 #pult-root .pult-wave__tm-lag { flex: 0 0 auto; color: inherit; font-size: 9.5px; font-variant-numeric: tabular-nums; }
 #pult-root .pult-wave__tm-btn[hidden], #pult-root .pult-wave__tm-lag[hidden], #pult-root .pult-wave__tm-clip[hidden],

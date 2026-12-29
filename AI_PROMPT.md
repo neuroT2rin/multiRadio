@@ -420,7 +420,10 @@ MultiRadio — одностраничное интернет-радио **без
   Элементы тайм-машины (ползунок, LIVE, бейдж, «⤓ WAV», «✂ Фрагмент»)
   видны только в фокус-режиме визуализатора (№26: двойной клик; скрытие —
   CSS `visibility`, логика и события не меняются). У «Пульта» это свои
-  узлы `pult-timemachine-*` в полосе потока (тот же `ui/timemachine.js`).
+  узлы `pult-timemachine-*` в полосе потока (тот же `ui/timemachine.js`);
+  с 3.20.23 LIVE — прямой потомок `#pult-wave-wrap` в левом верхнем углу
+  (`position: absolute; top: 2px; left: 8px`), остальные инструменты —
+  в `.pult-wave__tm`.
   Исключение BUG[8] (3.17.38): пока звучит буфер, кнопка LIVE видна и вне
   фокуса — класс `.is-buffer-live` на виджете (`.mini-visualizer` /
   `#pult-wave-wrap`) от `ui/timemachine.js::render()` по
@@ -1475,7 +1478,9 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
           pult-play-icon, pult-record, pult-wave (canvas), pult-wave-wrap
           (контейнер полосы, tabindex="0", №26: фокус-режим),
           pult-wave-tm (полоса инструментов .pult-wave__tm),
-          pult-timemachine, pult-timemachine-live, pult-timemachine-lag,
+          pult-timemachine-live (прямой потомок pult-wave-wrap, левый верхний
+          угол: position:absolute; top:2px; left:8px; вне flex-полосы),
+          pult-timemachine, pult-timemachine-lag,
           pult-timemachine-export, pult-timemachine-clip,
           pult-timemachine-clip-layer, pult-timemachine-clip-range,
           pult-timemachine-clip-start, pult-timemachine-clip-end,
@@ -1753,12 +1758,25 @@ fade/scale 160–180 мс, `prefers-reduced-motion` — без анимации.
   меню строки (`data-pult-row-menu`). Перетаскивания строк нет; сортировка и
   действия таблицы сохраняют фокус. Пустое состояние `#pult-empty` имеет
   действие `#pult-empty-action` (`station:add` / `pult:show-all` /
-  `pult:clear-search`).
+  `pult:clear-search`). 3.20.23: первая колонка (`th.pult-col--name` и
+  `td.pult-col--name`) имеет `padding-left: 16px` — контентный отступ
+  содержимого панелей «Пульта» (`.pult-layer__body`/`.pult-settings__content`),
+  одной парой селекторов для шапки и ячейки; остальные колонки остаются с
+  `padding: 0 10px` (≤760px — 8px), ширины/`table-layout: fixed`/sticky/ellipsis
+  не менялись.
 - `#pult-player` — закреплённый плеер: станция/жанр/трек, транспорт, запись,
   `#pult-wave` (canvas), громкость; иконка станции `.pult-player__cover` — это кнопка `#pult-info` (действие «Источники и сеть» перенесено из строки состояния); волну рисует единственный rAF-цикл
   `visualizer/index.js` через `MR.layouts.route("drawStream", analysis)`
-  (адаптер `console` отдаёт кадр в `pult/player.js::drawWave`). №26: в фокусе полосы (`#pult-wave-wrap.is-focused`) открывается `.pult-wave__tm` — инструменты тайм-машины `pult-timemachine-*` (общий `ui/timemachine.js`, без второго rAF/AudioContext). B12: высота 93px
-  (1.5× от прежних 62px; 132px ≤900px, 123px ≤600px), фон — акцентная
+  (адаптер `console` отдаёт кадр в `pult/player.js::drawWave`). №26: в фокусе полосы (`#pult-wave-wrap.is-focused`) открывается `.pult-wave__tm` — инструменты тайм-машины `pult-timemachine-*` (общий `ui/timemachine.js`, без второго rAF/AudioContext).
+  С 3.20.23 LIVE (`#pult-timemachine-live`) — прямой потомок `#pult-wave-wrap`
+  в левом верхнем углу (`position: absolute; top: 2px; left: 8px`), вне
+  flex-полосы `.pult-wave__tm`; по умолчанию `visibility: hidden`, показывают
+  `.is-focused` и (BUG[8]) `.is-buffer-live` — условия и логика
+  `ui/timemachine.js` прежние. Пока LIVE видна, полоса `.pult-wave__tm` сдвинута
+  на `left: 44px` (`:has(.pult-wave__tm-btn--live:not([hidden]))`), поэтому
+  кнопка не перекрывает ползунок на низком (24–28px) виджете ≤900px; кнопка
+  остаётся в стек-контексте `.pult-player` (z-index 4) — ниже меню/модалок.
+  B12: высота 93px (1.5× от прежних 62px; 132px ≤900px, 123px ≤600px), фон — акцентная
   поверхность `color-mix(--pult-accent 22%, --pult-bg)`, без свечения,
   элементы плеера перекрашены под акцентный фон (трек/волна/ползунок —
   `--pult-accent-ink`, play — «чернильная» кнопка на акцентном фоне).
@@ -2430,7 +2448,15 @@ resize/смене модели/`dispose` hover сбрасывается, пов�
   буфер звучит); у «Пульта» — компактная полоса тайм-машины
   `.pult-wave__tm` с узлами `pult-timemachine-*` (SVG-иконки
   `MR.pultIcons`, общий `ui/timemachine.js`); инструменты видны только
-  в фокусе, LIVE — ещё и при звучании буфера. Состояние и действия —
+  в фокусе, LIVE — ещё и при звучании буфера. С 3.20.23 LIVE — прямой
+  потомок `#pult-wave-wrap` (`.pult-wave__tm-btn--live` вне полосы
+  `.pult-wave__tm`): `position: absolute; top: 2px; left: 8px;
+  visibility: hidden` по умолчанию; показывают
+  `.is-focused .pult-wave__tm-btn--live` и `.is-buffer-live
+  .pult-wave__tm-btn--live`. При видимой LIVE полоса `.pult-wave__tm`
+  уступает 36px (`:has(.pult-wave__tm-btn--live:not([hidden])) .pult-wave__tm
+  { left: 44px }`) — иначе 20px-кнопка перекрывала бы ползунок в 24–28px
+  полосе ≤900px. Состояние и действия —
   те же, второго rAF нет. Клик вне контура виджета снимает выделение
   (document click). Долгое наведение (≥ 1 с) показывает div-подсказку
   `.viz-hint` «Двойной клик — управление» (паттерн `.volume-wheel-hint`,
@@ -3197,6 +3223,16 @@ VPN точно определить нельзя — не обещать это�
   остались только в фоновой визуализации «Карточек». Не добавляй им ветки в
   `pult/player.js` и не заводи второй rAF: кадр приходит из `visualizer/index.js`
   через `route("drawStream")`.
+- **LIVE «Пульта» — не возвращать в `.pult-wave__tm`.** Кнопка — прямой
+  потомок `#pult-wave-wrap` (`position: absolute; top: 2px; left: 8px`), видна
+  по `.is-focused` и `.is-buffer-live`; пока LIVE видна, полоса
+  `.pult-wave__tm` сдвигается на `left: 44px` через
+  `:has(.pult-wave__tm-btn--live:not([hidden]))` — иначе на ≤900px (высота
+  полосы 24–28px) 20px-кнопка перекрывает ползунок. Первая колонка
+  `#pult-table` — `th.pult-col--name`/`td.pult-col--name` с
+  `padding-left: 16px` (одна пара селекторов, контентный отступ содержимого
+  панелей «Пульта»), остальные колонки — прежние 10/8px, ширины не менялись;
+  `console.css` остаётся 3947 строк.
 - `utils.el(tag, props, ...children)` — дети передаются **отдельными
   аргументами**, не массивом в `props`. Раньше это ломало списки.
 - Обработчики событий получают payload не всегда: делай
