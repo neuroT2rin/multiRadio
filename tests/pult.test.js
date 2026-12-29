@@ -2591,7 +2591,10 @@ test("B14 контракт: #pult-info открывает плавающую м�
     "у info нет заголовка для шапки модалки");
   assert.ok(pultIndexJs.includes('subtitle: "Как приложение выбрало текущий поток"'),
     "у info нет подзаголовка для шапки модалки");
-  assert.ok(/function openPanelNow[\s\S]{0,260}openPanelModal\(kind\)/.test(pultIndexJs),
+  // Окно поиска расширено: в openPanelNow добавлена ветка страницы «Записи»
+  // (scope "recordings"), но общий путь info/эквалайзера — по-прежнему
+  // openPanelModal(kind).
+  assert.ok(/function openPanelNow[\s\S]{0,700}openPanelModal\(kind\)/.test(pultIndexJs),
     "openPanelNow не ведёт info в общий openPanelModal");
   assert.ok(!pultIndexJs.includes("openInfoLayer"),
     "остался отдельный контентный слой info (openInfoLayer)");
@@ -2860,6 +2863,48 @@ test("B21/B05 контракт: статистика — состояние на
     "openView(stats) не ведёт в состояние навигации");
   assert.ok(pultIndexJs.includes('MR.commands.run("stats:open")'),
     "фолбэк клика по статистике не идёт через шину");
+});
+
+test("B21 контракт: «Записи» — страница «Пульта» с «Назад», а не плавающая панель", () => {
+  // Состояние навигации: recordings — такая же страница, как settings/stats,
+  // но с кнопкой «Назад» (у stats/settings её нет).
+  assert.ok(/const PAGE_SCOPES = \["settings", "stats", "recordings"\]/.test(pultIndexJs),
+    "recordings не добавлен в PAGE_SCOPES");
+  assert.ok(/function pageLayerOpen\(\)[\s\S]{0,200}PAGE_SCOPES\.some/.test(pultIndexJs),
+    "pageLayerOpen не учитывает все страницы (recordings)");
+  assert.ok(/function openRecordingsLayer\(\)/.test(pultIndexJs),
+    "нет слоя страницы записей (openRecordingsLayer)");
+  assert.ok(/function openRecordingsPage\(\)/.test(pultIndexJs),
+    "нет точки входа страницы записей (openRecordingsPage)");
+  assert.ok(/case "recordings":[\s\S]{0,220}openRecordingsPage\(\)/.test(pultIndexJs),
+    "openView(recordings) не ведёт в состояние навигации");
+  assert.ok(/id: "recordings",[\s\S]{0,600}closable: true/.test(pultIndexJs),
+    "у страницы записей нет кнопки «Назад» (closable: true)");
+  assert.ok(/id: "panel-recordings",[\s\S]{0,160}className: "pult-embedded-panel pult-recordings-panel"/.test(pultIndexJs),
+    "контент #panel-recordings не монтируется в слой через domHost");
+  assert.ok(/onClose: function \(\) \{[\s\S]{0,160}unmount\("panel-recordings"\)/.test(pultIndexJs),
+    "при закрытии страницы узел не возвращается на место");
+  assert.ok(/current\.scope === "recordings"\) label = "Записи"/.test(pultIndexJs),
+    "заголовок #pult-heading не знает про «Записи»");
+  assert.ok(pultIndexJs.includes('if (kind === "recordings")'),
+    "openPanelNow не маршрутизирует записи в страницу");
+  // Вкладка «Карточек» не меняется: команда по-прежнему идёт через маршрут
+  // компоновок (общий модуль не знает названий компоновок).
+  assert.ok(read("js/ui/views.js").includes('MR.layouts.route("openView", view)'),
+    "views.js больше не маршрутизирует view:* через активную компоновку");
+  assert.ok(index.includes('data-pult-open="recordings"'),
+    "в библиотеке «Пульта» нет пункта «Записи»");
+
+  // CSS страницы — в components.css (T08: console.css < 3950 строк и T09
+  // считает только его префиксные правила), светлая пара — токеном.
+  const components = read("css/components.css");
+  const panelBlock = components.match(
+    /html\[data-layout="console"\] \.pult-layer__body \.pult-recordings-panel\s*\{[^}]*\}/);
+  assert.ok(panelBlock, "нет layout-правила страницы записей в components.css");
+  assert.ok(/background:\s*var\(--pult-main\)\s*!important/.test(panelBlock[0]),
+    "страница записей не получает вторую заливку --pult-main, как таблица/настройки");
+  assert.ok(!pultCss.includes("pult-recordings-panel"),
+    "правила страницы записей попали в console.css (бюджет T08)");
 });
 
 /* --- Поведение (B05): свой env со статистикой + перезагрузка модулей --- */

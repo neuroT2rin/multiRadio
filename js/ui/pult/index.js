@@ -14,19 +14,24 @@
   const ALL_ZONES = ["prefs", "heading", "toolbar", "library", "table", "player", "settings"];
   const panels = { equalizer: { node: "#panel-equalizer", title: "Эквалайзер", subtitle: "10 полос и предусиление" }, recordings: { node: "#panel-recordings", title: "Записи эфира", subtitle: "Личные копии фрагментов" }, info: { node: "#info-card", title: "Источники и сеть", subtitle: "Как приложение выбрало текущий поток" }, };
   /**
-   * B21: «Настройки пульта» и «Статистика» — состояния навигации (scope),
-   * а не одноразовые панели. Слой #pult-panel-layer показывает их контент,
-   * но открытием/закрытием владеет state.nav; «Назад» у них нет.
+   * B21: «Настройки пульта», «Статистика» и «Записи» — состояния навигации
+   * (scope), а не одноразовые панели. Слой #pult-panel-layer показывает их
+   * контент, но открытием/закрытием владеет state.nav. У настроек и
+   * статистики «Назад» нет (их закрывает другая категория или Esc);
+   * у страницы записей кнопка «Назад» есть — как у редактора группы.
    */
-  const PAGE_SCOPES = ["settings", "stats"];
+  const PAGE_SCOPES = ["settings", "stats", "recordings"];
   let root = null, ctx = null, initialized = false, active = false, activating = false;
   let offs = [], panelHandle = null, panelKind = null, panelModal = null, documentKeydownHandler = null;
   let tableRenderPending = false, healthRenderQueued = false, searchSeq = 0, uiSnapshot = null;
   let pageReturn = null, settingsTab = null;
+  /** Последняя открытая «страница»: нужна, чтобы вернуть view после «Записей». */
+  let lastPageScope = null;
   function nav() { return store.getNav(); }
   function isPageScope(scope) { return PAGE_SCOPES.indexOf(String(scope || "")) !== -1; }
   function pageLayerOpen() {
-    return Boolean(Pult.panels && (Pult.panels.isOpen("settings") || Pult.panels.isOpen("stats")));
+    if (!Pult.panels) return false;
+    return PAGE_SCOPES.some(function (scope) { return Pult.panels.isOpen(scope); });
   }
   function rememberPageReturn(current) {
     if (!current || isPageScope(current.scope)) return;
@@ -111,11 +116,19 @@
       case "favorites": selectCategory("favorites"); return true;
       case "recent": selectCategory("recent"); return true;
       case "equalizer":
-      case "recordings":
         // B21: поверх «страницы» (настройки/статистика) панель открывается
         // как плавающая модалка — состояние навигации не сбрасывается.
         if (!isPageScope(nav().scope) && Pult.panels.isOpen()) Pult.panels.close(false);
         openPanel(name);
+        return true;
+      case "recordings":
+        // B21: «Записи» — страница главной панели (scope "recordings"), а не
+        // плавающая модалка. Слой недоступен — прежняя модалка-фолбэк.
+        if (openRecordingsPage()) return true;
+        // В минималистичном режиме страницы недоступны (как stats/settings).
+        if (store.state.ui.perfMode) return true;
+        if (!isPageScope(nav().scope) && Pult.panels.isOpen()) Pult.panels.close(false);
+        openPanelModal("recordings");
         return true;
       case "stats": return openStatsPage();
       case "settings": return openSettings();
@@ -349,6 +362,77 @@
     return false;
   }
   /**
+   * B21: слой «Записей» — тот же контентный слой #pult-panel-layer, что у
+   * настроек/статистики, но с кнопкой «Назад» (closable): выход ведёт в
+   * прежнюю категорию/группу (pageReturn) или Esc. Контент — общий узел
+   * #panel-recordings, переносится через MR.domHost; при закрытии узел
+   * возвращается в панель «Карточек», поэтому сценарий вкладки не меняется.
+   */
+  function openRecordingsLayer() {
+    if (!MR.recordingsUI || typeof MR.recordingsUI.load !== "function") return false;
+    if (Pult.panels.isOpen("recordings")) {
+      MR.recordingsUI.load();
+      return true;
+    }
+    const source = dom.$("#panel-recordings");
+    if (!source) return false;
+    return Pult.panels.open({
+      id: "recordings",
+      title: "Записи эфира",
+      subtitle: "Личные копии фрагментов эфира",
+      // Как настройки/статистика: страница занимает всю ширину #pult-main.
+      wide: true,
+      // B21: в отличие от настроек/статистики, у страницы записей есть
+      // «Назад» в шапке слоя — она возвращает в прежнюю панель/категорию.
+      closable: true,
+      mount: function (body) {
+        if (body && MR.domHost) {
+          MR.domHost.mount({
+            id: "panel-recordings",
+            nodeOrFactory: source,
+            host: body,
+            className: "pult-embedded-panel pult-recordings-panel",
+          });
+        }
+        // Архив читается при каждом открытии: узел мог быть скрыт, а
+        // записи — появиться/удалиться в другой поверхности.
+        if (MR.recordingsUI && typeof MR.recordingsUI.load === "function") {
+          MR.recordingsUI.load();
+        }
+      },
+      onClose: function () {
+        if (MR.domHost) MR.domHost.unmount("panel-recordings");
+        schedulePageExit();
+      },
+    });
+  }
+  /** B21: открыть «Записи» как состояние навигации (scope "recordings"). */
+  function openRecordingsPage() {
+    if (!MR.recordingsUI || typeof MR.recordingsUI.load !== "function") return false;
+    // B21: страницы в минималистичном режиме недоступны (как stats/settings).
+    if (store.state.ui.perfMode) return false;
+    // Плавающая панель «Записей» — прежний путь; если она открыта, закрываем,
+    // чтобы один и тот же узел не оказался в двух хостах одновременно.
+    if (panelKind === "recordings") closePanelModal();
+    const current = nav();
+    if (current.scope !== "recordings") {
+      rememberPageReturn(current);
+      syncFilters({ scope: "recordings", groupId: null });
+    }
+    if (syncPageLayer()) return true;
+    // Слой недоступен — возвращаем прежнюю категорию, вызывающий откроет модалку.
+    if (isPageScope(nav().scope)) {
+      const back = pageReturn || defaultReturnNav();
+      syncFilters({
+        scope: back.scope,
+        groupId: back.groupId,
+        query: back.query,
+        workingOnly: back.workingOnly,
+      });
+    }
+    return false;
+  }
+  /**
    * B21: единственная синхронизация state.nav.scope ↔ контентный слой.
    * Вызывается на filters, при активации и после смены «страницы». Слой
    * settings/stats живёт, пока scope равен соответствующему значению:
@@ -362,9 +446,23 @@
       syncFilters({ scope: "all", groupId: null });
       return false;
     }
-    if (scope === "settings") return openSettingsLayer(settingsTab);
-    if (scope === "stats") return openStatsLayer();
+    if (isPageScope(scope)) {
+      lastPageScope = scope;
+      if (scope === "settings") return openSettingsLayer(settingsTab);
+      if (scope === "stats") return openStatsLayer();
+      return openRecordingsLayer();
+    }
     if (pageLayerOpen()) Pult.panels.close(false);
+    // B21: «Записи» — единственная страница «Пульта», проецируемая во вкладку
+    // «Карточек» (deriveView). После выхода из неё возвращаем view текущей
+    // навигации, иначе при следующем входе в «Карточки» осталась бы открыта
+    // вкладка «Записи» (setNav сам view при выходе из recordings не эмитит).
+    if (lastPageScope === "recordings") {
+      lastPageScope = null;
+      if (store.state.view === "recordings" && typeof store.setView === "function") {
+        store.setView(store.deriveView(nav()));
+      }
+    }
     return false;
   }
   function openLegacySettings() {
@@ -424,6 +522,14 @@
     if (kind === "stats") {
       if (openStatsPage()) return;
       MR.commands.run("stats:open");
+      return;
+    }
+    if (kind === "recordings") {
+      // B21: пункт библиотеки/команда view:recordings ведут в состояние
+      // навигации; модалка — только фолбэк при недоступном слое.
+      if (openRecordingsPage()) return;
+      if (store.state.ui.perfMode) return;
+      openPanelModal(kind);
       return;
     }
     if (!panels[kind]) return;
@@ -556,6 +662,7 @@
     else if (current.scope === "group") { const group = store.getGroup(current.groupId); label = group ? group.name : "Группа"; }
     else if (current.scope === "settings") label = "Настройки";
     else if (current.scope === "stats") label = "Статистика";
+    else if (current.scope === "recordings") label = "Записи";
     heading.textContent = label; }
   function updateToolbar() {
     const search = dom.$("#pult-search", root);
@@ -701,13 +808,30 @@
     if (Pult.table && typeof Pult.table.dispose === "function") Pult.table.dispose();
     if (Pult.player) Pult.player.stop();
     if (Pult.panels.isOpen()) Pult.panels.close(false);
+    // Страница «Записей» закрыта вместе с «Пультом» — флаг выхода не тащим
+    // в следующую активацию (иначе сбросили бы вкладку «Карточек» зря).
+    lastPageScope = null;
     Pult.sidebar.close(false);
     closePultModals();
     if (MR.domHost) MR.domHost.returnAll();
     const current = store.getNav();
     if (typeof store.setNavMemory === "function") store.setNavMemory("console", current);
-    store.setView(store.deriveView(current));
-    if (typeof store.setNav === "function") { store.setNav({ scope: current.scope, groupId: current.groupId, query: "", workingOnly: false }); }
+    // B21: «Записи» — страница «Пульта»; вошедшие «Карточки» берут свою
+    // вкладку из памяти навигации, а не из console-страницы (иначе после
+    // переключения осталась бы открыта вкладка «Записи»).
+    const incoming = current.scope === "recordings" && typeof store.getNavMemory === "function"
+      ? (store.getNavMemory("cards") || { scope: "all" })
+      : current;
+    store.setView(store.deriveView(incoming));
+    if (typeof store.setNav === "function") {
+      // Страница «Записей» не проецируется в общую навигацию «Карточек»:
+      // setNav({scope:"recordings"}) снова эмитит view «recordings», и вкладка
+      // «Карточек» осталась бы чужой. Передаём точку «Карточек».
+      const project = current.scope === "recordings"
+        ? { scope: incoming.scope, groupId: incoming.groupId }
+        : { scope: current.scope, groupId: current.groupId };
+      store.setNav({ scope: project.scope, groupId: project.groupId, query: "", workingOnly: false });
+    }
     const oldSearch = dom.$("#stations-search");
     if (oldSearch) oldSearch.value = ""; }
   function applyLayout() {
@@ -819,6 +943,7 @@
     tableRenderPending = false;
     healthRenderQueued = false;
     searchSeq += 1;
+    lastPageScope = null;
     uiSnapshot = null;
     active = false; }
   /**

@@ -729,6 +729,43 @@ body.modal-open {
 html[data-layout="console"] #modal-shortcuts .modal__panel { width: min(92vw, 644px); }
 html[data-layout="cards"] #modal-stats .modal__panel--wide { width: min(94vw, 828px); }
 
+/* B21: «Записи» — страница основной панели «Пульта» (scope "recordings").
+   Контент #panel-recordings переносится в .pult-layer__body через MR.domHost;
+   в «Карточках» узел остаётся обычной вкладкой (селекторы с префиксом
+   компоновки её не трогают). Правила лежат здесь по той же причине, что и
+   точечные ширины модалок 3.20.22: css/layouts/console.css под жёстким
+   бюджетом T08 (< 3950 строк), а T09 считает префиксные правила только по
+   console.css. Светлая тема приходит токеном --pult-main, отдельной пары не
+   нужно. */
+html[data-layout="console"] .pult-layer__body .pult-recordings-panel {
+  /* Вторая заливка, как у таблицы «Все станции», настроек и статистики:
+     плотность фона страницы совпадает с остальными разделами «Пульта». */
+  background: var(--pult-main) !important;
+  min-height: 100%;
+}
+
+/* Широкий слой (wide, как настройки/статистика): тело — flex с overflow:hidden,
+   поэтому панель сама растягивается и прокручивается внутри, а не обрезается
+   по высоте слоя. */
+html[data-layout="console"] .pult-layer__body--wide .pult-embedded-panel.pult-recordings-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Шапка слоя уже называет страницу и её подзаголовок — внутренний заголовок
+   панели не дублируем (счётчик/«Занято»/«Очистить всё» остаются справа). */
+html[data-layout="console"] .pult-layer__body .pult-recordings-panel
+  .recordings-head > div:first-child {
+  display: none;
+}
+
+/* Прокрутку держит тело слоя: вложенный скролл списка на 520px не нужен. */
+html[data-layout="console"] .pult-layer__body .pult-recordings-panel .recordings-list {
+  max-height: none;
+  overflow: visible;
+  padding-inline: 0;
+}
+
 @keyframes modal-in {
   from {
     opacity: 0;

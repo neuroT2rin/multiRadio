@@ -193,7 +193,9 @@ test("№3/B14: info открывается общим путём openPanelModal
     "в реестре panels нет записи info → #info-card");
   assert.ok(pultIndexJs.includes('title: "Источники и сеть"'),
     "у info нет заголовка для шапки модалки");
-  assert.ok(/function openPanelNow[\s\S]{0,260}openPanelModal\(kind\)/.test(pultIndexJs),
+  // Окно поиска расширено: в openPanelNow добавлена ветка страницы «Записи»
+  // (scope "recordings"), общий путь info — по-прежнему openPanelModal(kind).
+  assert.ok(/function openPanelNow[\s\S]{0,700}openPanelModal\(kind\)/.test(pultIndexJs),
     "openPanelNow не ведёт info в общий openPanelModal");
   assert.ok(pultIndexJs.includes("pult-embedded-panel"),
     "нет класса pult-embedded-panel при переносе");

@@ -462,23 +462,214 @@ test("B21: статистика — scope stats, подсветка, плава�
   assert.strictEqual(doc.querySelector(".pult-layer__back").hidden, true,
     "B21: у слоя статистики осталась кнопка «Назад»");
 
-  doc.querySelector('#pult-sidebar [data-pult-open="recordings"]').dispatchEvent({ type: "click" });
-  assert.strictEqual(MR.modal.isOpen(modal), true, "записи не открылись");
-  assert.strictEqual(pult.panels.isOpen("stats"), true, "записи закрыли слой статистики");
-  assert.strictEqual(MR.store.getNav().scope, "stats", "записи сбросили scope stats");
+  // Плавающая панель поверх страницы статистики не сбрасывает её scope.
+  // (Раньше здесь открывались «Записи»; с B21 они сами стали страницей.)
+  doc.querySelector('#pult-sidebar [data-pult-open="equalizer"]').dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), true, "эквалайзер не открылся");
+  assert.strictEqual(pult.panels.isOpen("stats"), true, "эквалайзер закрыл слой статистики");
+  assert.strictEqual(MR.store.getNav().scope, "stats", "эквалайзер сбросил scope stats");
   doc.dispatchEvent({ type: "keydown", key: "Escape" });
   harness.flushTimers();
-  assert.strictEqual(MR.modal.isOpen(modal), false, "Esc не закрыл записи");
+  assert.strictEqual(MR.modal.isOpen(modal), false, "Esc не закрыл эквалайзер");
   assert.strictEqual(MR.store.getNav().scope, "stats",
-    "после закрытия записей потерялся scope stats");
+    "после закрытия эквалайзера потерялся scope stats");
   assert.strictEqual(pult.panels.isOpen("stats"), true,
-    "после закрытия записей статистика не видна");
+    "после закрытия эквалайзера статистика не видна");
 
   // Esc на самой статистике возвращает прежнюю категорию «Недавние».
   doc.dispatchEvent({ type: "keydown", key: "Escape" });
   assert.strictEqual(pult.panels.isOpen(), false, "Esc не закрыл статистику");
   assert.strictEqual(MR.store.getNav().scope, "recent", "Esc не вернул «Недавние»");
   assert.strictEqual(calls.unmount, 1, "контент статистики не возвращён на место");
+});
+
+/* --------------------------------------------------------------------------
+   B21: «Записи» — страница основной панели (scope "recordings") с кнопкой
+   «Назад», а не плавающая модалка. Контент #panel-recordings переносится
+   через MR.domHost и возвращается на место; «Карточки» не меняются.
+   -------------------------------------------------------------------------- */
+
+test("B21: «Записи» — scope recordings, слой с «Назад», domHost и память навигации", async function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const panel = doc.querySelector("#panel-recordings");
+  const home = panel.parentNode;
+  const modal = doc.querySelector("#pult-panel-modal");
+  const calls = { load: 0 };
+  MR.recordingsUI = { load: function () { calls.load += 1; } };
+  MR.store.setNav({ scope: "favorites" });
+
+  // Пункт библиотеки «Записи» ведёт в состояние навигации, а не в модалку.
+  doc.querySelector('#pult-sidebar [data-pult-open="recordings"]').dispatchEvent({ type: "click" });
+
+  assert.strictEqual(MR.store.getNav().scope, "recordings",
+    "клик по «Записям» не перевёл state.nav.scope в recordings");
+  assert.strictEqual(pult.panels.isOpen("recordings"), true, "слой записей не открыт");
+  assert.strictEqual(MR.modal.isOpen(modal), false,
+    "«Записи» открылись плавающей модалкой вместо слоя");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Записи эфира");
+  assert.strictEqual(doc.querySelector("#pult-heading").textContent, "Записи");
+  const button = doc.querySelector('#pult-sidebar [data-pult-open="recordings"]');
+  assert.ok(button.classList.contains("is-active"), "пункт библиотеки «Записи» не подсвечен");
+  assert.strictEqual(button.getAttribute("aria-current"), "page");
+  assert.strictEqual(doc.querySelector("#pult-main").classList.contains("pult-main--layered"), true);
+  const back = doc.querySelector("#pult-panel-layer .pult-layer__back");
+  assert.strictEqual(back.hidden, false,
+    "B21: у страницы записей должна быть кнопка «Назад» (в отличие от stats/settings)");
+  const body = doc.querySelector("#pult-layer-body");
+  assert.strictEqual(panel.parentNode, body, "#panel-recordings не перенесён в слой");
+  assert.strictEqual(doc.querySelectorAll("#panel-recordings").length, 1,
+    "перенос продублировал #panel-recordings");
+  assert.strictEqual(MR.domHost.isMounted("panel-recordings"), true,
+    "узел не смонтирован через domHost");
+  assert.ok(panel.classList.contains("pult-embedded-panel"),
+    "нет класса pult-embedded-panel при переносе в слой");
+  assert.ok(calls.load >= 1, "архив не перечитан при открытии страницы");
+  assert.strictEqual(MR.store.getNavMemory("console").scope, "recordings",
+    "память навигации «Пульта» не обновлена (reload не восстановит страницу)");
+
+  // «Назад» возвращает в прежнюю категорию (микрозадача schedulePageExit).
+  back.dispatchEvent({ type: "click" });
+  await Promise.resolve();
+  await Promise.resolve();
+  harness.flushTimers();
+
+  assert.strictEqual(pult.panels.isOpen(), false, "«Назад» не закрыл страницу записей");
+  assert.strictEqual(MR.store.getNav().scope, "favorites",
+    "«Назад» не вернул прежнюю категорию «Избранные»");
+  assert.strictEqual(panel.parentNode, home, "#panel-recordings не вернулся на место");
+  assert.strictEqual(MR.domHost.isMounted("panel-recordings"), false, "слот domHost остался");
+  assert.strictEqual(panel.hidden, true, "скрытое состояние узла не восстановлено");
+  assert.strictEqual(doc.querySelector("#pult-heading").textContent, "Избранные");
+  assert.ok(doc.querySelector('#pult-sidebar [data-pult-category="favorites"]')
+    .classList.contains("is-active"), "категория не подсвечена после возврата");
+  assert.ok(!button.classList.contains("is-active"), "подсветка «Записей» не снята");
+  assert.notStrictEqual(MR.store.state.view, "recordings",
+    "вкладка «Карточек» осталась на «Записях» после выхода из страницы");
+});
+
+test("B21: Esc со страницы записей возвращает группу, поиск и «Только рабочие»", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  MR.recordingsUI = { load: function () {} };
+  const created = MR.store.addGroup({ name: "Записи-группа", stationIds: [] });
+  assert.ok(created.ok, "предусловие: группа не создана");
+  MR.store.setNav({
+    scope: "group",
+    groupId: created.group.id,
+    query: "рок",
+    workingOnly: true,
+  });
+
+  assert.strictEqual(pult.openView("recordings"), true, "openView(recordings) не открыл страницу");
+  assert.strictEqual(MR.store.getNav().scope, "recordings");
+  assert.strictEqual(MR.store.getNav().query, "",
+    "страница записей не является чистым разделом: поиск не очищен");
+  assert.strictEqual(pult.panels.isOpen("recordings"), true);
+
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(pult.panels.isOpen(), false, "Esc не закрыл страницу записей");
+  const nav = MR.store.getNav();
+  assert.strictEqual(nav.scope, "group", "Esc не вернул прежнюю группу");
+  assert.strictEqual(nav.groupId, created.group.id, "Esc потерял groupId");
+  assert.strictEqual(nav.query, "рок", "Esc потерял поисковый запрос");
+  assert.strictEqual(nav.workingOnly, true, "Esc потерял фильтр «Только рабочие»");
+  assert.strictEqual(doc.querySelector("#pult-heading").textContent, "Записи-группа");
+});
+
+test("B21: плавающие панели поверх страницы записей не сбрасывают её", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const modal = doc.querySelector("#pult-panel-modal");
+  MR.recordingsUI = { load: function () {} };
+  MR.store.setNav({ scope: "all" });
+  assert.strictEqual(pult.openView("recordings"), true);
+  assert.strictEqual(pult.panels.isOpen("recordings"), true, "предусловие: страница открыта");
+
+  // Эквалайзер — плавающая модалка поверх страницы, scope не меняется.
+  doc.querySelector('#pult-sidebar [data-pult-open="equalizer"]').dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), true, "эквалайзер не открылся");
+  assert.strictEqual(MR.store.getNav().scope, "recordings", "эквалайзер сбросил scope recordings");
+  assert.strictEqual(pult.panels.isOpen("recordings"), true,
+    "эквалайзер закрыл страницу записей");
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  harness.flushTimers();
+  assert.strictEqual(MR.modal.isOpen(modal), false, "Esc не закрыл эквалайзер");
+  assert.strictEqual(pult.panels.isOpen("recordings"), true,
+    "после закрытия эквалайзера страница записей не видна");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Записи эфира");
+
+  // «Источники и сеть» — та же плавающая панель, страница остаётся.
+  doc.querySelector("#pult-info").dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), true, "панель «Источники и сеть» не открылась");
+  assert.strictEqual(pult.panels.isOpen("recordings"), true,
+    "«Источники и сеть» закрыли страницу записей");
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  harness.flushTimers();
+  assert.strictEqual(MR.store.getNav().scope, "recordings",
+    "после плавающих панелей потерялся scope recordings");
+  assert.strictEqual(pult.panels.isOpen("recordings"), true);
+});
+
+test("B21: категория и смена компоновки закрывают страницу записей, reload-память жива", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const panel = doc.querySelector("#panel-recordings");
+  const home = panel.parentNode;
+  MR.recordingsUI = { load: function () {} };
+  MR.store.setNav({ scope: "favorites" });
+  assert.strictEqual(pult.openView("recordings"), true);
+
+  // Выбор категории библиотеки закрывает страницу и возвращает узлы.
+  doc.querySelector('#pult-sidebar [data-pult-category="all"]').dispatchEvent({ type: "click" });
+  assert.strictEqual(pult.panels.isOpen(), false, "категория не закрыла страницу записей");
+  assert.strictEqual(MR.store.getNav().scope, "all", "категория не перевела навигацию");
+  assert.strictEqual(panel.parentNode, home, "#panel-recordings не вернулся на место");
+  assert.strictEqual(doc.querySelector("#pult-heading").textContent, "Все станции");
+
+  // Уход в «Карточки» закрывает слой, память «Пульта» помнит страницу.
+  assert.strictEqual(pult.openView("recordings"), true);
+  MR.store.setLayout("cards");
+  assert.strictEqual(pult.panels.isOpen(), false, "при уходе в «Карточки» слой не закрыт");
+  assert.strictEqual(MR.store.getNavMemory("console").scope, "recordings",
+    "записи не сохранены в памяти навигации «Пульта»");
+  assert.notStrictEqual(MR.store.state.view, "recordings",
+    "«Карточки» открылись на вкладке «Записи» после ухода со страницы «Пульта»");
+
+  // Возврат в «Пульт» восстанавливает страницу и её подсветку.
+  MR.store.setLayout("console");
+  assert.strictEqual(MR.store.getNav().scope, "recordings",
+    "переключение компоновки не восстановило scope recordings");
+  assert.strictEqual(pult.panels.isOpen("recordings"), true,
+    "после возврата в «Пульт» страница записей не открылась");
+  assert.ok(doc.querySelector('#pult-sidebar [data-pult-open="recordings"]')
+    .classList.contains("is-active"), "подсветка «Записей» не восстановлена");
+});
+
+test("B21: perfMode-гейт — страница записей недоступна, модалка не открывается", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const modal = doc.querySelector("#pult-panel-modal");
+  MR.recordingsUI = { load: function () {} };
+  MR.store.setNav({ scope: "all" });
+  MR.store.setPerfMode(true);
+
+  assert.strictEqual(pult.openView("recordings"), true, "openView(recordings) не обработал гейт");
+  assert.strictEqual(pult.panels.isOpen(), false, "в perfMode открылась страница записей");
+  assert.strictEqual(MR.modal.isOpen(modal), false,
+    "в perfMode «Записи» открылись модалкой-фолбэком");
+  assert.strictEqual(MR.store.getNav().scope, "all",
+    "в perfMode навигация осталась на странице записей");
 });
 
 test("B21: переключение компоновки сохраняет settings и открывает слой заново", function () {
