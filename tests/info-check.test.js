@@ -4,9 +4,11 @@
  *
  * Запуск: node tests/info-check.test.js
  *
- *  - health:check-station → run({manual:true, stationIds:[id], reason:"station-panel"});
+ *  - health:check-station → health.checkStationNow(id) (панельная проверка);
  *  - пункт меню health:check по-прежнему зовёт run без stationIds (все станции);
  *  - без текущей станции — info-тост и run не вызывается;
+ *  - aria-busy/disabled/«Проверка…» — только своя панельная проверка,
+ *    глобальный healthProgress.running кнопку не занимает;
  *  - статический контракт index.html: #recheck-btn = health:check-station,
  *    пункт меню = health:check.
  */
@@ -70,7 +72,9 @@ function boot() {
   const state = {
     commands: new Map(),
     runs: [],
+    checks: [],
     toasts: [],
+    stationCheckId: null,
   };
   MR.commands = {
     register: function (name, fn) { state.commands.set(name, fn); },
@@ -91,28 +95,34 @@ function boot() {
       state.runs.push(options);
       return Promise.resolve({ ok: true });
     },
+    checkStationNow: function (stationId) {
+      state.checks.push(stationId);
+      state.stationCheckId = stationId;
+      return Promise.resolve({ ok: true });
+    },
+    isStationCheckRunning: function (stationId) {
+      return state.stationCheckId === stationId;
+    },
   };
 
   harness.loadModules(["js/ui/info.js"], { fresh: true });
   MR.infoUI.init();
 
-  return { MR: MR, store: store, state: state };
+  return { MR: MR, store: store, state: state, doc: global.document };
 }
 
 out("\n«Проверить сейчас»: источники текущей станции");
 
-test("кнопка панели вызывает run ровно с id текущей станции", function () {
+test("кнопка панели вызывает checkStationNow ровно с id текущей станции", function () {
   const app = boot();
   const station = app.store.state.stations[1];
   app.store.setPlayback({ stationId: station.id });
 
   app.MR.commands.run("health:check-station");
 
-  assert.strictEqual(app.state.runs.length, 1, "run вызван один раз");
-  const options = app.state.runs[0];
-  assert.strictEqual(options.manual, true);
-  assert.deepStrictEqual(options.stationIds, [station.id]);
-  assert.strictEqual(options.reason, "station-panel");
+  assert.deepStrictEqual(app.state.checks, [station.id],
+    "checkStationNow вызван с id текущей станции");
+  assert.strictEqual(app.state.runs.length, 0, "глобальный run не вызывается");
   app.MR.infoUI.dispose();
 });
 
@@ -139,6 +149,57 @@ test("без текущей станции — info-тост и run не выз�
   assert.strictEqual(app.state.toasts.length, 1, "один info-тост");
   assert.strictEqual(app.state.toasts[0].level, "info");
   assert.strictEqual(app.state.toasts[0].message, "Нет станции для проверки.");
+  app.MR.infoUI.dispose();
+});
+
+test("кнопка занята только своей панельной проверкой, не глобальным прогрессом", function () {
+  const app = boot();
+  const station = app.store.state.stations[1];
+  app.store.setPlayback({ stationId: station.id });
+  const button = app.doc.querySelector("#recheck-btn");
+  const label = app.doc.querySelector("#recheck-label");
+
+  // Чужой/глобальный прогон: progress.running=true, но панельная станция не та.
+  app.store.setHealthProgress({ running: true });
+  assert.strictEqual(button.getAttribute("aria-busy"), "false",
+    "глобальный прогресс не занимает кнопку");
+  assert.strictEqual(label.textContent, "Проверить сейчас");
+  assert.strictEqual(Boolean(button.disabled), false);
+
+  // Своя панельная проверка: busy + disabled + подпись.
+  app.state.stationCheckId = station.id;
+  app.store.emit("health:station-check", { stationId: station.id, running: true });
+  assert.strictEqual(button.getAttribute("aria-busy"), "true");
+  assert.strictEqual(Boolean(button.disabled), true);
+  assert.strictEqual(label.textContent, "Проверка…");
+
+  // Завершение своей проверки возвращает обычное состояние.
+  app.state.stationCheckId = null;
+  app.store.emit("health:station-check", { stationId: station.id, running: false });
+  assert.strictEqual(button.getAttribute("aria-busy"), "false");
+  assert.strictEqual(Boolean(button.disabled), false);
+  assert.strictEqual(label.textContent, "Проверить сейчас");
+  app.MR.infoUI.dispose();
+});
+
+test("индикация не переносится на другую станцию; без станции кнопка disabled", function () {
+  const app = boot();
+  const first = app.store.state.stations[1];
+  const second = app.store.state.stations[2];
+  app.store.setPlayback({ stationId: first.id });
+  const button = app.doc.querySelector("#recheck-btn");
+
+  app.state.stationCheckId = first.id;
+  app.store.emit("health:station-check", { stationId: first.id, running: true });
+  assert.strictEqual(button.getAttribute("aria-busy"), "true");
+
+  app.store.setPlayback({ stationId: second.id });
+  assert.strictEqual(button.getAttribute("aria-busy"), "false",
+    "индикация старой станции не переносится на новую");
+
+  app.store.setPlayback({ stationId: null });
+  assert.strictEqual(Boolean(button.disabled), true,
+    "без текущей станции кнопка недоступна");
   app.MR.infoUI.dispose();
 });
 

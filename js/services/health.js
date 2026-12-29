@@ -70,6 +70,18 @@
   const offHandlers = [];
   /** Активный фоновый/ручной прогон: perStation, счётчики, подписи. */
   let activeRun = null;
+  /**
+   * Панельная проверка «Проверить сейчас»: { stationId, token, phase }.
+   * phase: "direct" — свой ручной прогон только этой станции;
+   * "attached" — станция добавлена в идущий фоновый прогон;
+   * "deferred" — ждёт завершения идущего ручного глобального прогона.
+   * Отдельно от running/healthProgress: чужая/фоновая проверка кнопку
+   * не занимает.
+   */
+  let stationCheck = null;
+  let stationCheckToken = 0;
+  /** Отложенная панельная станция на время ручного глобального прогона. */
+  let deferredCheck = null;
 
   /* ------------------------------------------------------------------------
      Планировщик H1: две очереди задач, одна фоновая проба за раз
@@ -106,6 +118,8 @@
   const primaryUrls = new Map();
   /** url -> Set<stationId>: повторные задачи (видимые строки с истёкшим сроком). */
   const recheckUrls = new Map();
+  /** url -> Set<stationId>: приоритетные задачи кнопки «Проверить сейчас». */
+  const stationCheckUrls = new Map();
   /** url -> { gen, manual }: идущие пробы (включая прямые, вне планировщика). */
   const inFlight = new Map();
   /** stationId -> { el, visible }: строки активной панели (от ui/stations.js). */
@@ -286,12 +300,15 @@
   }
 
   function isUrlQueued(url) {
-    return primaryUrls.has(url) || recheckUrls.has(url) || inFlight.has(url);
+    return primaryUrls.has(url) || recheckUrls.has(url) ||
+      stationCheckUrls.has(url) || inFlight.has(url);
   }
 
   /** Кладёт URL в очередь и добавляет станции в его список ожидания. */
   function enqueueUrl(url, stationIds, kind) {
-    const target = kind === "recheck" ? recheckUrls : primaryUrls;
+    const target = kind === "recheck"
+      ? recheckUrls
+      : (kind === "priority" ? stationCheckUrls : primaryUrls);
     let who = target.get(url);
     if (!who) {
       who = new Set();
@@ -312,7 +329,7 @@
 
   /** Убирает URL из очередей (целиком или только перечисленные станции). */
   function removeFromQueue(url, stationIds) {
-    [primaryUrls, recheckUrls].forEach(function (map) {
+    [primaryUrls, recheckUrls, stationCheckUrls].forEach(function (map) {
       const who = map.get(url);
       if (!who) return;
       if (stationIds) {
@@ -322,6 +339,11 @@
         map.delete(url);
       }
     });
+  }
+
+  /** Есть ли задачи в любой из очередей планировщика. */
+  function hasPendingTasks() {
+    return primaryUrls.size > 0 || recheckUrls.size > 0 || stationCheckUrls.size > 0;
   }
 
   function stationsWithUrl(perStation, url) {
@@ -379,6 +401,11 @@
    * остаются в очереди до своей очереди.
    */
   function pickNextUrl() {
+    // Приоритет панельной проверки: URL кнопки «Проверить сейчас» идут
+    // раньше и первичной, и повторной очередей, даже во время чужого прогона.
+    if (stationCheckUrls.size > 0) {
+      return stationCheckUrls.keys().next().value;
+    }
     const hasPrimary = primaryUrls.size > 0;
     const hasRecheck = recheckUrls.size > 0;
     if (!hasPrimary && !hasRecheck) return null;
@@ -542,10 +569,12 @@
         continue;
       }
 
-      const primary = primaryUrls.has(url);
-      const who = (primary ? primaryUrls : recheckUrls).get(url) || new Set();
+      const priority = stationCheckUrls.has(url);
+      const primary = !priority && primaryUrls.has(url);
+      const source = priority ? stationCheckUrls : (primary ? primaryUrls : recheckUrls);
+      const who = source.get(url) || new Set();
 
-      if (!primary) {
+      if (!priority && !primary) {
         // Повторная проверка: в режиме visible строка должна оставаться
         // реально видимой (ушедшие с экрана снимаются); в режиме all
         // проверяются все станции независимо от видимости.
@@ -559,7 +588,9 @@
         }
       }
 
-      if (primary) {
+      if (priority) {
+        // Панельная проверка: не участвует в счётчиках справедливости №9.
+      } else if (primary) {
         runsSinceRecheck += 1; // №9: первичная обслужена — растим «дефицит»
         servedPrimary += 1;
       } else {
@@ -674,7 +705,8 @@
    * подписи (A5), не дожидаясь конца прогона и отложенного pendingRun.
    * Возвращает true, если perStation получил новую/обновлённую запись.
    */
-  function registerRunStation(station, kind) {
+  function registerRunStation(station, kind, options) {
+    const opts = options || {};
     const runState = activeRun;
     if (!running || !runState || !station) return false;
     if (runState.gen !== runGeneration) return false;
@@ -692,7 +724,7 @@
     // Уже завершённую станцию с той же подписью повторно не регистрируем:
     // её результат не должен заново раздувать perStation/прогресс (A5-сверка
     // и прежнее поведение для повторных проб сохраняются).
-    if (existing && existing.sig === sig) return false;
+    if (existing && existing.sig === sig && !opts.force) return false;
 
     if (!existing) {
       runState.stationsTotal += 1;
@@ -736,9 +768,13 @@
         return;
       }
       // Внутренний помощник без обратного вызова registerRunStation — иначе
-      // enqueue → register → enqueue зациклится. Если URL уже стоит в одной
-      // из очередей, добавляем станцию именно туда.
-      if (primaryUrls.has(url)) {
+      // enqueue → register → enqueue зациклится.
+      if (opts.priority) {
+        // Панельная проверка: URL уходит в приоритетную очередь (из обычных
+        // очередей убираем, чтобы не проверить его дважды).
+        removeFromQueue(url);
+        enqueueUrl(url, [station.id], "priority");
+      } else if (primaryUrls.has(url)) {
         enqueueUrl(url, [station.id], "primary");
       } else if (recheckUrls.has(url)) {
         enqueueUrl(url, [station.id], "recheck");
@@ -806,6 +842,7 @@
     if (entry.sig !== current) {
       // URL менялся — старый ответ не применяется, отметка не ставится.
       entry.stale = true;
+      finishStationCheckFor(stationId);
       return;
     }
     entry.stale = false;
@@ -820,11 +857,148 @@
       recheckDue.set(stationId, Date.now() + recheckIntervalMs());
       syncRecheckTimer();
     }
+    finishStationCheckFor(stationId);
+  }
+
+  /* ------------------------------------------------------------------------
+     Панельная проверка «Проверить сейчас» (отдельно от общего прогресса)
+     ------------------------------------------------------------------------ */
+
+  function emitStationCheck(stationId, running) {
+    store.emit("health:station-check", { stationId: stationId, running: running });
+  }
+
+  function beginStationCheck(stationId, phase) {
+    if (stationCheck && stationCheck.stationId !== stationId) {
+      emitStationCheck(stationCheck.stationId, false);
+    }
+    stationCheckToken += 1;
+    stationCheck = {
+      stationId: stationId,
+      token: stationCheckToken,
+      phase: phase,
+    };
+    emitStationCheck(stationId, true);
+    return stationCheck;
+  }
+
+  function finishStationCheck(token) {
+    if (!stationCheck || stationCheck.token !== token) return false;
+    const stationId = stationCheck.stationId;
+    stationCheck = null;
+    emitStationCheck(stationId, false);
+    return true;
+  }
+
+  function finishStationCheckFor(stationId) {
+    if (!stationCheck || stationCheck.stationId !== stationId) return false;
+    // Пока панельная станция ждёт конца ручного глобального прогона,
+    // случайная проверка её же в этом прогоне не снимает ожидание.
+    if (stationCheck.phase === "deferred" && deferredCheck) return false;
+    return finishStationCheck(stationCheck.token);
+  }
+
+  /** Снимает приоритетные задачи панельной станции. */
+  function dropStationCheckQueue(stationId) {
+    Array.from(stationCheckUrls.keys()).forEach(function (url) {
+      removeFromQueue(url, [stationId]);
+    });
+  }
+
+  function cancelStationCheck(reason) {
+    if (deferredCheck) {
+      const deferred = deferredCheck;
+      deferredCheck = null;
+      finishStationCheck(deferred.token);
+      deferred.resolve({ ok: false, reason: reason || "cancelled" });
+    }
+    if (!stationCheck) return false;
+    const stationId = stationCheck.stationId;
+    const token = stationCheck.token;
+    dropStationCheckQueue(stationId);
+    finishStationCheck(token);
+    return true;
+  }
+
+  function isStationCheckRunning(stationId) {
+    return Boolean(stationCheck) && stationCheck.stationId === stationId;
+  }
+
+  /** Фоновая очередь сейчас на паузе (hidden/offline/connecting/buffering). */
+  function stationAttachBlocked() {
+    if (paused) return true;
+    const doc = global.document;
+    if (doc && doc.visibilityState === "hidden") return true;
+    if (global.navigator && global.navigator.onLine === false) return true;
+    const status = store.state.playback.status;
+    return status === "connecting" || status === "buffering";
+  }
+
+  /**
+   * Кнопка «Проверить сейчас»: проверяет все источники одной станции.
+   * Без активного прогона — свой ручной прогон; во время фонового —
+   * приоритетная задача в нём; во время ручного глобального — сразу после
+   * него. Возвращает Promise результата (для deferred — завершится позже).
+   */
+  function checkStationNow(stationId) {
+    const station = store.findStation(stationId);
+    if (!station) return Promise.resolve({ ok: false, reason: "empty" });
+
+    if (store.state.ui.perfMode) {
+      store.emit("notice", {
+        level: "info",
+        message: "В минималистичном режиме проверки отключены.",
+      });
+      return Promise.resolve({ ok: false, reason: "perf-mode" });
+    }
+    if (global.navigator && global.navigator.onLine === false) {
+      store.emit("notice", { level: "warning", message: "Сеть недоступна — проверка отложена." });
+      return Promise.resolve({ ok: false, reason: "offline" });
+    }
+    if (isStationCheckRunning(station.id)) {
+      return Promise.resolve({ ok: false, reason: "busy" });
+    }
+
+    if (running && activeRun) {
+      if (activeRun.manual) {
+        const check = beginStationCheck(station.id, "deferred");
+        return new Promise(function (resolve) {
+          deferredCheck = { stationId: station.id, token: check.token, resolve: resolve };
+        });
+      }
+      // Фоновый прогон на паузе: не подвешиваем кнопку навсегда, просто
+      // отказываем — панельную проверку можно повторить после возобновления.
+      if (stationAttachBlocked()) {
+        return Promise.resolve({ ok: false, reason: "paused" });
+      }
+      const check = beginStationCheck(station.id, "attached");
+      const registered = registerRunStation(station, "primary", {
+        force: true,
+        priority: true,
+      });
+      if (!registered) {
+        finishStationCheck(check.token);
+        return Promise.resolve({ ok: false, reason: "busy" });
+      }
+      kick();
+      return Promise.resolve({ ok: true, mode: "priority" });
+    }
+
+    const check = beginStationCheck(station.id, "direct");
+    const promise = run({
+      manual: true,
+      stationIds: [station.id],
+      reason: "station-panel",
+    });
+    return promise.then(function (result) {
+      finishStationCheck(check.token);
+      return result;
+    });
   }
 
   /** Очередь пуста и ничего не проверяется — будим ожидающий прогон. */
   function notifyDrainIfEmpty() {
-    if (primaryUrls.size > 0 || recheckUrls.size > 0) return;
+    if (hasPendingTasks()) return;
     if (schedulerInFlight() > 0) return;
     const waiters = drainWaiters;
     drainWaiters = [];
@@ -1060,6 +1234,12 @@
     clearProbeTimer();
     clearRecheckTimer();
     releaseDrainWaiters();
+    // Пауза (скрытая вкладка, офлайн, connecting/buffering) отменяет
+    // присоединённую/отложенную панельную проверку. Своя ручная проверка
+    // (phase "direct") и её pauseScheduler("manual") не отменяются.
+    if (stationCheck && stationCheck.phase !== "direct" && reason !== "manual") {
+      cancelStationCheck(reason || "paused");
+    }
   }
 
   /**
@@ -1070,7 +1250,7 @@
     paused = false;
     pauseReason = "";
     if (!schedulerOn) return;
-    if (!running && (primaryUrls.size > 0 || recheckUrls.size > 0)) {
+    if (!running && hasPendingTasks()) {
       ensureBackgroundRun("resumed");
       syncAutocheckTimer();
       return;
@@ -1108,6 +1288,7 @@
       pauseReason: pauseReason,
       primary: primaryUrls.size,
       recheck: recheckUrls.size,
+      stationCheck: stationCheckUrls.size,
       inFlight: schedulerInFlight(),
       pendingRecheck: recheckDue.size,
       timers: (probeTimer ? 1 : 0) + (recheckTimer ? 1 : 0) + (autocheckTimer ? 1 : 0),
@@ -1205,6 +1386,26 @@
     running = false;
     if (dropPending) {
       pendingRun = false;
+      cancelStationCheck("cancelled");
+      return;
+    }
+    // Панельная станция, ждавшая ручной глобальный прогон, идёт раньше
+    // обычного отложенного прогона.
+    if (deferredCheck) {
+      const deferred = deferredCheck;
+      deferredCheck = null;
+      const promise = run({
+        manual: true,
+        stationIds: [deferred.stationId],
+        reason: "station-panel",
+      });
+      promise.then(function (result) {
+        finishStationCheck(deferred.token);
+        deferred.resolve(result);
+      }, function () {
+        finishStationCheck(deferred.token);
+        deferred.resolve({ ok: false, reason: "exception" });
+      });
       return;
     }
     if (!pendingRun) return;
@@ -1314,6 +1515,7 @@
 
     const runState = {
       gen: gen,
+      manual: manual,
       perStation: new Map(),
       done: 0,
       stationsDone: 0,
@@ -1537,15 +1739,24 @@
 
     activeRun = null;
 
+    // Присоединённая панельная проверка завершилась вместе с прогоном
+    // (включая случай, когда URL снят/удалён) — отпускаем кнопку.
+    if (stationCheck && stationCheck.phase === "attached") {
+      finishStationCheck(stationCheck.token);
+    }
+
     // Очередь не опустела (планировщик вернулся) — продолжим фоновым прогоном.
-    if (!manual && schedulerOn && (primaryUrls.size > 0 || recheckUrls.size > 0)) {
+    if (!manual && schedulerOn && hasPendingTasks()) {
       pendingRun = true;
     }
 
     const summary = store.getHealthSummary();
 
     if (manual) {
-      resumeScheduler();
+      // Если ждёт панельная станция, планировщик разбудит её собственный
+      // ручной прогон после finishRun — иначе фоновая проба стартовала бы
+      // параллельно с ним.
+      if (!deferredCheck) resumeScheduler();
       store.emit("notice", {
         level: summary.offline === summary.total ? "warning" : "success",
         message: "Проверка завершена: " + summary.online + " онлайн, " +
@@ -1651,6 +1862,12 @@
   }
 
   function onStationsChange() {
+    if (deferredCheck && !store.findStation(deferredCheck.stationId)) {
+      cancelStationCheck("deleted");
+    }
+    if (stationCheck && !store.findStation(stationCheck.stationId)) {
+      cancelStationCheck("deleted");
+    }
     const changed = takeChangedStations();
     if (changed.length === 0) return;
     scheduleChangedRun(changed);
@@ -1690,7 +1907,7 @@
     syncAutocheckTimer();
     gateScheduler();
     if (!schedulerOn || paused) return;
-    if (primaryUrls.size > 0 || recheckUrls.size > 0) kick();
+    if (hasPendingTasks()) kick();
     syncRecheckTimer();
   }
 
@@ -1743,6 +1960,9 @@
     running = false;
     pendingRun = false;
     queuedIds = null;
+    cancelStationCheck("dispose");
+    stationCheck = null;
+    deferredCheck = null;
     activeRun = null;
     schedulerOn = false;
     paused = false;
@@ -1755,6 +1975,7 @@
     clearAutocheckTimer();
     primaryUrls.clear();
     recheckUrls.clear();
+    stationCheckUrls.clear();
     inFlight.clear();
     observable.clear();
     registeredFallback.clear();
@@ -1789,6 +2010,10 @@
     runUnverified: runUnverified,
     dispose: dispose,
     get isRunning() { return running; },
+    /** «Проверить сейчас»: все источники одной станции (приоритетно). */
+    checkStationNow: checkStationNow,
+    /** Кнопка занята только своей панельной проверкой этой станции. */
+    isStationCheckRunning: isStationCheckRunning,
 
     /* Планировщик H1: набор видимых строк сообщает ui/stations.js. */
     setObservableOwner: setObservableOwner,

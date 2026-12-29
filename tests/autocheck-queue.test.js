@@ -255,6 +255,13 @@ function readMarks() {
   return raw ? JSON.parse(raw) : null;
 }
 
+function writeMarks(stations) {
+  global.localStorage.setItem(
+    MR.config.autocheckKey,
+    JSON.stringify({ v: 1, stations: stations })
+  );
+}
+
 /** Набор видимых строк активной панели; visible=true только у перечисленных. */
 function observeVisible(visibleIds, allIds) {
   const ids = allIds || store.state.stations.map((station) => station.id);
@@ -533,6 +540,169 @@ test("manual: станция, добавленная во время ручно�
   assert.ok(probed.indexOf("https://example.com/during-manual.mp3") !== -1,
     "после manual станция проверена отложенным фоновым прогоном");
   assert.ok(store.state.health[added.id], "health новой станции записан");
+});
+
+/* ------------------------------------------------------------------------
+   «Проверить сейчас»: панельная проверка одной станции
+   ------------------------------------------------------------------------ */
+
+console.log("\n«Проверить сейчас»: приоритет панельной проверки");
+
+test("панельная станция при фоновом прогоне проверяется первой и отпускает кнопку", async () => {
+  resetEnvironment({ hold: true });
+  clearStations();
+  const initial = addStation("Initial", "https://example.com/initial.mp3");
+  const panel = addStation("Panel", "https://example.com/panel.mp3");
+  // Панельная станция уже проверена: без кнопки фоновая очередь её не тронет.
+  writeMarks({
+    [panel.id]: { sig: signature(panel), at: Date.now() },
+  });
+  bootHealth();
+  await tick(250);
+  assert.strictEqual(health.isRunning, true, "фоновый прогон идёт");
+
+  const events = [];
+  store.on("health:station-check", function (payload) { events.push(payload); });
+  const promise = health.checkStationNow(panel.id);
+  assert.strictEqual(health.isStationCheckRunning(panel.id), true,
+    "кнопка занята своей станцией");
+  assert.ok(health.schedulerStats().stationCheck > 0,
+    "URL панельной станции в приоритетной очереди");
+
+  assert.ok(releaseOneProbe(), "стартовая проба была в работе");
+  await drain();
+  await drain();
+  await tick(400);
+  assert.strictEqual(probed[probed.length - 1], "https://example.com/panel.mp3",
+    "приоритетный URL обслужен раньше обычной очереди");
+  assert.strictEqual(store.state.health[panel.id], undefined, "health ещё не записан");
+
+  holdProbes = false;
+  releaseProbes();
+  await pumpBackground();
+  await promise;
+
+  assert.ok(store.state.health[panel.id], "health панельной станции записан");
+  assert.strictEqual(health.isStationCheckRunning(panel.id), false,
+    "после своей проверки кнопка свободна");
+  assert.deepStrictEqual(events, [
+    { stationId: panel.id, running: true },
+    { stationId: panel.id, running: false },
+  ], "событие start/finish панельной проверки");
+  assert.ok(probed.indexOf("https://example.com/initial.mp3") !== -1,
+    "глобальный прогон при этом завершился штатно");
+});
+
+test("панельная проверка разделяет уже идущую пробу URL (без дубля)", async () => {
+  resetEnvironment({ hold: true });
+  clearStations();
+  const station = addStation("Shared", "https://example.com/shared.mp3");
+  bootHealth();
+  await tick(250);
+  assert.strictEqual(probed.length, 1, "фоновая проба URL идёт");
+
+  const events = [];
+  store.on("health:station-check", function (payload) { events.push(payload); });
+  await health.checkStationNow(station.id);
+  assert.strictEqual(health.isStationCheckRunning(station.id), true);
+
+  holdProbes = false;
+  releaseProbes();
+  await pumpBackground();
+
+  assert.strictEqual(probed.filter((url) => url === "https://example.com/shared.mp3").length, 1,
+    "повторного запроса к тому же потоку нет");
+  assert.ok(store.state.health[station.id], "health записан");
+  assert.strictEqual(health.isStationCheckRunning(station.id), false);
+  assert.deepStrictEqual(events, [
+    { stationId: station.id, running: true },
+    { stationId: station.id, running: false },
+  ]);
+});
+
+test("при идущем ручном глобальном прогоне панельная станция проверяется сразу после него", async () => {
+  resetEnvironment({ hold: true, auto: false });
+  clearStations();
+  const first = addStation("Manual A", "https://example.com/manual-a.mp3");
+  const panel = addStation("Manual B", "https://example.com/manual-b.mp3");
+  bootHealth();
+  await tick(250);
+
+  const events = [];
+  store.on("health:station-check", function (payload) { events.push(payload); });
+  const manual = health.run({ manual: true, stationIds: [first.id] });
+  await drain();
+  assert.strictEqual(health.isRunning, true, "глобальный ручной прогон идёт");
+  assert.strictEqual(probed.length, 1);
+
+  const check = health.checkStationNow(panel.id);
+  assert.strictEqual(health.isStationCheckRunning(panel.id), true,
+    "кнопка занята с момента нажатия");
+  assert.strictEqual(health.schedulerStats().stationCheck, 0,
+    "до конца manual приоритетная проба не стартует");
+
+  holdProbes = false;
+  releaseProbes();
+  await manual;
+  await drain();
+  await check;
+  await pumpBackground();
+
+  assert.ok(probed.indexOf("https://example.com/manual-b.mp3") !== -1,
+    "панельная станция проверена после ручного прогона");
+  assert.ok(store.state.health[panel.id], "health панельной станции записан");
+  assert.strictEqual(health.isStationCheckRunning(panel.id), false);
+  assert.deepStrictEqual(events, [
+    { stationId: panel.id, running: true },
+    { stationId: panel.id, running: false },
+  ]);
+});
+
+test("без активного прогона проверяется только панельная станция; повторный клик не дублирует", async () => {
+  resetEnvironment({ hold: true, auto: false });
+  clearStations();
+  const only = addStation("Only", "https://example.com/only.mp3");
+  bootHealth();
+  await tick(250);
+
+  const first = health.checkStationNow(only.id);
+  await drain();
+  assert.strictEqual(health.isStationCheckRunning(only.id), true);
+  assert.deepStrictEqual(probed, ["https://example.com/only.mp3"]);
+
+  const second = await health.checkStationNow(only.id);
+  assert.strictEqual(second.ok, false);
+  assert.strictEqual(second.reason, "busy");
+  assert.strictEqual(probed.length, 1, "второй прогон не создан");
+
+  holdProbes = false;
+  releaseProbes();
+  await first;
+  assert.ok(store.state.health[only.id], "health единственной станции записан");
+  assert.strictEqual(health.isStationCheckRunning(only.id), false);
+});
+
+test("панельная проверка: perfMode и отсутствующая станция отказывают без прогона", async () => {
+  resetEnvironment({ hold: true, auto: false });
+  clearStations();
+  const station = addStation("Perf", "https://example.com/perf-panel.mp3");
+  bootHealth();
+  await tick(250);
+
+  store.setPerfMode(true);
+  let notices = [];
+  store.on("notice", function (payload) { notices.push(payload); });
+  const perf = await health.checkStationNow(station.id);
+  assert.strictEqual(perf.reason, "perf-mode");
+  assert.strictEqual(health.isStationCheckRunning(station.id), false);
+  assert.strictEqual(probed.length, 0, "в perfMode проба не стартует");
+  assert.ok(notices.some((item) => item.level === "info" &&
+    item.message === "В минималистичном режиме проверки отключены."));
+
+  store.setPerfMode(false);
+  const missing = await health.checkStationNow("no-such-station");
+  assert.strictEqual(missing.reason, "empty");
+  assert.strictEqual(health.isStationCheckRunning("no-such-station"), false);
 });
 
 /* --- Запуск --- */

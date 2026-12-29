@@ -252,9 +252,20 @@
   }
 
   function renderBusy() {
-    const running = Boolean(store.state.healthProgress.running);
+    const station = store.getCurrentStation();
+    const running = Boolean(
+      station &&
+      MR.health &&
+      typeof MR.health.isStationCheckRunning === "function" &&
+      MR.health.isStationCheckRunning(station.id)
+    );
     const button = dom.$("#recheck-btn");
-    if (button) button.setAttribute("aria-busy", String(running));
+    if (button) {
+      button.setAttribute("aria-busy", String(running));
+      // Без текущей станции проверять нечего; во время своей проверки кнопка
+      // не должна запускать второй прогон.
+      button.disabled = !station || running;
+    }
     dom.setText("#recheck-label", running ? "Проверка…" : "Проверить сейчас");
   }
 
@@ -281,11 +292,7 @@
         MR.toast.info("Нет станции для проверки.");
         return;
       }
-      MR.health.run({
-        manual: true,
-        stationIds: [station.id],
-        reason: "station-panel",
-      });
+      MR.health.checkStationNow(station.id);
     });
 
     subscribeStore();
@@ -300,8 +307,14 @@
   function subscribeStore() {
     if (offs.length) return;
     offs.push(store.on("network", renderNetwork));
-    offs.push(store.on("playback", renderPlayback));
-    offs.push(store.on("stations", renderPlayback));
+    offs.push(store.on("playback", function () {
+      renderPlayback();
+      renderBusy();
+    }));
+    offs.push(store.on("stations", function () {
+      renderPlayback();
+      renderBusy();
+    }));
     offs.push(store.on("ui", function () {
       renderPlayback();
       renderBusy();
@@ -313,6 +326,8 @@
     }));
     offs.push(store.on("health:progress", function () {
       renderHealth();
+    }));
+    offs.push(store.on("health:station-check", function () {
       renderBusy();
     }));
   }
