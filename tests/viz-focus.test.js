@@ -5,16 +5,18 @@
  * Проверяется (FakeNode-DOM, паттерн tests/pult.test.js):
  *  1. dblclick по виджету «Карточек» (.mini-visualizer) добавляет .is-focused;
  *  2. клик вне контура виджета снимает выделение;
- *  3. dblclick по виджету «Пульта» (#pult-wave-wrap) добавляет .is-focused,
- *     но НЕ создаёт кнопок .pult-wave__controls/.pult-wave__ctrl (B12:
- *     владелец попросил убрать их из UI, механизм выделения сохранён);
+ *  3. dblclick по виджету «Пульта» (#pult-wave-wrap) добавляет .is-focused
+ *     и не создаёт DOM: инструменты тайм-машины «Пульта» лежат в разметке
+ *     (id pult-timemachine-*, классы .pult-wave__tm*), прежних кнопок
+ *     .pult-wave__controls/.pult-wave__ctrl нет (B12);
  *  4. публичный API выделения (setFocused/isFocused/clearFocus) работает;
  *  5. hint-таймер: подсказка появляется по таймеру долгого наведения
- *     (заглушка часов), исчезает при уходе/клике; у «Карточек» текст
- *     «Двойной клик — управление», у «Пульта» — «Двойной клик — выделить»;
+ *     (заглушка часов), исчезает при уходе/клике; в обеих компоновках
+ *     текст «Двойной клик — управление» (фокус открывает тайм-машину);
  *  6. CSS-контракт: layouts/cards.css скрывает элементы тайм-машины вне фокуса,
- *     console.css содержит акцентную рамку и .viz-hint, но не содержит
- *     стилей кнопок/паузы;
+ *     console.css содержит акцентную рамку, .viz-hint и полосу
+ *     .pult-wave__tm (скрыта вне фокуса, светлая пара), но не содержит
+ *     стилей прежних кнопок режима волны/паузы;
  *  7. BUG[8]: LIVE-исключение — .is-buffer-live (звучит буфер) показывает
  *     кнопку LIVE и вне фокуса, остальные элементы остаются скрытыми;
  *  8. drag-отмотка тайм-машины не конфликтует с dblclick;
@@ -479,12 +481,13 @@ test("hint: таймер, тексты обеих компоновок, гаше
   cardsVisualizer.dispatch("pointerleave", {});
   assert.ok(!vizFocus.isHintVisible(), "pointerleave не скрыл подсказку");
 
-  // «Пульт»: кнопок нет, подсказка честно говорит про выделение.
+  // «Пульт»: фокус открывает тайм-машину — та же подсказка про управление.
   pultWaveWrap.dispatch("pointerenter", {});
   runTimers();
   assert.ok(vizFocus.isHintVisible(), "подсказка «Пульта» не появилась");
   assert.strictEqual(pultWaveWrap.querySelector(".viz-hint").textContent,
-    "Двойной клик — выделить", "у «Пульта» нет кнопок — подсказка про выделение");
+    "Двойной клик — управление",
+    "у «Пульта» фокус открывает инструменты — подсказка про управление");
   pultWaveWrap.dispatch("pointerleave", {});
 
   // Повторное наведение + клик — тоже гасит.
@@ -547,7 +550,7 @@ test("dispose: снимает слушатели и подсказку, конт
    Статические проверки (разметка/CSS/подключение)
    -------------------------------------------------------------------------- */
 
-test("index.html: виджеты фокусируемы, кнопок полосы нет, скрипт подключён до visualizer", () => {
+test("index.html: виджеты фокусируемы, инструменты «Пульта» статичны, скрипт до main.js", () => {
   const html = read("index.html");
   assert.ok(/class="mini-visualizer"[^>]*tabindex="0"/.test(html),
     "mini-visualizer без tabindex");
@@ -559,6 +562,25 @@ test("index.html: виджеты фокусируемы, кнопок полос
     "в разметке остался контейнер кнопок .pult-wave__controls");
   assert.ok(html.indexOf("pult-wave__ctrl") === -1,
     "в разметке остались кнопки .pult-wave__ctrl");
+  // №26: инструменты тайм-машины «Пульта» — статичные узлы внутри полосы,
+  // их показывает CSS по .is-focused (модуль фокуса DOM не создаёт).
+  const waveStart = html.indexOf('id="pult-wave-wrap"');
+  const waveEnd = html.indexOf("</footer>", waveStart);
+  const wave = html.slice(waveStart, waveEnd);
+  [
+    'id="pult-timemachine"',
+    'id="pult-timemachine-live"',
+    'id="pult-timemachine-lag"',
+    'id="pult-timemachine-export"',
+    'id="pult-timemachine-clip"',
+    'id="pult-timemachine-clip-layer"',
+    'id="pult-timemachine-clip-start"',
+    'id="pult-timemachine-clip-end"',
+    'class="pult-wave__tm"',
+  ].forEach((needle) => assert.ok(wave.indexOf(needle) !== -1,
+    "в полосе «Пульта» нет " + needle));
+  assert.ok(/data-pult-icon="export"/.test(wave), "у WAV нет SVG-иконки «Пульта»");
+  assert.ok(/data-pult-icon="scissors"/.test(wave), "у «Фрагмента» нет SVG-иконки с ножницами");
   const scriptAt = html.indexOf('src="js/ui/viz-focus.js"');
   assert.ok(scriptAt !== -1, "viz-focus.js не подключён");
   const mainAt = html.indexOf('src="js/main.js"');
@@ -627,12 +649,24 @@ test("css/layouts/cards.css: BUG[8] — LIVE видна при звучании 
     "ui/timemachine.js не читает isBufferPlaying()");
 });
 
-test("css/layouts/console.css: акцентная рамка и подсказка, без кнопок и паузы", () => {
+test("css/layouts/console.css: рамка, подсказка, полоса тайм-машины, без старых кнопок/паузы", () => {
   const css = read("css/layouts/console.css");
   assert.ok(css.indexOf(".pult-player__wave.is-focused") !== -1,
     "нет фокус-состояния полосы «Пульта»");
   assert.ok(css.indexOf(".pult-player__wave .viz-hint") !== -1,
     "нет подсказки для полосы «Пульта»");
+  // №26: полоса инструментов скрыта вне фокуса и открывается классом.
+  assert.ok(css.indexOf(".pult-wave__tm ") !== -1, "нет полосы .pult-wave__tm");
+  assert.ok(css.indexOf(".pult-player__wave.is-focused .pult-wave__tm") !== -1,
+    "полоса инструментов не открывается фокус-режимом");
+  assert.ok(/\.pult-player__wave\.is-focused \.pult-wave__tm \{\s*visibility:\s*visible/.test(css),
+    "полоса инструментов не делается видимой в фокусе");
+  // BUG[8]: LIVE доступна вне фокуса, пока звучит буфер (как у «Карточек»).
+  assert.ok(css.indexOf(".pult-player__wave.is-buffer-live .pult-wave__tm-btn--live") !== -1,
+    "нет LIVE-исключения для полосы «Пульта»");
+  // Светлая пара обязательна для новых элементов.
+  assert.ok(/html\[data-theme="light"\]\[data-layout="console"\] \.pult-wave__tm-btn/.test(css),
+    "нет светлой пары для кнопок полосы «Пульта»");
   assert.ok(css.indexOf(".pult-wave__controls") === -1,
     "в CSS остался контейнер кнопок .pult-wave__controls");
   assert.ok(css.indexOf(".pult-wave__ctrl") === -1, "в CSS остались стили кнопок");
@@ -645,6 +679,17 @@ test("js/ui/pult/player.js: drawWave без гейта паузы (кнопка 
     "drawWave не найден");
   assert.ok(source.indexOf("pult-wave--paused") === -1,
     "drawWave всё ещё знает про удалённую паузу визуализации");
+});
+
+test("viz-focus не создаёт контролов и не заводит второго rAF (№26)", () => {
+  const source = read("js/ui/viz-focus.js");
+  // Узлы тайм-машины статичны в index.html: модуль фокуса только класс.
+  assert.ok(source.indexOf("pult-timemachine") === -1,
+    "viz-focus создаёт/ищет контролы «Пульта» вместо CSS-показа");
+  assert.ok(source.indexOf("requestAnimationFrame") === -1,
+    "viz-focus завёл собственный rAF");
+  assert.ok(source.indexOf("MR.timemachine") === -1,
+    "viz-focus дублирует логику тайм-машины");
 });
 
 test("main.js: init/dispose viz-focus подключены", () => {

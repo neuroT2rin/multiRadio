@@ -3,15 +3,16 @@
  *
  * Двойной клик по зоне визуализации выделяет её акцентной рамкой
  * (класс .is-focused); клик вне контура виджета снимает выделение.
- * Механизм выделения сохранён для будущих дополнений, но собственных
- * элементов управления не создаёт: в «Пульте» кнопок над полосой нет
- * (B12 — владелец: «убрать кнопки они здесь не нужны»).
+ * Собственных элементов управления модуль не создаёт: в «Карточках»
+ * тайм-машина лежит в разметке .mini-visualizer, в «Пульте» — полоса
+ * .pult-wave__tm внутри #pult-wave-wrap; показом владеет CSS по классу
+ * .is-focused, данными и действиями — общий ui/timemachine.js.
  *
  * Подсказка при долгом наведении (≥ 1 с, div-хинт, паттерн
  * .volume-wheel-hint; title-атрибут не подходит — он всплывает сразу):
  *  • «Карточки» — «Двойной клик — управление» (фокус открывает
  *    тайм-машину, управление актуально);
- *  • «Пульт» — «Двойной клик — выделить» (фокус только выделяет полосу).
+ *  • «Пульт» — «Двойной клик — управление» (открывает тайм-машину).
  *
  * Виджеты (обе компоновки):
  *  • «Карточки» — .mini-visualizer (canvas #mini-canvas); дополнительные
@@ -19,8 +20,11 @@
  *    бейдж отставания #timemachine-lag, «⤓ WAV» и «✂ Фрагмент». Они уже
  *    есть в разметке; вне фокуса их прячет CSS (.mini-visualizer без
  *    .is-focused), логика timemachine.js не меняется.
- *  • «Пульт» — #pult-wave-wrap (canvas #pult-wave); фокус-режим — только
- *    акцентная рамка, контейнер .pult-wave__controls не создаётся.
+ *  • «Пульт» — #pult-wave-wrap (canvas #pult-wave); фокус-режим открывает
+ *    статичную полосу тайм-машины .pult-wave__tm (ползунок, LIVE, бейдж,
+ *    WAV, «Фрагмент»). Узлы есть в разметке и оформлены css/layouts/
+ *    console.css; логика — общая ui/timemachine.js (вторая поверхность).
+ *    Модуль фокуса DOM не создаёт.
  *
  * Механика:
  *  • dblclick по виджету → .is-focused;
@@ -43,9 +47,8 @@
   /** Задержка долгого наведения до появления подсказки, мс. */
   const HOVER_HINT_MS = 1000;
 
-  /** Подсказки: «Карточки» открывают тайм-машину, «Пульт» — только выделение. */
-  const HINT_TEXT_CONTROLS = "Двойной клик — управление";
-  const HINT_TEXT_SELECT = "Двойной клик — выделить";
+  /** Обе компоновки открывают фокус-режим с управлением (тайм-машина). */
+  const HINT_TEXT = "Двойной клик — управление";
 
   let cardsWidget = null;
   let pultWidget = null;
@@ -58,16 +61,12 @@
   /* Подсказка при долгом наведении                                      */
   /* ------------------------------------------------------------------ */
 
-  function hintTextFor(widget) {
-    return widget === pultWidget ? HINT_TEXT_SELECT : HINT_TEXT_CONTROLS;
-  }
-
   function ensureHint() {
     if (hint && hint.parentNode) return hint;
     hint = dom.el("div", {
       class: "viz-hint",
       attrs: { "aria-hidden": "true", role: "tooltip" },
-      text: HINT_TEXT_CONTROLS,
+      text: HINT_TEXT,
     });
     return hint;
   }
@@ -83,7 +82,7 @@
   function scheduleHint(widget) {
     if (disposed || !widget) return;
     ensureHint();
-    hint.textContent = hintTextFor(widget);
+    hint.textContent = HINT_TEXT;
     if (hint.parentNode !== widget) {
       if (hint.parentNode) hint.parentNode.removeChild(hint);
       widget.appendChild(hint);
@@ -183,8 +182,6 @@
     bindWidget(cardsWidget);
     bindWidget(pultWidget);
 
-    // B12: кнопок .pult-wave__controls у полосы «Пульта» нет — фокус-режим
-    // только выделяет зону. Механизм оставлен для будущих дополнений.
     document.addEventListener("click", onDocumentClick);
   }
 

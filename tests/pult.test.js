@@ -2637,6 +2637,128 @@ test("B14 контракт: категория/группа и perfMode закр
     "нет общего закрытия модалки панели");
 });
 
+/* --------------------------------------------------------------------------
+   A1/A2: действие «о станции» на иконке станции и тайм-машина в полосе
+   -------------------------------------------------------------------------- */
+
+test("A1: #pult-info перенесён на иконку станции в плеере, в статусе его нет", () => {
+  const playerStart = index.indexOf('id="pult-player"');
+  const playerEnd = index.indexOf("</footer>", playerStart);
+  assert.ok(playerStart !== -1 && playerEnd > playerStart, "не найден блок #pult-player");
+  const player = index.slice(playerStart, playerEnd);
+
+  assert.ok(player.includes('id="pult-info"'),
+    "в плеере «Пульта» нет #pult-info");
+  assert.ok(/<button[^>]*class="pult-player__cover"[^>]*id="pult-info"/.test(player) ||
+    /<button[^>]*id="pult-info"[^>]*class="pult-player__cover"/.test(player),
+    "#pult-info должен быть кнопкой .pult-player__cover");
+  const tag = (player.match(/<button[^>]*id="pult-info"[^>]*>/) || [""])[0];
+  assert.ok(tag, "не найден тег #pult-info");
+  assert.ok(tag.includes('type="button"'), "у #pult-info нет type=\"button\"");
+  assert.ok(tag.includes('aria-label="Источники и сеть"'), "у #pult-info нет aria-label");
+  assert.ok(tag.includes('title="Источники и сеть"'), "у #pult-info нет title");
+  assert.ok(!tag.includes("aria-hidden"), "фокусируемая кнопка не должна быть aria-hidden");
+
+  const statusStart = index.indexOf('id="pult-status"');
+  const statusEnd = index.indexOf("</footer>", statusStart);
+  assert.ok(statusStart !== -1 && statusEnd > statusStart, "не найден блок #pult-status");
+  assert.ok(index.slice(statusStart, statusEnd).indexOf('id="pult-info"') === -1,
+    "#pult-info остался в строке состояния (действие должно быть перенесено)");
+  assert.strictEqual(index.split('id="pult-info"').length - 1, 1,
+    "id=\"pult-info\" встречается больше одного раза");
+
+  // Обработчик остался один и ведёт в панель «Источники и сеть».
+  assert.ok(playerJs.includes('dom.$("#pult-info", ctx.root)'),
+    "плеер «Пульта» не ищет #pult-info");
+  assert.ok(playerJs.includes('ctx.actions.openPanel("info")'),
+    "клик по иконке станции не открывает панель info");
+
+  // Кнопка-обложка: вид не изменился, но курсор и сброс кнопочных стилей есть.
+  const cover = pultCss.match(/\.pult-player__cover \{[\s\S]*?\n\}/);
+  assert.ok(cover, "нет правила .pult-player__cover");
+  assert.ok(/cursor:\s*pointer/.test(cover[0]), "у иконки станции нет cursor: pointer");
+  assert.ok(/padding:\s*0/.test(cover[0]), "кнопка-обложка не сбросила padding");
+});
+
+test("A2: инструменты тайм-машины «Пульта» — свои id, статичная разметка, без дублей", () => {
+  const waveStart = index.indexOf('id="pult-wave-wrap"');
+  const waveEnd = index.indexOf("</footer>", waveStart);
+  assert.ok(waveStart !== -1 && waveEnd > waveStart, "не найдена полоса #pult-wave-wrap");
+  const wave = index.slice(waveStart, waveEnd);
+
+  const ids = [
+    "pult-timemachine",
+    "pult-timemachine-live",
+    "pult-timemachine-lag",
+    "pult-timemachine-export",
+    "pult-timemachine-clip",
+    "pult-timemachine-clip-layer",
+    "pult-timemachine-clip-range",
+    "pult-timemachine-clip-start",
+    "pult-timemachine-clip-end",
+    "pult-timemachine-clip-label",
+  ];
+  ids.forEach(function (id) {
+    assert.ok(wave.includes('id="' + id + '"'), "в полосе «Пульта» нет #" + id);
+    assert.strictEqual(index.split('id="' + id + '"').length - 1, 1,
+      "id=\"" + id + "\" встречается больше одного раза");
+  });
+
+  // Один модуль логики: поверхности «Карточек» и «Пульта» в ui/timemachine.js.
+  const tmUi = read("js/ui/timemachine.js");
+  ids.forEach(function (id) {
+    assert.ok(tmUi.includes('"#' + id + '"'),
+      "ui/timemachine.js не знает поверхность #" + id);
+  });
+  assert.ok(tmUi.includes('"#timemachine"'), "ui/timemachine.js потерял поверхность «Карточек»");
+  assert.ok(tmUi.includes("MR.timemachine.exportClip"), "экспорт WAV идёт не через сервис");
+  assert.ok(tmUi.includes("store.on(\"timemachine\", render)"),
+    "бейдж/состояние обновляются не по событию timemachine");
+  assert.ok(tmUi.indexOf("requestAnimationFrame") === -1,
+    "ui/timemachine.js завёл собственный rAF");
+  assert.ok(tmUi.indexOf("AudioContext") === -1,
+    "ui/timemachine.js создаёт второй AudioContext");
+  assert.ok(read("js/ui/pult/player.js").indexOf("requestAnimationFrame") === -1,
+    "плеер «Пульта» завёл второй rAF для полосы");
+  assert.ok(/isEnabled\(\)/.test(tmUi) && tmUi.includes("compatMode"),
+    "нет гейтов bufferEnabled/compat у поверхностей");
+
+  // Кнопки «Пульта» используют общие команды (одна логика экспорта/фрагмента).
+  const exportTag = (wave.match(/<button[^>]*id="pult-timemachine-export"[^>]*>/) || [""])[0];
+  const clipTag = (wave.match(/<button[^>]*id="pult-timemachine-clip"[^>]*>/) || [""])[0];
+  assert.ok(exportTag.includes('data-command="timemachine:export"'),
+    "«WAV» «Пульта» не использует общую команду timemachine:export");
+  assert.ok(clipTag.includes('data-command="timemachine:clip"'),
+    "«Фрагмент» «Пульта» не использует общую команду timemachine:clip");
+  assert.ok(exportTag.includes('type="button"') && clipTag.includes('type="button"'),
+    "кнопки инструментов «Пульта» без type=\"button\"");
+  assert.ok(wave.includes('data-pult-icon="export"') && wave.includes('data-pult-icon="scissors"'),
+    "иконки инструментов идут не через MR.pultIcons");
+
+  // CSS: полоса скрыта вне фокуса, светлая пара обязательна, лимит строк держит тест.
+  assert.ok(pultCss.includes(".pult-wave__tm {"), "нет базового правила .pult-wave__tm");
+  assert.ok(/\.pult-player__wave\.is-focused \.pult-wave__tm \{[^}]*visibility:\s*visible/.test(pultCss),
+    "полоса инструментов не открывается фокус-режимом");
+  assert.ok(pultCss.includes('html[data-theme="light"][data-layout="console"] .pult-wave__tm-btn'),
+    "нет светлой пары для инструментов «Пульта»");
+});
+
+test("A2: capabilities обеих компоновок включают тайм-машину (11 ключей не тронуты)", () => {
+  const consoleJs = read("js/ui/layouts/console.js");
+  const cardsJs = read("js/ui/layouts/cards.js");
+  assert.ok(/timeMachine:\s*true/.test(consoleJs),
+    "console.capabilities().timeMachine должен стать true");
+  assert.ok(/timeMachine:\s*true/.test(cardsJs),
+    "cards.capabilities().timeMachine должен остаться true");
+  const keys = ["backgroundVisualizer", "fullscreenVisualizer", "streamWave", "rowReorder",
+    "timeMachine", "voiceSearch", "panelHost", "inlineHealthProgress", "perfMode"];
+  keys.forEach(function (key) {
+    assert.ok(consoleJs.includes(key + ":"), "console.capabilities потерял " + key);
+  });
+  assert.ok(consoleJs.includes('settingsSurface: "console"'));
+  assert.ok(consoleJs.includes('iconSet: "svg"'));
+});
+
 test("№4 поведение: слой без кнопки-крестика, «Назад» и Esc закрывают", () => {
   const pult = bootLayerUI();
 

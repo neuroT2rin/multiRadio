@@ -234,29 +234,51 @@ class FakeElement {
 
 const nodes = {
   widget: new FakeElement("div"),
+  pultWidget: new FakeElement("div"),
   slider: new FakeElement("input"),
+  pultSlider: new FakeElement("input"),
   live: new FakeElement("button"),
+  pultLive: new FakeElement("button"),
   lag: new FakeElement("span"),
+  pultLag: new FakeElement("span"),
   exportBtn: new FakeElement("button"),
+  pultExportBtn: new FakeElement("button"),
   clipBtn: new FakeElement("button"),
+  pultClipBtn: new FakeElement("button"),
   layer: new FakeElement("div"),
+  pultLayer: new FakeElement("div"),
   range: new FakeElement("span"),
+  pultRange: new FakeElement("span"),
   startHandle: new FakeElement("span"),
+  pultStartHandle: new FakeElement("span"),
   endHandle: new FakeElement("span"),
+  pultEndHandle: new FakeElement("span"),
   label: new FakeElement("p"),
+  pultLabel: new FakeElement("p"),
 };
 const selectors = {
   ".mini-visualizer": nodes.widget,
+  "#pult-wave-wrap": nodes.pultWidget,
   "#timemachine": nodes.slider,
+  "#pult-timemachine": nodes.pultSlider,
   "#timemachine-live": nodes.live,
+  "#pult-timemachine-live": nodes.pultLive,
   "#timemachine-lag": nodes.lag,
+  "#pult-timemachine-lag": nodes.pultLag,
   "#timemachine-export": nodes.exportBtn,
+  "#pult-timemachine-export": nodes.pultExportBtn,
   "#timemachine-clip": nodes.clipBtn,
+  "#pult-timemachine-clip": nodes.pultClipBtn,
   "#timemachine-clip-layer": nodes.layer,
+  "#pult-timemachine-clip-layer": nodes.pultLayer,
   "#timemachine-clip-range": nodes.range,
+  "#pult-timemachine-clip-range": nodes.pultRange,
   "#timemachine-clip-start": nodes.startHandle,
+  "#pult-timemachine-clip-start": nodes.pultStartHandle,
   "#timemachine-clip-end": nodes.endHandle,
+  "#pult-timemachine-clip-end": nodes.pultEndHandle,
   "#timemachine-clip-label": nodes.label,
+  "#pult-timemachine-clip-label": nodes.pultLabel,
 };
 
 MR.dom = {
@@ -692,6 +714,78 @@ test("BUG[8]: выключенный буфер не держит класс-м�
     "выключенный буфер не должен держать .is-buffer-live");
   storeUi.bufferEnabled = true;
   bufferPlaying = false;
+});
+
+/* --- Вторая поверхность «Пульта»: те же данные и действия ----------------- */
+
+test("«Пульт»: вторая поверхность рисует то же состояние (границы, подпись, кнопки)", function () {
+  availableSeconds = 20;
+  storeUi.bufferEnabled = true;
+  storeUi.compatMode = false;
+  ui.toggleClipMode(false);
+  ui.render();
+
+  assert.strictEqual(nodes.pultSlider.hidden, false, "ползунок «Пульта» не показан");
+  assert.strictEqual(nodes.pultClipBtn.hidden, false, "кнопка «Фрагмент» «Пульта» не показана");
+  assert.strictEqual(nodes.pultExportBtn.hidden, false, "кнопка WAV «Пульта» не показана");
+
+  resetSpies();
+  ui.setClipBounds(12, 4);
+  assert.strictEqual(ui.isClipMode(), true);
+  assert.strictEqual(nodes.pultClipBtn.getAttribute("aria-pressed"), "true",
+    "режим фрагмента не отражён на кнопке «Пульта»");
+  assert.strictEqual(nodes.pultLayer.hidden, false, "слой выбора «Пульта» скрыт");
+  assert.strictEqual(nodes.pultRange.hidden, false, "подсветка диапазона «Пульта» скрыта");
+  assert.ok(/Фрагмент:\s*−0:12\s*…\s*−0:04\s*\(8 с\)/.test(nodes.pultLabel.textContent),
+    "подпись «Пульта»: " + nodes.pultLabel.textContent);
+
+  ui.toggleClipMode(false);
+  assert.strictEqual(nodes.pultLayer.hidden, true, "слой выбора «Пульта» не скрылся");
+  assert.strictEqual(nodes.pultClipBtn.getAttribute("aria-pressed"), "false");
+});
+
+test("«Пульт»: выключенный буфер и compat скрывают инструменты (как у «Карточек»)", function () {
+  availableSeconds = 180;
+  ui.toggleClipMode(false);
+
+  storeUi.bufferEnabled = false;
+  ui.render();
+  assert.strictEqual(nodes.pultSlider.hidden, true, "ползунок «Пульта» виден без буфера");
+  assert.strictEqual(nodes.pultExportBtn.hidden, true, "WAV «Пульта» виден без буфера");
+  assert.strictEqual(nodes.pultClipBtn.disabled, true, "«Фрагмент» «Пульта» активен без буфера");
+  assert.strictEqual(nodes.pultLive.hidden, true, "LIVE «Пульта» видна без буфера");
+  storeUi.bufferEnabled = true;
+
+  storeUi.compatMode = true;
+  ui.render();
+  assert.strictEqual(nodes.pultSlider.hidden, true, "ползунок «Пульта» виден в compat");
+  assert.strictEqual(nodes.pultClipBtn.hidden, true, "«Фрагмент» «Пульта» виден в compat");
+  storeUi.compatMode = false;
+  ui.render();
+  assert.strictEqual(nodes.pultSlider.hidden, false, "ползунок «Пульта» не вернулся");
+});
+
+test("«Пульт»: LIVE возвращает в эфир, ползунок применяет перемотку", function () {
+  availableSeconds = 180;
+  bufferPlaying = true;
+  ui.render();
+  assert.strictEqual(nodes.pultWidget.classList.contains("is-buffer-live"), true,
+    "LIVE-исключение «Пульта» не поставлено");
+
+  resetSpies();
+  nodes.pultLive.dispatch("click", {});
+  assert.strictEqual(tmCalls.returnLive, 1, "клик по LIVE «Пульта» не вернул в эфир");
+
+  bufferPlaying = false;
+  ui.render();
+  assert.strictEqual(nodes.pultWidget.classList.contains("is-buffer-live"), false,
+    "LIVE-исключение «Пульта» не снято");
+
+  resetSpies();
+  nodes.pultSlider.value = "170";
+  nodes.pultSlider.dispatch("change", {});
+  assert.strictEqual(tmCalls.playFrom, 1, "перемотка «Пульта» не применилась");
+  assert.strictEqual(tmCalls.seek, 0);
 });
 
 function dispatchDocumentEvent(type, extra) {

@@ -21,7 +21,7 @@
     fullscreenVisualizer: false,
     streamWave: true,
     rowReorder: false,
-    timeMachine: false,
+    timeMachine: true,
     voiceSearch: false,
     panelHost: true,
     inlineHealthProgress: false,

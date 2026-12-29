@@ -598,7 +598,6 @@ html[data-layout="console"] .bg-visualizer {
 }
 
 .pult-group__icon { width: 14px; height: 14px; color: var(--pult-text-dim); }
-
 .pult-group__name {
   flex: 1 1 auto;
   min-width: 0;
@@ -606,13 +605,11 @@ html[data-layout="console"] .bg-visualizer {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .pult-group__count {
   flex: 0 0 auto;
   color: var(--pult-text-dim);
   font-size: 10px;
 }
-
 .pult-group__edit {
   /* B11: вне потока — не резервирует слот у числа. right:0 от .pult-group —
      то же место правого угла, что и раньше (когда была flex-слотом). */
@@ -625,19 +622,16 @@ html[data-layout="console"] .bg-visualizer {
   opacity: 0;
   border-radius: 2px;
 }
-
 /* B26: на подсвеченной строке кнопка не рисует собственный круг — она часть
    общей полосы, фон и радиус берутся у .pult-group. */
 .pult-group .pult-group__edit:hover,
 .pult-group .pult-group__edit:focus-visible {
   background: transparent;
 }
-
 .pult-group:hover .pult-group__edit,
 .pult-group:focus-within .pult-group__edit {
   opacity: 1;
 }
-
 /* B11: когда ✎ виден (hover/focus/редактирование), число уступает место —
    правый край в покое не меняется. */
 .pult-group:hover .pult-group__count,
@@ -645,24 +639,20 @@ html[data-layout="console"] .bg-visualizer {
 .pult-group.is-editing .pult-group__count {
   margin-right: var(--pult-group-count-yield);
 }
-
 .pult-groups__empty {
   margin: 0;
   padding: 3px 8px;
   color: var(--pult-text-dim);
   font-size: 11.5px;
 }
-
 /* Перетаскивание групп: индикатор — только акцентная линия между строками
    (призрака/наклона/тени нет); top задаёт JS по кешу геометрии. */
 html[data-layout="console"] .pult-group-drop-line { position: absolute; right: 4px; left: 4px; height: 2px; background: var(--pult-accent, var(--accent)); border-radius: 1px; pointer-events: none; }
 html[data-layout="console"] .pult-groups__list.is-group-dragging { cursor: grabbing; user-select: none; } html[data-layout="console"] .pult-group.is-drag-source { display: none; } /* 3.20.8: исходная строка вне потока на время жеста */
-
 html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, без эффектов; позицию/фон задаёт JS */ position: fixed; z-index: 350; margin: 0; cursor: grabbing; pointer-events: none; user-select: none; -webkit-user-select: none; transform: none; } html[data-layout="console"] .pult-group-drag-copy .pult-group__name { /* 3.20.9: без ✎/счётчика имя занимает всю ширину */ flex: 1 1 auto; min-width: 0; }
 .pult-sidebar__spacer {
   display: none;
 }
-
 .pult-sidebar__actions {
   display: flex;
   flex: 0 0 auto;
@@ -670,15 +660,12 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   padding: 6px 0 8px;
   border-top: 1px solid var(--pult-line-soft);
 }
-
 .pult-sidebar-scrim {
   display: none;
 }
-
 /* --------------------------------------------------------------------------
    Правая область и таблица
    -------------------------------------------------------------------------- */
-
 .pult-main {
   position: relative;
   display: flex;
@@ -688,7 +675,6 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   min-height: 0;
   background: var(--pult-main);
 }
-
 .pult-main__head {
   display: flex;
   flex: 0 0 auto;
@@ -699,7 +685,6 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   padding: 6px 12px;
   border-bottom: 1px solid var(--pult-line);
 }
-
 .pult-heading {
   display: flex;
   flex: 0 1 auto;
@@ -707,7 +692,6 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   gap: 8px;
   min-width: 0;
 }
-
 .pult-heading__title {
   margin: 0;
   overflow: hidden;
@@ -718,13 +702,11 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .pult-heading__meta {
   color: var(--pult-text-dim);
   font-size: 10.5px;
   white-space: nowrap;
 }
-
 .pult-toolbar {
   display: flex;
   flex: 1 1 auto;
@@ -733,7 +715,6 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   gap: 4px;
   min-width: 0;
 }
-
 .pult-search {
   position: relative;
   display: flex;
@@ -746,11 +727,9 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   border: 1px solid var(--pult-line);
   border-radius: 2px;
 }
-
 .pult-search:focus-within {
   border-color: var(--pult-accent);
 }
-
 .pult-search__icon {
   position: absolute;
   top: 50%;
@@ -761,7 +740,6 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   transform: translateY(-50%);
   pointer-events: none;
 }
-
 .pult-search input {
   width: 100%;
   height: 100%;
@@ -772,11 +750,9 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   border: 0;
   outline: 0;
 }
-
 .pult-search input::placeholder {
   color: var(--pult-text-dim);
 }
-
 .pult-search__clear {
   position: absolute;
   top: 50%;
@@ -794,12 +770,10 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   transform: translateY(-50%);
   cursor: pointer;
 }
-
 .pult-search__clear:hover {
   color: var(--pult-text);
   background: var(--pult-hover);
 }
-
 .pult-toolbtn {
   display: inline-flex;
   align-items: center;
@@ -814,35 +788,29 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   border-radius: 2px;
   cursor: pointer;
 }
-
 .pult-toolbtn:hover {
   color: var(--pult-text);
   background: var(--pult-hover);
 }
-
 .pult-toolbtn[aria-pressed="true"] {
   color: var(--pult-accent);
   background: var(--pult-accent-soft);
 }
-
 .pult-toolbtn .pult-icon {
   width: 14px;
   height: 14px;
 }
-
 .pult-tablewrap {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   background: var(--pult-main);
 }
-
 .pult-table {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
 }
-
 .pult-table thead th {
   position: sticky;
   top: 0;
@@ -859,7 +827,6 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   background: var(--pult-sidebar);
   border-bottom: 1px solid var(--pult-line);
 }
-
 .pult-th__btn {
   display: inline-flex;
   align-items: center;
@@ -877,16 +844,13 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   border: 0;
   cursor: pointer;
 }
-
 .pult-th__btn:hover,
 .pult-th__btn.is-active {
   color: var(--pult-text);
 }
-
 .pult-th__btn--icon {
   justify-content: center;
 }
-
 .pult-th__icon {
   width: 13px;
   height: 13px;
@@ -1475,10 +1439,12 @@ html[data-pult-player-color="bg"] .pult-player .pult-player__wave {
   justify-content: center;
   width: 44px;
   height: 44px;
+  padding: 0;
   color: var(--pult-accent-ink);
   background: var(--pult-accent);
   border: 0;
   border-radius: 2px;
+  cursor: pointer;
 }
 
 .pult-player__cover .pult-icon {
@@ -1570,10 +1536,12 @@ html[data-pult-player-color="bg"] .pult-player .pult-player__wave {
 }
 
 /* --------------------------------------------------------------------------
-   Фокус-режим полосы потока «Пульта» (№26, B12). Двойной клик по полосе
-   выделяет её акцентной рамкой (JS: ui/viz-focus.js); клик вне — снимает.
-   Собственных кнопок у полосы нет: владелец попросил убрать их из UI
-   (B12), механизм выделения сохранён для будущих дополнений.
+   Фокус-режим полосы потока «Пульта» (№26). Двойной клик по полосе выделяет
+   её акцентной рамкой (JS: ui/viz-focus.js), клик вне — снимает. В фокусе
+   открывается компактная полоса тайм-машины .pult-wave__tm: те же данные и
+   действия, что у «Карточек» (общий ui/timemachine.js), но своими узлами,
+   id pult-timemachine-* и оформлением «Пульта» (B12 — без прежних кнопок
+   режима волны и паузы).
    -------------------------------------------------------------------------- */
 
 .pult-player__wave.is-focused {
@@ -1581,10 +1549,40 @@ html[data-pult-player-color="bg"] .pult-player .pult-player__wave {
   outline-offset: 3px;
 }
 
+/* №26: компактные инструменты тайм-машины в полосе — общий ui/timemachine.js
+   (вторая поверхность), свои id pult-timemachine-* и токены «Пульта».
+   Классы уникальны и живут под #pult-root (вне console он скрыт). */
+#pult-root .pult-wave__tm { position: absolute; right: 8px; bottom: 1px; left: 8px; display: flex; align-items: center; gap: 4px; visibility: hidden; }
+#pult-root .pult-player__wave.is-focused .pult-wave__tm { visibility: visible; }
+#pult-root .pult-player__wave.is-buffer-live .pult-wave__tm-btn--live { visibility: visible; }
+#pult-root .pult-wave__tm-track { position: relative; display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
+#pult-root .pult-wave__tm-range { flex: 1 1 auto; width: 100%; min-width: 0; height: 12px; margin: 0; color: inherit; background: transparent; appearance: none; cursor: pointer; }
+#pult-root .pult-wave__tm-range::-webkit-slider-runnable-track,
+#pult-root .pult-wave__tm-range::-moz-range-track { height: 2px; background: color-mix(in srgb, currentColor 42%, transparent); border-radius: 1px; }
+#pult-root .pult-wave__tm-range::-webkit-slider-thumb,
+#pult-root .pult-wave__tm-range::-moz-range-thumb { width: 8px; height: 8px; background: currentColor; border: 0; border-radius: 50%; appearance: none; }
+#pult-root .pult-wave__tm-range::-webkit-slider-thumb { margin-top: -3px; }
+#pult-root .pult-wave__tm-range:disabled { opacity: 0.45; cursor: default; }
+#pult-root .pult-wave__tm-range--clipping { pointer-events: none; }
+#pult-root .pult-wave__tm-btn { width: 20px; height: 20px; color: inherit; border: 1px solid color-mix(in srgb, currentColor 38%, transparent); border-radius: 2px; }
+#pult-root .pult-wave__tm-btn:hover { color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); }
+#pult-root .pult-wave__tm-btn--live { width: auto; padding: 0 5px; font-size: 9px; font-weight: 650; letter-spacing: 0.04em; }
+#pult-root .pult-wave__tm-btn[aria-pressed="true"] { color: var(--pult-accent-ink); background: var(--pult-accent); border-color: transparent; }
+#pult-root .pult-wave__tm-lag { flex: 0 0 auto; color: inherit; font-size: 9.5px; font-variant-numeric: tabular-nums; }
+#pult-root .pult-wave__tm-btn[hidden], #pult-root .pult-wave__tm-lag[hidden], #pult-root .pult-wave__tm-clip[hidden],
+#pult-root .pult-wave__tm-range-clip[hidden], #pult-root .pult-wave__tm-handle[hidden], #pult-root .pult-wave__tm-label[hidden] { display: none; }
+#pult-root .pult-wave__tm-clip { position: absolute; inset: 0; z-index: 2; }
+#pult-root .pult-wave__tm-range-clip { position: absolute; top: 50%; height: 6px; margin-top: -3px; background: color-mix(in srgb, currentColor 34%, transparent); border-radius: 1px; }
+#pult-root .pult-wave__tm-handle { position: absolute; top: 50%; width: 6px; height: 14px; margin: -7px 0 0 -3px; background: currentColor; border-radius: 1px; cursor: ew-resize; }
+#pult-root .pult-wave__tm-handle:focus-visible { outline: 1px solid var(--pult-accent); outline-offset: 1px; }
+#pult-root .pult-wave__tm-label { position: absolute; right: 0; bottom: calc(100% + 3px); max-width: 100%; margin: 0; padding: 1px 6px; overflow: hidden; color: var(--pult-accent-ink); background: var(--pult-accent); border-radius: 2px; font-size: 9px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+html[data-theme="light"][data-layout="console"] .pult-wave__tm-btn { background: rgba(255, 255, 255, 0.5); border-color: color-mix(in srgb, currentColor 45%, transparent); }
+html[data-theme="light"][data-layout="console"] .pult-wave__tm-btn:hover { background: rgba(255, 255, 255, 0.78); }
+
 /* Подсказка фокус-режима (№26): появляется при долгом наведении (≥1 с),
-   исчезает при уходе/клике. У «Пульта» текст — «Двойной клик — выделить»
-   (кнопок нет), у «Карточек» — «Двойной клик — управление». На акцентном
-   фоне плеера читается чернилами акцента. */
+   исчезает при уходе/клике. Текст — «Двойной клик — управление» (фокус
+   открывает тайм-машину в обеих компоновках). На акцентном фоне плеера
+   читается чернилами акцента. */
 html[data-layout="console"] .pult-player__wave .viz-hint {
   bottom: calc(100% + 4px);
   color: var(--pult-accent-ink);

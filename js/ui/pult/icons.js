@@ -90,6 +90,7 @@
     chevronRight: { body: '<path d="M9 6l6 6-6 6"/>' },
     arrowLeft: { body: '<path d="M20 12H6M11 7l-5 5 5 5"/>' },
     export: { body: '<path d="M12 4v11M8 8l4-4 4 4M5 20h14"/>' },
+    scissors: { body: '<circle cx="7" cy="7" r="2.4"/><circle cx="7" cy="17" r="2.4"/><path d="M9.2 8.4L19 17M9.2 15.6L19 7"/>' },
     import: { body: '<path d="M12 15V4M8 11l4 4 4-4M5 20h14"/>' },
     timerOff: { body: '<path d="M4 12a8 8 0 1 1 2.3 5.6M4 17v-5h5"/><path d="M9 9l6 6M15 9l-6 6"/>' },
     external: { body: '<path d="M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5"/>' },

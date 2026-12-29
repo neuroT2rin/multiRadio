@@ -1,5 +1,8 @@
 /**
- * ui/timemachine.js — тонкий ползунок перемотки внизу визуализатора потока.
+ * ui/timemachine.js — тайм-машина в фокус-режиме зоны визуализации потока.
+ * Одна логика и одно состояние на две поверхности: «Карточки»
+ * (.mini-visualizer, узлы #timemachine*) и «Пульт» (#pult-wave-wrap,
+ * узлы #pult-timemachine*). Узлы лишь отображают состояние.
  *
  * Справа — живой эфир, левее — буфер последних минут. Позиция ползунка
  * считается от правого края: отмотка Δ остаётся постоянной, поэтому по мере
@@ -28,23 +31,21 @@
   const store = MR.store;
   const utils = MR.utils;
 
-  let slider = null;
-  let liveButton = null;
-  let lagBadge = null;
-  let exportButton = null;
-  let clipButton = null;
-  let clipLayer = null;
-  let clipRange = null;
-  let clipStartHandle = null;
-  let clipEndHandle = null;
-  let clipLabel = null;
-  /* BUG[8]: виджет визуализатора «Карточек» — носитель класса .is-buffer-live. */
-  let visualizer = null;
-  /* T12: глобальные слушатели и подписка, снимаемые при заморозке. */
+  /*
+   * Поверхности (surfaces) — одинаковый набор узлов тайм-машины в разных
+   * компоновках («Карточки» — .mini-visualizer, «Пульт» — полоса
+   * #pult-wave-wrap). Логика, состояние отмотки и границы фрагмента общие:
+   * узлы лишь отображают одно и то же состояние. Новые id «Пульта» имеют
+   * префикс pult-timemachine-… и не дублируют id «Карточек».
+   */
+  let surfaces = [];
+  /** Поверхность «Карточек»: T12-заморозка скрывает только её отрисовку. */
+  let cardsSurface = null;
+  /** Вектор жеста фрагмента: какая поверхность тянет ручку. */
+  let clipDragSurface = null;
+  /* Общие глобальные слушатели и подписка (живут, пока есть поверхности). */
   let offs = [];
-  let active = true;
   let disposed = false;
-  let dragging = false;
 
   /** Сколько последних секунд буфера скачивать по кнопке (если буфер короче — весь). */
   const EXPORT_SECONDS = 30;
@@ -155,17 +156,17 @@
     return utils.clamp(Math.round(utils.clamp(fraction, 0, 1) * windowSeconds), 0, windowSeconds);
   }
 
-  /** Горизонтальная геометрия шкалы (клиентские координаты). */
-  function sliderMetrics() {
-    if (!slider) return null;
-    const rect = slider.getBoundingClientRect();
+  /** Горизонтальная геометрия шкалы поверхности (клиентские координаты). */
+  function sliderMetrics(s) {
+    if (!s || !s.slider) return null;
+    const rect = s.slider.getBoundingClientRect();
     if (!rect || !(rect.width > 0)) return null;
     return { left: rect.left, width: rect.width };
   }
 
   /** Переводит clientX в долю шкалы (0 = живой край, 1 = самое старое). */
-  function fractionFromEvent(event) {
-    const metrics = sliderMetrics();
+  function fractionFromEvent(s, event) {
+    const metrics = sliderMetrics(s);
     if (!metrics) return null;
     const x = utils.clamp(event.clientX - metrics.left, 0, metrics.width);
     return x / metrics.width;
@@ -180,18 +181,28 @@
     return clipFraction(secondsBack);
   }
 
-  /** Обновляет DOM режима фрагмента: ручки, подсветку, подпись. */
+  /** Обновляет DOM режима фрагмента на всех поверхностях. */
   function renderClip() {
-    if (!clipLayer || !clipRange || !clipStartHandle || !clipEndHandle) return;
+    surfaces.forEach(renderClipSurface);
+  }
+
+  function renderClipSurface(s) {
+    if (!s || !s.clipLayer) return;
+    const layer = s.clipLayer;
+    const range = s.clipRange;
+    const startHandle = s.clipStartHandle;
+    const endHandle = s.clipEndHandle;
+    const label = s.clipLabel;
+    if (!range || !startHandle || !endHandle) return;
 
     if (!clipMode) {
-      clipLayer.hidden = true;
-      clipRange.hidden = true;
-      clipStartHandle.hidden = true;
-      clipEndHandle.hidden = true;
-      if (clipLabel) {
-        clipLabel.hidden = true;
-        clipLabel.textContent = "";
+      layer.hidden = true;
+      range.hidden = true;
+      startHandle.hidden = true;
+      endHandle.hidden = true;
+      if (label) {
+        label.hidden = true;
+        label.textContent = "";
       }
       return;
     }
@@ -201,32 +212,32 @@
     const startFraction = clipFraction(clipStart);
     const endFraction = clipFraction(clipEnd);
 
-    clipLayer.hidden = false;
-    clipRange.style.left = (startFraction * 100) + "%";
-    clipRange.style.width = Math.max(0, (endFraction - startFraction) * 100) + "%";
-    clipRange.hidden = false;
+    layer.hidden = false;
+    range.style.left = (startFraction * 100) + "%";
+    range.style.width = Math.max(0, (endFraction - startFraction) * 100) + "%";
+    range.hidden = false;
 
-    clipStartHandle.style.left = (startFraction * 100) + "%";
-    clipEndHandle.style.left = (endFraction * 100) + "%";
-    clipStartHandle.hidden = false;
-    clipEndHandle.hidden = false;
+    startHandle.style.left = (startFraction * 100) + "%";
+    endHandle.style.left = (endFraction * 100) + "%";
+    startHandle.hidden = false;
+    endHandle.hidden = false;
 
     const windowSeconds = clipWindowSeconds();
-    clipStartHandle.setAttribute("aria-valuemin", "0");
-    clipStartHandle.setAttribute("aria-valuemax", String(windowSeconds));
-    clipStartHandle.setAttribute("aria-valuenow", String(Math.round(clipStart)));
-    clipEndHandle.setAttribute("aria-valuemin", "0");
-    clipEndHandle.setAttribute("aria-valuemax", String(windowSeconds));
-    clipEndHandle.setAttribute("aria-valuenow", String(Math.round(clipEnd)));
+    startHandle.setAttribute("aria-valuemin", "0");
+    startHandle.setAttribute("aria-valuemax", String(windowSeconds));
+    startHandle.setAttribute("aria-valuenow", String(Math.round(clipStart)));
+    endHandle.setAttribute("aria-valuemin", "0");
+    endHandle.setAttribute("aria-valuemax", String(windowSeconds));
+    endHandle.setAttribute("aria-valuenow", String(Math.round(clipEnd)));
 
-    if (clipLabel) {
+    if (label) {
       let text = "Фрагмент: " + formatClipBound(clipStart) + " … " + formatClipBound(clipEnd) +
         " (" + formatClipLength(clipDuration()) + ")";
       if (clipStartDisplaced()) {
         text += " — начало уже вытеснено, доступно с " + formatBack(windowSeconds);
       }
-      clipLabel.textContent = text;
-      clipLabel.hidden = false;
+      label.textContent = text;
+      label.hidden = false;
     }
   }
 
@@ -257,12 +268,13 @@
       clipDrag = null;
     }
 
-    if (clipButton) {
-      clipButton.setAttribute("aria-pressed", clipMode ? "true" : "false");
-      clipButton.title = clipMode
+    surfaces.forEach(function (s) {
+      if (!s.clipButton) return;
+      s.clipButton.setAttribute("aria-pressed", clipMode ? "true" : "false");
+      s.clipButton.title = clipMode
         ? "Отменить выбор фрагмента (Esc)"
         : "Вырезать фрагмент из отмотки";
-    }
+    });
 
     renderClip();
     render();
@@ -313,8 +325,8 @@
   }
 
   /** Тянет ручку границы по указателю. */
-  function updateHandleFromPointer(event) {
-    const fraction = fractionFromEvent(event);
+  function updateHandleFromPointer(s, event) {
+    const fraction = fractionFromEvent(s, event);
     if (fraction === null) return;
     const back = clipBackFromFraction(fraction);
     setHandleBack(clipDrag, back);
@@ -343,8 +355,8 @@
   }
 
   /** Клик по шкале: первый задаёт начало, второй — конец. */
-  function handleSliderClickForClip(event) {
-    const fraction = fractionFromEvent(event);
+  function handleSliderClickForClip(s, event) {
+    const fraction = fractionFromEvent(s, event);
     if (fraction === null) return;
     const windowSeconds = clipWindowSeconds();
     if (windowSeconds < CLIP_MIN_SECONDS) return;
@@ -373,25 +385,27 @@
     renderClip();
   }
 
-  function onHandlePointerDown(event, which) {
+  function onHandlePointerDown(s, event, which) {
     if (!clipMode) return;
     event.preventDefault();
     clipDrag = which;
+    clipDragSurface = s;
     clipSecondClick = false;
-    const target = which === "start" ? clipStartHandle : clipEndHandle;
+    const target = which === "start" ? s.clipStartHandle : s.clipEndHandle;
     if (target && target.setPointerCapture) {
       try { target.setPointerCapture(event.pointerId); } catch (error) { /* noop */ }
     }
   }
 
   function onPointerMove(event) {
-    if (!clipDrag) return;
-    updateHandleFromPointer(event);
+    if (!clipDrag || !clipDragSurface) return;
+    updateHandleFromPointer(clipDragSurface, event);
   }
 
   function onPointerUp() {
     if (!clipDrag) return;
     clipDrag = null;
+    clipDragSurface = null;
     renderClip();
   }
 
@@ -440,7 +454,8 @@
   }
 
   /** Бейдж отставания виден только пока слушается буфер. */
-  function renderLag(buffered) {
+  function renderLag(s, buffered) {
+    const lagBadge = s.lag;
     if (!lagBadge) return;
 
     const rewind = buffered ? MR.timemachine.getRewind() : 0;
@@ -469,13 +484,26 @@
    * паузе и выключенном буфере; render() зовёт по событию `timemachine`
    * стора (и раз в секунду его интервалом).
    */
-  function renderLiveException(playing) {
-    if (!visualizer) return;
-    visualizer.classList.toggle("is-buffer-live", Boolean(playing));
+  function renderLiveException(s, playing) {
+    if (!s || !s.widget) return;
+    s.widget.classList.toggle("is-buffer-live", Boolean(playing));
   }
 
   function render() {
-    if (!slider) return;
+    surfaces.forEach(renderSurface);
+  }
+
+  /** Отрисовка одной поверхности: узлы «Карточек» или «Пульта». */
+  function renderSurface(s) {
+    if (!s || !s.slider) return;
+    // T12: скрытая поверхность «Карточек» не перерисовывается, пока
+    // активна другая компоновка; при возврате render() вызовут заново.
+    if (s === cardsSurface && s.frozen) return;
+
+    const slider = s.slider;
+    const liveButton = s.live;
+    const exportButton = s.exportButton;
+    const clipButton = s.clipButton;
 
     // Буфер выключен в настройках или недоступен в compat-режиме:
     // ползунок и кнопка LIVE не нужны.
@@ -483,7 +511,7 @@
       slider.hidden = true;
       slider.disabled = true;
       if (liveButton) liveButton.hidden = true;
-      if (lagBadge) lagBadge.hidden = true;
+      if (s.lag) s.lag.hidden = true;
       if (exportButton) {
         exportButton.hidden = true;
         exportButton.disabled = true;
@@ -493,12 +521,12 @@
         clipButton.disabled = true;
       }
       if (clipMode) toggleClipMode(false);
-      renderLiveException(false);
+      renderLiveException(s, false);
       return;
     }
 
     // BUG[8]: LIVE-исключение фокус-режима №26 — пока буфер звучит.
-    renderLiveException(
+    renderLiveException(s,
       typeof MR.timemachine.isBufferPlaying === "function" &&
       MR.timemachine.isBufferPlaying()
     );
@@ -532,14 +560,14 @@
     // max = весь буфер; value = max − Δ. Пока Δ постоянна, а буфер растёт,
     // ползунок пропорционально сдвигается вправо, к живому эфиру.
     slider.max = String(max);
-    if (!dragging && !clipMode) {
+    if (!s.dragging && !clipMode) {
       const value = buffered ? Math.max(0, max - MR.timemachine.getRewind()) : max;
       slider.value = String(value);
     }
 
     // В режиме фрагмента перемотка недоступна: шкала занята границами куска.
     slider.disabled = (!buffered && !ready) || clipMode;
-    slider.classList.toggle("timemachine--clipping", clipMode);
+    slider.classList.toggle(s.clippingClass || "timemachine--clipping", clipMode);
     if (clipMode) {
       slider.title = "Выбор фрагмента: тяните ручки или кликните по шкале дважды. Esc — отмена.";
     } else if (buffered) {
@@ -560,11 +588,12 @@
     }
     if (liveButton && clipMode) liveButton.hidden = true;
 
-    if (clipMode) renderClip();
-    renderLag(buffered);
+    renderClipSurface(s);
+    renderLag(s, buffered);
   }
 
-  function applyPosition() {
+  function applyPosition(s) {
+    const slider = s.slider;
     const max = Number(slider.max) || 1;
     const value = Number(slider.value);
     const secondsBack = max - value;
@@ -596,66 +625,120 @@
       utils.pluralRu(seconds, "second") + " (WAV).");
   }
 
-  function init() {
-    slider = dom.$("#timemachine");
-    liveButton = dom.$("#timemachine-live");
-    lagBadge = dom.$("#timemachine-lag");
-    exportButton = dom.$("#timemachine-export");
-    clipButton = dom.$("#timemachine-clip");
-    clipLayer = dom.$("#timemachine-clip-layer");
-    clipRange = dom.$("#timemachine-clip-range");
-    clipStartHandle = dom.$("#timemachine-clip-start");
-    clipEndHandle = dom.$("#timemachine-clip-end");
-    clipLabel = dom.$("#timemachine-clip-label");
-    visualizer = dom.$(".mini-visualizer");
-    if (!slider) return;
+  /**
+   * Собирает поверхность: одинаковые роли узлов в любой компоновке.
+   * Отсутствие узлов (тестовый DOM, другая разметка) — поверхность
+   * пропускается, модуль продолжает работать на оставшихся.
+   */
+  function makeSurface(spec) {
+    if (!spec || !spec.slider) return null;
+    return {
+      widget: spec.widget || null,
+      slider: spec.slider,
+      live: spec.live || null,
+      lag: spec.lag || null,
+      exportButton: spec.exportButton || null,
+      clipButton: spec.clipButton || null,
+      clipLayer: spec.clipLayer || null,
+      clipRange: spec.clipRange || null,
+      clipStartHandle: spec.clipStartHandle || null,
+      clipEndHandle: spec.clipEndHandle || null,
+      clipLabel: spec.clipLabel || null,
+      clippingClass: spec.clippingClass || "timemachine--clipping",
+      dragging: false,
+      frozen: false,
+    };
+  }
 
-    if (MR.commands) {
-      MR.commands.register("timemachine:export", exportClip);
-      MR.commands.register("timemachine:clip", function () { toggleClipMode(); });
-    }
+  function buildSurfaces() {
+    cardsSurface = makeSurface({
+      widget: dom.$(".mini-visualizer"),
+      slider: dom.$("#timemachine"),
+      live: dom.$("#timemachine-live"),
+      lag: dom.$("#timemachine-lag"),
+      exportButton: dom.$("#timemachine-export"),
+      clipButton: dom.$("#timemachine-clip"),
+      clipLayer: dom.$("#timemachine-clip-layer"),
+      clipRange: dom.$("#timemachine-clip-range"),
+      clipStartHandle: dom.$("#timemachine-clip-start"),
+      clipEndHandle: dom.$("#timemachine-clip-end"),
+      clipLabel: dom.$("#timemachine-clip-label"),
+      clippingClass: "timemachine--clipping",
+    });
+    const pultSurface = makeSurface({
+      widget: dom.$("#pult-wave-wrap"),
+      slider: dom.$("#pult-timemachine"),
+      live: dom.$("#pult-timemachine-live"),
+      lag: dom.$("#pult-timemachine-lag"),
+      exportButton: dom.$("#pult-timemachine-export"),
+      clipButton: dom.$("#pult-timemachine-clip"),
+      clipLayer: dom.$("#pult-timemachine-clip-layer"),
+      clipRange: dom.$("#pult-timemachine-clip-range"),
+      clipStartHandle: dom.$("#pult-timemachine-clip-start"),
+      clipEndHandle: dom.$("#pult-timemachine-clip-end"),
+      clipLabel: dom.$("#pult-timemachine-clip-label"),
+      clippingClass: "pult-wave__tm-range--clipping",
+    });
+    surfaces = [cardsSurface, pultSurface].filter(Boolean);
+  }
+
+  /** Слушатели одной поверхности: все они меняют общее состояние. */
+  function bindSurface(s) {
+    const slider = s.slider;
 
     // input нужен только чтобы не перебивать позицию во время перетаскивания.
     // Применяем перемотку ровно один раз — по change.
     slider.addEventListener("input", function () {
-      dragging = true;
+      s.dragging = true;
     });
 
     slider.addEventListener("change", function () {
-      dragging = false;
+      s.dragging = false;
       if (clipMode) return;
-      applyPosition();
+      applyPosition(s);
     });
 
     // Клик по шкале в режиме фрагмента задаёт границы (два последовательных клика).
     slider.addEventListener("pointerdown", function (event) {
       if (!clipMode) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
-      handleSliderClickForClip(event);
+      handleSliderClickForClip(s, event);
     });
 
-    if (liveButton) {
-      liveButton.addEventListener("click", function () {
+    if (s.live) {
+      s.live.addEventListener("click", function () {
         MR.timemachine.returnLive();
       });
     }
 
-    if (clipStartHandle) {
-      clipStartHandle.addEventListener("pointerdown", function (event) {
-        onHandlePointerDown(event, "start");
+    if (s.clipStartHandle) {
+      s.clipStartHandle.addEventListener("pointerdown", function (event) {
+        onHandlePointerDown(s, event, "start");
       });
-      clipStartHandle.addEventListener("keydown", function (event) {
+      s.clipStartHandle.addEventListener("keydown", function (event) {
         onClipKeydown(event, "start");
       });
     }
-    if (clipEndHandle) {
-      clipEndHandle.addEventListener("pointerdown", function (event) {
-        onHandlePointerDown(event, "end");
+    if (s.clipEndHandle) {
+      s.clipEndHandle.addEventListener("pointerdown", function (event) {
+        onHandlePointerDown(s, event, "end");
       });
-      clipEndHandle.addEventListener("keydown", function (event) {
+      s.clipEndHandle.addEventListener("keydown", function (event) {
         onClipKeydown(event, "end");
       });
     }
+  }
+
+  function init() {
+    buildSurfaces();
+    if (!surfaces.length) return;
+
+    if (MR.commands) {
+      MR.commands.register("timemachine:export", exportClip);
+      MR.commands.register("timemachine:clip", function () { toggleClipMode(); });
+    }
+
+    surfaces.forEach(bindSurface);
 
     subscribe();
     render();
@@ -682,20 +765,20 @@
   }
 
   /**
-   * T12: false — снять глобальные слушатели и подписку скрытой шкалы;
-   * true — вернуть их и один раз отрисовать.
+   * T12: false — заморозить отрисовку поверхности «Карточек» (компоновка
+   * скрыта). Подписка и слушатели документа остаются общими: у «Пульта»
+   * теперь своя поверхность тайм-машины в полосе потока, и снимать их
+   * нельзя. Границы фрагмента тоже общие — режим не сбрасываем.
    */
   function setActive(next) {
     const value = Boolean(next);
-    if (disposed || value === active) return;
-    active = value;
-    if (!value) {
-      unsubscribe();
+    if (disposed || !cardsSurface) return;
+    cardsSurface.frozen = !value;
+    if (clipDragSurface === cardsSurface && !value) {
       clipDrag = null;
-      return;
+      clipDragSurface = null;
     }
-    subscribe();
-    render();
+    if (value) render();
   }
 
   function dispose() {
@@ -703,7 +786,8 @@
     unsubscribe();
     clipMode = false;
     clipDrag = null;
-    renderLiveException(false);
+    clipDragSurface = null;
+    surfaces.forEach(function (s) { renderLiveException(s, false); });
   }
 
   MR.timemachineUI = {

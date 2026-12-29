@@ -1515,9 +1515,9 @@
 
     <footer class="pult-player" id="pult-player" aria-label="Плеер">
       <div class="pult-player__now">
-        <div class="pult-player__cover" aria-hidden="true">
-          <span class="pult-icon" data-pult-icon="radio"></span>
-        </div>
+        <button class="pult-player__cover" type="button" id="pult-info" aria-label="Источники и сеть" title="Источники и сеть">
+          <span class="pult-icon" data-pult-icon="radio" aria-hidden="true"></span>
+        </button>
         <div class="pult-player__text">
           <div class="pult-player__station" id="pult-station">Выберите станцию</div>
           <div class="pult-player__line" id="pult-meta">Список станций — ниже</div>
@@ -1545,6 +1545,25 @@
 
       <div class="pult-player__wave" id="pult-wave-wrap" tabindex="0" role="group" aria-label="Полоса потока">
         <canvas id="pult-wave" aria-hidden="true"></canvas>
+        <div class="pult-wave__tm" id="pult-wave-tm">
+          <span class="pult-wave__tm-lag" id="pult-timemachine-lag" hidden></span>
+          <button class="pult-iconbtn pult-wave__tm-btn pult-wave__tm-btn--live" type="button" id="pult-timemachine-live" hidden title="Вернуться к прямому эфиру">LIVE</button>
+          <div class="pult-wave__tm-track">
+            <input class="pult-wave__tm-range" type="range" id="pult-timemachine" min="0" max="1" value="1" step="1" aria-label="Перемотка эфира" title="Буфер эфира наполняется…" disabled />
+            <div class="pult-wave__tm-clip" id="pult-timemachine-clip-layer" hidden aria-hidden="true">
+              <span class="pult-wave__tm-range-clip" id="pult-timemachine-clip-range" hidden></span>
+              <span class="pult-wave__tm-handle pult-wave__tm-handle--start" id="pult-timemachine-clip-start" role="slider" tabindex="0" aria-label="Начало фрагмента, секунд назад от эфира" hidden></span>
+              <span class="pult-wave__tm-handle pult-wave__tm-handle--end" id="pult-timemachine-clip-end" role="slider" tabindex="0" aria-label="Конец фрагмента, секунд назад от эфира" hidden></span>
+            </div>
+          </div>
+          <button class="pult-iconbtn pult-wave__tm-btn" type="button" id="pult-timemachine-export" data-command="timemachine:export" hidden aria-label="Скачать фрагмент буфера эфира в WAV" title="Скачать последние секунды буфера эфира в WAV">
+            <span class="pult-icon" data-pult-icon="export" aria-hidden="true"></span>
+          </button>
+          <button class="pult-iconbtn pult-wave__tm-btn" type="button" id="pult-timemachine-clip" data-command="timemachine:clip" hidden aria-label="Выбрать фрагмент буфера эфира" aria-pressed="false" title="Вырезать фрагмент из отмотки">
+            <span class="pult-icon" data-pult-icon="scissors" aria-hidden="true"></span>
+          </button>
+          <p class="pult-wave__tm-label" id="pult-timemachine-clip-label" hidden></p>
+        </div>
       </div>
 
       <div class="pult-player__volume">
@@ -1571,9 +1590,6 @@
       <span class="pult-status__spacer"></span>
       <span class="pult-status__item pult-status__sleep" id="pult-sleep" hidden></span>
       <span class="pult-status__item pult-status__rec" id="pult-rec" hidden><span class="pult-status__dot pult-status__dot--danger"></span>REC <span id="pult-rec-time">00:00</span></span>
-      <button class="pult-iconbtn pult-iconbtn--tiny" type="button" id="pult-info" aria-label="Источники и сеть" title="Источники и сеть">
-        <span class="pult-icon" data-pult-icon="info" aria-hidden="true"></span>
-      </button>
       <span class="pult-status__clock" id="pult-clock">00:00</span>
     </footer>
 
