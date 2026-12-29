@@ -909,8 +909,6 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   text-align: center;
 }
 
-/* Первая колонка: контентный отступ панели 16px — th и td синхронно. */
-.pult-table thead th.pult-col--name, .pult-td.pult-col--name { padding-left: 16px; }
 .pult-row {
   cursor: pointer;
 }
@@ -2510,7 +2508,7 @@ html[data-layout="console"] .pult-embedded-panel .info-grid {
 }
 
 html[data-layout="console"] .pult-embedded-panel .info-row {
-  padding: 6px 0;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--pult-line-soft);
 }
 

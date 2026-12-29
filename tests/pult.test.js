@@ -322,13 +322,20 @@ test("css: нейтральные токены, тёплый акцент и «�
 test("css: таблица/панели/плеер/строка состояния и показ-скрытие панелей", () => {
   assert.ok(pultCss.includes(".pult-table"));
   assert.ok(pultCss.includes(".pult-table thead th"));
-  // 3.20.23: первая колонка — контентный отступ панели 16px, одной парой
-  // селекторов для th и td (синхронно); остальные колонки и ширины не тронуты.
-  const namePad = pultCss.match(
-    /\.pult-table thead th\.pult-col--name,\s*\.pult-td\.pult-col--name\s*\{([^}]*)\}/);
-  assert.ok(namePad, "нет правила отступа первой колонки (th и td синхронно)");
-  assert.ok(/padding-left:\s*16px/.test(namePad[1]),
-    "первая колонка без padding-left: 16px");
+  // 3.20.23 (откат): собственного padding-left у первой колонки #pult-table
+  // нет — у th и td только общий padding ячеек (0 10px, ≤760px — 8px).
+  assert.ok(!/\.pult-table thead th\.pult-col--name[^{]*\{[^}]*padding-left/.test(pultCss),
+    "у th первой колонки снова собственный padding-left — правка не откачена");
+  assert.ok(!/\.pult-td\.pult-col--name[^{]*\{[^}]*padding-left/.test(pultCss),
+    "у td первой колонки снова собственный padding-left — правка не откачена");
+  // 3.20.23: горизонтальный отступ подписей — у .info-row панели
+  // «Источники и сеть» в «Пульте» (6px по вертикали, 12px по горизонтали),
+  // иначе первая колонка dl.info-grid прижата к кромке сетки.
+  const infoRow = pultCss.match(
+    /html\[data-layout="console"\]\s+\.pult-embedded-panel\s+\.info-row\s*\{([^}]*)\}/);
+  assert.ok(infoRow, "нет правила .info-row консольной панели «Источники и сеть»");
+  assert.ok(/padding:\s*6px\s+12px/.test(infoRow[1]),
+    "у .info-row нет горизонтального отступа 12px — подписи прижаты к кромке");
   assert.ok(/\.pult-td \{[^}]*padding:\s*0 10px/.test(pultCss),
     "общий padding ячеек изменён — остальные колонки сдвинулись");
   assert.ok(/\.pult-table thead th \{[^}]*padding:\s*0 10px/.test(pultCss),
