@@ -70,10 +70,18 @@ html[data-theme="light"].has-wallpaper .bg-visualizer canvas {
    Светлая тема — слой фона
    -------------------------------------------------------------------------- */
 
-html[data-theme="light"] .bg-wallpaper::after {
+/* Засветление — настройка «Карточек» (ui.bgLighten): глобальный атрибут
+   data-bg-lighten, но светлый скрим только под html[data-layout="cards"].
+   «Пульт» остаётся на базовом тёмном скриме — это не засветление. */
+html[data-layout="cards"][data-theme="light"][data-bg-lighten="on"] .bg-wallpaper::after {
   background:
     radial-gradient(circle at 50% 45%, transparent 0%, rgba(238, 243, 249, 0.38) 55%, rgba(238, 243, 249, 0.94) 100%),
     linear-gradient(180deg, rgba(238, 243, 249, 0.66) 0%, transparent 24%, transparent 68%, rgba(238, 243, 249, 0.84) 100%);
+}
+
+/* «Фон как есть»: ни белого, ни тёмного скрима в светлой теме «Карточек». */
+html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"] .bg-wallpaper::after {
+  background: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -95,10 +103,14 @@ body.is-perf-mode #bg-wallpaper {
       linear-gradient(180deg, rgba(5, 8, 15, 0.7) 0%, transparent 22%, transparent 66%, rgba(5, 8, 15, 0.86) 100%);
   }
 
-  html[data-theme="light"] .bg-wallpaper::after {
+  html[data-layout="cards"][data-theme="light"][data-bg-lighten="on"] .bg-wallpaper::after {
     background:
       radial-gradient(circle at 50% 38%, transparent 0%, rgba(238, 243, 249, 0.55) 58%, rgba(238, 243, 249, 0.96) 100%),
       linear-gradient(180deg, rgba(238, 243, 249, 0.74) 0%, transparent 22%, transparent 66%, rgba(238, 243, 249, 0.9) 100%);
+  }
+
+  html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"] .bg-wallpaper::after {
+    background: none;
   }
 }
 

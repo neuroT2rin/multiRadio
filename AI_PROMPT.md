@@ -149,7 +149,7 @@ in → out origin сохраняется); CSS-правило возврата �
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 77/77, тесты 106/106, browser-smoke 137/137.
+Актуальный baseline: синтаксис 77/77, тесты 107/107, browser-smoke 137/137.
 
 **Панели «Карточек».** Пять панелей (`.player-card`, `.views-card`,
 `#info-card`, `.quick-card`, `.groups-card`) живут в одной 12-колоночной
@@ -348,7 +348,10 @@ MultiRadio — одностраничное интернет-радио **без
 - Фоны (только URL, файлов в проекте нет): галерея готовых фонов и свои ссылки,
   выбор в настройках, передача ссылкой (`#share=` и прямая `#bg=`). Акцентные
   цвета интерфейса подстраиваются под выбранный фон; без фона остаётся прежняя
-  живая визуализация.
+  живая визуализация. В «Карточках» светлая тема по умолчанию засветляет фон
+  для контраста; тумблер «Засветление в светлой теме» (`ui.bgLighten`) в
+  разделе «Фон» настроек выключает засветление — фон показывается как есть.
+  У «Пульта» засветления нет: там остаётся базовый тёмный скрим.
 - Визуализация: три режима полосы потока в плеере и полноэкранный Canvas
   (6 режимов), включаемый кнопкой «Визуализация» в шапке. Зона потока
   интерактивна (№26): двойной клик выделяет её акцентом и открывает
@@ -669,11 +672,12 @@ js/
               group-edit.js · panels.js · sidebar.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (106 наборов *.test.js, по алфавиту)
+tests/  (107 наборов *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · autocheck-queue.test.js
         · auto-theme.test.js
         background-catalog.test.js · backgrounds.test.js · backup.test.js
+        bg-lighten.test.js
         boot-t6.test.js · canvas-quality.test.js · cards-panel-visibility.test.js ·
         cards-panels.test.js
         · css-isolation.test.js
@@ -827,12 +831,12 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
 | `js/ui/command-palette.js` | Командная палитра (хоткей `Ё`/`` ` `` — Backquote, №28): статические команды через шину + станции из стора, фильтрация по всем словам, стрелки/`Home`/`End`, `Enter`/клик, `Esc` через `MR.modal`, focus trap; в минималистичном режиме только видимые станции; пункт станции с цифрой — заголовок `«N · Имя»` (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; в «Пультах» значки команд и станций рисуются собственными SVG-иконками (`MR.pultIcons.forCommand`) вместо эмодзи | `init`, `dispose`, `open`, `close`, `isOpen`, `buildItems`, `filterItems` |
 | `js/ui/shortcuts.js` | Глобальные горячие клавиши (по `event.code`), окно «Горячие клавиши» и `Ё`/`` ` `` (Backquote) для палитры (№28, без модификаторов; Shift+~ не перехватывается); `record:toggle` через шину команд, `favorite` — текущая станция, `/` — `MR.layouts.route("focusSearch")` (активный адаптер фокусирует `#pult-search` или `#stations-search`); радиокнопки 1–9 (F15): `Digit1..9` → `runHotkeyDigit`; `isOverlayOpen` — `route("isOverlayOpen")` | `init`, `dispose`, `match(event)`, `run(action)`, `isTypingTarget(el)`, `openHelp()`, `focusSearch()`, `runHotkeyDigit(digit)`, `VOLUME_STEP` |
 | `js/ui/viz-focus.js` | Фокус-режим зоны визуализации потока (№26) для обеих компоновок: dblclick по виджету (`.mini-visualizer` / `#pult-wave-wrap`) → класс `.is-focused` (акцентная рамка) + показ дополнительных элементов («Карточки» — тайм-машина через CSS `:not(.is-focused)` → `visibility`; «Пульт» — статичная полоса тайм-машины `.pult-wave__tm` (узлы `pult-timemachine-*` в `#pult-wave-wrap`, оформление css/layouts/console.css), открываемая классом `.is-focused`; логика — общий `ui/timemachine.js`, модуль фокуса DOM не создаёт); клик вне контура — document click — снимает; долгое наведение ≥1 с → div-подсказка `.viz-hint` «Двойной клик — управление» (гаснет при уходе/клике, не показывается в фокус-режиме); `Enter` на виджете (`tabindex="0"`) дублирует dblclick, Space не трогает; фокус один на приложение; своих rAF нет, состояние в снимок не пишется. BUG[8] (3.17.38): фокус-режим прячет все элементы тайм-машины, кроме LIVE при звучании буфера — класс `.is-buffer-live` ставит `ui/timemachine.js` (см. ниже) | `init`, `dispose`, `setFocused`, `isFocused`, `clearFocus`, `showHintNow`, `hideHint`, `isHintVisible`, getters `cardsWidget`/`pultWidget` |
-| `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант; отдельная переменная `--wallpaper-accent` (палитра обоев как есть) питает свотч «Из фона» в настройках «Пульта», не завися от выбранного акцента (B14) | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
+| `js/ui/wallpaper.js` | Слой фонового изображения по URL и акцентные переменные темы: палитра пресета, извлечение палитры из картинки (canvas, CORS-fallback), светлый вариант; отдельная переменная `--wallpaper-accent` (палитра обоев как есть) питает свотч «Из фона» в настройках «Пульта», не завися от выбранного акцента (B14); `apply()` до ранних return ставит на `<html>` `data-bg-lighten="on|off"` по `ui.bgLighten` (названий компоновок в JS нет — засветление светлой темы гейтит CSS по `data-layout`) | `init`, `apply`, `dispose`, `extractPalette`, `getCurrent` |
 | `js/ui/station-repair.js` | «Корректировка станции»: поиск потоков по каталогам и окно согласия; при заполненной станции (maxSources) — режим замены: секция `.repair-old` строится JS, выбор строки — радиокнопки `.repair-old__input` (сломанный по health предвыбран), замена — через `MR.stationForm.replaceSource` (черновик) | `init`, `open`, `isOpen` |
 | `js/ui/equalizer.js` | Ползунки, предусиление (P0: горизонтальный ползунок `#eq-preamp` с подписью «Предусиление» и значением «−3.0 дБ», двойной клик — сброс в 0 дБ), двойной клик по полосе — сброс в 0 дБ, встроенные и свои пресеты (сохранение/обновление/удаление, восстановление preamp), индикаторы; №18: при compat-режиме и звучащей станции, для которой EQ потенциально доступен (compat не включён авто-фолбэком по CORS именно для неё — `MR.audio.autoCompatStationId`), слушатель `playback` (status `playing`) показывает info-тост «Для этой станции доступен эквалайзер» с кнопкой «Включить поддержку» → `store.setCompatMode(false)` (путь B21), audio.js пересобирает граф и перезапускает станцию тем же источником; один тост на станцию (`eqOfferStationId`), в `perfMode` не показывается; `dispose()` снимает подписку | `init`, `dispose`, `tick(analysis)`, `update` |
 | `js/ui/station-form.js` | Добавление/редактирование/удаление станции, источники URL+битрейт, кнопка «Проверить» (`.source-row__check`) у источника — `radioSearch.probeSource`, статус в `.source-row__probe` (aria-live, `data-state`), store/черновик не меняются; в `perfMode` скрыта; кнопки «Найти потоки», «Ссылка» и «⌗ Радиокнопка» (3.17.35: `#station-hotkey` — назначение цифры 1–9 для существующей станции, только режим правки, показывает назначенную цифру, подпись обновляется по событию `ui`); `replaceSource(index, {url, bitrate})` меняет ровно одну строку черновика без перестановки остальных (F11, режим замены «Найти потоки») | `init`, `open({mode, stationId})`, `getDraft()`, `appendSources(list)`, `replaceSource(index, source)` |
 | `js/ui/station-search.js` | Модалка поиска по каталогам, фильтры, список/плитка, health-точки видимых карточек, предпрослушивание потока кнопкой ▶ (`.search-card__preview`), кнопка «↻ Проверить видимые» (`#search-recheck`): перепроверка видимых карточек с `refresh: true` мимо кеша проб, на время прогона disabled («Проверка…» + спиннер `.is-busy`), в `perfMode` скрыта и отвечает info-тостом, разделённая кнопка «Добавить» + меню групп; BUG[3] (3.17.47/3.17.51): фильтры «Страна» и «Язык» — собственный компонент `createSearchDropdown(spec)` (триггеры `#search-country-trigger`/`#search-language-trigger`, списки `#search-country-list`/`#search-language-list` роль `listbox`, классы `.search-dropdown*`), 15 видимых строк с прокруткой, скрытые нативные `<select>` — носители значения (`value`/`change`/`collectFilters`/`resetFilters` не менялись), одновременно открыт один список, `Esc` закрывает список, не панель | `init`, `dispose`, `openPanel`, `createSearchDropdown` |
-| `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями (табы `.settings-scope` / `[data-settings-scope-tab]`, `aria-selected`, `hidden`, стрелки/Home/End; `activeScope` — локальная переменная модуля, при открытии «Общие»): `#settings-panel-general` (`data-settings-scope="general"`) — компоновка (`#setting-layout` → `store.setLayout`; перед ним панель-хозяин — ближайший открытый `.modal`, общая модалка или плавающая «Общие настройки» — мгновенно закрывается `MR.modal.close`, чтобы не висеть поверх перехода), тема (`#setting-theme` → `MR.themeUI.setMode`), compat, буфер, качество, проверка станций, данные, «О приложении»; `#settings-panel-layout` (`data-settings-scope="layout"`) — интерфейс «Карточек»: фоновая визуализация, `#setting-mode`, визуализация потока (`#setting-mini-mode` → `setMiniMode`, B13), минималистичный режим (`#setting-perf-mode`, 3.18.3 — в секции визуализации «Карточек», не в «Общих»), прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление); export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); `settings:open` идёт через `MR.layouts.route("openSettings")`, старое окно — только по `settings:open-legacy` (открывается на «Общих»); `open()` перед показом модалки возвращает `#settings-panel-general` из плавающей панели «Пульта» через `MR.domHost.unmount("settings-general")`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии; подпись дефолтной плитки — по `capabilities().backgroundVisualizer` (BUG[2], 3.17.48): «Без фона» в «Пульте», «Визуализация» в «Карточках», пересборка по событию `ui` и `syncBackgrounds()` при переносе. В сезон `ensureNewyearSettings()` добавляет в конец области «Компоновка» сезонную главу `#setting-newyear-settings` (через `MR.newyear.createSettings`, idPrefix `setting-newyear`, `layoutId` из `store.state.ui.layout` — секция редактирует только профиль своей компоновки; при несовпадении прежняя секция пересоздаётся); открытие модалки вызывает его, `init` — нет (до `layouts.init` активная компоновка ещё не определена) | `init`, `open`, `syncBackgrounds` |
+| `js/ui/settings.js` | Общая модалка `#modal-settings` с двумя областями (табы `.settings-scope` / `[data-settings-scope-tab]`, `aria-selected`, `hidden`, стрелки/Home/End; `activeScope` — локальная переменная модуля, при открытии «Общие»): `#settings-panel-general` (`data-settings-scope="general"`) — компоновка (`#setting-layout` → `store.setLayout`; перед ним панель-хозяин — ближайший открытый `.modal`, общая модалка или плавающая «Общие настройки» — мгновенно закрывается `MR.modal.close`, чтобы не висеть поверх перехода), тема (`#setting-theme` → `MR.themeUI.setMode`), compat, буфер, качество, проверка станций, данные, «О приложении»; `#settings-panel-layout` (`data-settings-scope="layout"`) — интерфейс «Карточек»: фоновая визуализация, `#setting-mode`, визуализация потока (`#setting-mini-mode` → `setMiniMode`, B13), минималистичный режим (`#setting-perf-mode`, 3.18.3 — в секции визуализации «Карточек», не в «Общих»), прозрачность и раздел «Фон» (галерея пресетов, свои ссылки, выбор/удаление, `#setting-bg-lighten` → `store.setBgLighten`; настройка относится к «Карточкам», даже если панель открыта поверх «Пульта»); export/import (drag&drop JSON и плейлистов M3U/PLS/XSPF), экспорт M3U/XSPF, reset; строка «Локальное хранилище» показывает число записей в памяти, при `memoryKeys > 0` один раз выводится info-тост (`takeMemoryNotice`); `settings:open` идёт через `MR.layouts.route("openSettings")`, старое окно — только по `settings:open-legacy` (открывается на «Общих»); `open()` перед показом модалки возвращает `#settings-panel-general` из плавающей панели «Пульта» через `MR.domHost.unmount("settings-general")`; вкладка «Фон» собственных настроек временно переносит `#bg-gallery` из старой модалки и возвращает её при закрытии; подпись дефолтной плитки — по `capabilities().backgroundVisualizer` (BUG[2], 3.17.48): «Без фона» в «Пульте», «Визуализация» в «Карточках», пересборка по событию `ui` и `syncBackgrounds()` при переносе. В сезон `ensureNewyearSettings()` добавляет в конец области «Компоновка» сезонную главу `#setting-newyear-settings` (через `MR.newyear.createSettings`, idPrefix `setting-newyear`, `layoutId` из `store.state.ui.layout` — секция редактирует только профиль своей компоновки; при несовпадении прежняя секция пересоздаётся); открытие модалки вызывает его, `init` — нет (до `layouts.init` активная компоновка ещё не определена) | `init`, `open`, `syncBackgrounds` |
 | `js/ui/newyear.js` | Сезонное новогоднее оформление (локальная дата 1 декабря – 15 января включительно; вне сезона НЕТ ни элементов оформления, ни секций настроек, ни подписки, ни таймеров). В сезон создаёт `#newyear-snow` (24 снежинки `.newyear-snow__flake`, из них 6 резных `.newyear-snow__flake--crystal` с SVG-маской; CSS-keyframes, без rAF) и по копии `.newyear-garland` в каждый слот `.newyear-garland-host` разметки (шапка «Карточек», топбар «Пульта»; без слотов — резерв в `body`): 8 дуг `.newyear-garland__swag` × 3 лампочки `.newyear-garland__bulb`, мерцание CSS. Профиль активной компоновки берётся через `MR.layouts.activeId()` (fallback — `ui.layout`), подписка `MR.layouts.onChange` перерисовывает атрибуты/слои при смене компоновки; названий компоновок в модуле нет. Ставит на `<html>` `data-newyear="on|off"` (off при выключенном мастере компоновки) + `data-newyear-snow|garland|player="on|off"`; плеер украшается только CSS. Слушает `ui` и синхронизирует чекбоксы (они же — `disabled` у трёх эффектов при выключенном мастере, строки получают `.is-disabled`); при выключенном пункте слой получает `hidden`. Секции настроек создают поверхности через `createSettings({idPrefix, hint, layoutId, control?, controlClass?})` — только в сезон, при окончании сезона модуль их снимает. `layoutId` — какой профиль редактирует секция; `control:"checkbox"` рисует нативный чекбокс с кастомной рамкой (`controlClass` — префикс классов, «Пульт» передаёт `pult-checkbox`), по умолчанию тумблер `.switch` («Карточки»). Подписка на `ui`, `MR.layouts.onChange` и таймер границы (≤6 ч) живут в `MR.lifecycle.createScope("newyear")` и только при активном сезоне. `MR.newyear`: `init({now?})`, `onSeasonChange(listener)`, `dispose`, `refresh`, `isInSeason(date)`, `isActive`, `getSettings(layoutId?)` (сохранённый профиль: мастер + три эффекта), `isEnabled(layoutId?)`, `isEffectEnabled(key, layoutId?)` (фактически, с учётом сезона и мастера), `createSettings`, `SNOW_COUNT=24`, `SNOW_CRYSTAL_EVERY=4`, `GARLAND_SWAGS=8`, `GARLAND_HOST_SELECTOR='.newyear-garland-host'`, `SETTINGS_KEYS=['snow','garland','player']`; `now` — инъекция часов для тестов, `isInSeason(NaN/мусор)` → false | `init` (в `main.js` до `settingsUI.init`), `dispose` (cleanup), `refresh`, `isInSeason`, `isActive`, `getSettings`, `isEnabled`, `isEffectEnabled`, `createSettings` |
 | `js/ui/info.js` | Карточка «Источники и сеть», список источников текущей станции, ручная проверка; кнопка панели `health:check-station` проверяет все источники текущей станции (`run({stationIds})`), пункт меню `health:check` — всю коллекцию; таймер «N мин назад» останавливается в `ui.perfMode` | `init`, `render`, `dispose` |
 | `js/ui/sleep-timer.js` | Таймер сна в шапке: 5–120 минут, отсчёт, плавное затухание 12 с через `MR.audio.fadeOut` и остановка; отмена во время затухания возвращает громкость; подписка на `playback` снимает таймер при `idle`; при истечении в `connecting`/`error` зовёт `MR.audio.cancelPendingStart()` — тишина до ручного ▶ | `init`, `start(minutes)`, `cancel`, `dispose`, `remainingMs`, `isFading`, `FADE_MS` |
@@ -864,7 +868,7 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
 | `css/palette.css` | Командная палитра: размер панели, поле поиска, список результатов, активная строка, пустой результат; светлая пара для иконок | `.modal__panel--palette`, `.palette__input`, `.palette__list`, `.palette__empty`, `.palette-item`, `.palette-item__*` |
 | `css/player.css` | Общие панели обеих компоновок: эквалайзер, архив записей и их светлые пары, общие индикаторы `.health-dot`/`.fav-btn` | `.eq-band`, `.eq-controls`, `.record-card`, `.recordings-*` |
 | `css/visualizer.css` | Фоновая визуализация и режим визуализации | `.bg-visualizer`, `body.is-viz-mode` |
-| `css/wallpaper.css` | Слой фонового изображения, скрим, совместимость с canvas, галерея фонов в настройках | `.bg-wallpaper`, `html.has-wallpaper`, `.bg-gallery`, `.bg-tile` |
+| `css/wallpaper.css` | Слой фонового изображения, скрим, совместимость с canvas, галерея фонов в настройках; светлое засветление — только `html[data-layout="cards"][data-theme="light"][data-bg-lighten="on"]`, `off` — фон как есть (`background: none`), «Пульт» остаётся на базовом тёмном скриме | `.bg-wallpaper`, `html.has-wallpaper`, `html[data-bg-lighten]`, `.bg-gallery`, `.bg-tile` |
 | `css/panels.css` | Три уровня прозрачности панелей и общая кромка (карточки, модалки, меню, тосты); меню и модалки берут уровень на шаг плотнее режима | `html[data-panels]`, `--lvl-<уровень>-*` → `--panel-*`/`--sheet-*`/`--menu-*`, `--edge`, `--rim` |
 | `css/nav-view.css` | Компактное меню «Вид»: плитка режимов, сегменты, переключатели (в т.ч. `view-pip-toggle` — U4; сами стили PiP-окна инлайном в `js/ui/pip.js`), пункт-меню «Интерфейс» с шевроном и вложенным списком чекбоксов панелей: на десктопе (`min-width: 1081px`) — боковой flyout (`position: absolute`, `left: calc(100% + 12px)`, `z-index` выше меню, плотность/кромка `.nav-menu`), в drawer ≤1080px — в потоке с отступом и линией | `.nav-menu--view`, `.view-section`, `.view-section--interface`, `.view-submenu`, `.view-submenu__toggle`, `.view-submenu__chev`, `.view-submenu__panel`, `.view-panel-list`, `.view-panel-toggle`, `.view-grid`, `.view-tile`, `.view-segments`, `.view-segment`, `.view-bg-toggle`, `.view-perf-toggle`, `.view-pip-toggle` |
 | `css/layouts/cards.css` | Представление «Карточки» (deck поверх базового каркаса): плеер, мини-визуализатор, режим фрагмента (F3), фокус-режим визуализации (№26), вкладки, список станций, адаптив плеера, колесо громкости, светлая пара «Карточек», Hover Proximity (3.19.0, см. §7); layout-правила `.content-grid`/`.content-main`/`.content-side` и их media-версии — под `html[data-layout="cards"]`, deck-селекторы без префикса (классы уникальны) | `.player-card`, `.station-row`, `.stations-list`, `.view-tabs`, `.mini-visualizer`, `.timemachine*`, `.volume-wheel-hint`, `--cards-hover-prox-*`, `html[data-layout="cards"] .content-grid` |
@@ -912,6 +916,8 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
              effectiveType, downlink },
 
   ui: { bgEnabled,
+        bgLighten,                     // засветление фона в светлой теме; true по умолчанию,
+                                       //   действует только в «Карточках» (CSS по data-layout)
         mode: 'spectrum'|'aurora'|'orbit'|'tunnel'|'spiral'|'voice',
         miniMode: 'wave'|'ribbon'|'sparkle',
         wallpaper: '',                 // id фона; "" — без фона, остаётся визуализация
@@ -994,7 +1000,7 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
 | Плеер/звук | `setPlayback(patch)`, `setVolume(0..1)`, `toggleMute()`, `setEqGain(i, дБ)`, `setEqGains(arr)`, `setEqPreamp(value)` (P0: клампит в −12…0, событие `eq`, возвращает фактическое значение), `applyEqPreset(key)` (встроенный не трогает preamp, свой восстанавливает), `resetEq()` (обнуляет и preamp), `saveEqPreset(name) → {ok, preset?, updated?, errors}` (запоминает и preamp), `removeEqPreset(id)` |
 | Проверка | `setHealth(id, {sources, checkedAt})`, `setHealthBatch(map)`, `setHealthProgress(patch)` |
 | Фоны | `addBackground({name?, url, accent?, accent2?, accent3?, ink?}) → {ok, background, duplicate?} \| {ok:false, errors}`, `removeBackground(id) → {ok, removed, selectionCleared}`, `setWallpaper(id) → id` |
-| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setLayout(value, options?)` (U3/T14: валидирует `config.layouts`, пишет `ui.layout`, emit `ui`, save; `{silent: true}` — тихий откат без эмита `ui`, чтобы не было повторного `apply`; по умолчанию и первым идёт `console`; не трогает звук), `setBgEnabled(bool)`, `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light'\|'auto')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setRecordingsMode('off'\|'next'\|'repeat')` → фактический режим (валидирует по массиву, emit `ui` + save только при изменении), `getNewyearPrefs(layoutId?)` → копия профиля `{enabled, snow, garland, player}` (без id — активная `ui.layout`), `setNewyearPrefs({enabled?, snow?, garland?, player?}, layoutId?)` → копия применённого профиля (без id — активная компоновка; emit `ui`, save; мусор → true; соседние профили не меняются), `setNewyearLayoutPrefs(layoutId, patch)` — явный вариант для настроек компоновки, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
+| Сеть/вид | `setNetwork(patch)`, `setView(view)`, `setLayout(value, options?)` (U3/T14: валидирует `config.layouts`, пишет `ui.layout`, emit `ui`, save; `{silent: true}` — тихий откат без эмита `ui`, чтобы не было повторного `apply`; по умолчанию и первым идёт `console`; не трогает звук), `setBgEnabled(bool)`, `setBgLighten(bool)` → фактическое значение (Boolean-валидация, emit `ui` + save только при изменении; глобальное поле, но засветление в CSS действует лишь в «Карточках»), `toggleBg()`, `setVisualizerMode(mode)`, `setMiniMode(mode)`, `setStationView('list'\|'grid')`, `setTheme('dark'\|'light'\|'auto')`, `setCompatMode(bool)`, `setBufferEnabled(bool)`, `setBufferMinutes(n)`, `setAutoHealthCheck(bool)`, `setPanelOpacity('solid'\|'soft'\|'glass')`, `setPerfMode(bool)`, `setRecordingsMode('off'\|'next'\|'repeat')` → фактический режим (валидирует по массиву, emit `ui` + save только при изменении), `getNewyearPrefs(layoutId?)` → копия профиля `{enabled, snow, garland, player}` (без id — активная `ui.layout`), `setNewyearPrefs({enabled?, snow?, garland?, player?}, layoutId?)` → копия применённого профиля (без id — активная компоновка; emit `ui`, save; мусор → true; соседние профили не меняются), `setNewyearLayoutPrefs(layoutId, patch)` — явный вариант для настроек компоновки, `setStationHotkey(digit, stationId\|null)` → прежний владелец слота (`null` — слот был свободен/отказ), `getStationHotkeys()` → копия карты { "1": stationId } (F15), `setQuality({mode, limitKbps?, manualUrl?})`, `getQualityPlan(station)` — план источников с учётом лимита/manual (F2) |
 | Панели «Карточек» | `getCardsPanels()` → копия `{order, spans, hidden}`; `setCardsPanels({order?, spans?, hidden?})` — объединение/валидация (известные id без дублей, недостающие дописываются, ширины из `config.cardsPanels.spansAllowed`, `hidden` — известные id без дублей, мусор/неизвестные отбрасываются), emit `ui` + save только при реальном изменении; `setCardsPanelHidden(id, hidden)` — скрыть/показать одну панель (id из `config.cardsPanels.ids`, иначе `null`; emit `ui` + save только при изменении; правило «минимум одна видимая» — в UI); `moveCardsPanel(id, index, span?)` — `index` в списке БЕЗ перемещаемой панели по полному `order` (0..n−1, со скрытыми; UI пересчитывает индекс видимых слотов перед fallback); неизвестный id → `null`, мусорная ширина игнорируется. `spans` — всегда в шкале 12 колонок (на узком экране UI лишь проецирует их через `toAllowedSpan` и коммитит базовую ширину, если предпросмотр показал проекцию); стор не знает про брейкпоинты и не хранит их отдельно |
 | Данные | `exportData() → v2-объект`, `previewImport(obj)` и `importData(obj)` (replace и merge) проходят единую структурную проверку `validateSnapshot` до записи бэкапа и остановки звука: не-объект, неизвестная версия, `{version:2}` без списка станций и `stations:null` отклоняются; валидный v1 и пустой v2 (`stations:[]`) принимаются; `previewImport(obj) → {ok, stations:{total,added,duplicates,invalid,limited}, groups:{total,added,merged}, favorites, recent, customPresets, backgrounds, current:{stations,groups}}`, `importData(obj, {mode:'replace'\|'merge', skipBackup?}) → {ok, mode, counts, persisted, error?}` (`persisted` — запись основного ключа через `saveNow`; при отказе копии перед replace — `{ok:false, reason:"backup-unpersisted"}`), `resetAll() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `restoreDefaultStations() → {ok}\|{ok:false, reason:"backup-unpersisted"}`, `createBackup() → {ok, savedAt, stationCount}\|{ok:false, reason:"unpersisted", savedAt, stationCount, error?}` (`ok` — копия записана на диск; в памяти — отказ), `getBackupInfo() → {savedAt, stationCount, groupCount, favoritesCount}\|null` (битая копия = отсутствие копии), `hasBackup() → bool`, `restoreBackup() → {ok, mode, counts, savedAt\|error}` |
 
@@ -1068,7 +1074,7 @@ warning-тостом на запуск; при `mode:"manual"` выбранны�
 | `health` | — | результат проверки |
 | `health:progress` | `state.healthProgress`* | старт/шаг/финиш проверки |
 | `network` | `state.network`* | смена сети |
-| `ui` | — | фон/режим/мини-режим/выбранный фон/панели/compat/буфер/автопроверка/минималистичный режим/радиокнопки станций (F15)/компоновка `layout` (U3)/сезонное новогоднее оформление `newyear`/режим архива записей `recordingsMode` (кнопки автопродолжения и автоповтора) |
+| `ui` | — | фон/засветление фона `bgLighten`/режим/мини-режим/выбранный фон/панели/compat/буфер/автопроверка/минималистичный режим/радиокнопки станций (F15)/компоновка `layout` (U3)/сезонное новогоднее оформление `newyear`/режим архива записей `recordingsMode` (кнопки автопродолжения и автоповтора) |
 | `timemachine` | — | позиция в буфере эфира (живой эфир / отмотка) |
 | `stats` | — | обновилась статистика прослушивания |
 | `record` | — | старт/стоп записи (кнопка REC) |
@@ -1111,7 +1117,7 @@ replace. Схема:
   backgrounds: [{ id, name, url, accent, accent2, accent3, ink }],
   recent: [{ id, at }],
   volume, muted, eq: { gains: [10], preset, preamp, customPresets: [{ id, name, gains, preamp }] }, view,
-  ui: { bgEnabled, mode, miniMode, wallpaper, stationView, theme, layout, compatMode,
+  ui: { bgEnabled, bgLighten, mode, miniMode, wallpaper, stationView, theme, layout, compatMode,
         bufferEnabled, bufferMinutes, autoHealthCheck, panelOpacity, perfMode, recordingsMode,
         stationHotkeys: { "1": stationId, … },
         cardsPanels: { order: [id, …], spans: { [id]: 12|8|6|4|3 }, hidden: [id, …] },
@@ -1139,6 +1145,18 @@ reload; при `hydrate` допустимы только эти три стро�
 без поля → `"off"`. Меняется только действием стора `setRecordingsMode(mode)`
 (emit `ui` и save при реальном изменении); `merge`-импорт оставляет локальное
 значение, как остальные `ui`-поля.
+
+`ui.bgLighten` — засветление фона в светлой теме (для «Карточек»): по
+умолчанию `true` (прежнее поведение — слой фона светлеет для контраста),
+`false` — изображение показывается как есть. Пишется в снимок
+(`serialize`/`exportData`), переживает reload; при `hydrate` только явное
+`false` выключает, мусор и старые снимки без поля → `true`. Меняется только
+действием стора `setBgLighten(enabled)` (Boolean-валидация, emit `ui` и save
+только при реальном изменении, возвращает фактическое значение). Состояние
+глобальное, но действует лишь в «Карточках» — CSS гейтит светлый скрим по
+`data-layout="cards"`; у «Пульта» отдельного поля нет и засветление не
+применяется. `merge`-импорт оставляет локальное значение, как остальные
+`ui`-поля.
 
 `ui.newyear` (`{ layouts: { console: Profile, cards: Profile } }`,
 `Profile = { enabled, snow, garland, player }`, по умолчанию все `true`)
@@ -1481,7 +1499,7 @@ PiP:      view-pip-toggle (кнопка «Плавающий мини-плеер
 Настройки: modal-settings, settings-scope-general-tab, settings-scope-layout-tab,
           settings-panel-general, settings-panel-layout, setting-theme,
           setting-layout (U3: cards/console),
-          setting-bg, setting-mode, setting-panel-opacity,
+          setting-bg, setting-bg-lighten, setting-mode, setting-panel-opacity,
           setting-perf-mode, setting-compat,
           setting-buffer, setting-buffer-minutes, setting-auto-health, import-file,
           restore-backup, settings-version, settings-storage,
@@ -1568,8 +1586,8 @@ compat, буфер, качество, проверка станций, данн�
 `#setting-mini-mode`, `#setting-perf-mode` (3.18.3: минималистичный режим
 перенесён сюда, в секцию визуализации «Карточек», сразу после «Визуализации
 потока»; в «Пульте» не применяется и выключается автоматически),
-`#setting-panel-opacity` и раздел «Фон» (`#settings-wallpaper`, `#bg-gallery`,
-`#bg-url`, `#bg-name`, `#bg-hint`). `aria-selected`/`hidden`/`tabIndex` переключает
+`#setting-panel-opacity` и раздел «Фон» (`#settings-wallpaper`,
+`#setting-bg-lighten`, `#bg-gallery`, `#bg-url`, `#bg-name`, `#bg-hint`). `aria-selected`/`hidden`/`tabIndex` переключает
 `js/ui/settings.js` (делегирование на `#modal-settings`,
 ArrowLeft/ArrowRight/Home/End); выбранная область — локальная переменная
 модуля (в state/снимок не пишется), при каждом открытии окна — «Общие» (в том
@@ -1582,6 +1600,15 @@ ArrowLeft/ArrowRight/Home/End); выбранная область — локал
 (id `settings-general`, class `pult-embedded-panel`) монтируется ровно
 `#settings-panel-general` (без `#settings-panel-layout`). Закрытие,
 деактивация «Пульта» и смена категории возвращают панель в `#modal-settings`.
+
+**Засветление фона в светлой теме.** В секции «Фон» области «Компоновка»
+рядом с галереей идёт строка `label.settings-row` с тумблером
+`#setting-bg-lighten` («Засветление в светлой теме»). Это настройка
+`ui.bgLighten` («Карточки»): при включении (дефолт) светлая тема светлеет
+фон для контраста, при выключении показывает изображение как есть. Панель
+может открываться поверх «Пульта», но настройка всё равно относится к
+«Карточкам» — в подсказке это указано; у «Пульта» своего переключателя нет.
+Синхронизация — `syncControls()`, изменение — `store.setBgLighten(checked)`.
 
 **Новый год (сезон 1 декабря – 15 января).** Сезонная глава «Новогоднее
 оформление» создаётся JS только при активном сезоне (`MR.newyear.isActive()`):
@@ -2049,7 +2076,7 @@ console-правил, поэтому обходятся без `!important`. К�
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
 | Импорт | `.import-drop`, `.is-dragover` |
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]`, `.mini-visualizer.is-focused` (№26: фокус-режим, `.viz-hint[.is-visible]` — подсказка долгого наведения; вне фокуса элементы тайм-машины скрыты `visibility`), `.mini-visualizer.is-buffer-live` (BUG[8], 3.17.38: звучит буфер → LIVE видна и вне фокуса), `.pult-wave__tm*` («Пульт», №26: `__tm-track`, `__tm-range`, `__tm-btn[--live]`, `__tm-lag`, `__tm-clip`, `__tm-range-clip`, `__tm-handle`, `__tm-label`), `.pult-player__wave.is-focused`, `.pult-player__wave.is-buffer-live` |
-| Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default` (BUG[2], 3.17.48: подпись дефолтной плитки зависит от `capabilities().backgroundVisualizer` — в «Пульте» (false) это «Без фона» с нейтральным превью-квадратом, в «Карточках» — «Визуализация»; выбор только через capabilities, не по названию компоновки), `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
+| Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `html[data-bg-lighten="on\|off"]` (светлое засветление — только `html[data-layout="cards"][data-theme="light"][data-bg-lighten="on"]`, `off` — `background: none`; «Пульт» — базовый тёмный скрим), `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default` (BUG[2], 3.17.48: подпись дефолтной плитки зависит от `capabilities().backgroundVisualizer` — в «Пульте» (false) это «Без фона» с нейтральным превью-квадратом, в «Карточках» — «Визуализация»; выбор только через capabilities, не по названию компоновки), `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
 | Меню «Вид» | `.nav-menu--view` (первый элемент — `.view-submenu` «Интерфейс»), `.view-section`, `.view-submenu`/`.view-submenu__toggle` (`role=menuitem`, `aria-expanded`/`aria-controls`)/`.view-submenu__chev`/`.view-submenu__panel` (`role=group`, `[hidden]`; на десктопе — боковой flyout, в drawer — в потоке), `.view-section--interface`, `.view-panel-list`, `.view-panel-toggle[aria-checked][disabled]` (`__ico/__text/__check`), `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API; в «Пульте» `.cards-only` скрывает панели/perf, ряд разворачивается в одну колонку) |
 | Пульт (U3) | `html[data-layout="console"]`, `#pult-root`, `.pult-topbar`, `.pult-menubar*`, `.pult-brand*`, `.pult-iconbtn`, `.pult-tree__item[.is-active]`, `.pult-group*`, `.pult-main*`, `.pult-heading*`, `.pult-toolbar`, `.pult-search*`, `.pult-toolbtn`, `.pult-table`, `.pult-th*`, `.pult-row*`, `.pult-col--*`, `.pult-empty*`, `.pult-player*`, `.pult-playbtn`, `.pult-status*`, `.pult-menu*`, `.pult-modal*`, `.pult-settings*`, `.pult-segmented*`, `.pult-checkbox*`, `.pult-accent*`, `.pult-background`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--perf`, `.pult--sidebar-open`, `.pult-panel-layer` (B03), `.pult-main--layered`, `.pult-layer__head/__title/__subtitle/__back/__body/__actions` (№4: `__close` удалён — закрывают «Назад» и Esc), `.pult-recordings-panel` (страница «Записи»: вторая заливка `--pult-main` до нижнего края — `min-height: 100%`, скрытый внутренний заголовок, список без вложенного скролла; прокрутка у тела слоя; правила лежат в `css/components.css`); плюс скрытие старого экрана в `console` |
 | Переход компоновки | `[data-layout-surface]` (`.app-container#main` — `cards`, `#pult-root` — `console`: весь «Пульт» целиком, включая топбар/библиотеку/плеер/статус), `html.is-layout-transition`, `.is-layout-zooming-out`, `.is-layout-zooming-in`, `--mr-layout-origin-x/y`, `aria-busy` на поверхности; `css/layout-transition.css` |
@@ -2651,6 +2678,15 @@ resize/смене модели/`dispose` hover сбрасывается, пов�
   задаёт `js/ui/wallpaper.js` inline-переменными на `<html>`: палитра пресета
   или цвета, извлечённые из картинки через canvas; для светлой темы они
   затемняются. Без фона всё как раньше — визуализация по умолчанию.
+- **Засветление в светлой теме** (`ui.bgLighten`, по умолчанию `true`):
+  `js/ui/wallpaper.js::apply()` ставит на `<html>` `data-bg-lighten="on|off"`
+  до ранних return (работает и без фона, и в `perfMode`), а `css/wallpaper.css`
+  применяет светлый скрим только в «Карточках»:
+  `html[data-layout="cards"][data-theme="light"][data-bg-lighten="on"]`.
+  При `off` светлая тема показывает фон как есть (`background: none`, без
+  белого и тёмного скрима). У «Пульта» засветления нет: светлые правила не
+  матчат `data-layout="console"`, остаётся базовый тёмный скрим
+  `.bg-wallpaper::after` для читаемости. Тёмная тема и дефолт не меняются.
 - **Загрузка фона в два этапа** (`js/ui/wallpaper.js`): сначала 960 px `thumb`
   (фон виден почти сразу), после его `load` на тот же `<img>` ставится `srcset`
   пресета (960/1280/1920/3840 с `w`) и `sizes="100vw"` — браузер сам выбирает
@@ -2880,7 +2916,7 @@ VPN точно определить нельзя — не обещать это�
 | Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `ui/stats-heatmap.js` (canvas карты), `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс, экспорт JSON/CSV (`tests/stats.test.js`); тепловая карта (`tests/stats-heatmap.test.js`, `tests/stats-heatmap-canvas.test.js`, `tests/stats-heatmap-hover.test.js`) — клик/Enter/стрелки/Esc, hit-test, геометрия без скролла, Hover Proximity в «Карточках»; hover-подсказка (`tests/stats-heatmap-tooltip.test.js`) — портал в body, только длительность/«Нет прослушивания», позиция и скрытие |
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
 | Передача станции/группы | `services/share.js`, `services/qr.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубль → предложение «Добавить источники» (по имени и по URL, лимит 6, группа/★ сохраняются, отказ без изменений при конфликте), QR-код кнопкой, длинная ссылка → warning-тост, группа, битая ссылка → тост, `clearLocation()` сохраняет остальной query (`tests/share.test.js`) |
-| Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/background-smoke.js` |
+| Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/bg-lighten.test.js`, `tests/background-smoke.js` |
 | Архив записей | `services/recordings.js`, `services/recorder.js` (`startPlayback`/`stopPlayback` — арбитраж A1), `ui/recordings.js`, `ui/views.js`, `core/state.js` (`ui.recordingsMode`, `setRecordingsMode`) | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`); режимы `off`/`next`/`repeat`, кнопки `#recordings-autoplay`/`#recordings-repeat`, команды и `ended` (`tests/recordings-autoplay.test.js`) |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `css/layouts/cards.css` | старт/стоп, файл, CORS-режим, сброс compat из тоста (№17, `tests/recorder.test.js`) |
@@ -3958,6 +3994,14 @@ VPN точно определить нельзя — не обещать это�
   кеш палитры — по адресу сэмпла); `SecurityError`/CORS — **штатный** отказ:
   акценты возвращаются к токенам темы, интерфейс не ломается. Не «чини» это
   прокси и не проси отключить CORS.
+- **Засветление светлой темы** — атрибут `html[data-bg-lighten]` из
+  `ui/wallpaper.js::apply()` (по `ui.bgLighten`, дефолт `true`). В CSS
+  светлый скрим обязан быть под `html[data-layout="cards"]` **и**
+  `[data-bg-lighten="on"]`; при `off` — `background: none` («как есть»).
+  Не возвращай общее правило `html[data-theme="light"] .bg-wallpaper::after`:
+  оно засветит и «Пульт», где засветления быть не должно (там остаётся
+  базовый тёмный скрим). Медиа-вариант ≤720 гейтится теми же атрибутами.
+  Названий компоновок в JS не добавляй — только CSS по `data-layout`.
 - Галерея перерисовывается по событию `backgrounds`, а выделение плитки
   обновляется по `ui` без пересборки DOM: событие `ui` приходит и на смену
   темы/режимов, полная перерисовка там не нужна.
@@ -4070,9 +4114,10 @@ Windows с обратными слэшами в headless иногда видит
 Падение smoke (exit≠0, консоль-ошибки/исключения в его гейтах) делает весь
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
-Актуальные числа после панелей «Карточек» и drag групп «Пульта»:
-**77 JS-файлов**, **106 наборов** `*.test.js`, синтаксис `77/77`,
-тесты `106/106` (эталон —
+Актуальные числа после панелей «Карточек», drag групп «Пульта» и настройки
+засветления фона:
+**77 JS-файлов**, **107 наборов** `*.test.js`, синтаксис `77/77`,
+тесты `107/107` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -4164,6 +4209,15 @@ node tests/perf-drag.test.js    # 14 passed — perf-drag: перетаскив�
                                 #   с groupId — moveGroupStation, recentOnly — отказ)
 node tests/background-catalog.test.js   # 13 passed
 node tests/backgrounds.test.js          # 28 passed
+node tests/bg-lighten.test.js           # 13 passed — засветление фона в светлой теме:
+                                        #   hydrate/serialize/export (только явное false
+                                        #   выключает, мусор/старый снимок → true),
+                                        #   setBgLighten (Boolean, emit ui/save только при
+                                        #   изменении), data-bg-lighten=on|off из
+                                        #   wallpaper.apply() без фона и с фоном, строка
+                                        #   #setting-bg-lighten в «Фоне»; CSS-каскад:
+                                        #   светлый скрим только cards+on, off → none,
+                                        #   console без белого (и медиа ≤720 гейтировано)
 node tests/stats.test.js                # 14 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается; срезы удалённой станции (D8)
 node tests/stats-undo.test.js           # 4 passed — отмена удаления возвращает счётчик станции без удвоения, сброс стирает срез (D8)
 node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)

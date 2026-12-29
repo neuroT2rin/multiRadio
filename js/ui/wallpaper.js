@@ -507,6 +507,17 @@
     return readUi().perfMode === true;
   }
 
+  /**
+   * Засветление фона в светлой теме (`ui.bgLighten`). Атрибут на <html>
+   * читает css/wallpaper.css: засветление применяется только в «Карточках»
+   * (CSS гейтит по data-layout), «Пульт» остаётся на базовом тёмном скриме.
+   * Ставится до ранних return: не зависит от выбранного фона и perfMode.
+   */
+  function applyLightenAttribute() {
+    const enabled = readUi().bgLighten !== false;
+    document.documentElement.dataset.bgLighten = enabled ? "on" : "off";
+  }
+
   function findBackground(id) {
     if (!id || !store || typeof store.findBackground !== "function") return null;
     return store.findBackground(id) || null;
@@ -656,6 +667,8 @@
 
   /** Идемпотентное применение выбранного фона и акцентов. */
   function apply() {
+    applyLightenAttribute();
+
     const id = readWallpaperId();
     const bg = id ? findBackground(id) : null;
     const node = getLayer();

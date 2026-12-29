@@ -144,6 +144,13 @@
 
       ui: {
         bgEnabled: true,
+        /**
+         * Засветление фона в светлой теме: `true` — слой фона светлеет для
+         * контраста (как раньше), `false` — изображение показывается как есть.
+         * Настройка глобальная, но действует только в компоновке «Карточки»
+         * (CSS гейтит по data-layout); у «Пульта» своего поля нет.
+         */
+        bgLighten: true,
         mode: "spectrum",
         miniMode: "wave",
         /** Id выбранного фона ("" — без фона, остаётся визуализация). */
@@ -875,6 +882,9 @@
     const navMemory = normalizeNavMemory(ui.nav);
     state.ui = {
       bgEnabled: ui.bgEnabled !== false,
+      // Засветление фона в светлой теме: только явное false выключает,
+      // мусор и старые снимки без поля → true.
+      bgLighten: ui.bgLighten !== false,
       mode: mode,
       miniMode: miniMode,
       wallpaper: wallpaperKnown ? wallpaperId : "",
@@ -1132,6 +1142,8 @@
       view: state.view,
       ui: {
         bgEnabled: state.ui.bgEnabled,
+        // Засветление фона в светлой теме («Карточки»).
+        bgLighten: state.ui.bgLighten,
         mode: state.ui.mode,
         miniMode: state.ui.miniMode,
         wallpaper: state.ui.wallpaper,
@@ -3063,6 +3075,20 @@
     return state.ui.bgEnabled;
   }
 
+  /**
+   * Засветление фона в светлой теме («Карточки»). Как setPerfMode: значение
+   * приводится к boolean, emit `ui` и save — только при реальном изменении.
+   * Возвращает фактическое значение.
+   */
+  function setBgLighten(enabled) {
+    const next = Boolean(enabled);
+    if (state.ui.bgLighten === next) return state.ui.bgLighten;
+    state.ui = Object.assign({}, state.ui, { bgLighten: next });
+    emit("ui");
+    save();
+    return state.ui.bgLighten;
+  }
+
   function toggleBg() {
     return setBgEnabled(!state.ui.bgEnabled);
   }
@@ -4372,6 +4398,7 @@
     removeBackground: removeBackground,
     setWallpaper: setWallpaper,
     setBgEnabled: setBgEnabled,
+    setBgLighten: setBgLighten,
     toggleBg: toggleBg,
     setVisualizerMode: setVisualizerMode,
     setMiniMode: setMiniMode,

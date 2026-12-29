@@ -12,6 +12,7 @@
 
   let modal = null;
   let bgCheckbox = null;
+  let bgLightenCheckbox = null;
   let modeSelect = null;
   let miniModeSelect = null;
   let layoutSelect = null;
@@ -173,6 +174,7 @@
 
   function syncControls() {
     if (bgCheckbox) bgCheckbox.checked = Boolean(store.state.ui.bgEnabled);
+    if (bgLightenCheckbox) bgLightenCheckbox.checked = store.state.ui.bgLighten !== false;
     if (modeSelect) modeSelect.value = store.state.ui.mode;
     if (miniModeSelect) miniModeSelect.value = store.state.ui.miniMode;
     if (layoutSelect) layoutSelect.value = store.state.ui.layout;
@@ -1157,6 +1159,7 @@
   function init() {
     modal = dom.$("#modal-settings");
     bgCheckbox = dom.$("#setting-bg");
+    bgLightenCheckbox = dom.$("#setting-bg-lighten");
     modeSelect = dom.$("#setting-mode");
     miniModeSelect = dom.$("#setting-mini-mode");
     layoutSelect = dom.$("#setting-layout");
@@ -1237,6 +1240,12 @@
     if (bgCheckbox) {
       bgCheckbox.addEventListener("change", function () {
         store.setBgEnabled(bgCheckbox.checked);
+      });
+    }
+
+    if (bgLightenCheckbox) {
+      bgLightenCheckbox.addEventListener("change", function () {
+        store.setBgLighten(bgLightenCheckbox.checked);
       });
     }
 

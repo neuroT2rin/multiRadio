@@ -1019,6 +1019,16 @@
         <section class="settings-section" aria-labelledby="settings-wallpaper">
           <h3 class="settings-section__title" id="settings-wallpaper">Фон</h3>
           <p class="settings-section__hint">Готовые фоны и свои ссылки. Без фона остаётся живая визуализация.</p>
+          <label class="settings-row" for="setting-bg-lighten">
+            <span class="settings-row__text">
+              <span class="settings-row__title">Засветление в светлой теме</span>
+              <span class="settings-row__hint">В светлой теме фон светлеет для контраста; выключите, чтобы показывать изображение как есть. Настройка относится к компоновке «Карточки».</span>
+            </span>
+            <span class="switch switch--inline">
+              <input type="checkbox" id="setting-bg-lighten" />
+              <span class="switch__track" aria-hidden="true"><span class="switch__knob"></span></span>
+            </span>
+          </label>
           <div class="bg-gallery" id="bg-gallery" role="list"></div>
           <div class="bg-custom">
             <label class="sr-only" for="bg-url">Ссылка на изображение</label>
