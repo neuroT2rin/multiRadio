@@ -34,6 +34,16 @@ html[data-layout="cards"] #main > .content-grid > .content-side {
   display: contents;
 }
 
+/* Полноэкранная визуализация: сетка обязана уступать скрытию #main.
+   Базовое правило body.is-viz-mode .app-container (css/layouts/base.css)
+   слабее по специфичности (0,2,1 против 1,1,1 у сетки выше и её
+   media-вариантов), поэтому панели оставались на экране. Селектор здесь —
+   (1,2,1): он перебивает сетку на любом брейкпоинте, а после выхода из
+   режима viz правило перестаёт действовать и сетка возвращается. */
+html[data-layout="cards"] body.is-viz-mode #main {
+  display: none;
+}
+
 /* До первого apply (и как fallback без JS) панели занимают всю ширину. */
 html[data-layout="cards"] #main :where(.player-card, .views-card, #info-card, .quick-card, .groups-card) {
   grid-column: span var(--cards-panel-span, 12);

@@ -1286,6 +1286,62 @@ test("26a. компактная карточка: внутренние разм�
     "телефон: акцентная полоска не укорочена вместе с карточкой");
 });
 
+test("26b. viz-режим прячет сетку #main: скрытие сильнее display:grid", function () {
+  const panelsCss = read("css/layouts/cards-panels.css");
+  const baseCss = read("css/layouts/base.css");
+
+  // Правило, гасящее сетку в полноэкранной визуализации, существует.
+  const vizRule = cssBlock(panelsCss, 'html[data-layout="cards"] body.is-viz-mode #main');
+  assert.ok(/display:\s*none/.test(vizRule),
+    "правило viz-режима не прячет #main: " + vizRule);
+
+  // Базовое скрытие .app-container в viz-режиме не удалено из base.css.
+  const baseViz = cssBlock(baseCss, "body.is-viz-mode .app-container");
+  assert.ok(/display:\s*none/.test(baseViz),
+    "в css/layouts/base.css пропало скрытие .app-container в viz-режиме");
+
+  // Специфичность (ids, classes+attr, types).
+  function specificity(selector) {
+    const ids = (selector.match(/#[\w-]+/g) || []).length;
+    const classes = (selector.match(/\.[\w-]+/g) || []).length +
+      (selector.match(/\[[^\]]+\]/g) || []).length;
+    const types = (selector.match(/(^|[\s>+~])[a-zA-Z][\w-]*/g) || []).length;
+    return [ids, classes, types];
+  }
+  function beats(a, b) {
+    for (let i = 0; i < 3; i += 1) {
+      if (a[i] !== b[i]) return a[i] > b[i];
+    }
+    return false;
+  }
+  const vizSpec = specificity('html[data-layout="cards"] body.is-viz-mode #main');
+
+  // viz-правило обязано быть сильнее селектора сетки (и его media-вариантов,
+  // использующих тот же селектор html[data-layout="cards"] #main).
+  const gridSpec = specificity('html[data-layout="cards"] #main');
+  assert.ok(beats(vizSpec, gridSpec),
+    "специфичность viz-правила (" + vizSpec + ") не бьёт сетку (" + gridSpec + ")");
+
+  // В media-блоках не должно появиться #main-селектора сильнее viz-правила.
+  [980, 720].forEach(function (width) {
+    let media = "";
+    try { media = cssMedia(panelsCss, width); } catch (e) { return; }
+    const stripped = media.replace(/\/\*[\s\S]*?\*\//g, "");
+    const ruleRe = /([^{}]+)\{[^{}]*\}/g;
+    let match = ruleRe.exec(stripped);
+    while (match) {
+      match[1].split(",").forEach(function (part) {
+        const sel = part.trim();
+        if (sel && /#main\b/.test(sel)) {
+          assert.ok(beats(vizSpec, specificity(sel)),
+            "в media " + width + " селектор " + sel + " сильнее viz-правила — сетка перебьёт display:none");
+        }
+      });
+      match = ruleRe.exec(stripped);
+    }
+  });
+});
+
 /* --------------------------------------------------------------------------
    11. Аудит жеста и автоупаковки (3.20.6)
    -------------------------------------------------------------------------- */

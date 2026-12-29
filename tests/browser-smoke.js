@@ -3234,6 +3234,21 @@ async function main() {
       results.favoritesViewToggle.favGridClass === true &&
       results.favoritesViewToggle.stationsGridClass === true &&
       /^\d+ станци/.test(String(results.favoritesViewToggle.count)),
+    vizModeHide:
+      // 3.20.15: сетка панелей «Карточек» (display:grid на #main, 3.20.0)
+      // перебивала по специфичности базовое скрытие .app-container в
+      // viz-режиме — панели оставались на экране. Гейт: в режиме скрыт
+      // #main и подвал, видна только группа «Вид»; после выхода всё
+      // возвращается. (Прежняя проверка vizMode только логировалась.)
+      results.vizMode &&
+      results.vizMode.bodyClass === true &&
+      results.vizMode.mainHidden === true &&
+      results.vizMode.footerHidden === true &&
+      results.vizMode.viewVisible === true &&
+      results.vizMode.radioHidden === true &&
+      results.vizModeExit &&
+      results.vizModeExit.bodyClass === false &&
+      results.vizModeExit.mainBack === true,
     searchPreview:
       // found=false допустим, если каталоги и фолбэк не вернули ни одной карточки.
       results.searchPreview.found === false ||

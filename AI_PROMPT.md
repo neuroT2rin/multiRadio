@@ -5,7 +5,7 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.20.14** · обновлено: 2026-12-28 (архитектура компоновок
+> Версия проекта: **3.20.15** · обновлено: 2026-12-28 (архитектура компоновок
 > после рефакторинга — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
@@ -145,6 +145,12 @@ in → out origin сохраняется); CSS-правило возврата �
 `#info-card`, `.quick-card`, `.groups-card`) живут в одной 12-колоночной
 сетке `#main`; обёртки `.content-grid/.content-main/.content-side` под
 `html[data-layout="cards"]` — `display: contents` (DOM и id сохранены).
+Вход в полноэкранную визуализацию (`body.is-viz-mode`) гасит сетку правилом
+`html[data-layout="cards"] body.is-viz-mode #main { display: none }` в
+`css/layouts/cards-panels.css` (3.20.15): селектор сетки (1,1,1) сильнее
+базового `body.is-viz-mode .app-container` (0,2,1) из base.css, поэтому
+без этого правила панели оставались на экране; после выхода сетка
+возвращается сама.
 Порядок, ширины и видимость — `ui.cardsPanels` (`{ order, spans, hidden }`,
 ширины 12/8/6/4, на планшете 6/3, на телефоне 1), только действия стора
 `setCardsPanels`/`moveCardsPanel`/`setCardsPanelHidden`. Автоупаковка —
@@ -2650,7 +2656,7 @@ VPN точно определить нельзя — не обещать это�
 | Реестр компоновок и переключение (T03/T14) | `ui/layouts/manager.js`, `ui/layouts/transition.js`, `core/state.js` (`ui.layout`, `ui.nav`, `setLayout`), `core/lifecycle.js`, `main.js` (порядок `pult.init → layouts.init`), `index.html` (порядок скриптов) | те же + `config/app.js` (`layouts`, `layoutLabels`) + `index.html` (`data-layout-surface` у поверхностей) | `tests/layouts.test.js` (17), `tests/layout-baseline.test.js` (18), `tests/layout-freeze.test.js` (7), `tests/layout-routing.test.js` (7), `tests/layout-switch.test.js` (6), `tests/layout-switch-safety.test.js` (8), `tests/mock-layout.test.js` (6), `tests/layout-transition.test.js` (12); `data-layout` пишет только менеджер, откат при ошибке `activate` |
 | Переход при смене компоновки (анимация) | `ui/layouts/transition.js`, `ui/layouts/manager.js` (обёртка `run(performSwap)`, `pendingId`), `ui/settings.js` (мгновенное закрытие панели с `#setting-layout` до `store.setLayout` + `whenIdle` перед тостом), `css/layout-transition.css`, `index.html` (`data-layout-surface`, порядок css/script) | те же | `tests/layout-transition.test.js` (12): out → заморозка `HOLD_MS` → swap → in (1400 мс), очистка классов/`aria-busy`, частые клики, `prefers-reduced-motion`, ошибка `activate`, `whenIdle`, origin по нетрансформированному rect и его сохранение при перехвате, специфичность CSS-правила in (720 мс / ease-out), синхронность CSS-дублей с `OUT_MS`/`IN_MS`, статический контракт; `tests/layout-switch-safety.test.js` (8): панель с `#setting-layout` закрывается мгновенно, переход стартует уже без неё, компоновка меняется после заморозки; вручную — 390/720/1440, обе темы, прокрутка, без горизонтального скролла, звук не прерывается |
 | Новая компоновка / представление | §23 плана, `ui/layouts/manager.js` (контракт), `ui/layouts/console.js` (пример), `core/lifecycle.js`, `ui/shared/dom-host.js`, `css/layouts/console.css` | новый `ui/layouts/<id>.js`, `index.html` (скрипт после manager), `config/app.js` (`layouts`), новый `css/layouts/<id>.css` | `tests/mock-layout.test.js`; чек-лист §23: 11 ключей capabilities, `init` без активации, подписки через scope, узлы только через domHost, `manager.js`/`state.js`/`main.js` не меняются |
-| Панели «Карточек»: порядок, ширины, видимость, перетаскивание | `js/ui/cards-panels.js`, `js/ui/shared/ghost-tilt.js`, `css/layouts/cards-panels.css`, `css/reorder.css` (общий призрак/щель), `css/nav-view.css` (пункт-меню «Интерфейс» и подменю: flyout/inline), `js/core/state.js` (`ui.cardsPanels.hidden`, `getCardsPanels`/`setCardsPanels`/`setCardsPanelHidden`/`moveCardsPanel`), `js/config/app.js` (`cardsPanels`), `index.html` (script/link, меню «Вид»), `js/ui/nav.js` (aria-checked/disabled, раскрытие подменю, переключатели не закрывают меню), `js/main.js` (init после `layouts.init`) | те же + `AI_PROMPT.md` | `tests/cards-panels.test.js` (43): дефолт, hydrate/serialize/мусор, set/move, hidden и setCardsPanelHidden, apply скрывает/возвращает и пересчитывает упаковку, команда `cards:panel-toggle` + aria-checked/disabled, drop на eye-off-зону, Esc над зоной, запрет последней панели, автоупаковка без дыр, брейкпоинты, insertion index, ширины drop, DOM/перерисовка/#info-card, общая пружина наклона, отсутствие ручек и озвучивание drop в aria-live, фиксированный призрак 272×106/240×96/208×86, reduced-motion, аудит 3.20.6 (Esc до удержания, второй указатель, pointer capture, пустой drop, скрытая панель в предпросмотре, ширины на планшете/телефоне, resize, aria-live по видимым, идемпотентность apply, повторный init/dispose, отсутствующая в #main панель без дыры, eye-off при двух видимых); `tests/cards-panel-visibility.test.js` (12): раздел «Интерфейс», подменю (flyout на десктопе / inline в drawer), PiP/perf, nav-синхронизация, геометрия и CSS eye-off-зоны; 3.20.12: чекбоксы панели/фона/perf/PiP и `aria-pressed` не закрывают меню/подменю, Enter/Space, обычный пункт и радиопункт закрывают, drawer; `tests/layout-routing.test.js` (нет литералов компоновок), `tests/hover-proximity.test.js` (панели без scale), `tests/drag-visual.js` (общий призрак не сломан) |
+| Панели «Карточек»: порядок, ширины, видимость, перетаскивание | `js/ui/cards-panels.js`, `js/ui/shared/ghost-tilt.js`, `css/layouts/cards-panels.css`, `css/reorder.css` (общий призрак/щель), `css/nav-view.css` (пункт-меню «Интерфейс» и подменю: flyout/inline), `js/core/state.js` (`ui.cardsPanels.hidden`, `getCardsPanels`/`setCardsPanels`/`setCardsPanelHidden`/`moveCardsPanel`), `js/config/app.js` (`cardsPanels`), `index.html` (script/link, меню «Вид»), `js/ui/nav.js` (aria-checked/disabled, раскрытие подменю, переключатели не закрывают меню), `js/main.js` (init после `layouts.init`) | те же + `AI_PROMPT.md` | `tests/cards-panels.test.js` (45): дефолт, hydrate/serialize/мусор, set/move, hidden и setCardsPanelHidden, apply скрывает/возвращает и пересчитывает упаковку, команда `cards:panel-toggle` + aria-checked/disabled, drop на eye-off-зону, Esc над зоной, запрет последней панели, автоупаковка без дыр, брейкпоинты, insertion index, ширины drop, DOM/перерисовка/#info-card, общая пружина наклона, отсутствие ручек и озвучивание drop в aria-live, фиксированный призрак 272×106/240×96/208×86, reduced-motion, аудит 3.20.6 (Esc до удержания, второй указатель, pointer capture, пустой drop, скрытая панель в предпросмотре, ширины на планшете/телефоне, resize, aria-live по видимым, идемпотентность apply, повторный init/dispose, отсутствующая в #main панель без дыры, eye-off при двух видимых), 3.20.15 (26b: viz-режим гасит сетку `#main` — специфичность скрытия выше `display:grid`); `tests/cards-panel-visibility.test.js` (12): раздел «Интерфейс», подменю (flyout на десктопе / inline в drawer), PiP/perf, nav-синхронизация, геометрия и CSS eye-off-зоны; 3.20.12: чекбоксы панели/фона/perf/PiP и `aria-pressed` не закрывают меню/подменю, Enter/Space, обычный пункт и радиопункт закрывают, drawer; `tests/layout-routing.test.js` (нет литералов компоновок), `tests/hover-proximity.test.js` (панели без scale), `tests/drag-visual.js` (общий призрак не сломан) |
 | Навигация и категории (T04) | `core/state.js` (`nav`, `getNav`, `setNav`, `deriveFilters`, `deriveView`, `getNavMemory`, `setNavMemory`), `ui/pult/index.js`, `ui/layouts/cards.js` | те же | `tests/nav-model.test.js` (49), `tests/layout-baseline.test.js`; `setNav` эмитит `filters` всегда, `view` — только для `equalizer`/`recordings`; память — `ui.nav.<layout>`; B21: `settings`/`stats` — равноправные scope, память «Пульта» обновляется на каждое изменение nav |
 | Панельные слои «Пульта» (B03/T11/B21) | `ui/pult/panels.js` (`open`/`close`/`isOpen`), `ui/pult/index.js` (`syncPageLayer`, `openSettings`/`openStatsPage`, `openGeneralSettings`, `Pult.isPageLayerOpen`), `ui/stats.js` (`mountPanel`/`unmountPanel`), `css/layouts/console.css` (`.pult-panel-layer`, `.pult-main--layered`, `.pult-layer__*`, `html[data-layout="console"] .toast-region` с `--pult-player-offset`), `ui/pult/icons.js` (`arrowLeft`), `index.html` (`#info-card`, `#pult-panel-modal`) | те же | `tests/pult-panels.test.js` (22), `tests/pult.test.js` (секции 8, 8.5, 8.7 + 3.18.8): API-контракт, CSS-контракт, open/close/reuse на FakeNode-DOM, `#pult-info` → слой, №4: слой без `.pult-layer__close`; B21: настройки/статистика — scope, без «Назад», плавающие панели не сбрасывают; «Общие настройки…» — плавающая панель с `#settings-panel-general` и возвратом узла; вручную — плеер кликабелен при открытом слое, тосты не наезжают на плеер/статус |
 | Мобильная библиотека «Пульта» (T11) | `ui/pult/sidebar.js`, `css/layouts/console.css` (`.pult--sidebar-open`, inert-состояния) | те же | `tests/pult-panels.test.js` (секция sidebar: toggle/inert/focus trap/Esc), `tests/pult-render-zones.test.js` (7); вручную 390/720: scrim, возврат фокуса на `#pult-sidebar-toggle` |
@@ -3875,7 +3881,7 @@ node tests/hover-proximity.test.js      # 18 passed — Hover Proximity «Кар
                                         #   --cards-hover-prox-*, transition-списки, reduced-motion,
                                         #   reorder, запас списков
 node tests/boot-t6.test.js              # 11 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
-node tests/cards-panels.test.js         # 44 passed — панели «Карточек»: дефолт (12 / 8+4 / 8+4),
+node tests/cards-panels.test.js         # 45 passed — панели «Карточек»: дефолт (12 / 8+4 / 8+4),
                                         #   hydrate/serialize/мусор + hidden, setCardsPanels/
                                         #   moveCardsPanel/setCardsPanelHidden, apply скрывает/
                                         #   возвращает и пересчитывает упаковку, команда
@@ -3894,7 +3900,9 @@ node tests/cards-panels.test.js         # 44 passed — панели «Карт�
                                         #   apply/MutationObserver, повторный init/dispose,
                                         #   отсутствующая в #main панель без дыры, eye-off при
                                         #   двух видимых, щель занимает слот панели, «конец
-                                        #   списка» не залипает
+                                        #   списка» не залипает; 3.20.15 (26b): viz-режим гасит
+                                        #   сетку #main (специфичность скрытия выше display:grid,
+                                        #   media-варианты тоже)
 node tests/cards-panel-visibility.test.js # 12 passed — меню «Вид → Интерфейс» (5 чекбоксов
                                         #   панелей, .cards-only, порядок/подписи), «Интерфейс» —
                                         #   первый элемент меню (3.20.13; Home → «Интерфейс», End →
@@ -3997,11 +4005,13 @@ Esc, возврат фокуса),
 подвал с GitHub, `console.error`/исключения.
 Ожидается `consoleErrors: []`, `exceptions: []`, `localPlayback.state: "playing"`,
 сводка `newChecks` (eqBandReset, recordingsSpeed, stationRowShare, stationRowEdit,
-favoritesViewToggle, searchPreview, pultDefault, pultLayout, pultSort, pultSearch,
+favoritesViewToggle, vizModeHide, searchPreview, pultDefault, pultLayout, pultSort, pultSearch,
 pultFavorite, pultRowMenu, pultRowEdit, pultPanelToggle, pultSettings, pultPanels,
 pultBackground, pultBackgroundRestored, pultSearchFocus, pultPalette, pultPaletteEqualizer,
 pultPaletteSettings, pultBack, pultAudio, pultMobile, pultZoom) без `false`.
-Полный прогон smoke: 137 проверок (счётчик в выводе).
+`vizModeHide` (3.20.15): в viz-режиме скрыты `#main` и подвал, видна только
+группа «Вид» (старая запись `vizMode` только логировалась — баг 3.20.15
+прошёл мимо гейта). Полный прогон smoke: 137 проверок (счётчик в выводе).
 
 **Фоны (CDP):**
 ```bash
