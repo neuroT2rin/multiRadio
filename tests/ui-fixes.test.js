@@ -60,6 +60,7 @@ const componentsPath = path.join(__dirname, "..", "css", "components.css");
 const navViewPath = path.join(__dirname, "..", "css", "nav-view.css");
 const performancePath = path.join(__dirname, "..", "css", "performance.css");
 const htmlPath = path.join(__dirname, "..", "index.html");
+const consolePath = path.join(__dirname, "..", "css", "layouts", "console.css");
 
 const layoutCss = fs.readFileSync(layoutPath, "utf8");
 const playerCss = fs.readFileSync(playerPath, "utf8");
@@ -68,6 +69,7 @@ const componentsCss = fs.readFileSync(componentsPath, "utf8");
 const navViewCss = fs.readFileSync(navViewPath, "utf8");
 const performanceCss = fs.readFileSync(performancePath, "utf8");
 const html = fs.readFileSync(htmlPath, "utf8");
+const consoleCss = fs.readFileSync(consolePath, "utf8");
 
 /* --- Разбор CSS-текста (как в ui-drawer-css.test.js) --- */
 
@@ -781,6 +783,54 @@ test("T08: css/layouts/console.css меньше 3950 строк", () => {
   const lineCount = consoleCss.trimEnd().split(/\r?\n/).length;
   assert.ok(lineCount < 3950,
     "console.css разросся: " + lineCount + " строк, потолок — 3950");
+});
+
+/* --- 3.20.22: точечные ширины модалок «Пульта»/«Карточек» (+15%) --- */
+
+function modalWidthAt(text, selector) {
+  const block = extractBlock(text, selector);
+  assert.notStrictEqual(block, null, "нет правила " + selector);
+  const line = declarations(block.body).find((item) => item.startsWith("width:"));
+  assert.ok(line, "у правила " + selector + " нет width");
+  return line;
+}
+
+test("3.20.22: «Горячие клавиши» в «Пульте» — min(92vw, 644px), база 560px не тронута", () => {
+  const selector = 'html[data-layout="console"] #modal-shortcuts .modal__panel';
+  const width = modalWidthAt(componentsCss, selector);
+  const match = /^width:\s*min\((\d+)vw,\s*644px\);?$/.exec(width);
+  assert.ok(match, "ширина должна быть min(…vw, 644px) — 560 × 1.15: " + width);
+  assert.ok(Number(match[1]) * 390 / 100 < 644,
+    "на 390px кламп vw должен оставаться меньше 644px");
+  assert.ok(specificityGreater(selectorSpecificity(selector),
+    selectorSpecificity('html[data-layout="console"] .modal__panel')),
+    "правило не перебьёт общее console-правило .modal__panel");
+  // Базовая ширина и «Карточки» не изменились: без console-скоупа — 560px.
+  const baseWidth = modalWidthAt(componentsCss, ".modal__panel");
+  assert.ok(/^width: min\(92vw, 560px\);?$/.test(baseWidth),
+    "базовая ширина .modal__panel должна остаться min(92vw, 560px)");
+  assert.ok(!/html\[data-layout="cards"\][^{]*#modal-shortcuts\b[^{]*\{[^}]*\bwidth\s*:/
+    .test(componentsCss + cardsCss + consoleCss),
+    "в «Карточках» окно горячих клавиш тоже расширено");
+});
+
+test("3.20.22: «Статистика» в «Карточках» — min(94vw, 828px), база 720px не тронута", () => {
+  const selector = 'html[data-layout="cards"] #modal-stats .modal__panel--wide';
+  const width = modalWidthAt(componentsCss, selector);
+  const match = /^width:\s*min\((\d+)vw,\s*828px\);?$/.exec(width);
+  assert.ok(match, "ширина должна быть min(…vw, 828px) — 720 × 1.15: " + width);
+  assert.ok(Number(match[1]) * 390 / 100 < 828,
+    "на 390px кламп vw должен оставаться меньше 828px");
+  assert.ok(specificityGreater(selectorSpecificity(selector),
+    selectorSpecificity(".modal__panel--wide")),
+    "правило не перебьёт базовое .modal__panel--wide");
+  const baseWidth = modalWidthAt(componentsCss, ".modal__panel--wide");
+  assert.ok(/^width: min\(94vw, 720px\);?$/.test(baseWidth),
+    "базовая ширина .modal__panel--wide должна остаться min(94vw, 720px)");
+  // В «Пульте» статистика — контентный слой, модального расширения нет.
+  assert.ok(!/html\[data-layout="console"\][^{]*#modal-stats\b[^{]*\{[^}]*\bwidth\s*:/
+    .test(componentsCss + consoleCss),
+    "в «Пульте» у статистики появилась модальная ширина");
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

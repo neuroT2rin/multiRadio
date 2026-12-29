@@ -1709,7 +1709,10 @@ strict TypeError). Смена режима/интервала пересозда
 - `tests/ui-fixes.test.js` — UX-контракт B1–B5, B8: fixed-полоса прогресса,
   стабильный счётчик, фон активного периода, версия в подвале
   (`#footer-version`), отступ футера при `body.is-checking`, слот бейджа,
-  sticky-footer, CSS-метрика `console.css < 3950` строк (45).
+  sticky-footer, CSS-метрика `console.css < 3950` строк; 3.20.22 — ширины
+  «Горячих клавиш» в «Пульте» (`min(92vw, 644px)`, 560 → 644) и
+  «Статистики» в «Карточках» (`min(94vw, 828px)`, 720 → 828) под скоупом
+  `data-layout`, с vw-клампом (47).
 - `tests/now-playing.test.js` — «что сейчас в эфире» (F1): SomaFM-адаптер,
   сброс при смене станции, token против поздних ответов, отмотка (13).
 - `tests/media-session.test.js` — метаданные (включая трек F1), `playbackState`,

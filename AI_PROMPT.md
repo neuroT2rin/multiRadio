@@ -1916,6 +1916,23 @@ fade/scale 160–180 мс, `prefers-reduced-motion` — без анимации.
   зациклен, Esc и выбор закрывают, фокус возвращается на
   `#pult-sidebar-toggle`).
 
+**Ширины модалок «Горячие клавиши» и «Статистика» (3.20.22, +15%).**
+Окно «Горячие клавиши» (`#modal-shortcuts`, панель `.modal__panel`) в
+«Пульте» шире на 15%: `html[data-layout="console"] #modal-shortcuts
+.modal__panel { width: min(92vw, 644px) }` (560 → 644); в «Карточках» оно
+остаётся `min(92vw, 560px)`. Окно «Статистика» (`#modal-stats`, панель
+`.modal__panel.modal__panel--wide`) в «Карточках» шире на 15%:
+`html[data-layout="cards"] #modal-stats .modal__panel--wide { width:
+min(94vw, 828px) }` (720 → 828); в «Пульте» статистика — контентный слой
+`scope "stats"`, модальная ширина не применяется. Оба правила лежат в
+`css/components.css` (не в `console.css`: там жёсткий бюджет T08 в 3950 строк,
+а T09 считает префиксные правила только по `console.css`); ID в селекторе
+делает их специфичнее базовых `.modal__panel`/`.modal__panel--wide` и общих
+console-правил, поэтому обходятся без `!important`. Кламп `min(…vw, …)`
+сохраняет адаптив: на 390px ширина равна 92/94vw и горизонтального скролла
+нет. Светлая тема задаёт только фон модалок — ширину она не переопределяет.
+Тест: `tests/ui-fixes.test.js` (2 проверки 3.20.22).
+
 **Адаптив «Пульта»:** 900 px — библиотека-оверлей, меню в `#pult-menu-mobile`,
 плеер в две строки; 760 px — скрыты колонки «Жанр»/«Битрейт», тулбар
 переносится, кнопки строки всегда видны; 600 px — скрыт текст бренда, плеер
@@ -2023,6 +2040,11 @@ transition-списки дополнены `scale` в scoped-правилах с
 («Пульт», U3), `layout-transition.css` (переход компоновки), `repair.css`,
 `reorder.css`, `performance.css`. Не переносить их правила в `components.css`
 без причины — так проще мержить.
+Исключение (3.20.22): точечные ширины модалок
+`html[data-layout="console"] #modal-shortcuts .modal__panel` (644px) и
+`html[data-layout="cards"] #modal-stats .modal__panel--wide` (828px) лежат
+в `components.css` рядом с базовыми `.modal__panel`/`--wide`: `console.css`
+под бюджетом T08, а T09-счётчик читает только `console.css`.
 `css/layouts/console.css` подключается до `performance.css`; его селекторы
 привязаны к `html[data-layout="console"]`, а `#pult-root` и служебные классы
 «Пульта» скрыты в «Карточках». Базовый каркас (шапка, меню, подвал, прогресс)
@@ -3803,6 +3825,24 @@ VPN точно определить нельзя — не обещать это�
   `scrollIntoView`/писать `scrollLeft`: только `render` карты и текст
   деталей. Контракт — `tests/stats-heatmap-stability.test.js`.
 
+- **Ширины «Горячих клавиш»/«Статистики» (3.20.22) не вешать на общий
+  `.modal__panel` и не дописывать в `console.css`.** Увеличение на 15%
+  точечное и под своей компоновкой:
+  `html[data-layout="console"] #modal-shortcuts .modal__panel` →
+  `min(92vw, 644px)` (560 → 644) и `html[data-layout="cards"] #modal-stats
+  .modal__panel--wide` → `min(94vw, 828px)` (720 → 828). Оба правила — в
+  `css/components.css` рядом с базовыми: в `console.css` жёсткий бюджет
+  `< 3950` строк (T08), а T09 считает префиксные правила только по
+  `console.css`; карточное правило в `console.css` и подавно чужое.
+  Селекторы с ID, поэтому перебивают `.modal__panel--wide` и общие
+  console-правила без `!important`; нескоупленное `width` расширило бы
+  модалку в чужой компоновке. Клампы `min(92/94vw, …)` обязательны — на
+  390px ширина ограничена вьюпортом, без горизонтального скролла. Светлая
+  тема задаёт только фон: отдельных правил ширины нет. В «Карточках»
+  «Горячие клавиши» остаются 560px; в «Пульте» «Статистика» — контентный
+  слой (`scope "stats"`), её ширину не трогаем. Контракт —
+  `tests/ui-fixes.test.js` (2 проверки 3.20.22).
+
 ---
 
 ## 14. Проверки
@@ -4036,11 +4076,14 @@ node tests/cards-panel-visibility.test.js # 13 passed — меню «Вид → 
                                         #   не закрывают меню/подменю, Enter/Space, обычный пункт
                                         #   и радиопункт закрывают, мобильный drawer
 node tests/ui-drawer-inert.test.js      # 6 passed — inert/focus-trap drawer, fallback, возврат фокуса на #nav-toggle
-node tests/ui-fixes.test.js             # 45 passed — B1–B3 (CSS-контракт): fixed-полоса прогресса
+node tests/ui-fixes.test.js             # 47 passed — B1–B3 (CSS-контракт): fixed-полоса прогресса
                                         #   (z-index, pointer-events, safe-area, отсутствие height-анимации,
                                         #   разметка вне шапки с role=status), стабильная ячейка счётчика
                                         #   станций (min-width/высота/выравнивание), фон активной кнопки
-                                        #   периода статистики (accent + accent-ink, hover)
+                                        #   периода статистики (accent + accent-ink, hover);
+                                        #   3.20.22: ширины «Горячих клавиш» в «Пульте» (min(92vw, 644px))
+                                        #   и «Статистики» в «Карточках» (min(94vw, 828px)) — скоуп,
+                                        #   множитель 15%, vw-кламп, база 560/720px не тронута
 node tests/favicon.test.js              # 8 passed — №11: иконка вкладок: <link rel="icon"
                                         #   type="image/svg+xml" href="favicon.svg"> в <head>,
                                         #   относительный путь (file:// и сервер), файл валиден,
@@ -4413,7 +4456,7 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 B2 — стабильная ячейка счётчика станций; B3 — фон активной кнопки периода
 статистики; B6 — гейт живости перед остановками в `services/audio.js`
 (§8, `tests/audio-watchdog.test.js`). Тесты контракта —
-`tests/ui-fixes.test.js` (45 проверок); для B6 —
+`tests/ui-fixes.test.js` (47 проверок); для B6 —
 `tests/audio-watchdog.test.js` (10 сценариев: спуриозные waiting/stalled/
 error при живой позиции, настоящая тишина/ошибка, возврат playing без
 события, пауза/таймер сна, connect-фаза).

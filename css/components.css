@@ -720,6 +720,15 @@ body.modal-open {
   width: min(92vw, 440px);
 }
 
+/* 3.20.22: точечные ширины конкретных модалок — только в своей компоновке.
+   ID в селекторе делает их специфичнее базовых .modal__panel/--wide и
+   console-правил без !important; min(…vw, …) сохраняет адаптив на узких
+   экранах. Живут здесь, а не в console.css: тот под жёстким бюджетом T08
+   (3950 строк), а T09 считает префиксные правила только в console.css.
+   Светлая тема задаёт лишь фон — ширину она не переопределяет. */
+html[data-layout="console"] #modal-shortcuts .modal__panel { width: min(92vw, 644px); }
+html[data-layout="cards"] #modal-stats .modal__panel--wide { width: min(94vw, 828px); }
+
 @keyframes modal-in {
   from {
     opacity: 0;

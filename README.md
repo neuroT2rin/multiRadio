@@ -502,7 +502,7 @@ multifunctional-radio/
 │   ├── boot-t6.test.js        — восстановление после bfcache
 │   ├── rec-beforeunload.test.js — защита записи при уходе
 │   ├── audio-watchdog.test.js — 10 проверок гейта живости звука (B6)
-│   ├── ui-fixes.test.js       — 45 проверок UX-исправлений B1–B5, B8
+│   ├── ui-fixes.test.js       — 47 проверок UX-исправлений B1–B5, B8
 │   ├── now-playing.test.js    — 13 проверок «что сейчас в эфире»
 │   ├── canvas-quality.test.js — 9 проверок адаптивного качества canvas
 │   ├── perf-drag.test.js      — 14 проверок перетаскивания избранного в минималистичном режиме
@@ -874,10 +874,12 @@ node tests/boot-t6.test.js
   `lifecycle` — 10; `panel-host` — 15; `pult-panels`/`pult-render-zones` — 22/7;
   `health-observability` — 8; `css-isolation` — 8; `mock-layout` — 6;
   `audio-continuity` — 5.
-- `ui-fixes` — 45 проверок UX-исправлений: fixed-полоса прогресса внизу (B1),
+- `ui-fixes` — 47 проверок UX-исправлений: fixed-полоса прогресса внизу (B1),
   стабильный счётчик тулбара (B2), фон активной кнопки периода (B3),
   подвал с версией и отступом под полосу (B4), слот бейджа радиокнопок (B5),
-  sticky-footer (B8).
+  sticky-footer (B8); 3.20.22 — ширины «Горячих клавиш» в «Пульте»
+  (`min(92vw, 644px)`, 560 → 644) и «Статистики» в «Карточках»
+  (`min(94vw, 828px)`, 720 → 828): скоуп компоновки, +15%, vw-кламп.
 - `network` — 3 проверки гонки `check`/`online`, минималистичного режима и `dispose`.
 - `media-session` — 8 проверок метаданных (включая трек «в эфире»), системных
   кнопок и отключения без API.
