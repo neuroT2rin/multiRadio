@@ -744,12 +744,15 @@ html[data-layout="console"] .pult-layer__body .pult-recordings-panel {
   min-height: 100%;
 }
 
-/* Широкий слой (wide, как настройки/статистика): тело — flex с overflow:hidden,
-   поэтому панель сама растягивается и прокручивается внутри, а не обрезается
-   по высоте слоя. */
+/* Широкий слой (wide, как настройки/статистика). 3.20.23: тело слоя у
+   страниц — БЛОЧНЫЙ скролл-контейнер (`display:flex` получает только пара
+   .pult-panel-layer.pult-layer--wide — редактор группы), поэтому панель
+   растягивает именно `min-height: 100%`, а не flex. Здесь раньше стоял
+   `min-height: 0`: он обнулял растяжение, и под пустым архивом/1–2
+   записями оставалась полоса без заливки --pult-main. */
 html[data-layout="console"] .pult-layer__body--wide .pult-embedded-panel.pult-recordings-panel {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 100%;
 }
 
 /* Шапка слоя уже называет страницу и её подзаголовок — внутренний заголовок

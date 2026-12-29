@@ -3023,6 +3023,53 @@ test("B21 контракт: «Записи» — страница «Пульта
     "страница записей не получает вторую заливку --pult-main, как таблица/настройки");
   assert.ok(!pultCss.includes("pult-recordings-panel"),
     "правила страницы записей попали в console.css (бюджет T08)");
+
+  // 3.20.23: панель записей — во всю высоту тела слоя. Тело слоя у страниц
+  // БЛОЧНОЕ (.pult-panel-layer--wide без .pult-layer--wide не даёт
+  // display:flex, в отличие от редактора группы), поэтому растяжение даёт
+  // min-height: 100%, а не flex. Нулевой min-height широкого правила
+  // обнулял его — под коротким списком оставалась полоса без заливки.
+  const widePanelBlock = components.match(
+    /html\[data-layout="console"\] \.pult-layer__body--wide \.pult-embedded-panel\.pult-recordings-panel\s*\{[^}]*\}/);
+  assert.ok(widePanelBlock, "нет wide-правила страницы записей в components.css");
+  assert.ok(/min-height:\s*100%/.test(widePanelBlock[0]),
+    "панель записей не растягивается на всю высоту тела слоя (min-height: 100%)");
+  assert.ok(!/min-height:\s*0/.test(widePanelBlock[0]),
+    "wide-правило записей снова обнуляет min-height — под панелью будет полоса без заливки");
+  assert.ok(/min-height:\s*100%/.test(panelBlock[0]),
+    "базовое правило страницы записей потеряло растяжение по высоте");
+
+  // Прокрутка одна — у тела слоя; у списка записей нет вложенного max-height.
+  assert.ok(/\.pult-layer__body\s*\{[^}]*?overflow-y:\s*auto/.test(pultCss),
+    "прокрутка ушла из тела контентного слоя");
+  const listBlock = components.match(
+    /html\[data-layout="console"\] \.pult-layer__body \.pult-recordings-panel \.recordings-list\s*\{[^}]*\}/);
+  assert.ok(listBlock, "нет правила списка записей в слое");
+  assert.ok(/max-height:\s*none/.test(listBlock[0]) && /overflow:\s*visible/.test(listBlock[0]),
+    "у списка записей в слое остался вложенный скролл");
+
+  // Все правила страницы записей заскоплены на «Пульт» и тело слоя, иначе
+  // правка задела бы вкладку «Карточки».
+  const strippedComponents = components.replace(/\/\*[\s\S]*?\*\//g, "");
+  const recordingsSelectors = Array.from(
+    strippedComponents.matchAll(/([^{}]*?pult-recordings-panel[^{}]*?)\{/g),
+    (match) => match[1].trim());
+  assert.strictEqual(recordingsSelectors.length, 4,
+    "ожидалось 4 правила страницы записей, найдено " + recordingsSelectors.length);
+  recordingsSelectors.forEach((selector) => {
+    assert.ok(selector.includes('html[data-layout="console"]') &&
+      selector.includes(".pult-layer__body"),
+      "правило страницы записей не заскоплено на «Пульт»/тело слоя: " + selector);
+  });
+
+  // Другие страницы слоя не тронуты: общий T09-запрет растяжения и
+  // собственное растяжение статистики/редактора группы на месте.
+  assert.ok(/html\[data-layout="console"\] \.pult-embedded-panel\.view-panel\s*\{[^}]*flex:\s*0 0 auto/.test(pultCss),
+    "общее правило .pult-embedded-panel.view-panel изменено — чужие страницы слоя могут растянуться");
+  assert.ok(/\.pult-layer__body--wide \.pult-group-edit__container--layer\s*\{[^}]*min-height:\s*0/.test(pultCss),
+    "растяжение редактора группы в слое изменено");
+  assert.ok(/html\[data-layout="console"\] \.pult-layer__body \.stats-panel\s*\{[^}]*min-height:\s*100%/.test(pultCss),
+    "растяжение статистики в слое изменено");
 });
 
 /* --- Поведение (B05): свой env со статистикой + перезагрузка модулей --- */

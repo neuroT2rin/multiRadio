@@ -526,6 +526,14 @@ test("B21: «Записи» — scope recordings, слой с «Назад», do
     "узел не смонтирован через domHost");
   assert.ok(panel.classList.contains("pult-embedded-panel"),
     "нет класса pult-embedded-panel при переносе в слой");
+  assert.ok(panel.classList.contains("pult-recordings-panel"),
+    "нет класса pult-recordings-panel — CSS страницы записей не применится");
+  // 3.20.23: растяжение панели по высоте работает только на wide-теле слоя
+  // (min-height: 100% в components.css); без него панель остаётся по контенту.
+  assert.ok(body.classList.contains("pult-layer__body--wide"),
+    "тело слоя записей не wide — панель не растянется на всю высоту");
+  assert.ok(doc.querySelector("#pult-panel-layer").classList.contains("pult-panel-layer--wide"),
+    "слой записей не wide — не снимается ограничение ширины");
   assert.ok(calls.load >= 1, "архив не перечитан при открытии страницы");
   assert.strictEqual(MR.store.getNavMemory("console").scope, "recordings",
     "память навигации «Пульта» не обновлена (reload не восстановит страницу)");
