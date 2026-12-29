@@ -3061,8 +3061,11 @@ test("B21 контракт: «Записи» — страница «Пульта
   const recordingsSelectors = Array.from(
     strippedComponents.matchAll(/([^{}]*?pult-recordings-panel[^{}]*?)\{/g),
     (match) => match[1].trim());
-  assert.strictEqual(recordingsSelectors.length, 4,
-    "ожидалось 4 правила страницы записей, найдено " + recordingsSelectors.length);
+  // 7 = четыре правила страницы (панель, wide-панель, скрытый заголовок,
+  // список) + три правила выравнивания строки действий («Занято» слева,
+  // счётчик и «Очистить всё» справа).
+  assert.strictEqual(recordingsSelectors.length, 7,
+    "ожидалось 7 правил страницы записей, найдено " + recordingsSelectors.length);
   recordingsSelectors.forEach((selector) => {
     assert.ok(selector.includes('html[data-layout="console"]') &&
       selector.includes(".pult-layer__body"),

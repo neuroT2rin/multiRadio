@@ -149,7 +149,7 @@ in → out origin сохраняется); CSS-правило возврата �
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 77/77, тесты 107/107, browser-smoke 137/137.
+Актуальный baseline: синтаксис 77/77, тесты 108/108, browser-smoke 137/137.
 
 **Панели «Карточек».** Пять панелей (`.player-card`, `.views-card`,
 `#info-card`, `.quick-card`, `.groups-card`) живут в одной 12-колоночной
@@ -676,7 +676,7 @@ js/
               group-edit.js · panels.js · sidebar.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (107 наборов *.test.js, по алфавиту)
+tests/  (108 наборов *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · autocheck-queue.test.js
         · auto-theme.test.js
@@ -704,6 +704,7 @@ tests/  (107 наборов *.test.js, по алфавиту)
         pult-panels.test.js · pult-render-zones.test.js · quality.test.js
         random-scroll.test.js · rec-beforeunload.test.js · recent.test.js
         recorder.test.js · recordings-autoplay.test.js · recordings.test.js · recordings-idb.test.js
+        · recordings-usage-align.test.js
         rec-pult-live.test.js · rec-quota.test.js · rec-search-filter.test.js
         repair-replace.test.js · search.test.js · search-filter-dropdowns.test.js
         search-utils.test.js · share.test.js · shortcuts.test.js
@@ -1922,8 +1923,17 @@ fade/scale 160–180 мс, `prefers-reduced-motion` — без анимации.
   «Карточек». «Назад» и Esc возвращают в `pageReturn`-категорию/группу (с
   сохранением `query`/`workingOnly`), смена категории закрывает страницу.
   Внутренний `recordings-head` в слое скрыт (заголовок уже в шапке слоя,
-  остаются счётчик/«Занято»/«Очистить всё»), список не имеет вложенного
-  скролла 520px — прокручивается тело/панель слоя. 3.20.23: панель
+  остаются кнопки режимов/«Занято»/счётчик/«Очистить всё»), список не имеет
+  вложенного скролла 520px — прокручивается тело/панель слоя. Строка действий
+  выровнена по левому краю: «Занято: …» (`#recordings-usage`) — первая слева
+  (`order: -1`, `text-align: left`), кнопки режимов сразу за ней, а счётчик и
+  «Очистить всё» прижаты вправо (`#recordings-count { margin-left: auto }`);
+  сама `.recordings-head__actions` — на всю ширину (`width: 100%;
+  margin-left: 0`). Скрытое `#recordings-usage[hidden]` остаётся
+  `display: none`, счётчик при этом всё равно справа; на ≤720 строку
+  по-прежнему переносит `flex-wrap: wrap` из `player.css`. Разметка и id не
+  менялись — двигает только CSS, «Карточки» выглядят как раньше.
+  3.20.23: панель
   записей занимает ВСЮ высоту тела слоя (`min-height: 100%` у
   `.pult-recordings-panel`), поэтому заливка `--pult-main` доходит до
   нижнего края и при пустом архиве/1–2 записях; широкое правило
@@ -1933,7 +1943,11 @@ fade/scale 160–180 мс, `prefers-reduced-motion` — без анимации.
   списка `max-height: none; overflow: visible`; вложенных скроллбаров и
   горизонтального скролла нет на 390/720/1440 в обеих темах. CSS страницы
   — в `css/components.css` под `html[data-layout="console"]` (исключение по
-  бюджету T08, см. §13; светлая тема — токеном `--pult-main`). 3.18.13: редактор группы везде — контентный
+  бюджету T08, см. §13; светлая тема — токеном `--pult-main`). Выравнивание
+  строки действий — три заскопленных правила там же (`.recordings-head__actions`,
+  `#recordings-usage`, `#recordings-count`), новых цветов/светлой пары не
+  требуют; контракт каскада — `tests/recordings-usage-align.test.js`.
+  3.18.13: редактор группы везде — контентный
   слой `#pult-panel-layer` (id `group-edit`) с «Назад»; модального дубля
   больше нет, а при закрытии `Pult.syncPageLayer()` возвращает страницу
   (её scope всё это время не менялся). Его фон повторяет плотность таблицы:
@@ -2076,7 +2090,7 @@ console-правил, поэтому обходятся без `!important`. К�
 | Источники | `.sources-list`, `.source-row`, `.source-row__url/__rate/__bitrate/__check/__remove/__error/__probe`, `#st-add-source`, `.info-sources`, `.info-sources__title/__list`, `.info-source`, `.is-best`, `.is-current` |
 | Поиск станций | `.modal__panel--search`, `.search-filters`, `.search-filters__query`, `.search-toolbar`, `.search-count`, `.search-status`, `.search-recheck[.is-busy]` (`.search-recheck__icon/__label`), `.search-error`, `.search-results` (№15: постоянная `height: 48vh` — центрируемая модалка не меняет высоту от выдачи; пустая выдача: `#search-results:empty` сворачивается, высоту держит `#search-empty` 48vh; в слое «Пульта» высота сбрасывается — css/layouts/console.css), `.search-results--grid`, `.search-card`, `.search-card__name/__meta/__preview/__add/__add-group/__add-toggle`, `.search-add-menu`, `.search-add-menu__item/__label/__count/__check/__sep`, `.is-added`, `.search-skeleton` |
 | Статистика | `.stats-panel`, `.stats-panel__head`, `.stats-panel__grid`, `.stats-total`, `.stats-block`, `.stats-block__title`, `.stats-list`, `.stats-row`, `.stats-bar`, `.stats-empty`, `.stats-heatmap`, `.stats-heat__*` (head, hint, wrap, canvas, empty, legend, legend-item, legend-swatch, legend-text, detail, detail-title, detail-row, detail-label, detail-value, tooltip — fixed-портал в body, z-index 1200, `pointer-events: none`, hidden → display:none, светлая пара через токены; скролл-контейнеры статистики (`#modal-stats .modal__body`, `html[data-layout="console"] .pult-layer__body:has(.stats-panel)`) держат `scrollbar-gutter: stable` — появление/исчезновение полосы при выборе дня не меняет ширину и не двигает карту; BUG[5]: в «Пульте» при ширине панели ≥1024px две колонки `minmax(0,1fr) minmax(300px,320px)` — карта слева, детали справа; ширина колонок НЕ по содержимому, смена дня не меняет геометрию карты; ≥1268px — `minmax(0,932px) minmax(300px,1fr)`: шкала упирается в CELL_MAX (≈932px) и прижата влево, описание растягивается на весь остаток; высота `__detail` = `layout.height` из `onLayout` (равные высоты, `overflow-y:auto`), уже 1024px — базовый фолбэк: детали под картой на всю ширину), `.stats-heat__legend-swatch--l0..l4` (уровни через `var(--accent-3)` и прозрачность), `.stats-heat__legend-swatch--off` (до учёта/будущее), `.stats-summary__*` (head, switch, period, metrics, metric, compare, coverage, genres, genres-empty, stations, station, station-btn, station-name, station-value) |
-| Записи | `.recordings-*` (карточка, плеер, range, действия), `.recordings-toolbar` (панель поиска F12: `.rec-search`, `.rec-sort`, счётчик найденного), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …»), кнопки режима `#recordings-autoplay`/`#recordings-repeat` (`.icon-btn.icon-btn--sm`; активная — `[aria-pressed="true"]` с акцентной подсветкой через `--accent`/`--accent-soft`); в слое «Пульта» — `.pult-recordings-panel` (3.20.23: `min-height: 100%`, тянется на всю высоту `.pult-layer__body`, прокрутка только у тела слоя) |
+| Записи | `.recordings-*` (карточка, плеер, range, действия), `.recordings-toolbar` (панель поиска F12: `.rec-search`, `.rec-sort`, счётчик найденного), `.record-card__speed`, `.is-playing`, `#recordings-usage` (скрыт, пока нет `navigator.storage.estimate`; `textContent` «Занято: …»), кнопки режима `#recordings-autoplay`/`#recordings-repeat` (`.icon-btn.icon-btn--sm`; активная — `[aria-pressed="true"]` с акцентной подсветкой через `--accent`/`--accent-soft`); в слое «Пульта» — `.pult-recordings-panel` (3.20.23: `min-height: 100%`, тянется на всю высоту `.pult-layer__body`, прокрутка только у тела слоя; строка действий на всю ширину, `#recordings-usage` первой слева — `order: -1; text-align: left`, `#recordings-count { margin-left: auto }`; в «Карточках» без изменений) |
 | Поделиться | `.share-*` (`share-preview`, `share-source`, `share-station`, `share-warning`, `.share-qr-canvas` — QR на белом фоне, `hidden` вне показа) |
 | Подвал | `.app-footer`, `.footer-inner`, `.footer-meta`, `.footer-link` |
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
@@ -2937,7 +2951,7 @@ VPN точно определить нельзя — не обещать это�
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
 | Передача станции/группы | `services/share.js`, `services/qr.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубль → предложение «Добавить источники» (по имени и по URL, лимит 6, группа/★ сохраняются, отказ без изменений при конфликте), QR-код кнопкой, длинная ссылка → warning-тост, группа, битая ссылка → тост, `clearLocation()` сохраняет остальной query (`tests/share.test.js`) |
 | Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/bg-lighten.test.js`, `tests/background-smoke.js` |
-| Архив записей | `services/recordings.js`, `services/recorder.js` (`startPlayback`/`stopPlayback` — арбитраж A1), `ui/recordings.js`, `ui/views.js`, `core/state.js` (`ui.recordingsMode`, `setRecordingsMode`) | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`); режимы `off`/`next`/`repeat`, кнопки `#recordings-autoplay`/`#recordings-repeat`, команды и `ended` (`tests/recordings-autoplay.test.js`) |
+| Архив записей | `services/recordings.js`, `services/recorder.js` (`startPlayback`/`stopPlayback` — арбитраж A1), `ui/recordings.js`, `ui/views.js`, `core/state.js` (`ui.recordingsMode`, `setRecordingsMode`), `css/components.css` (выравнивание строки действий в слое «Пульта») | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`); режимы `off`/`next`/`repeat`, кнопки `#recordings-autoplay`/`#recordings-repeat`, команды и `ended` (`tests/recordings-autoplay.test.js`); «Занято» слева, счётчик/«Очистить всё» справа в «Пульте», «Карточки» не тронуты (`tests/recordings-usage-align.test.js`) |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `css/layouts/cards.css` | старт/стоп, файл, CORS-режим, сброс compat из тоста (№17, `tests/recorder.test.js`) |
 | Тайм-машина | `services/timemachine.js`, `services/audio.js` (`createPCMTap` — AudioWorklet с fallback, `getBufferBus`), `ui/timemachine.js`, `config/app.js::timemachine`, `state.js` (`bufferEnabled`/`bufferMinutes`) | те же + `ui/settings.js`, `index.html` (настройки), `css/layouts/cards.css` | буфер, отмотка, пауза, LIVE, бейдж отставания, настройки, память, экспорт WAV (`tests/timemachine.test.js`), worklet-захват PCM и fallback (`tests/t3-worklet.test.js`) |
@@ -4077,6 +4091,21 @@ VPN точно определить нельзя — не обещать это�
   `tests/ui-fixes.test.js` (T08), наличие префиксных правил здесь —
   `tests/pult.test.js` (B21-контракт записей).
 
+  Выравнивание строки действий «Записей» — тоже здесь и тоже заскоплено:
+  `html[data-layout="console"] .pult-layer__body .pult-recordings-panel`
+  + `.recordings-head__actions` (`width: 100%; margin-left: 0`),
+  `#recordings-usage` (`order: -1; text-align: left`) и
+  `#recordings-count` (`margin-left: auto`; счётчик и «Очистить всё» —
+  справа). Правила с ID/классом+префиксом перебивают
+  `.recordings-head__actions { margin-left: auto }` и
+  `.recordings-head__actions .toolbar__count { margin-left: 0 }` из
+  `player.css` без `!important`, а `[hidden]` (`display: none !important`)
+  не трогают — скрытое «Занято» не занимает место. В «Карточках» ни одно
+  из трёх правил не матчится, поэтому вкладка выглядит как раньше.
+  Контракт каскада — `tests/recordings-usage-align.test.js` (строит дерево
+  элементов для обеих компоновок и выбирает победителя по
+  `!important` → специфичности → порядку).
+
 - **Ловушка высоты страниц слоя (3.20.23): `min-height: 0` в wide-правиле
   обнуляет растяжение.** Тело слоя у страниц (`settings`/`stats`/
   `recordings`) получает только класс `.pult-layer__body--wide` → оно
@@ -4136,8 +4165,8 @@ Windows с обратными слэшами в headless иногда видит
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
 Актуальные числа после панелей «Карточек», drag групп «Пульта» и настройки
 засветления фона:
-**77 JS-файлов**, **107 наборов** `*.test.js`, синтаксис `77/77`,
-тесты `107/107` (эталон —
+**77 JS-файлов**, **108 наборов** `*.test.js`, синтаксис `77/77`,
+тесты `108/108` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -4210,6 +4239,7 @@ node tests/hotkeys-palette.test.js   # 7 passed — F15: пункт «N · Им�
                                      #   №28: Ё/` (Backquote) открывает палитру, Ctrl/⌘+K не работает
 node tests/recordings.test.js   # 10/10
 node tests/recordings-autoplay.test.js # 8 passed — режимы архива: hydrate/serialize/мусор ui.recordingsMode, setRecordingsMode (валидация/emit ui/save только при изменении), команды и взаимоисключающие кнопки с aria/title, pickNextEntry (видимый порядок/последняя/скрытая текущая), ended для off/next/repeat (ленивый get → startPlayback, без второго Audio и тоста)
+node tests/recordings-usage-align.test.js # 8 passed — «Занято» в «Пульте»: каскад (!important → специфичность → порядок) на дереве элементов обеих компоновок — actions width:100%/margin-left:0, usage order:-1/text-align:left, count margin-left:auto; hidden → display:none, «Карточки» без изменений, нет нескоупленных правил, B21 (role=tabpanel, узел в панели, прежний порядок разметки), ≤720 flex-wrap
 node tests/rec-search-filter.test.js # 9/9 — поиск по архиву (F12): фильтрация без blob (get не вызывается), звучащая запись не прерывается, пустой архив ≠ пустая выдача, сортировка date/size, счётчик «Найдено»
 node tests/recordings-idb.test.js # 7/7 — схема v2, миграция, квота, getUsage
 node tests/repair-replace.test.js  # 8 passed — F11: замена потока при заполненной станции

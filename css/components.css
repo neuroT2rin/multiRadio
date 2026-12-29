@@ -762,6 +762,30 @@ html[data-layout="console"] .pult-layer__body .pult-recordings-panel
   display: none;
 }
 
+/* «Занято: …» в «Пульте» — первым слева, счётчик и «Очистить всё» — справа.
+   В «Карточках» строка действий остаётся прежней: все три правила несут
+   префикс компоновки и тело слоя, поэтому вкладку «Записи» не двигают.
+   `order: -1` работает и при скрытом «Занято» (`[hidden]` → display:none,
+   flex-элементом он не становится): кнопки режимов остаются слева, счётчик
+   с «Очистить всё» — справа за счёт margin-left:auto. На ≤720 flex-wrap
+   строки приходит из player.css и продолжает переносить элементы. */
+html[data-layout="console"] .pult-layer__body .pult-recordings-panel
+  .recordings-head__actions {
+  width: 100%;
+  margin-left: 0;
+}
+
+html[data-layout="console"] .pult-layer__body .pult-recordings-panel
+  #recordings-usage {
+  order: -1;
+  text-align: left;
+}
+
+html[data-layout="console"] .pult-layer__body .pult-recordings-panel
+  #recordings-count {
+  margin-left: auto;
+}
+
 /* Прокрутку держит тело слоя: вложенный скролл списка на 520px не нужен. */
 html[data-layout="console"] .pult-layer__body .pult-recordings-panel .recordings-list {
   max-height: none;
