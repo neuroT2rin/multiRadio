@@ -2225,6 +2225,138 @@ test("46. fallback moveCardsPanel получает индекс полного o
   assert.strictEqual(events, 1, "fallback должен записать раскладку одним действием");
 });
 
+test("47. отпущенная кнопка до удержания не поднимает панель (buttons=0)", function () {
+  // P5 (3.20.19): pointerup мог потеряться за окном — таймер удержания
+  // поднимал панель «сама». start() сверяет buttons, снятые последним
+  // pointermove.
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const node = panelNode(app, ".views-card");
+  const box = node.getBoundingClientRect();
+
+  node.dispatchEvent(pointer("pointerdown", node, {
+    clientX: box.left + box.width / 2,
+    clientY: box.top + box.height / 2,
+    buttons: 1,
+  }));
+  // Кнопку отпустили за пределами окна: pointerup не пришёл, но pointermove
+  // с buttons=0 доставлен.
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: box.left + box.width / 2 + 3,
+    clientY: box.top + box.height / 2,
+    buttons: 0,
+    timeStamp: 16,
+  }));
+  harness.flushTimers(450);
+
+  assert.strictEqual(cards.isDragging(), false,
+    "панель поднялась после отпускания кнопки (buttons=0)");
+  assert.strictEqual(app.document.querySelector(".reorder-ghost--panel"), null,
+    "призрак появился после отпускания кнопки");
+  assert.strictEqual(app.document.getElementById("cards-panel-hidezone"), null,
+    "зона скрытия появилась после отпускания кнопки");
+  assert.strictEqual(cards.isBusy(), false, "сессия жеста не снята");
+});
+
+test("48. visibilitychange отменяет подготовку и активный жест", function () {
+  // P5 (3.20.19): в фоновой вкладке blur/pointerup могут не прийти — жест
+  // обязан сниматься сам, без записи в стор.
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const store = app.MR.store;
+  const doc = app.document;
+  const before = store.getCardsPanels();
+  let events = 0;
+  store.on("ui", function () { events += 1; });
+
+  // 1. Подготовка (до 400 мс): после ухода вкладки подъёма быть не должно.
+  const views = panelNode(app, ".views-card");
+  const box = views.getBoundingClientRect();
+  views.dispatchEvent(pointer("pointerdown", views, {
+    clientX: box.left + box.width / 2,
+    clientY: box.top + box.height / 2,
+    buttons: 1,
+  }));
+  doc.hidden = true;
+  doc.dispatchEvent({ type: "visibilitychange" });
+  doc.hidden = false;
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), false, "подготовка пережила уход вкладки в фон");
+  assert.strictEqual(cards.isBusy(), false, "сессия подготовки не снята");
+
+  // 2. Активный жест: отмена без записи и без объявления.
+  views.dispatchEvent(pointer("pointerdown", views, {
+    clientX: box.left + box.width / 2,
+    clientY: box.top + box.height / 2,
+    buttons: 1,
+  }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест не начался");
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: box.left + 20, clientY: 850, timeStamp: 32, buttons: 1,
+  }));
+  doc.hidden = true;
+  doc.dispatchEvent({ type: "visibilitychange" });
+  doc.hidden = false;
+  harness.flushTimers(400);
+
+  assert.strictEqual(cards.isDragging(), false, "активный жест пережил уход вкладки в фон");
+  assert.strictEqual(app.document.querySelector(".reorder-ghost--panel"), null,
+    "призрак остался после отмены по visibilitychange");
+  assert.strictEqual(app.document.getElementById("cards-panel-hidezone"), null,
+    "зона скрытия осталась после отмены по visibilitychange");
+  assert.deepStrictEqual(store.getCardsPanels(), before,
+    "отмена по visibilitychange записала раскладку в стор");
+  assert.strictEqual(events, 0,
+    "отмена по visibilitychange опубликовала событие ui");
+  const live = app.document.getElementById("cards-panels-live");
+  assert.strictEqual(live.textContent, "",
+    "отмена по visibilitychange озвучила позицию: " + JSON.stringify(live.textContent));
+});
+
+test("49. dispose во время жеста не оставляет узлов и таймеров", function () {
+  // P7 (3.20.19): таймеры announce/leaveGhost/click-suppressor переживали
+  // dispose(), а призрак удалялся асинхронно.
+  const app = boot();
+  installRects(app);
+  const cards = app.MR.cardsPanels;
+  const doc = app.document;
+  const node = panelNode(app, ".views-card");
+  const box = node.getBoundingClientRect();
+
+  node.dispatchEvent(pointer("pointerdown", node, {
+    clientX: box.left + box.width / 2,
+    clientY: box.top + box.height / 2,
+    buttons: 1,
+  }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест не начался");
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: box.left + 40, clientY: 850, timeStamp: 32, buttons: 1,
+  }));
+
+  cards.dispose();
+  assert.strictEqual(doc.querySelector(".reorder-ghost--panel"), null,
+    "dispose оставил призрак панели (удаляется асинхронно)");
+  assert.strictEqual(doc.getElementById("cards-panel-hidezone"), null,
+    "dispose оставил зону скрытия");
+  assert.strictEqual(doc.getElementById("cards-panels-live"), null,
+    "dispose оставил живую область");
+  assert.strictEqual(cards.isBusy(), false, "dispose не снял сессию жеста");
+
+  // Созревшие таймеры прошлого жеста не должны ничего писать/падать.
+  harness.flushTimers(700);
+  assert.strictEqual(doc.querySelector(".reorder-ghost--panel"), null,
+    "отложенное удаление призрака после dispose оставило узел");
+  assert.strictEqual(doc.getElementById("cards-panels-live"), null,
+    "announce-таймер воскресил живую область после dispose");
+
+  // Повторный dispose безопасен.
+  cards.dispose();
+});
+
 /* --------------------------------------------------------------------------
    Итог
    -------------------------------------------------------------------------- */

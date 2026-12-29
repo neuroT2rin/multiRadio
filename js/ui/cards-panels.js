@@ -82,6 +82,10 @@
                                 //   — менять только парами (JS+CSS)
   const HIDE_ZONE_OUT_MS = 160;
   const HIDE_ZONE_CLASS = "cards-panel-hidezone";
+  /* Базовый класс призрака (вариант панели — модификатор `--panel`):
+     используется и при сборке, и при зачистке в dispose(). */
+  const GHOST_CLASS = "reorder-ghost";
+  const GHOST_PANEL_CLASS = GHOST_CLASS + " reorder-ghost--panel";
 
   /* Клампы наклона призрака панели: общий объект, чтобы не создавать его
      заново в каждом кадре rAF (MR.ghostTilt.step не аллоцирует под него). */
@@ -134,6 +138,8 @@
   let live = null;
   let session = null;
   let suppressClickHandler = null;
+  let suppressTimer = null;
+  let announceTimer = null;
   let resizeTimer = null;
   let applyScheduled = false;
   let mutationObserver = null;
@@ -568,8 +574,13 @@
   function announce(message) {
     const region = ensureLive();
     if (!region) return;
+    if (announceTimer) {
+      clearTimeout(announceTimer);
+      announceTimer = null;
+    }
     region.textContent = "";
-    setTimeout(function () {
+    announceTimer = setTimeout(function () {
+      announceTimer = null;
       if (region) region.textContent = message;
     }, 20);
   }
@@ -886,7 +897,7 @@
 
   function buildGhost(s) {
     const wrapper = document.createElement("div");
-    wrapper.className = "reorder-ghost reorder-ghost--panel";
+    wrapper.className = GHOST_PANEL_CLASS;
     wrapper.setAttribute("aria-hidden", "true");
     wrapper.style.transform = "translate3d(-9999px,-9999px,0)";
 
@@ -1336,6 +1347,9 @@
       node: node,
       id: id,
       pointerId: event.pointerId,
+      // Кнопки в момент нажатия: в start() сверим, что палец/кнопка ещё
+      // нажаты — иначе pointerup, потерянный за окном, поднимет панель.
+      buttons: event.buttons === undefined ? 1 : event.buttons,
       // Точка возврата фокуса — до возможного блюра от нажатия: к finish()
       // фокус уже может быть на body.
       focusBefore: document.activeElement,
@@ -1430,6 +1444,12 @@
 
   function start(s) {
     if (!s || session !== s || s.active) return;
+    // Кнопка отпущена раньше удержания (pointerup мог потеряться за окном):
+    // поднимать панель нельзя — иначе призрак «всплывает» сам по себе.
+    if (s.buttons === 0) {
+      cancelPreparation();
+      return;
+    }
     if (!s.node || !s.node.parentNode || !root || !root.contains(s.node)) {
       cancelPreparation();
       return;
@@ -1486,6 +1506,8 @@
   function handlePointerMove(event) {
     const s = session;
     if (!s || event.pointerId !== s.pointerId) return;
+    // Свежее состояние кнопок: по нему start() решает, поднимать ли панель.
+    if (event.buttons !== undefined) s.buttons = event.buttons;
 
     const x = event.clientX;
     const y = event.clientY;
@@ -1575,6 +1597,21 @@
   }
 
   /**
+   * Вкладка ушла в фон: pointerup и blur могут не дойти, а таймер удержания
+   * продолжает тикать и поднял бы панель «сама». Гасим и подготовку, и
+   * активный жест (без записи в стор — отмена, а не drop).
+   */
+  function handleVisibilityChange() {
+    const s = session;
+    if (!s || !document.hidden) return;
+    if (!s.active) {
+      cancelPreparation();
+      return;
+    }
+    finish(s, false);
+  }
+
+  /**
    * Браузер снял захват не по нашей воле (жест отобрали, узел пересоздан):
    * жест надо корректно завершить. Проверка отложена на тик: при обычном
    * pointerup захват снимается ПОСЛЕ pointerup, и отменять уже нечего.
@@ -1616,6 +1653,10 @@
   }
 
   function removeClickSuppressor() {
+    if (suppressTimer) {
+      clearTimeout(suppressTimer);
+      suppressTimer = null;
+    }
     if (!suppressClickHandler) return;
     document.removeEventListener("click", suppressClickHandler, true);
     suppressClickHandler = null;
@@ -1630,7 +1671,10 @@
       removeClickSuppressor();
     };
     document.addEventListener("click", suppressClickHandler, true);
-    setTimeout(removeClickSuppressor, 500);
+    suppressTimer = setTimeout(function () {
+      suppressTimer = null;
+      removeClickSuppressor();
+    }, 500);
   }
 
   /**
@@ -1654,11 +1698,12 @@
     const ghost = s.ghost;
     const float = s.ghostFloat;
     if (!ghost) return;
-    const remove = function () {
+    const drop = function () {
+      s.ghostTimer = null;
       if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
     };
     if (s.reduced) {
-      remove();
+      drop();
       return;
     }
     ghost.style.transition = "opacity " + EXIT_MS + "ms ease-out";
@@ -1667,7 +1712,7 @@
       float.style.transition = "transform " + EXIT_MS + "ms ease-out";
       float.style.transform = "translateZ(0) scale(0.94)";
     }
-    setTimeout(remove, EXIT_MS + 30);
+    s.ghostTimer = setTimeout(drop, EXIT_MS + 30);
   }
 
   function teardown(s, applyFinal) {
@@ -1675,6 +1720,10 @@
     if (s.holdTimer) {
       clearTimeout(s.holdTimer);
       s.holdTimer = null;
+    }
+    if (s.ghostTimer) {
+      clearTimeout(s.ghostTimer);
+      s.ghostTimer = null;
     }
     if (s.geometryTimer) {
       clearTimeout(s.geometryTimer);
@@ -1872,6 +1921,7 @@
     scope.store("ui", apply);
     scope.on(document, "touchmove", onTouchMove, { passive: false });
     scope.on(document, "contextmenu", onContextMenu);
+    scope.on(document, "visibilitychange", handleVisibilityChange);
     scope.on(global, "resize", onResize);
 
     if (MR.commands && typeof MR.commands.register === "function") {
@@ -1892,10 +1942,27 @@
   }
 
   function dispose() {
-    if (session) teardown(session, false);
+    const active = session;
+    if (active) teardown(active, false);
+    // Жест разобран, но leaveGhost мог оставить fade-таймер и узел призрака:
+    // после dispose() живых узлов жеста быть не должно.
+    if (active && active.ghostTimer) {
+      clearTimeout(active.ghostTimer);
+      active.ghostTimer = null;
+    }
+    Array.prototype.forEach.call(
+      document.querySelectorAll("." + GHOST_CLASS + "--panel"),
+      function (ghost) {
+        if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+      }
+    );
     if (resizeTimer) {
       clearTimeout(resizeTimer);
       resizeTimer = null;
+    }
+    if (announceTimer) {
+      clearTimeout(announceTimer);
+      announceTimer = null;
     }
     removeClickSuppressor();
     clearHideZoneExit();
