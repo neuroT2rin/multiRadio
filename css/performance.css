@@ -42,6 +42,21 @@ html[data-layout="cards"] body.is-perf-mode .info-card {
   display: none !important;
 }
 
+/* 3.20.18: .quick-card/.groups-card — те же узлы «Карточек»: до 3.20.0 они
+   лежали в .content-side и гасились правилом выше, но сетка панелей
+   (ensureFlatOrder) переносит видимые панели прямо в #main, а обёртки
+   становятся display: contents — панели больше не потомки .content-side, и
+   в минималистичном режиме они оставались на экране. Гасим по классам и
+   только в компоновке «Карточки» (как .info-card выше): это чисто
+   визуальный гейт режима, состояние ui.cardsPanels.hidden не меняется —
+   при выходе панели возвращаются со своими настройками. Панель
+   «Станции и разделы» (.views-card) не трогаем: вкладки внутри неё уже
+   погашены правилом .view-tabs ниже, а в ней живёт список избранного. */
+html[data-layout="cards"] body.is-perf-mode .quick-card,
+html[data-layout="cards"] body.is-perf-mode .groups-card {
+  display: none !important;
+}
+
 /* Без кнопки «Проверить» строка источника снова занимает три колонки. */
 body.is-perf-mode .source-row {
   grid-template-columns: minmax(0, 1fr) 116px 34px;

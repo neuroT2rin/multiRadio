@@ -76,7 +76,10 @@
   const EXIT_MS = 150;
   const HIDE_ZONE_W = 132;      // зона скрытия: фиксированная геометрия,
   const HIDE_ZONE_H = 78;       //   по ней же считается hit-test во время drag
-  const HIDE_ZONE_BOTTOM = 24;
+  const HIDE_ZONE_BOTTOM = 24;  //   отступ от низа; ширина клампится к
+                                //   width−24, формулы ширины и центрирования
+                                //   продублированы в css/layouts/cards-panels.css
+                                //   — менять только парами (JS+CSS)
   const HIDE_ZONE_OUT_MS = 160;
   const HIDE_ZONE_CLASS = "cards-panel-hidezone";
 
@@ -736,9 +739,27 @@
      ------------------------------------------------------------------------ */
 
   /**
+   * Лейаутные размеры viewport (documentElement.clientWidth/clientHeight) —
+   * для геометрии eye-off-зоны. У position: fixed проценты считаются от
+   * initial containing block, который НЕ включает классический вертикальный
+   * скроллбар, а window.innerWidth — включает (~17px на Windows): hit-test
+   * по innerWidth расходился с видимой коробкой на 8–9px у правого края.
+   * Fallback на innerWidth/innerHeight — FakeNode-тесты (clientWidth не
+   * задан) и старые движки без documentElement.
+   */
+  function hideZoneViewport() {
+    const docEl = document.documentElement;
+    const width = docEl && Number(docEl.clientWidth) > 0 ? docEl.clientWidth : global.innerWidth;
+    const height = docEl && Number(docEl.clientHeight) > 0 ? docEl.clientHeight : global.innerHeight;
+    return { width: width, height: height };
+  }
+
+  /**
    * Геометрия зоны по viewport. Чистая функция: та же формула, что в
    * css/layouts/cards-panels.css (`width/height/bottom`), поэтому hit-test
-   * не зависит от реального узла и работает в FakeNode-тестах.
+   * не зависит от реального узла и работает в FakeNode-тестах. На вход
+   * передаём лейаутные размеры (hideZoneViewport → clientWidth), а не
+   * innerWidth — см. комментарий там.
    */
   function hideZoneRect(viewportWidth, viewportHeight) {
     const width = Number(viewportWidth) > 0 ? Number(viewportWidth) : 1280;
@@ -817,7 +838,10 @@
     document.body.appendChild(zone);
 
     s.hideZone = zone;
-    s.hideRect = hideZoneRect(global.innerWidth, global.innerHeight);
+    // Геометрия — по лейаутному viewport (clientWidth, без скроллбара):
+    // см. hideZoneViewport — иначе центр hit-test'а уезжает от CSS-коробки.
+    const viewport = hideZoneViewport();
+    s.hideRect = hideZoneRect(viewport.width, viewport.height);
     s.overHide = false;
     // Класс is-visible добавляем следующим тиком: CSS-переход должен
     // увидеть стартовое состояние (opacity 0 / scale 0.92).
@@ -1211,7 +1235,10 @@
     clearFlip(s);
     const rootRect = root.getBoundingClientRect();
     s.rootRect = rootRect;
-    s.hideRect = hideZoneRect(global.innerWidth, global.innerHeight);
+    // Зона скрытия пересчитывается по лейаутному viewport (clientWidth) —
+    // как и проценты position:fixed в CSS (см. hideZoneViewport).
+    const viewport = hideZoneViewport();
+    s.hideRect = hideZoneRect(viewport.width, viewport.height);
     // Resize мог сменить брейкпоинт: зоны ширины, призрак и метка должны
     // соответствовать новой сетке (span 12 на одной колонке — overflow).
     const bp = breakpointFor(global.innerWidth);
@@ -1918,6 +1945,7 @@
     visiblePanelIds: visiblePanelIds,
     canHidePanel: canHidePanel,
     hideZoneRect: hideZoneRect,
+    hideZoneViewport: hideZoneViewport,
     isPointInHideZone: isPointInHideZone,
   };
 })(window);

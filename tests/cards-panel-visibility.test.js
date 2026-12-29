@@ -14,15 +14,18 @@
  *  5. клавиатура: пункты свёрнутого подменю не получают фокус, стрелки/Home/End;
  *  6. nav.js синхронизирует галочки и disabled последней видимой панели;
  *  7. геометрия eye-off-зоны (hideZoneRect/isPointInHideZone) совпадает
- *     с CSS и не зависит от размера viewport;
+ *     с CSS и не зависит от размера viewport; 3.20.18: hit-test считается
+ *     по лейаутному clientWidth (hideZoneViewport, без скроллбара);
  *  8. CSS-контракт: строка-пункт, шеврон, боковой flyout на десктопе,
  *     inline-подменю в drawer, светлая тема, 420px, prefers-reduced-motion
- *     и eye-off-зона.
+ *     и eye-off-зона (формулы ширины/центрирования синхронны с JS);
  *  9. v3.20.12: пункты-переключатели (menuitemcheckbox/aria-pressed) не
  *     закрывают меню и подменю, команда выполняется, aria-checked меняется;
  * 10. Enter/Space на переключателе (нативный click) меню не закрывают;
  * 11. обычный пункт и радиопункт по-прежнему закрывают меню;
- * 12. мобильный drawer остаётся открытым на переключателе.
+ * 12. мобильный drawer остаётся открытым на переключателе;
+ * 13. v3.20.18: минималистичный режим гасит quick/groups только в
+ *     «Карточках» (html[data-layout="cards"] + классы, состояние не меняется).
  */
 "use strict";
 
@@ -574,7 +577,7 @@ test("6. nav.js синхронизирует галочки и disabled посл
    6. Геометрия и CSS eye-off-зоны
    -------------------------------------------------------------------------- */
 
-test("7. hideZoneRect: низ по центру, hit-test и узкий viewport", function () {
+test("7. hideZoneRect: низ по центру, hit-test, узкий viewport и clientWidth", function () {
   const app = boot();
   const cards = app.MR.cardsPanels;
   const rect = cards.hideZoneRect(1440, 900);
@@ -596,6 +599,25 @@ test("7. hideZoneRect: низ по центру, hit-test и узкий viewport
     "на 390px зона вылезает за viewport");
   assert.strictEqual(cards.isPointInHideZone(narrow, 195, 790), true,
     "на 390px центр зоны не проходит hit-test");
+
+  // 3.20.18: hit-test считается по лейаутному clientWidth — проценты
+  // position:fixed в CSS разрешаются от initial containing block без
+  // классического скроллбара, а innerWidth его включает (~17px на Windows):
+  // центр зоны и коробка расходились на ~8–9px у правого края.
+  assert.deepStrictEqual(cards.hideZoneViewport(), { width: 1280, height: 800 },
+    "без clientWidth (FakeNode) нет fallback на innerWidth/innerHeight");
+  const docEl = app.document.documentElement;
+  docEl.clientWidth = 1263;   // 1280 − 17px классического скроллбара
+  docEl.clientHeight = 790;
+  assert.deepStrictEqual(cards.hideZoneViewport(), { width: 1263, height: 790 },
+    "clientWidth/clientHeight не выигрывают у innerWidth/innerHeight");
+  const withBar = cards.hideZoneRect(1263, 790);
+  assert.strictEqual(Math.round((withBar.left + withBar.right) / 2), 632,
+    "центр зоны считается по clientWidth, а не innerWidth");
+  assert.strictEqual(cards.isPointInHideZone(withBar, 632, 750), true,
+    "центр по clientWidth не проходит hit-test");
+  assert.strictEqual(cards.isPointInHideZone(withBar, 700, 750), false,
+    "край по innerWidth-геометрии (700) ошибочно считается зоной: коробка по clientWidth уже");
 });
 
 test("8. CSS-контракт: пункт-меню, подменю, темы, 390px и eye-off-зона", function () {
@@ -606,11 +628,22 @@ test("8. CSS-контракт: пункт-меню, подменю, темы, 39
     "нет стилей .cards-panel-hidezone");
   assert.ok(/\.cards-panel-hidezone[\s\S]*?pointer-events:\s*none/.test(panelsCss),
     "зона скрытия должна иметь pointer-events: none");
-  assert.ok(/\.cards-panel-hidezone[\s\S]*?width:\s*132px/.test(panelsCss),
-    "ширина зоны в CSS не совпадает с JS (132px)");
-  assert.ok(/\.cards-panel-hidezone[\s\S]*?height:\s*78px/.test(panelsCss),
+  // 3.20.18: ширина и центрирование — формулы, синхронные с
+  // hideZoneRect() (min(132, width−24) и центр по остатку): у position:fixed
+  // проценты разрешаются от initial containing block (как clientWidth в JS),
+  // жёсткие 132px / 50%−66px расходились с hit-test на ширину скроллбара.
+  const zoneRule = /\.cards-panel-hidezone\s*\{([\s\S]*?)\}/.exec(panelsCss);
+  assert.ok(zoneRule, "не найдено правило .cards-panel-hidezone");
+  const zoneBody = zoneRule[1];
+  assert.ok(zoneBody.includes("width: min(132px, calc(100% - 24px))"),
+    "ширина зоны в CSS не совпадает с формулой JS (min(132px, 100% − 24px))");
+  assert.ok(zoneBody.includes("left: calc((100% - min(132px, calc(100% - 24px))) / 2)"),
+    "центрирование зоны в CSS не совпадает с формулой JS ((100% − ширина) / 2)");
+  assert.ok(!/left:\s*calc\(50% - 66px\)/.test(zoneBody),
+    "осталось центрирование 50%−66px от innerWidth-геометрии");
+  assert.ok(zoneBody.includes("height: 78px"),
     "высота зоны в CSS не совпадает с JS (78px)");
-  assert.ok(/\.cards-panel-hidezone[\s\S]*?bottom:\s*24px/.test(panelsCss),
+  assert.ok(zoneBody.includes("bottom: 24px"),
     "отступ снизу в CSS не совпадает с JS (24px)");
   assert.ok(panelsCss.includes("--danger"),
     "подсветка зоны должна использовать --danger");
@@ -658,6 +691,53 @@ test("8. CSS-контракт: пункт-меню, подменю, темы, 39
     "на 390px пункт-меню не подстраивается");
   assert.ok(/prefers-reduced-motion[\s\S]*?\.view-submenu__chev/.test(navCss),
     "prefers-reduced-motion не отключает анимацию шеврона");
+});
+
+/* --------------------------------------------------------------------------
+   7. v3.20.18: минималистичный режим × панели «Карточек» (CSS-гейт)
+   -------------------------------------------------------------------------- */
+
+test("13. минималистичный режим гасит quick/groups только в «Карточках»", function () {
+  const perfCss = read("css/performance.css");
+
+  // До 3.20.0 quick/groups лежали в .content-side и гасились правилом
+  // body.is-perf-mode .content-side; сетка панелей вынимает их в #main,
+  // поэтому гейт обязан идти по классам под префиксом компоновки.
+  const side = /<aside class="content-side">([\s\S]*?)<\/aside>/.exec(HTML);
+  assert.ok(side, "в index.html нет .content-side");
+  assert.ok(side[1].includes('class="card quick-card"'),
+    "quick-card не в .content-side (проверьте исходную посылку фикса)");
+  assert.ok(side[1].includes('class="card groups-card"'),
+    "groups-card не в .content-side (проверьте исходную посылку фикса)");
+
+  // Каждый селектор perf-режима с quick/groups обязан быть скоуплен
+  // компоновкой «Карточки»: нескоупленный body.is-perf-mode .quick-card
+  // бил бы и по «Пульту», где этих узлов нет, но правило осталось бы
+  // миной на будущие компоновки.
+  const selectorLines = perfCss.split(/\r?\n/).filter(function (line) {
+    return /is-perf-mode/.test(line) && /\.(quick-card|groups-card)\b/.test(line);
+  });
+  assert.ok(selectorLines.length >= 2,
+    "в performance.css нет селекторов quick-card/groups-card для perf-режима");
+  selectorLines.forEach(function (line) {
+    assert.ok(
+      /^\s*html\[data-layout="cards"\]\s+body\.is-perf-mode\s+\.(quick-card|groups-card)\s*,?\s*\{?\s*$/.test(line),
+      "селектор perf-режима без префикса html[data-layout=\"cards\"]: " + line.trim());
+  });
+
+  // Право скрывать: правило реально гасит обе панели.
+  assert.ok(perfCss.includes('html[data-layout="cards"] body.is-perf-mode .quick-card,'),
+    "нет селектора html[data-layout=\"cards\"] body.is-perf-mode .quick-card");
+  const groupsRule =
+    /html\[data-layout="cards"\] body\.is-perf-mode \.groups-card\s*\{([\s\S]*?)\}/.exec(perfCss);
+  assert.ok(groupsRule, "нет правила для .groups-card в perf-режиме «Карточек»");
+  assert.ok(groupsRule[1].includes("display: none !important"),
+    "правило .groups-card в perf-режиме не гасит панель");
+
+  // Панель «Станции и разделы» (.views-card) не гасится: вкладки внутри
+  // уже скрыты .view-tabs, а в ней живёт список избранного (§10.1 п.6).
+  assert.ok(!/is-perf-mode[^{}]*\.views-card/.test(perfCss),
+    "панель .views-card не должна гаситься в perf-режиме — в ней список избранного");
 });
 
 /* --------------------------------------------------------------------------

@@ -182,13 +182,22 @@ html[data-layout="cards"] #main :where(.player-card, .views-card, #info-card, .q
    Зона скрытия (eye-off) внизу экрана.
    Геометрия зафиксирована и совпадает с HIDE_ZONE_* в js/ui/cards-panels.js:
    hit-test идёт по ней, поэтому ширина/высота/bottom не должны «плыть».
+   3.20.18: JS считает геометрию по documentElement.clientWidth (без
+   классического скроллбара), а проценты position: fixed разрешаются от
+   того же initial containing block — поэтому ширина и центрирование здесь
+   формулой, зеркалящей JS (min(132, width−24) и центр по остатку), а не
+   жёсткие 132px / 50%−66px от innerWidth: с классическим скроллбаром
+   (~17px) они расходились на ~8–9px у правого края.
    pointer-events: none — зона никогда не перехватывает клики; подсветка
    управляется геометрией указателя во время drag.
    -------------------------------------------------------------------------- */
 
 .cards-panel-hidezone {
   position: fixed;
-  left: calc(50% - 66px);
+  /* Синхронно с hideZoneRect() в js/ui/cards-panels.js (HIDE_ZONE_*):
+   ширина = min(132px, 100% − 24px), центр = (100% − ширина) / 2.
+   Проценты — от initial containing block, как clientWidth в JS. */
+  left: calc((100% - min(132px, calc(100% - 24px))) / 2);
   bottom: 24px;
   /* Выше призрака (z-index 480), ниже модалок (500): призрак большой панели
      не перекрывает зону скрытия, даже когда указатель над её центром. */
@@ -198,7 +207,8 @@ html[data-layout="cards"] #main :where(.player-card, .views-card, #info-card, .q
   align-items: center;
   justify-content: center;
   gap: 4px;
-  width: 132px;
+  /* Синхронно с hideZoneRect(): Math.min(HIDE_ZONE_W, width - 24). */
+  width: min(132px, calc(100% - 24px));
   height: 78px;
   padding: 8px 6px;
   color: var(--danger);
