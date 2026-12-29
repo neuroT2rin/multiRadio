@@ -10,10 +10,17 @@
  * Упаковщик (planLayout) идёт по порядку панелей и подбирает ширины из
  * набора 12/8/6/4 (3 — на планшете) так, чтобы в каждой строке не оставалось
  * внутренних дыр. Ширина при drop выбирается по горизонтальной зоне указателя
- * и стороне вставки: панель справа от соседа растёт вправо (лево — 4,
- * середина — 6, право — 8), панель слева — зеркально (лево — 8, право — 4);
- * верхний слот — 12, планшет — 6/3, телефон — 1. Выбранную ширину упаковщик
- * не откатывает (`planLayout({pin})`), а drop коммитит показанный предпросмотр.
+ * от ширины СТРОКИ (а не соседа): панель, пришедшая справа, у правого края
+ * узкая (4), в центре — 6, ближе к левому краю — 8, а в дальней четверти
+ * панели меняются местами; пришедшая слева — зеркально. Вставка «до/после»
+ * соседа тоже определяется тем, откуда панель пришла, поэтому место не
+ * зависит от размеров панелей. Уровень (строка) меняется, когда указатель
+ * уходит за верхнюю/нижнюю границу соседней строки. Пока указатель внутри
+ * собственной панели, предпросмотра нет и ширина сохраняется. Выше первой
+ * строки — полноширинный «герой» (12), планшет — 6/3, телефон — 1.
+ * `planLayout({pin, affinity})` не откатывает выбранную ширину и держит
+ * панель в строке соседа (ширина строки делится между ними), drop коммитит
+ * показанный предпросмотр одним действием стора.
  *
  * Жест: удержание 400 мс с допуском 7 px поднимает панель; вместо неё
  * показывается компактная карточка-призрак одного размера (название + иконка +
@@ -56,7 +63,6 @@
   const HOLD_MS = 400;          // удержание до подъёма панели (350–450 мс)
   const MOVE_CANCEL = 7;        // допуск смещения до старта (6–8 px)
   const GEOMETRY_MS = 80;       // троттлинг пересчёта слотов при scroll/resize
-  const HYSTERESIS = 12;        // px: запас внутри текущего слота
   const GHOST_MARGIN = 8;
   const ANCHOR_INSET = 10;
   /* Призрак панели — один компактный размер для всех панелей на брейкпоинте.
@@ -271,6 +277,15 @@
     const pinId = typeof opts.pin === "string" ? opts.pin : null;
     const HOLE_WEIGHT = 100000;
     const PIN_WEIGHT = 100;
+    // Соседство при drop: перемещаемая панель должна остаться в строке
+    // соседа, рядом с которым её отпустили (ширина строки делится между
+    // ними, а не переносится на новую строку). Вес ниже дыры, но выше
+    // тяги к сохранённой ширине.
+    const AFFINITY_WEIGHT = 50000;
+    const affinity = opts.affinity && typeof opts.affinity === "object" &&
+      typeof opts.affinity.id === "string" && typeof opts.affinity.with === "string"
+      ? opts.affinity
+      : null;
     const items = normalized.order.filter(function (id) {
       return hidden.indexOf(id) === -1;
     }).map(function (id) {
@@ -286,6 +301,7 @@
     function score(rows) {
       let holes = 0;
       let deviation = 0;
+      let value = 0;
       rows.forEach(function (row, index) {
         let used = 0;
         row.forEach(function (item) {
@@ -295,7 +311,18 @@
         // Хвост последней строки — нормальная незаполненность, а не дыра.
         if (index < rows.length - 1) holes += cols - used;
       });
-      return holes * HOLE_WEIGHT + deviation * 120 + rows.length;
+      if (affinity) {
+        const rowOf = function (id) {
+          for (let i = 0; i < rows.length; i += 1) {
+            for (let j = 0; j < rows[i].length; j += 1) {
+              if (rows[i][j].id === id) return i;
+            }
+          }
+          return -1;
+        };
+        if (rowOf(affinity.id) !== rowOf(affinity.with)) value += AFFINITY_WEIGHT;
+      }
+      return value + holes * HOLE_WEIGHT + deviation * 120 + rows.length;
     }
 
     function walk(index, rows) {
@@ -379,109 +406,214 @@
   }
 
   /**
-   * Индекс вставки среди слотов БЕЗ перемещаемой панели (0..slots.length).
-   * Цель — ближайший слот; в верхней/нижней четверти панели вставка до/после
-   * неё, в середине — по горизонтали (на одной колонке — по вертикали).
+   * Строки базовой раскладки: слоты с одинаковым верхом — одна строка.
+   * Геометрия «замораживается» на старте жеста (и на scroll/resize): от неё
+   * зависит и целевая строка, и порядок вставки, поэтому размеры панелей не
+   * должны влиять на выбор места — только точка отпускания.
+   *
+   * @param {Array<{id:string, rect:Object}>} slots
+   * @returns {Array<{top:number,bottom:number,left:number,right:number,slots:Array}>}
    */
-  function computeInsertIndex(slots, x, y, options) {
-    return resolveInsertion(slots, x, y, options).index;
-  }
-
-  /**
-   * То же, что computeInsertIndex, но с подробностями для выбора ширины:
-   * `side` — с какой стороны от ближайшего соседа встанет панель
-   * ("before" — слева, "after" — справа), `index` — позиция в списке слотов.
-   * Сторона нужна resolveDropSpan, чтобы зоны ширины были зеркальными:
-   * уход указателя от соседа всегда увеличивает ширину.
-   */
-  function resolveInsertion(slots, x, y, options) {
-    const opts = options || {};
-    if (!slots || !slots.length) return { index: 0, side: "after" };
-
-    const current = Number.isInteger(opts.currentIndex) ? opts.currentIndex : -1;
-    const margin = opts.margin === undefined ? 0 : opts.margin;
-    if (current >= 0) {
-      if (current < slots.length && pointInExpanded(slots[current].rect, x, y, margin)) {
-        return { index: current, side: "before" };
-      }
-      if (current === slots.length) {
-        const last = slots[slots.length - 1].rect;
-        // «Конец» держим только у нижней половины последнего слота и ниже:
-        // иначе на одной колонке (панели друг под другом) последняя панель
-        // залипала в конце, пока курсор шёл над предыдущей панелью, и
-        // переставить её на позицию выше было нельзя.
-        if (last && y >= last.top + last.height / 2 && y <= last.bottom + margin * 3) {
-          return { index: current, side: "after" };
+  function buildRows(slots) {
+    const rows = [];
+    (slots || []).forEach(function (slot) {
+      if (!slot || !slot.rect || !slot.rect.width || !slot.rect.height) return;
+      const top = slot.rect.top;
+      let row = null;
+      for (let i = 0; i < rows.length; i += 1) {
+        if (Math.abs(rows[i].top - top) <= 2) {
+          row = rows[i];
+          break;
         }
       }
-    }
-
-    let best = 0;
-    let bestDistance = Infinity;
-    for (let i = 0; i < slots.length; i += 1) {
-      const rect = slots[i].rect;
-      if (!rect || !rect.width || !rect.height) continue;
-      const distance = distanceToRect(rect, x, y);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = i;
+      if (!row) {
+        row = { top: top, bottom: slot.rect.bottom, left: slot.rect.left, right: slot.rect.right, slots: [] };
+        rows.push(row);
       }
-    }
+      row.slots.push(slot);
+      row.bottom = Math.max(row.bottom, slot.rect.bottom);
+      row.left = Math.min(row.left, slot.rect.left);
+      row.right = Math.max(row.right, slot.rect.right);
+    });
 
-    const rect = slots[best].rect;
-    let before;
-    if (opts.singleColumn) {
-      before = y < rect.top + rect.height / 2;
-    } else {
-      const relativeY = (y - rect.top) / rect.height;
-      if (relativeY < 0.28) before = true;
-      else if (relativeY > 0.72) before = false;
-      else before = x < rect.left + rect.width / 2;
-    }
-    return {
-      index: best + (before ? 0 : 1),
-      side: before ? "before" : "after",
-    };
+    rows.sort(function (a, b) { return a.top - b.top; });
+    rows.forEach(function (row) {
+      row.slots.sort(function (a, b) { return a.rect.left - b.rect.left; });
+    });
+    return rows;
   }
 
   /**
-   * Ширина при drop: верхний слот — 12 (полноширинный герой), дальше зоны
-   * указателя по горизонтали. Панель справа от соседа растёт вместе с x:
-   * левая треть — 4, центр — 6, правая треть — 8. Панель слева от соседа
-   * зеркальна: ближе к соседу (правее) — уже, дальше (левее) — шире.
-   * Центр сетки в обеих ориентациях даёт 6. Планшет — 6/3, телефон — 1.
+   * Ширина панели по горизонтальной зоне указателя.
    *
-   * @param {number} index позиция вставки в списке слотов без панели
+   * Зона считается по ширине строки (сетки) и не зависит от ширины соседей:
+   *   • панель пришла справа (origin: "right"): 0–¼ — обмен местами,
+   *     ¼–½ — 8, ½–¾ — 6, ¾–1 — 4;
+   *   • панель пришла слева (origin: "left") — зеркально: 0–¼ — 4,
+   *     ¼–½ — 6, ½–¾ — 8, ¾–1 — обмен местами.
+   * У края, где панель уже стояла, она узкая; к противоположному краю растёт,
+   * а в дальней четверти панели меняются местами.
+   * Планшет — 6/3, телефон — одна колонка.
+   *
+   * @param {number} fraction позиция указателя по ширине строки (0..1)
    * @param {{cols:number,name:string,allowed:number[]}} bp брейкпоинт
-   * @param {number} ratio горизонтальная позиция указателя в сетке (0..1)
-   * @param {{side?: "before"|"after"}} [options] сторона вставки от соседа
+   * @param {{origin?: "left"|"right"}} [options] сторона, откуда пришла панель
+   * @returns {{span:number, swap:boolean}}
    */
-  function resolveDropSpan(index, bp, ratio, options) {
+  function resolveZoneSpan(fraction, bp, options) {
     const spec = bp && bp.cols ? bp : breakpointFor(1280);
-    if (spec.cols === 1) return 1;
-    if (index <= 0) return spec.cols;
-
-    const value = utils.clamp(Number(ratio) || 0, 0, 1);
     const opts = options && typeof options === "object" ? options : {};
-    const before = opts.side === "before";
-    const leftThird = value < 1 / 3;
-    const rightThird = value > 2 / 3;
+    if (spec.cols === 1) return { span: 1, swap: false };
+
+    const value = utils.clamp(Number(fraction) || 0, 0, 1);
+    const zone = value < 0.25 ? 0 : value < 0.5 ? 1 : value < 0.75 ? 2 : 3;
+    const left = opts.origin === "left";
 
     if (spec.cols === 6) {
-      // Планшет: 3 — узкая половина, 6 — полная строка. Ближе к соседу —
-      // узкая, на противоположном краю и в центре — полная.
-      const narrow = before ? rightThird : leftThird;
-      return narrow ? 3 : 6;
+      if (left) {
+        if (zone === 3) return { span: 6, swap: true };
+        return { span: zone === 0 ? 3 : 6, swap: false };
+      }
+      if (zone === 0) return { span: 6, swap: true };
+      return { span: zone === 3 ? 3 : 6, swap: false };
     }
 
-    if (before) {
-      if (leftThird) return 8;
-      if (rightThird) return 4;
-      return 6;
+    if (left) {
+      if (zone === 3) return { span: 8, swap: true };
+      return { span: zone === 0 ? 4 : zone === 1 ? 6 : 8, swap: false };
     }
-    if (leftThird) return 4;
-    if (rightThird) return 8;
-    return 6;
+    if (zone === 0) return { span: 8, swap: true };
+    return { span: zone === 1 ? 8 : zone === 2 ? 6 : 4, swap: false };
+  }
+
+  /**
+   * Целевая строка, место вставки и ширина по точке отпускания.
+   *
+   * Строка выбирается по вертикали (перенос на уровень выше/ниже — когда
+   * указатель уходит за верхнюю/нижнюю границу соседней строки), место в
+   * строке — по горизонтали: слот под указателем задаёт соседа, а сторона
+   * («до»/«после») — с какой стороны от него панель уже стояла. Ширина —
+   * resolveZoneSpan по ширине строки.
+   *
+   * @param {Array} rows результат buildRows
+   * @param {number} x
+   * @param {number} y
+   * @param {object} options
+   *   `bp` — брейкпоинт; `rowRect` — rect сетки (ширина строки);
+   *   `availableOrder` — ids панелей в порядке вставки (без перемещаемой);
+   *   `ownIndex` — позиция перемещаемой панели в этом списке;
+   *   `storedSpan` — сохранённая ширина (для обмена местами);
+   *   `originFor(id)` → "left"|"right"|null — с какой стороны от соседа
+   *   панель стояла до жеста.
+   * @returns {{index:number, side:"before"|"after", span:number,
+   *   swap:boolean, origin:string|null, zone:number, anchorId:string|null}}
+   */
+  function resolvePlacement(rows, x, y, options) {
+    const opts = options && typeof options === "object" ? options : {};
+    const bp = opts.bp && opts.bp.cols ? opts.bp : breakpointFor(1280);
+    const stored = Number.isFinite(opts.storedSpan) ? opts.storedSpan : bp.cols;
+    const order = Array.isArray(opts.availableOrder) ? opts.availableOrder : [];
+    const ownIndex = Number.isInteger(opts.ownIndex) ? opts.ownIndex : 0;
+    const list = (Array.isArray(rows) ? rows : []).filter(function (row) {
+      return row && row.slots && row.slots.length;
+    });
+    const fallback = {
+      index: ownIndex, side: "after", span: stored, swap: false, origin: null,
+      zone: -1, anchorId: null, inside: false,
+    };
+    if (!list.length) return fallback;
+
+    const rowRect = opts.rowRect && opts.rowRect.width ? opts.rowRect : null;
+    const left = rowRect ? rowRect.left : list[0].left;
+    const width = rowRect ? rowRect.width : Math.max(1, list[0].right - list[0].left);
+    const fractionOf = function (px) {
+      return utils.clamp((px - left) / width, 0, 1);
+    };
+
+    // Одна колонка (телефон): строка = панель, место — по вертикали.
+    if (bp.cols === 1) {
+      let best = null;
+      let bestDistance = Infinity;
+      list.forEach(function (row) {
+        row.slots.forEach(function (slot) {
+          const distance = distanceToRect(slot.rect, x, y);
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            best = slot;
+          }
+        });
+      });
+      if (!best) return fallback;
+      const before = y < best.rect.top + best.rect.height / 2;
+      const anchorIndex = order.indexOf(best.id);
+      return {
+        index: (anchorIndex < 0 ? ownIndex : anchorIndex) + (before ? 0 : 1),
+        side: before ? "before" : "after",
+        span: 1,
+        swap: false,
+        origin: null,
+        zone: -1,
+        anchorId: best.id,
+        inside: true,
+      };
+    }
+
+    // Выше первой строки — полноширинный «герой» в начало.
+    if (y < list[0].top) {
+      return {
+        index: 0, side: "before", span: bp.cols, swap: false,
+        origin: null, zone: -1, anchorId: null, inside: false,
+      };
+    }
+
+    let row = list[list.length - 1];
+    let bestDistance = Infinity;
+    list.forEach(function (candidate) {
+      const distance = y < candidate.top ? candidate.top - y
+        : y > candidate.bottom ? y - candidate.bottom : 0;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        row = candidate;
+      }
+    });
+
+    let anchor = row.slots[0];
+    let anchorDistance = Infinity;
+    row.slots.forEach(function (slot) {
+      const rect = slot.rect;
+      const distance = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+      if (distance < anchorDistance) {
+        anchorDistance = distance;
+        anchor = slot;
+      }
+    });
+
+    const fraction = fractionOf(x);
+    let origin = typeof opts.originFor === "function" ? opts.originFor(anchor.id) : null;
+    if (origin !== "left" && origin !== "right") origin = fraction < 0.5 ? "left" : "right";
+    const zone = fraction < 0.25 ? 0 : fraction < 0.5 ? 1 : fraction < 0.75 ? 2 : 3;
+    const target = resolveZoneSpan(fraction, bp, { origin: origin });
+
+    let side = origin === "left" ? "before" : "after";
+    if (target.swap) side = side === "before" ? "after" : "before";
+
+    // Ниже последней строки — в конец (ширина всё равно по зоне указателя).
+    const below = y > list[list.length - 1].bottom;
+    const anchorIndex = order.indexOf(anchor.id);
+    const index = below
+      ? order.length
+      : (anchorIndex < 0 ? ownIndex : anchorIndex) + (side === "after" ? 1 : 0);
+
+    return {
+      index: index,
+      side: side,
+      span: target.swap ? stored : target.span,
+      swap: target.swap,
+      origin: origin,
+      zone: zone,
+      anchorId: anchor.id,
+      inside: !below,
+    };
   }
 
   /** Новый порядок: id переносится на index в списке БЕЗ него. */
@@ -1186,28 +1318,43 @@
     // реального движения указателя (> допуска) щель уже стоит в её слоте,
     // а предпросмотр не должен ничего переупаковывать и объявлять.
     if (!s.moved) return;
-    const slots = s.slots;
     const bp = s.bp;
-    const insertion = resolveInsertion(slots, s.x, s.y, {
-      currentIndex: s.insertIndex,
-      margin: HYSTERESIS,
-      singleColumn: bp.cols === 1,
-    });
-    const index = insertion.index;
-    const rootRect = s.rootRect;
-    const ratio = rootRect && rootRect.width
-      ? (s.x - rootRect.left) / rootRect.width
-      : 0.5;
-    // Панель остаётся в своём слоте (index === sourceIndex) — ширину берём
-    // сохранённую в сторе (проекцию брейкпоинта), а не по точке нажатия:
-    // иначе подъём/отпускание без перестановки сужали панель и «сжимали»
-    // соседа ради отсутствия дыр.
-    const span = index === s.sourceIndex
-      ? toAllowedSpan(s.layout.spans[s.id], bp)
-      : resolveDropSpan(index, bp, ratio, { side: insertion.side });
+    const stored = toAllowedSpan(s.layout.spans[s.id], bp);
+    // Указатель всё ещё над собственной панелью: место и ширина не меняются.
+    // Иначе первое же движение внутри карточки переупаковывало сетку.
+    const overOwn = !s.needsPreview && s.rect && pointInExpanded(s.rect, s.x, s.y, 0);
+    let index;
+    let span;
+    let affinity = null;
+    if (overOwn) {
+      index = s.sourceIndex;
+      span = stored;
+    } else {
+      const placement = resolvePlacement(s.rows, s.x, s.y, {
+        bp: bp,
+        rowRect: s.rootRect,
+        availableOrder: s.available,
+        ownIndex: s.sourceIndex,
+        storedSpan: stored,
+        originFor: function (id) {
+          const source = s.originalOrder.indexOf(s.id);
+          const target = s.originalOrder.indexOf(id);
+          if (source === -1 || target === -1 || source === target) return null;
+          return source < target ? "left" : "right";
+        },
+      });
+      index = utils.clamp(placement.index, 0, s.available.length);
+      span = placement.span;
+      // Соседство включаем только для вставки «рядом с соседом», а не для
+      // обмена местами в дальней четверти: обмен — это перенос на уровень,
+      // там ширины соседа никто не перераспределяет.
+      if (placement.inside && !placement.swap && placement.anchorId) {
+        affinity = { id: s.id, with: placement.anchorId };
+      }
+    }
 
-    // Ранний выход: порядок и ширина не изменились (ratio и сторона вставки
-    // уже свёрнуты в span) — новые копии order/spans/plan не нужны.
+    // Ранний выход: порядок и ширина не изменились — новые копии
+    // order/spans/plan не нужны.
     if (index === s.insertIndex && span === s.span && !s.needsPreview) return;
     s.insertIndex = index;
     s.span = span;
@@ -1218,7 +1365,10 @@
     spans[s.id] = span;
     // Скрытые панели не участвуют в упаковке — ровно как в apply(): иначе
     // предпросмотр считал бы их соседями, и после drop раскладка «прыгала».
-    const plan = planLayout({ order: order, spans: spans, hidden: s.hidden }, bp, { pin: s.id });
+    const plan = planLayout({ order: order, spans: spans, hidden: s.hidden }, bp, {
+      pin: s.id,
+      affinity: affinity,
+    });
     const byId = {};
     plan.positions.forEach(function (position) { byId[position.id] = position; });
     const actual = byId[s.id] ? byId[s.id].span : span;
@@ -1245,6 +1395,22 @@
     // baseSlots в ui/reorder.js). Снимаем до замеров.
     clearFlip(s);
     const rootRect = root.getBoundingClientRect();
+    // Прокрутка/сдвиг сетки: «свой» rect панели (проверка overOwn) живёт в
+    // координатах viewport, поэтому едет вместе с корнем.
+    if (s.rootRect && s.rect) {
+      const dx = rootRect.left - s.rootRect.left;
+      const dy = rootRect.top - s.rootRect.top;
+      if (dx || dy) {
+        s.rect = {
+          left: s.rect.left + dx,
+          top: s.rect.top + dy,
+          right: s.rect.right + dx,
+          bottom: s.rect.bottom + dy,
+          width: s.rect.width,
+          height: s.rect.height,
+        };
+      }
+    }
     s.rootRect = rootRect;
     // Зона скрытия пересчитывается по лейаутному viewport (clientWidth) —
     // как и проценты position:fixed в CSS (см. hideZoneViewport).
@@ -1268,6 +1434,10 @@
       if (beforeRects) beforeRects.set(node, rect);
       return { id: id, rect: rect };
     });
+    // Строки базовой раскладки: по ним выбирается уровень (выше/ниже соседа)
+    // и сосед в строке; ширина зоны считается по ширине сетки, поэтому сами
+    // размеры панелей на выбор места не влияют.
+    s.rows = buildRows(s.slots);
     if (s.geometryTimer) {
       clearTimeout(s.geometryTimer);
       s.geometryTimer = null;
@@ -1364,7 +1534,9 @@
       rootRect: null,
       nodes: {},
       available: [],
+      originalOrder: [],
       slots: [],
+      rows: [],
       layout: null,
       bp: null,
       insertIndex: 0,
@@ -1475,6 +1647,9 @@
     }));
     const visibleOrder = visiblePanelIds(s.layout, s.nodes);
     s.available = visibleOrder.filter(function (id) { return id !== s.id; });
+    // Исходный порядок: по нему определяется, с какой стороны от соседа
+    // панель стояла (это задаёт направление зон ширины).
+    s.originalOrder = visibleOrder.slice();
     s.insertIndex = Math.max(0, Math.min(s.available.length, visibleOrder.indexOf(s.id)));
     // Слот, в котором панель стоит сейчас: пока вставка туда же, ширина
     // берётся сохранённая (см. preview).
@@ -2004,9 +2179,9 @@
     breakpointFor: breakpointFor,
     ghostSizeFor: ghostSizeFor,
     planLayout: planLayout,
-    computeInsertIndex: computeInsertIndex,
-    resolveInsertion: resolveInsertion,
-    resolveDropSpan: resolveDropSpan,
+    buildRows: buildRows,
+    resolveZoneSpan: resolveZoneSpan,
+    resolvePlacement: resolvePlacement,
     moveOrder: moveOrder,
     // Видимость панелей и зона скрытия — для тестов/переиспользования.
     visiblePanelIds: visiblePanelIds,
