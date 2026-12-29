@@ -698,6 +698,13 @@
     const runState = activeRun;
     if (!running || !runState || !station) return false;
     if (runState.gen !== runGeneration) return false;
+    // Ручная проверка идёт своим пулом и не обслуживает очередь планировщика:
+    // регистрация в её perStation потеряла бы результат. Отложим прогон —
+    // после manual новый URL подхватит фоновый прогон.
+    if (paused && pauseReason === "manual") {
+      pendingRun = true;
+      return false;
+    }
 
     const urls = store.getStationUrls(station);
     const sig = sourcesSignature(station);

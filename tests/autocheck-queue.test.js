@@ -474,6 +474,32 @@ test("absolute: скрытые строки проверяются как ран
   assert.ok(store.state.health[hidden.id], "health скрытой станции записан");
 });
 
+test("manual: станция, добавленная во время ручной проверки, проверяется после неё", async () => {
+  resetEnvironment({ hold: true });
+  clearStations();
+  const first = addStation("Manual", "https://example.com/manual.mp3");
+  bootHealth();
+
+  const manualPromise = health.run({ manual: true, stationIds: [first.id] });
+  await drain();
+  assert.strictEqual(health.isRunning, true, "ручная проверка идёт");
+  assert.strictEqual(probed.length, 1, "проба ручной проверки стартовала");
+
+  const added = addStation("Во время manual", "https://example.com/during-manual.mp3");
+  await tick(600);
+  assert.strictEqual(health.schedulerStats().primary, 0,
+    "в ручной прогон станция не подмешивается (его пул уже зафиксирован)");
+
+  holdProbes = false;
+  releaseProbes();
+  await manualPromise;
+  await pumpBackground();
+
+  assert.ok(probed.indexOf("https://example.com/during-manual.mp3") !== -1,
+    "после manual станция проверена отложенным фоновым прогоном");
+  assert.ok(store.state.health[added.id], "health новой станции записан");
+});
+
 /* --- Запуск --- */
 (async function runAll() {
   for (const item of tests) {
