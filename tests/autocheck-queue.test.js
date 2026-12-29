@@ -384,7 +384,7 @@ test("visible: изменение станции во время прогона 
     signature(store.findStation(station.id)), "отметка по новой подписи");
 });
 
-test("visible: скрытая ранее станция не обслуживается раньше новой видимой и снимается", async () => {
+test("visible: скрытая ранее станция уступает новой видимой, но не теряется", async () => {
   resetEnvironment({ hold: true });
   clearStations();
   const initial = addStation("Initial", "https://example.com/initial.mp3");
@@ -420,14 +420,14 @@ test("visible: скрытая ранее станция не обслужива�
   releaseProbes();
   await pumpBackground();
 
-  assert.strictEqual(probed.indexOf("https://example.com/earlier.mp3"), -1,
-    "оставшаяся скрытой станция так и не проверена");
-  assert.strictEqual(store.state.health[earlier.id], undefined, "health скрытой не записан");
+  assert.ok(probed.indexOf("https://example.com/earlier.mp3") > lateIndex,
+    "скрытая станция проверена после видимых, а не потеряна");
+  assert.ok(store.state.health[earlier.id], "health скрытой станции всё-таки записан");
   assert.ok(store.state.health[late.id], "health новой видимой записан");
-  assert.strictEqual(health.schedulerStats().primary, 0, "очередь скрытых задач очищена");
+  assert.strictEqual(health.schedulerStats().primary, 0, "очередь обслужена до конца");
 });
 
-test("visible: скрытая новая станция не ставится в очередь", async () => {
+test("visible: скрытая новая станция ждёт видимых, затем проверяется", async () => {
   resetEnvironment({ hold: true });
   clearStations();
   const initial = addStation("Initial", "https://example.com/initial.mp3");
@@ -439,17 +439,52 @@ test("visible: скрытая новая станция не ставится в
   observeVisible([initial.id], [initial.id, hidden.id]);
   await tick(600);
 
-  assert.strictEqual(health.schedulerStats().primary, 0,
-    "URL скрытой станции не попал в очередь относительного режима");
-  assert.strictEqual(store.state.healthProgress.stationsTotal, 1,
-    "скрытая станция не увеличивает stationsTotal");
+  assert.ok(health.schedulerStats().primary > 0,
+    "URL скрытой станции стоит в очереди (не отфильтрован)");
+  assert.ok(store.state.healthProgress.stationsTotal >= 2,
+    "stationsTotal учитывает скрытую станцию");
+
+  // Пока видимая стартовая проба не завершена, скрытая не обслуживается.
+  assert.strictEqual(probed.indexOf("https://example.com/hidden-new.mp3"), -1,
+    "скрытая станция не обгоняет видимую");
 
   holdProbes = false;
   releaseProbes();
   await pumpBackground();
-  assert.strictEqual(probed.indexOf("https://example.com/hidden-new.mp3"), -1,
-    "скрытая станция не проверялась");
-  assert.strictEqual(store.state.health[hidden.id], undefined);
+  assert.ok(probed.indexOf("https://example.com/hidden-new.mp3") !== -1,
+    "скрытая станция проверена, когда видимых задач не осталось");
+  assert.ok(store.state.health[hidden.id], "health скрытой станции записан");
+});
+
+test("visible: изменённая скрытая станция всё равно проверяется", async () => {
+  resetEnvironment({ hold: true });
+  clearStations();
+  const station = addStation("Hidden edit", "https://example.com/hidden-old.mp3");
+  bootHealth();
+  await tick(250);
+  observeVisible([station.id]);
+
+  store.updateStation(station.id, {
+    name: station.name,
+    genre: station.genre,
+    emoji: station.emoji,
+    sources: [{ url: "https://example.com/hidden-new.mp3", bitrate: 128 }],
+  });
+  // Строка ушла с экрана сразу после правки — задача всё равно остаётся.
+  observeVisible([], [station.id]);
+  await tick(600);
+
+  assert.ok(health.schedulerStats().primary > 0,
+    "новый URL изменённой скрытой станции попал в очередь");
+
+  holdProbes = false;
+  releaseProbes();
+  await pumpBackground();
+
+  assert.ok(probed.indexOf("https://example.com/hidden-new.mp3") !== -1,
+    "изменённая скрытая станция проверена");
+  assert.ok(store.state.health[station.id],
+    "health изменённой скрытой станции записан");
 });
 
 test("absolute: скрытые строки проверяются как раньше", async () => {

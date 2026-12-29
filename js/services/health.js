@@ -106,12 +106,6 @@
   const primaryUrls = new Map();
   /** url -> Set<stationId>: повторные задачи (видимые строки с истёкшим сроком). */
   const recheckUrls = new Map();
-  /**
-   * URL, которые в относительном режиме уже один раз переставлены в конец
-   * очереди из-за невидимости. Если задача снова дошла до головы и строка
-   * всё ещё скрыта — снимаем её (в visible-режиме скрытые не проверяются).
-   */
-  const deferredHidden = new Set();
   /** url -> { gen, manual }: идущие пробы (включая прямые, вне планировщика). */
   const inFlight = new Map();
   /** stationId -> { el, visible }: строки активной панели (от ui/stations.js). */
@@ -295,15 +289,20 @@
     return primaryUrls.has(url) || recheckUrls.has(url) || inFlight.has(url);
   }
 
-  function enqueue(url, stationIds, kind) {
+  /** Кладёт URL в очередь и добавляет станции в его список ожидания. */
+  function enqueueUrl(url, stationIds, kind) {
     const target = kind === "recheck" ? recheckUrls : primaryUrls;
     let who = target.get(url);
     if (!who) {
       who = new Set();
       target.set(url, who);
     }
+    stationIds.forEach(function (stationId) { who.add(stationId); });
+  }
+
+  function enqueue(url, stationIds, kind) {
+    enqueueUrl(url, stationIds, kind);
     stationIds.forEach(function (stationId) {
-      who.add(stationId);
       // Станция, добавленная в очередь во время прогона, должна попасть в
       // его perStation — иначе finishProbeUrl не найдёт её и результат
       // пробы потеряется (актуальная подпись/URL фиксируются здесь же).
@@ -323,7 +322,6 @@
         map.delete(url);
       }
     });
-    if (!primaryUrls.has(url) && !recheckUrls.has(url)) deferredHidden.delete(url);
   }
 
   function stationsWithUrl(perStation, url) {
@@ -342,71 +340,44 @@
   }
 
   /**
-   * №9 (справедливость): строгий приоритет первичных задач с гарантированной
-   * долей повторных. Пока есть спрос в обеих очередях, повторная задача
-   * обслуживается не реже каждой recheckFairShare-й: первичные проверки
-   * не перебиваются потоком повторов (хвост списка доходит до проверки),
-   * а повторные сами не голодают. Очередь без спроса не влияет на выбор.
-   */
-  /**
-   * В относительном режиме скрытая строка не должна занимать голову очереди:
-   * сначала отдаём URL с видимой строкой. Полностью невидимый URL один раз
-   * переставляем в конец, а если он снова дошёл до головы — снимаем.
-   * Без наблюдателя видимость неизвестна, поэтому работает прежний FIFO
-   * (H1: первичная проверка включает и скрытые строки).
+   * Видимость известна только при активном наблюдателе строк. Без него
+   * работает прежний FIFO (H1: первичная проверка включает скрытые строки).
    */
   function visibilityKnown() {
     return autocheckMode() !== "all" && observingRows();
   }
 
-  function isStationHidden(stationId) {
-    if (!visibilityKnown()) return false;
-    const meta = observable.get(stationId);
-    return Boolean(meta) && !meta.visible;
-  }
-
-  function stationEligibleForBackground(station) {
-    return Boolean(station) && !isStationHidden(station.id);
-  }
-
-  function taskFullyHidden(map, url) {
-    if (!visibilityKnown()) return false;
-    const who = map.get(url);
-    if (!who || who.size === 0) return false;
-    let known = 0;
-    let hidden = true;
-    who.forEach(function (stationId) {
-      const meta = observable.get(stationId);
-      if (!meta) {
-        hidden = false;
-        return;
-      }
-      known += 1;
-      if (meta.visible) hidden = false;
-    });
-    return known > 0 && hidden;
-  }
-
-  function takeNextTask(map) {
-    if (!visibilityKnown()) return map.size > 0 ? map.keys().next().value : null;
-    let guard = map.size * 2 + 4;
-    while (map.size > 0 && guard > 0) {
-      guard -= 1;
-      const url = map.keys().next().value;
-      if (!taskFullyHidden(map, url)) return url;
-      if (deferredHidden.has(url)) {
-        removeFromQueue(url);
-        deferredHidden.delete(url);
-        continue;
-      }
-      deferredHidden.add(url);
+  /**
+   * Первый URL очереди, у которого есть реально видимая строка (FIFO).
+   * null — видимых задач в этой очереди нет. Скрытые задачи не удаляются:
+   * они уступают видимым и обслуживаются, когда других задач не осталось.
+   */
+  function firstVisibleUrl(map) {
+    const iterator = map.keys();
+    for (let step = iterator.next(); !step.done; step = iterator.next()) {
+      const url = step.value;
       const who = map.get(url);
-      map.delete(url);
-      map.set(url, who);
+      let visible = false;
+      if (who) {
+        who.forEach(function (stationId) {
+          const meta = observable.get(stationId);
+          if (meta && meta.visible) visible = true;
+        });
+      }
+      if (visible) return url;
     }
-    return map.size > 0 ? map.keys().next().value : null;
+    return null;
   }
 
+  /**
+   * №9 (справедливость): строгий приоритет первичных задач с гарантированной
+   * долей повторных. Пока есть спрос в обеих очередях, повторная задача
+   * обслуживается не реже каждой recheckFairShare-й: первичные проверки
+   * не перебиваются потоком повторов (хвост списка доходит до проверки),
+   * а повторные сами не голодают. Очередь без спроса не влияет на выбор.
+   * В visible-режиме видимые задачи идут раньше скрытых; сами скрытые
+   * остаются в очереди до своей очереди.
+   */
   function pickNextUrl() {
     const hasPrimary = primaryUrls.size > 0;
     const hasRecheck = recheckUrls.size > 0;
@@ -422,17 +393,25 @@
       return recheckUrls.keys().next().value;
     }
 
-    // Относительный режим: сначала видимые задачи. Строгий приоритет
-    // первичных и доля повторных (№9) сохранены для равной видимости.
+    // Относительный режим: сначала видимые задачи (FIFO среди них). Скрытые
+    // не снимаются, а ждут; строгий приоритет первичных и доля повторных
+    // (№9) действуют, когда видимость задач равна.
     if (hasPrimary && hasRecheck) {
       const share = recheckFairShare();
       const preferred = runsSinceRecheck >= share - 1 ? recheckUrls : primaryUrls;
       const other = preferred === primaryUrls ? recheckUrls : primaryUrls;
-      const first = takeNextTask(preferred);
-      if (first) return first;
-      return takeNextTask(other);
+      const primaryVisible = firstVisibleUrl(primaryUrls);
+      const recheckVisible = firstVisibleUrl(recheckUrls);
+      if (primaryVisible && recheckVisible) {
+        return preferred === primaryUrls ? primaryVisible : recheckVisible;
+      }
+      if (primaryVisible) return primaryVisible;
+      if (recheckVisible) return recheckVisible;
+      return preferred.keys().next().value;
     }
-    return takeNextTask(hasPrimary ? primaryUrls : recheckUrls);
+    const map = hasPrimary ? primaryUrls : recheckUrls;
+    const visible = firstVisibleUrl(map);
+    return visible || map.keys().next().value;
   }
 
   function clearProbeTimer() {
@@ -553,7 +532,6 @@
         notifyDrainIfEmpty();
         return;
       }
-      deferredHidden.delete(url);
 
       // Звучащий URL не проверяем повторно: второй запрос к тому же потоку
       // может оборвать вещание.
@@ -655,7 +633,9 @@
     });
     ids.forEach(function (stationId) {
       const entry = runState.perStation.get(stationId);
-      if (!entry) return;
+      // Завершённую запись повторная проба не переоткрывает: результат
+      // остаётся прежним (как до доработки очереди).
+      if (!entry || entry.finished) return;
       entry.urls.forEach(function (stationUrl, index) {
         if (stationUrl !== url) return;
         entry.results[index] = result;
@@ -709,7 +689,10 @@
     const urls = store.getStationUrls(station);
     const sig = sourcesSignature(station);
     const existing = runState.perStation.get(station.id);
-    if (existing && existing.sig === sig && !existing.finished) return false;
+    // Уже завершённую станцию с той же подписью повторно не регистрируем:
+    // её результат не должен заново раздувать perStation/прогресс (A5-сверка
+    // и прежнее поведение для повторных проб сохраняются).
+    if (existing && existing.sig === sig) return false;
 
     if (!existing) {
       runState.stationsTotal += 1;
@@ -752,8 +735,16 @@
         entry.sharedInFlight.add(url);
         return;
       }
-      // URL уже в очереди — enqueue добавит станцию в его список ожидания.
-      enqueue(url, [station.id], kind);
+      // Внутренний помощник без обратного вызова registerRunStation — иначе
+      // enqueue → register → enqueue зациклится. Если URL уже стоит в одной
+      // из очередей, добавляем станцию именно туда.
+      if (primaryUrls.has(url)) {
+        enqueueUrl(url, [station.id], "primary");
+      } else if (recheckUrls.has(url)) {
+        enqueueUrl(url, [station.id], "recheck");
+      } else {
+        enqueueUrl(url, [station.id], kind);
+      }
     });
 
     if (entry.remaining <= 0 && urls.length > 0 && !entry.finished) {
@@ -1278,7 +1269,6 @@
       let adopted = 0;
       if (requestedIds) {
         selectStations(requestedIds).forEach(function (station) {
-          if (!stationEligibleForBackground(station)) return;
           if (registerRunStation(station, "primary")) adopted += 1;
         });
       }
@@ -1291,12 +1281,9 @@
       return { ok: false, reason: "busy" };
     }
 
-    let stations = selectStations(requestedIds);
-    // В относительном режиме скрытые строки не проверяются. Без наблюдателя
-    // видимость неизвестна — сохраняем первичную проверку всех станций (H1).
-    if (background && visibilityKnown()) {
-      stations = stations.filter(stationEligibleForBackground);
-    }
+    // Первичная проверка включает все станции без отметки независимо от
+    // видимости (H1); приоритет видимых решает только очередь планировщика.
+    const stations = selectStations(requestedIds);
 
     if (stations.length === 0) {
       if (manual) {
@@ -1585,7 +1572,6 @@
       // конца: их URL уходят в очередь и проверяются тем же планировщиком.
       let adopted = 0;
       collectUnverified().forEach(function (station) {
-        if (!stationEligibleForBackground(station)) return;
         if (registerRunStation(station, "primary")) adopted += 1;
       });
       pendingRun = true;
@@ -1652,14 +1638,10 @@
       const ids = Array.from(new Set(queuedIds || []));
       queuedIds = null;
       if (ids.length === 0) return;
-      // Относительный режим: скрытые строки не проверяются; без наблюдателя
-      // видимость неизвестна и сохраняется прежнее поведение.
-      const runIds = ids.filter(function (stationId) {
-        return stationEligibleForBackground(store.findStation(stationId));
-      });
-      if (runIds.length === 0) return;
       // Прямое следствие действия пользователя — тумблер здесь не проверяем.
-      const promise = run({ manual: false, stationIds: runIds, reason: "stations" });
+      // Изменённая/новая станция проверяется всегда, даже если её строки
+      // сейчас нет на экране (приоритет видимых решает только очередь).
+      const promise = run({ manual: false, stationIds: ids, reason: "stations" });
       if (promise && typeof promise.catch === "function") {
         promise.catch(function (error) {
           console.warn("[MultiRadio] Автопроверка станции не выполнена:", error);
@@ -1773,7 +1755,6 @@
     clearAutocheckTimer();
     primaryUrls.clear();
     recheckUrls.clear();
-    deferredHidden.clear();
     inFlight.clear();
     observable.clear();
     registeredFallback.clear();
