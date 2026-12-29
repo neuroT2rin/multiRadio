@@ -160,6 +160,10 @@
   /**
    * Нормализация раскладки: известные id без дублей, недостающие — в
    * дефолтном порядке, ширины — из допустимого набора.
+   *
+   * ЗЕРКАЛО `js/core/state.js::normalizeCardsPanels`: модуль обязан работать
+   * без стора (FakeNode-тесты), поэтому логика здесь своя; правила меняй
+   * синхронно в обоих местах.
    */
   function normalizeLayout(raw) {
     const ids = configIds();
@@ -486,6 +490,9 @@
    * Полный порядок (включая скрытые панели) для drop: `index` считается по
    * видимым слотам, поэтому вставляем перед следующим видимым соседом, а не
    * по «сырому» индексу — скрытые панели не должны уезжать в конец списка.
+   * `layout.hidden` — полный набор невидимых: пользовательский `hidden` и
+   * отсутствующие в `#main` узлы (см. `finish`), иначе индекс считается по
+   * большему числу слотов, чем реально показывает сетка.
    */
   function orderAfterMove(layout, id, index) {
     const source = layout && Array.isArray(layout.order) ? layout.order : [];
@@ -825,7 +832,6 @@
     if (s.overHide === hot) return;
     s.overHide = hot;
     s.hideZone.classList.toggle("is-hot", hot);
-    if (root) root.classList.toggle("is-cards-panels-over-hide", hot);
   }
 
   function removeHideZone(s) {
@@ -836,7 +842,6 @@
     const zone = s.hideZone;
     s.hideZone = null;
     s.overHide = false;
-    if (root) root.classList.remove("is-cards-panels-over-hide");
     if (!zone) return;
     if (s.reduced) {
       if (zone.parentNode) zone.parentNode.removeChild(zone);
@@ -1182,7 +1187,6 @@
     const byId = {};
     plan.positions.forEach(function (position) { byId[position.id] = position; });
     const actual = byId[s.id] ? byId[s.id].span : span;
-    s.previewOrder = order;
     s.previewSpans = Object.assign({}, s.layout.spans);
     plan.positions.forEach(function (position) {
       if (s.hidden.indexOf(position.id) !== -1) return;
@@ -1305,7 +1309,9 @@
       node: node,
       id: id,
       pointerId: event.pointerId,
-      pointerType: event.pointerType || "mouse",
+      // Точка возврата фокуса — до возможного блюра от нажатия: к finish()
+      // фокус уже может быть на body.
+      focusBefore: document.activeElement,
       startX: event.clientX,
       startY: event.clientY,
       x: event.clientX,
@@ -1323,7 +1329,6 @@
       insertIndex: 0,
       sourceIndex: 0,
       span: 12,
-      previewOrder: [],
       previewSpans: null,
       moved: false,
       active: false,
@@ -1439,7 +1444,6 @@
     // Захват указателя — только на поднятой панели: обычный клик по панели
     // не должен перенацеливать свой click на #main.
     capturePointer(s);
-    root.classList.add("is-cards-panels-dragging");
     document.body.classList.add("is-reordering");
 
     refreshGeometry(s);
@@ -1667,7 +1671,6 @@
 
     if (s.gap && s.gap.parentNode) s.gap.parentNode.removeChild(s.gap);
     if (s.node) s.node.classList.remove("is-panel-dragging");
-    if (root) root.classList.remove("is-cards-panels-dragging");
     if (document.body) document.body.classList.remove("is-reordering");
 
     if (s.ghost) leaveGhost(s);
@@ -1689,10 +1692,6 @@
   function finish(s, commit) {
     if (!s) return;
     if (!s.active) {
-      if (commit) {
-        cancelPreparation();
-        return;
-      }
       cancelPreparation();
       return;
     }
@@ -1703,7 +1702,7 @@
     }
 
     suppressNextClick();
-    const focusedBefore = document.activeElement;
+    const focusBefore = s.focusBefore;
 
     // Drop на зону eye-off: панель скрывается без перестановки.
     if (s.overHide && s.canHide) {
@@ -1712,14 +1711,34 @@
         ? MR.store.setCardsPanelHidden(id, true)
         : null;
       teardown(s, true);
-      restoreFocus(focusedBefore);
+      restoreFocus(focusBefore);
       if (hideResult && hiddenIds(hideResult).indexOf(id) !== -1) {
         announce("Панель «" + panelLabel(id) + "» скрыта. Вернуть — Вид → Интерфейс.");
       }
       return;
     }
 
+    // Пока шёл жест, раскладку мог изменить другой модуль или импорт. Сверяем
+    // свежий стор со снимком start(): order/hidden/spans извне — отменяем
+    // жест, чтобы не затереть чужие изменения; иначе считаем по свежим данным.
+    const fresh = MR.store && typeof MR.store.getCardsPanels === "function"
+      ? MR.store.getCardsPanels()
+      : normalizeLayout(s.layout);
     const before = s.layout ? s.layout : normalizeLayout(null);
+    if (layoutSignature(fresh) !== layoutSignature(before)) {
+      teardown(s, true);
+      restoreFocus(focusBefore);
+      return;
+    }
+
+    // Невидимые для drop — это и пользовательский hidden, и отсутствующие в
+    // #main узлы (например, #info-card в «Пульте»): индекс должен считаться
+    // по тем же слотам, по которым строился предпросмотр.
+    const nodesNow = panelNodes();
+    const hiddenForDrop = hiddenIds(fresh).concat(fresh.order.filter(function (id) {
+      return !nodesNow[id];
+    }));
+
     // Коммитим ровно то, что показал предпросмотр: выбранную ширину панели и
     // подстроенные упаковщиком ширины соседей. Иначе apply()/reload заново
     // паковали бы раскладку и могли вернуть «зеркальную» ширину.
@@ -1728,30 +1747,31 @@
     // null) — и стор трогать нечего. Если же итог совпал с исходным по
     // order+hidden+spans, запись тоже не нужна: drop без изменений молчит.
     if (s.previewSpans && MR.store) {
-      const nextOrder = orderAfterMove(before, s.id, s.insertIndex);
+      const nextOrder = orderAfterMove(
+        { order: fresh.order, hidden: hiddenForDrop }, s.id, s.insertIndex);
       const changed = layoutSignature({
         order: nextOrder,
         spans: s.previewSpans,
-        hidden: hiddenIds(before),
-      }) !== layoutSignature(before);
+        hidden: hiddenIds(fresh),
+      }) !== layoutSignature(fresh);
       if (changed) {
         if (typeof MR.store.setCardsPanels === "function") {
           applied = MR.store.setCardsPanels({ order: nextOrder, spans: s.previewSpans });
         } else if (typeof MR.store.moveCardsPanel === "function") {
-          applied = MR.store.moveCardsPanel(s.id, s.insertIndex, s.span);
+          // moveCardsPanel ждёт индекс по полному order (со скрытыми), а
+          // s.insertIndex посчитан по видимым слотам.
+          applied = MR.store.moveCardsPanel(s.id, nextOrder.indexOf(s.id), s.span);
         }
       }
     }
 
     teardown(s, true);
-    restoreFocus(focusedBefore);
+    restoreFocus(focusBefore);
 
-    if (applied && layoutSignature(applied) !== layoutSignature(before)) {
-      // Позиция — среди видимых панелей: скрытые в счёте «из M» не участвуют.
-      const hiddenAfter = hiddenIds(applied);
-      const visibleTotal = applied.order.filter(function (id) {
-        return hiddenAfter.indexOf(id) === -1;
-      }).length;
+    if (applied && layoutSignature(applied) !== layoutSignature(fresh)) {
+      // Позиция — среди реально присутствующих видимых панелей: ни hidden,
+      // ни уехавший в «Пульт» узел в счёте «из M» не участвуют.
+      const visibleTotal = visiblePanelIds(applied, panelNodes()).length;
       announce(panelLabel(s.id) + ": позиция " + (s.insertIndex + 1) + " из " + visibleTotal + ".");
     }
   }
@@ -1862,7 +1882,7 @@
       scope.dispose();
       scope = null;
     }
-    if (root) root.classList.remove("cards-panels-host", "is-cards-panels-dragging");
+    if (root) root.classList.remove("cards-panels-host");
     root = null;
     session = null;
   }

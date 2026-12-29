@@ -1918,6 +1918,41 @@ test("38. #info-card вне #main: остальные пакуются без д
   });
   assert.deepStrictEqual(panelOrder(app), layout.order,
     "после возврата панели порядок узлов не совпал с раскладкой");
+
+  // 3.20.17 (P2): отсутствующий в #main #info-card — такой же невидимый
+  // слот, как hidden. Drop «Плеера» в конец должен совпасть с предпросмотром,
+  // а live-счётчик — считать реально присутствующие панели.
+  info.remove();
+  app.body.appendChild(info);
+  cards.apply();
+  const mainRect = main.getBoundingClientRect;
+  main.getBoundingClientRect = function () { return rect(0, 0, 900, 1000); };
+  let events = 0;
+  app.MR.store.on("ui", function () { events += 1; });
+  const player = panelNode(app, ".player-card");
+
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "P2: жест не начался");
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 700, clientY: 850, timeStamp: 32,
+  }));
+  const preview = gridSignature(app);
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 700, clientY: 850, timeStamp: 48,
+  }));
+
+  assert.strictEqual(events, 1, "P2: drop должен записать раскладку одним действием");
+  assert.strictEqual(gridSignature(app), preview,
+    "P2: итог drop при отсутствующем #info-card не совпал с предпросмотром");
+  assert.deepStrictEqual(app.MR.store.getCardsPanels().order,
+    ["views", "quick", "info", "groups", "player"],
+    "P2: «Плеер» не встал в конец полного order");
+  harness.flushTimers(40);
+  const live = app.document.getElementById("cards-panels-live");
+  assert.ok(live && /Плеер: позиция 4 из 4\./.test(live.textContent),
+    "P2: живая область считает отсутствующую панель: " + (live && live.textContent));
+  main.getBoundingClientRect = mainRect;
 });
 
 test("39. eye-off при двух видимых панелях; у последней зоны нет", function () {
@@ -2071,6 +2106,123 @@ test("42. pointermove: не больше двух проходов замеро�
   assert.strictEqual(reads, 0,
     "движение внутри той же зоны переупаковало раскладку: " + reads + " замеров");
   cards.cancel();
+});
+
+/* --------------------------------------------------------------------------
+   13. 3.20.17: источник истины drop, фокус из prepare, чистка мёртвого кода
+   -------------------------------------------------------------------------- */
+
+test("43. внешнее изменение порядка во время жеста отменяет drop без записи", function () {
+  const app = boot();
+  installRects(app);
+  const store = app.MR.store;
+  const cards = app.MR.cardsPanels;
+  const player = panelNode(app, ".player-card");
+  const external = ["groups", "player", "views", "quick", "info"];
+  let events = 0;
+  store.on("ui", function () { events += 1; });
+
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест не начался");
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 700, clientY: 280, timeStamp: 32,
+  }));
+  // Другой модуль/импорт переставил панели, пока указатель ещё держит панель.
+  store.setCardsPanels({ order: external });
+  assert.deepStrictEqual(store.getCardsPanels().order, external,
+    "подготовка: внешний порядок не применился");
+  const externalEvents = events;
+
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 700, clientY: 280, timeStamp: 48,
+  }));
+  assert.strictEqual(cards.isBusy(), false, "жест не завершился");
+  assert.deepStrictEqual(store.getCardsPanels().order, external,
+    "drop затёр внешнее изменение порядка");
+  assert.strictEqual(events, externalEvents,
+    "отменённый drop опубликовал лишнее событие ui");
+  assert.deepStrictEqual(panelOrder(app), external,
+    "DOM не показал актуальный внешний порядок после отмены");
+  harness.flushTimers(40);
+  const live = app.document.getElementById("cards-panels-live");
+  assert.ok(live && live.textContent === "",
+    "отменённый drop объявил позицию: " + (live && live.textContent));
+});
+
+test("44. фокус для возврата снимается в prepare до блюра, а не в finish", function () {
+  const app = boot();
+  installRects(app);
+  const focusTarget = app.document.querySelector('[data-command="stations:view"]');
+  assert.ok(focusTarget, "в «Станциях и разделах» нет кнопки для проверки фокуса");
+  focusTarget.focus();
+  assert.strictEqual(app.document.activeElement, focusTarget, "кнопка не получила фокус");
+  const player = panelNode(app, ".player-card");
+
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  // Реальный браузер снимает фокус с кнопки при нажатии; FakeNode этого не
+  // делает — эмулируем блюр после prepare, до удержания и finish.
+  focusTarget.blur();
+  assert.strictEqual(app.document.activeElement, app.document.body,
+    "подготовка: фокус не потерян до удержания");
+  harness.flushTimers(450);
+  assert.strictEqual(app.MR.cardsPanels.isDragging(), true, "жест не начался");
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 700, clientY: 280, timeStamp: 32,
+  }));
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 700, clientY: 280, timeStamp: 48,
+  }));
+
+  assert.deepStrictEqual(app.MR.store.getCardsPanels().order,
+    ["views", "player", "quick", "info", "groups"],
+    "подготовка: drop не переставил панель");
+  assert.ok(app.document.activeElement === focusTarget,
+    "после drop фокус вернулся не к элементу, снятому в prepare");
+});
+
+test("45. статический аудит: мёртвые поля и классы жеста панелей удалены", function () {
+  const source = read("js/ui/cards-panels.js");
+  ["previewOrder", "is-cards-panels-over-hide", "is-cards-panels-dragging"].forEach(function (name) {
+    assert.strictEqual(source.indexOf(name), -1, "осталось мёртвое имя " + name);
+  });
+  assert.ok(!/\bpointerType\b/.test(source),
+    "s.pointerType всё ещё записывается без использования");
+  ["is-panel-dragging", "is-reordering", "cards-panels-host"].forEach(function (name) {
+    assert.ok(source.indexOf(name) !== -1, "потерян нужный класс " + name);
+  });
+  const css = read("css/layouts/cards-panels.css") + read("css/reorder.css");
+  assert.ok(css.indexOf("is-cards-panels-over-hide") === -1 &&
+    css.indexOf("is-cards-panels-dragging") === -1,
+    "в CSS есть правила удалённых классов — верни классы в JS или убери CSS");
+});
+
+test("46. fallback moveCardsPanel получает индекс полного order при скрытой панели", function () {
+  const app = boot();
+  installRects(app);
+  const store = app.MR.store;
+  const cards = app.MR.cardsPanels;
+  store.setCardsPanelHidden("views", true);
+  // Имитируем стор без setCardsPanels (старый API): drop идёт fallback'ом.
+  store.setCardsPanels = undefined;
+  const player = panelNode(app, ".player-card");
+  let events = 0;
+  store.on("ui", function () { events += 1; });
+
+  player.dispatchEvent(pointer("pointerdown", player, { clientX: 200, clientY: 80 }));
+  harness.flushTimers(450);
+  assert.strictEqual(cards.isDragging(), true, "жест не начался");
+  app.document.dispatchEvent(pointer("pointermove", app.document, {
+    clientX: 700, clientY: 850, timeStamp: 32,
+  }));
+  app.document.dispatchEvent(pointer("pointerup", app.document, {
+    clientX: 700, clientY: 850, timeStamp: 48,
+  }));
+
+  assert.deepStrictEqual(store.getCardsPanels().order,
+    ["views", "quick", "info", "groups", "player"],
+    "fallback вставил панель не в конец полного order (передан индекс видимых слотов?)");
+  assert.strictEqual(events, 1, "fallback должен записать раскладку одним действием");
 });
 
 /* --------------------------------------------------------------------------
