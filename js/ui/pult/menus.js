@@ -79,6 +79,7 @@
       type: "button",
       class: "pult-menu__item" + (opts.danger ? " pult-menu__item--danger" : ""),
       attrs: { type: "button", role: checkable ? "menuitemcheckbox" : "menuitem" },
+      dataset: opts.command ? { command: opts.command } : undefined,
     });
 
     if (checkable) {
@@ -147,6 +148,12 @@
         label: "Общие настройки…",
         icon: "settings",
         onClick: function () { ctx.actions.openGeneralSettings(); },
+      }));
+      nodes.push(item({
+        label: "Свои компоновки…",
+        icon: "folder",
+        command: "layouts:custom-panel",
+        onClick: function () { MR.commands.run("layouts:custom-panel"); },
       }));
       nodes.push(separator());
       nodes.push(item({

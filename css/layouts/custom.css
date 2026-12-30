@@ -19,3 +19,198 @@ html[data-custom-layout] #pult-root {
   position: relative;
   min-height: 100vh;
 }
+
+/* --------------------------------------------------------------------------
+   Панель «Свои компоновки» (Ф2). Классы только .custom-layouts-*;
+   цвета — из общих токенов (светлая/тёмная тема переключается сама).
+   -------------------------------------------------------------------------- */
+
+.custom-layouts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.custom-layouts__heading {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.custom-layouts__heading:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
+
+.custom-layouts__hint,
+.custom-layouts__limits,
+.custom-layouts__usage,
+.custom-layouts__empty,
+.custom-layouts__missing {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.custom-layouts__limits {
+  color: var(--text-dim);
+}
+
+.custom-layouts__usage {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.custom-layouts__file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.custom-layouts__attach-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.custom-layouts__attach {
+  flex: 0 0 auto;
+}
+
+.custom-layouts-drop {
+  flex: 1 1 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 10px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--accent-softer);
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 160ms var(--ease), background 160ms var(--ease), color 160ms var(--ease);
+}
+
+.custom-layouts-drop:hover,
+.custom-layouts-drop:focus-visible,
+.custom-layouts-drop.is-dragover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  outline: none;
+}
+
+.custom-layouts-error {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.custom-layouts__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.custom-layouts__item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.custom-layouts__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.custom-layouts__name {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.custom-layouts__rename {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.custom-layouts__details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.custom-layouts__status {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-softer);
+  color: var(--text-dim);
+  font-size: 0.76rem;
+}
+
+.custom-layouts__status.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.custom-layouts__status.is-missing {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.custom-layouts__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.custom-layouts__action {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+}
+
+.custom-layouts__action[disabled] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (max-width: 640px) {
+  .custom-layouts__actions {
+    width: 100%;
+    margin-left: 0;
+  }
+}

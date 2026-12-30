@@ -151,6 +151,7 @@
     if (MR.newyear && typeof MR.newyear.dispose === "function") MR.newyear.dispose();
     if (MR.pip) MR.pip.dispose();
     if (MR.vizFocus) MR.vizFocus.dispose();
+    if (MR.customLayoutsUI && typeof MR.customLayoutsUI.dispose === "function") MR.customLayoutsUI.dispose();
     if (MR.layoutLoader && typeof MR.layoutLoader.dispose === "function") MR.layoutLoader.dispose();
     if (MR.pult && typeof MR.pult.dispose === "function") MR.pult.dispose();
     if (MR.cardsPanels && typeof MR.cardsPanels.dispose === "function") MR.cardsPanels.dispose();
@@ -225,6 +226,7 @@
     // До настроек: их сезонная глава создаётся сразу при инициализации.
     if (MR.newyear && typeof MR.newyear.init === "function") MR.newyear.init();
     MR.settingsUI.init();
+    if (MR.customLayoutsUI && typeof MR.customLayoutsUI.init === "function") MR.customLayoutsUI.init();
     MR.infoUI.init();
     MR.statsUI.init();
     MR.sleepTimer.init();

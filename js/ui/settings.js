@@ -316,6 +316,43 @@
    */
   function onUiLayoutChanged() {
     renderGallery();
+    syncLayoutOptions();
+  }
+
+  /**
+   * Ф2 «Свои компоновки»: список вариантов — из единого реестра
+   * (`config.layouts`), а не из статической разметки. Подписи — из
+   * `config.layoutLabels`; выбранное значение сохраняется при обновлении.
+   * Статические «Пульт»/«Карточки» остаются в index.html для первого кадра.
+   */
+  function syncLayoutOptions() {
+    if (!layoutSelect) return;
+    const ids = Array.isArray(config.layouts) ? config.layouts.slice() : [];
+    if (!ids.length) return;
+    const labels = config.layoutLabels || {};
+    const nodes = layoutSelect.querySelectorAll("option");
+    const current = layoutSelect.value;
+    const existing = Array.prototype.map.call(nodes, function (option) {
+      return option.value;
+    });
+    if (existing.join("|") !== ids.join("|")) {
+      layoutSelect.textContent = "";
+      ids.forEach(function (id) {
+        layoutSelect.appendChild(dom.el("option", {
+          value: id,
+          text: labels[id] || id,
+        }));
+      });
+    } else {
+      nodes.forEach(function (option) {
+        if (labels[option.value]) option.textContent = labels[option.value];
+      });
+    }
+    const active = store.state.ui.layout;
+    const next = ids.indexOf(active) !== -1
+      ? active
+      : (ids.indexOf(current) !== -1 ? current : ids[0]);
+    if (next) layoutSelect.value = next;
   }
 
   /**
@@ -1263,12 +1300,9 @@
     }
 
     if (layoutSelect) {
-      // Подписи — из единого места (config.layoutLabels): «Пульт» / «Карточки».
-      Array.prototype.forEach.call(layoutSelect.options, function (option) {
-        if (config.layoutLabels[option.value]) {
-          option.textContent = config.layoutLabels[option.value];
-        }
-      });
+      // Ф2: варианты и подписи — из единого реестра (config.layouts/labels),
+      // включая установленные пользовательские компоновки.
+      syncLayoutOptions();
       layoutSelect.addEventListener("change", function () {
         const requested = layoutSelect.value;
         // Панель, из которой переключили компоновку, гаснет МГНОВЕННО — до

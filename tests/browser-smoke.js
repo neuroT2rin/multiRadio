@@ -28,6 +28,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const os = require("os");
 
 const pageUrl = process.argv[2];
 const wsEndpoint = process.argv[3];
@@ -137,6 +138,7 @@ async function main() {
   await cdp.send("Runtime.enable");
   await cdp.send("Page.enable");
   await cdp.send("Log.enable");
+  await cdp.send("DOM.enable");
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
   });
@@ -3174,6 +3176,145 @@ async function main() {
   })()`);
   await sleep(200);
 
+  // «Свои компоновки» (Ф2): настоящий JSON-файл на диске, прикрепление через
+  // CDP DOM.setFileInputFiles, включение, восстановление после reload и
+  // удаление активной компоновки с возвратом на «Пульт».
+  const smokeLayoutId = "smoke-layout-" + Date.now().toString(36);
+  const smokeLayoutDir = fs.mkdtempSync(path.join(os.tmpdir(), "mr-smoke-layout-"));
+  const smokeLayoutFile = path.join(smokeLayoutDir, smokeLayoutId + ".json");
+  const smokeLayoutCode = [
+    "(function () {",
+    "  return {",
+    "    activate: function () {",
+    "      var root = document.getElementById(\"custom-layout-root\");",
+    "      if (root) root.textContent = \"SMOKE-LAYOUT-ACTIVE\";",
+    "    },",
+    "    deactivate: function () {},",
+    "    dispose: function () {}",
+    "  };",
+    "})();",
+  ].join("\n");
+  fs.writeFileSync(smokeLayoutFile, JSON.stringify({
+    format: "multiradio-layout",
+    api: 1,
+    id: smokeLayoutId,
+    label: "Смоук-компоновка",
+    version: "1.0.0",
+    capabilities: {
+      panelHost: true,
+      streamWave: true,
+      settingsSurface: "panel",
+      iconSet: "svg",
+    },
+    styles: "html[data-layout=\"" + smokeLayoutId + "\"] .custom-layout { padding: 24px; }",
+    code: smokeLayoutCode,
+  }), "utf8");
+
+  await evaluate(`MR.store.setLayout("console")`);
+  await waitLayoutIdle();
+  await evaluate(`MR.commands.run("layouts:custom-panel")`);
+  await sleep(300);
+  results.customLayoutsPanel = await evaluate(`(() => ({
+    layer: MR.pult.panels.isOpen("custom-layouts"),
+    modalHidden: document.querySelector("#modal-custom-layouts").hidden,
+    input: Boolean(document.querySelector("#custom-layouts-file")),
+    attachVisible: Boolean(document.querySelector("#custom-layouts-attach")),
+  }))()`);
+
+  const domRoot = await cdp.send("DOM.getDocument", { depth: -1 });
+  const fileNode = await cdp.send("DOM.querySelector", {
+    nodeId: domRoot.root.nodeId,
+    selector: "#custom-layouts-file",
+  });
+  if (!fileNode || !fileNode.nodeId) throw new Error("SMOKE: не найден input#custom-layouts-file");
+  await cdp.send("DOM.setFileInputFiles", {
+    files: [smokeLayoutFile],
+    nodeId: fileNode.nodeId,
+  });
+  await evaluate(`document.querySelector("#custom-layouts-file").dispatchEvent(new Event("change", { bubbles: true }))`);
+  await sleep(800);
+  results.customLayoutsAttach = await evaluate(`(() => {
+    const item = document.querySelector('[data-layout-id="${smokeLayoutId}"]');
+    const error = document.querySelector(".custom-layouts-error");
+    return {
+      installed: MR.layoutLoader.getInstalled().some((entry) => entry.id === "${smokeLayoutId}"),
+      item: Boolean(item),
+      name: item ? item.querySelector(".custom-layouts__name").textContent : "",
+      error: error ? error.textContent : "",
+    };
+  })()`);
+
+  await evaluate(`(() => {
+    const item = document.querySelector('[data-layout-id="${smokeLayoutId}"]');
+    const button = item && item.querySelector('[data-action="activate"]');
+    if (button) button.click();
+  })()`);
+  await sleep(2200);
+  results.customLayoutsActive = await evaluate(`(() => {
+    const root = document.documentElement;
+    const surface = document.getElementById("custom-layout-root");
+    return {
+      layout: root.dataset.layout || "",
+      custom: root.dataset.customLayout || "",
+      surface: surface ? surface.getAttribute("data-layout-surface") : "",
+      text: surface ? surface.textContent : "",
+      store: MR.store.state.ui.layout,
+      active: MR.layouts.isActive("${smokeLayoutId}"),
+    };
+  })()`);
+
+  await cdp.send("Page.reload", { ignoreCache: false });
+  await sleep(2600);
+  results.customLayoutsReload = await evaluate(`(() => {
+    const root = document.documentElement;
+    const surface = document.getElementById("custom-layout-root");
+    return {
+      layout: root.dataset.layout || "",
+      custom: root.dataset.customLayout || "",
+      surface: surface ? surface.getAttribute("data-layout-surface") : "",
+      text: surface ? surface.textContent : "",
+      active: MR.layouts.isActive("${smokeLayoutId}"),
+      installed: MR.layoutLoader.getInstalled().some((entry) => entry.id === "${smokeLayoutId}"),
+    };
+  })()`);
+
+  await evaluate(`MR.commands.run("layouts:custom-panel")`);
+  await sleep(400);
+  results.customLayoutsAfterReloadPanel = await evaluate(`(() => {
+    const item = document.querySelector('[data-layout-id="${smokeLayoutId}"]');
+    return {
+      modalOpen: !document.querySelector("#modal-custom-layouts").hidden,
+      item: Boolean(item),
+      status: item ? item.querySelector(".custom-layouts__status").textContent : "",
+    };
+  })()`);
+  await evaluate(`(() => {
+    const item = document.querySelector('[data-layout-id="${smokeLayoutId}"]');
+    const button = item && item.querySelector('[data-action="delete"]');
+    if (button) button.click();
+  })()`);
+  await sleep(300);
+  results.customLayoutsConfirm = await evaluate(`!document.querySelector("#modal-confirm").hidden`);
+  await evaluate(`document.querySelector("#confirm-ok").click()`);
+  await sleep(2400);
+  results.customLayoutsRemoved = await evaluate(`(() => {
+    const root = document.documentElement;
+    const surface = document.getElementById("custom-layout-root");
+    return {
+      layout: root.dataset.layout || "",
+      custom: root.dataset.customLayout || "",
+      surface: surface ? surface.getAttribute("data-layout-surface") : null,
+      activeConsole: MR.layouts.isActive("console"),
+      installed: MR.layoutLoader.getInstalled().some((entry) => entry.id === "${smokeLayoutId}"),
+    };
+  })()`);
+  await evaluate(`MR.modal.closeAll()`);
+  try {
+    fs.rmSync(smokeLayoutDir, { recursive: true, force: true });
+  } catch (error) {
+    /* временная папка не критична */
+  }
+
   // Сводка по новым проверкам: сбой одной фичи не должен молча пройти.
   // Поиск/фолбэк каталога — внешние факторы, поэтому запись ищем «best effort».
   results.newChecks = {
@@ -3488,6 +3629,42 @@ async function main() {
       results.pultZoom.playerControlsVisible === true &&
       results.pultZoom.statusVisible === true &&
       results.pultZoom.statusBarInPult === true,
+    customLayouts:
+      results.customLayoutsPanel &&
+      results.customLayoutsPanel.layer === true &&
+      results.customLayoutsPanel.modalHidden === true &&
+      results.customLayoutsPanel.input === true &&
+      results.customLayoutsPanel.attachVisible === true &&
+      results.customLayoutsAttach &&
+      results.customLayoutsAttach.installed === true &&
+      results.customLayoutsAttach.item === true &&
+      results.customLayoutsAttach.name === "Смоук-компоновка" &&
+      results.customLayoutsAttach.error === "" &&
+      results.customLayoutsActive &&
+      results.customLayoutsActive.layout === smokeLayoutId &&
+      results.customLayoutsActive.custom === smokeLayoutId &&
+      results.customLayoutsActive.surface === smokeLayoutId &&
+      results.customLayoutsActive.text === "SMOKE-LAYOUT-ACTIVE" &&
+      results.customLayoutsActive.store === smokeLayoutId &&
+      results.customLayoutsActive.active === true &&
+      results.customLayoutsReload &&
+      results.customLayoutsReload.layout === smokeLayoutId &&
+      results.customLayoutsReload.custom === smokeLayoutId &&
+      results.customLayoutsReload.surface === smokeLayoutId &&
+      results.customLayoutsReload.text === "SMOKE-LAYOUT-ACTIVE" &&
+      results.customLayoutsReload.active === true &&
+      results.customLayoutsReload.installed === true &&
+      results.customLayoutsAfterReloadPanel &&
+      results.customLayoutsAfterReloadPanel.modalOpen === true &&
+      results.customLayoutsAfterReloadPanel.item === true &&
+      results.customLayoutsAfterReloadPanel.status === "Активна" &&
+      results.customLayoutsConfirm === true &&
+      results.customLayoutsRemoved &&
+      results.customLayoutsRemoved.layout === "console" &&
+      results.customLayoutsRemoved.custom === "" &&
+      results.customLayoutsRemoved.surface === null &&
+      results.customLayoutsRemoved.activeConsole === true &&
+      results.customLayoutsRemoved.installed === false,
   };
   results.newChecks.searchPreviewFound =
     results.searchPreview && results.searchPreview.found === true;

@@ -142,6 +142,11 @@
                     <span class="view-panel-toggle__text">Группы станций</span>
                     <span class="view-panel-toggle__check" aria-hidden="true">✓</span>
                   </button>
+                  <div class="nav-divider"></div>
+                  <button class="nav-item" type="button" data-command="layouts:custom-panel" title="Прикрепить файл своей компоновки">
+                    <span class="nav-item__ico" aria-hidden="true">🧩</span>
+                    <span class="view-panel-toggle__text">Свои компоновки…</span>
+                  </button>
                 </div>
                 <div class="view-section--row view-panel-modes">
                   <button class="nav-item view-perf-toggle cards-only" type="button" role="menuitemcheckbox" aria-checked="false" data-command="ui:perf-mode" title="Только плеер и избранные станции, без визуализации и проверок">
@@ -1049,6 +1054,24 @@
     </div>
   </div>
 
+  <!-- Свои компоновки: общая модалка-поверхность панели -->
+  <div class="modal" id="modal-custom-layouts" role="dialog" aria-modal="true" aria-labelledby="custom-layouts-modal-title" hidden>
+    <div class="modal__backdrop" data-close-modal></div>
+    <div class="modal__panel modal__panel--wide" role="document">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="custom-layouts-modal-title">Свои компоновки</h2>
+          <p class="modal__subtitle">Прикрепление, включение и удаление файлов компоновок.</p>
+        </div>
+        <button class="icon-btn modal__close" type="button" data-close-modal aria-label="Закрыть">✕</button>
+      </header>
+      <div class="modal__body" id="custom-layouts-modal-body"></div>
+      <footer class="modal__footer">
+        <button class="btn btn-primary" type="button" data-close-modal>Готово</button>
+      </footer>
+    </div>
+  </div>
+
   <!-- Статистика прослушивания -->
   <div class="modal" id="modal-stats" role="dialog" aria-modal="true" aria-labelledby="stats-modal-title" hidden>
     <div class="modal__backdrop" data-close-modal></div>
@@ -1732,6 +1755,7 @@
   <script src="js/ui/layouts/manifest.js"></script>
   <script src="js/ui/layouts/prompt.js"></script>
   <script src="js/ui/layouts/loader.js"></script>
+  <script src="js/ui/custom-layouts.js"></script>
   <!-- Пульт (U3): отдельное представление -->
   <script src="js/ui/pult/icons.js"></script>
   <script src="js/ui/pult/library.js"></script>

@@ -5,8 +5,9 @@
 
 ## 3.23.0 — 2026-12-30
 
-«Свои компоновки», часть 1: загрузчик и жизненный цикл (Ф1). Панель управления
-и кнопка «Скопировать промпт» — следующими коммитами этой же версии.
+«Свои компоновки»: загрузчик и жизненный цикл (Ф1) и панель управления в обеих
+встроенных компоновках (Ф2). Кнопка «Скопировать промпт» — следующим коммитом
+этой же версии.
 
 ### Свои компоновки
 
@@ -42,12 +43,56 @@
   `ui.nav` и новогодний профиль).
 - Тесты: новый `tests/custom-layout-loader.test.js` (17), обновлены
   `custom-layout-manifest.test.js` (26), `store.test.js` (63),
-  `layouts.test.js` (21). Итог: синтаксис 81/81, тесты 112/112.
+  `layouts.test.js` (21).
+
+### Панель «Свои компоновки» (Ф2)
+
+- Новый общий модуль `js/ui/custom-layouts.js` (`MR.customLayoutsUI`): один
+  контент на обе поверхности. Сначала
+  `MR.layouts.route("openPanel", {id:"custom-layouts", wide:true, mount,
+  onClose})` — в «Пульте» это существующий `Pult.panels.open`; если адаптер
+  вернул `false` («Карточки» или своя компоновка без `openPanel`) — статическая
+  модалка `#modal-custom-layouts`. Модуль не содержит названий компоновок и
+  не вызывает `MR.pult` напрямую.
+- Прикрепление: скрытый `input#custom-layouts-file` (`accept=".json,
+  application/json"`) + кнопка «Прикрепить файл…» + зона
+  `.custom-layouts-drop` (`dragover`/`dragleave`/`drop`, только один файл) →
+  `MR.layoutLoader.readFile` → `install`. Дубль id → `MR.modal.confirm` →
+  `install(text,{replace:true})`. Ошибки — строка
+  `.custom-layouts-error[role="alert"]` и тост, без `alert`.
+- Список `getInstalled()`: имя, версия, размер (`formatBytes`), дата
+  (`formatRelative`), статус «Активна»/«Не активна»/«Не загружена»; действия
+  «Включить» (у активной `disabled` + `aria-current`), inline-переименование
+  (Enter/blur — сохранить, Esc — отмена), «Удалить» через `MR.modal.confirm`
+  (активную тоже — загрузчик вернёт «Пульт»). Для `ready:false` — только
+  «Удалить» и подсказка «файл не найден — прикрепите заново». Пустое
+  состояние, лимиты и «Занято X из Y · компоновок N»; обновление по событию
+  стора `ui` и после операций, подписка — в `MR.lifecycle.createScope`.
+- Точки входа: меню «Пульт → Свои компоновки…» (`ui/pult/menus.js`, пункт с
+  `data-command="layouts:custom-panel"`), меню «Вид → Интерфейс → Свои
+  компоновки…» (`index.html`), команда `layouts:custom-panel` (идемпотентна:
+  открытая панель получает фокус). `#setting-layout` теперь собирается из
+  `config.layouts`/`layoutLabels`, поэтому установленная компоновка сразу
+  доступна в переключателе.
+- Стили — только `css/layouts/custom.css` (классы `.custom-layouts-*`, тема на
+  токенах); `console.css` не тронут. Данные в DOM — только
+  `textContent`/`dom.el`.
+- Тесты: новый `tests/custom-layouts-ui.test.js` (25 проверок) — модалка и
+  слой через `route(openPanel)`, пустое состояние/лимиты/занятое место,
+  attach через подменённый `FileReader`, drop, несколько файлов, дубль →
+  confirm/replace, включение, inline rename (Enter/blur/Esc), удаление,
+  `ready:false`, событие `ui`, dispose, меню «Пульта», textContent.
+  `browser-smoke.js` — сценарий `customLayouts`: временный JSON-файл,
+  `DOM.setFileInputFiles`, установка, «Включить», `data-layout`/поверхность/
+  текст, `Page.reload` с восстановлением, удаление активной с подтверждением
+  и возврат на «Пульт».
+- Итог прогона: синтаксис 82/82, тесты 113/113, browser-smoke 144/144.
 
 ### Документация
 
-- `AI_PROMPT.md`: §0.0, §3, §4, §5.1/§5.2/§5.5, §7, §11, §13, §14, §17,
-  §18 приведены к факту Ф1; `README.md`/`ARCHITECTURE.md` — версия 3.23.0.
+- `AI_PROMPT.md`: §0.0, §3, §4, §5.1/§5.2/§5.5, §6, §7, §11, §13, §14,
+  §17, §18 приведены к факту Ф1/Ф2; `README.md`/`ARCHITECTURE.md` — версия
+  3.23.0 и числа прогона.
 - `CHANGELOG.md` догнал историю: добавлены записи 3.21.x и 3.22.x, которых
   не было после 3.20.23.
 

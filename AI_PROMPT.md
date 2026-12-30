@@ -72,7 +72,9 @@ grep -n "function getOrderedStations\|function isStationWorking" js/core/state.j
 пишет только менеджер. Новое представление подключается адаптером, без правки ядра.
 «Свои компоновки» (пользовательский файл) — `js/ui/layouts/loader.js`
 (`MR.layoutLoader`): установка, хранение, активация, откат и удаление;
-план и фактические API — §18.
+панель управления — общий `js/ui/custom-layouts.js` (`MR.customLayoutsUI`),
+она сама выбирает поверхность через `MR.layouts.route("openPanel")` или
+общую модалку. План и фактические API — §18.
 
 **Маршрутизация.** Общие модули (`js/ui/*.js`, `js/visualizer/*.js`) не содержат
 названий компоновок и не обращаются к «Пульту» напрямую:
@@ -156,7 +158,7 @@ in → out origin сохраняется); CSS-правило возврата �
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 81/81, тесты 112/112, browser-smoke 137/137.
+Актуальный baseline: синтаксис 82/82, тесты 113/113, browser-smoke 144/144.
 
 **Панели «Карточек».** Пять панелей (`.player-card`, `.views-card`,
 `#info-card`, `.quick-card`, `.groups-card`) живут в одной 12-колоночной
@@ -697,11 +699,13 @@ js/
               ghost-tilt.js  — общая пружина 3D-наклона призраков
   ui/layouts/ transition.js · manager.js · manifest.js · prompt.js · loader.js · cards.js · console.js
   ui/cards-panels.js — сетка панелей «Карточек», drag/автоупаковка
+  ui/custom-layouts.js — общая панель «Свои компоновки» (MR.customLayoutsUI):
+                         слой активного представления или #modal-custom-layouts
   ui/pult/    icons.js · library.js · table.js · player.js · settings.js · menus.js
               group-edit.js · panels.js · sidebar.js · player-fullscreen.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (112 наборов *.test.js, по алфавиту)
+tests/  (113 наборов *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · autocheck-queue.test.js
         · auto-theme.test.js
@@ -710,7 +714,7 @@ tests/  (112 наборов *.test.js, по алфавиту)
         boot-t6.test.js · canvas-quality.test.js · cards-panel-visibility.test.js ·
         cards-panels.test.js
         · css-isolation.test.js · custom-layout-manifest.test.js
-        · custom-layout-loader.test.js
+        · custom-layout-loader.test.js · custom-layouts-ui.test.js
         eq-compat-offer.test.js · eq-compat-reset.test.js · eq-preamp.test.js
         eq-presets.test.js · favicon.test.js · favorites-view-toggle.test.js
         focus-preserve.test.js · health-observability.test.js · health-queue.test.js
@@ -773,7 +777,7 @@ utils → config/app → config/stations → config/equalizer → config/search-
 → viz-focus
 → visualizer/mini → visualizer/background → visualizer/index
 → layouts/transition → layouts/manager → layouts/cards → layouts/console
-→ layouts/manifest → layouts/prompt → layouts/loader
+→ layouts/manifest → layouts/prompt → layouts/loader → custom-layouts
 → pult/icons → pult/library → pult/table → pult/player → pult/settings → pult/menus
 → pult/group-edit → pult/panels → pult/sidebar → pult/player-fullscreen → pult/index
 → main
@@ -861,6 +865,7 @@ layouts/custom → layout-transition → performance → newyear`.
 | `js/ui/layouts/manifest.js` | Ф0/Ф1 «Свои компоновки»: чистый разбор файла компоновки без DOM/стора/eval — константы `FORMAT`/`API_VERSION`/`RESERVED_IDS`/`ID_PATTERN`, `parse(text)` (лимит `limits.layoutFiles.maxBytes`, JSON, `validate`), `validate(value)` (поля и типы 11 capabilities, `requires`, размеры `styles`/`code`, скоуп CSS), `normalize(value)`, `toAdapter(manifest, factory)` — адаптер по контракту менеджера, ошибки фабрики не глотает; `validateStyles(styles, id)` — каждое правило начинается со `html[data-layout="<id>"]`, `!important`/`@import`/`@font-face` запрещены | `MR.layoutManifest`: `FORMAT`, `API_VERSION`, `RESERVED_IDS`, `ID_PATTERN`, `LABEL_MAX`, `CAPABILITY_TYPES`, `CAPABILITY_KEYS`, `byteLength`, `validateStyles`, `parse`, `validate`, `normalize`, `toAdapter` |
 | `js/ui/layouts/prompt.js` | Ф0 «Свои компоновки»: детерминированный текст-инструкция для нейросети (назначение, манифест, окружение `MR`/`domHost`/`lifecycle`, 11 возможностей, DOM/CSS-контракт, запреты §2, дерево проекта). Без DOM/сети/буфера обмена; лимиты и версия API — из конфига/манифеста | `MR.layoutPrompt.build(options?) → string` (`options.layoutId` — пример id) |
 | `js/ui/layouts/loader.js` | Ф1 «Свои компоновки»: загрузчик и жизненный цикл. `init()` — до `store.init()`: читает метаданные из снимка, проверяет файлы в `MR.storage` (`multiradio:layout:<id>`), расширяет `MR.config.layouts`/`layoutLabels`, регистрирует адаптеры; `install(text,{replace})` — `manifest.parse` → квота → сохранение кода/CSS → `<script data-layout-code>` (textContent, `window.__MR_LAYOUT_MODULES__[id]`) → `<style data-layout-style="<id>">` → `toAdapter`/`register` → метаданные; откат при любой ошибке; `activate`/`remove`/`rename`/`getInstalled`/`getUsage`/`readFile`; поверхность `#custom-layout-root[data-layout-surface="<id>"]`, `html[data-custom-layout]` только на время активности; удаление активной — сначала `setLayout("console")`, затем удаление после перехода | `MR.layoutLoader`: `init`, `flushNotices`, `install`, `remove`, `rename`, `activate`, `getInstalled`, `getUsage`, `readFile`, `dispose`, `_setExecutor`, `_reset`; `SURFACE_ID`, `MODULE_FIELD` |
+| `js/ui/custom-layouts.js` | Ф2 «Свои компоновки»: одна панель для обеих встроенных поверхностей. Открытие — `MR.layouts.route("openPanel", {id:"custom-layouts", wide:true, mount, onClose})`; `false` → общая модалка `#modal-custom-layouts`. Прикрепление — скрытый `input#custom-layouts-file[accept=".json,application/json"]` + кнопка и зона `.custom-layouts-drop` → `MR.layoutLoader.readFile` → `install`; дубль id → `MR.modal.confirm` → `install(...,{replace:true})`. Список `getInstalled()`: имя, версия, размер, дата, «Активна»/«Не активна»/«Не загружена», inline-переименование (Enter/blur, Esc), удаление через confirm, пустое состояние, занятое место и лимиты. Все данные — `textContent`/`dom.el`; ошибки — `.custom-layouts-error[role="alert"]` + тост. Подписка на `ui` и таймеры — в `MR.lifecycle.createScope`, `dispose()` снимает команду `layouts:custom-panel` | `MR.customLayoutsUI`: `init`, `open`, `close`, `isOpen`, `render`, `dispose`, `COMMAND`, `PANEL_ID`, `MODAL_ID`, `CONTENT_ID`, `_buildContent`, `_teardown` |
 | `js/ui/layouts/transition.js` | Пространственный переход компоновки (`MR.layoutTransition`): out 420 мс (scale 1 → 0.95, opacity → 0.9) → заморозка `HOLD_MS` 260 мс в нижней точке → commit менеджера → in 720 мс (ease-out), итого 1400 мс (панель с `#setting-layout` закрывается мгновенно до старта — `ui/settings.js`); активная поверхность — `[data-layout-surface="<id>"]` по `dataset.layout` (читает, не пишет), origin — центр видимой области по нетрансформированному rect (в `startIn` до inline `scale(0.95)`, при перехвате in → out сохраняется уже выставленный origin); `prefers-reduced-motion`/нет CSS/скрытая вкладка → мгновенно; частые клики перезапускают цикл, `cancel()` снимает классы, `whenIdle()` синхронизирует контролы после перехода | `MR.layoutTransition.run(commit)`, `cancel()`, `whenIdle(fn)`, `isAnimating()`, `OUT_MS`, `HOLD_MS`, `IN_MS`, `SCALE`, `OPACITY`; классы `<html>.is-layout-transition`, `.is-layout-zooming-out`, `.is-layout-zooming-in`, `aria-busy` на поверхности |
 | `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): не поднимает чужую подсистему (её инициализирует `main.js`), замораживает/размораживает модули через `setActive`, сохраняет/восстанавливает навигацию `cards` в `ui.nav`, обслуживает `view:*`/`settings:*`/поиск; 3.17.29: `scrollToStation` — строка в открытой панели, иначе `setNav({scope:"all"})` + `setView("stations")` и прокрутка в кадре; 3.19.0: `activate()`/`deactivate()` включают/выключают Hover Proximity тепловой карты через `MR.statsHeat.setHoverProximity(...)` (guard: модуль может быть не загружен) | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `setActive`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream`, `scrollToStation` |
 | `js/ui/layouts/console.js` | Адаптер «Пульта» (T03/T13): активация/деактивация `MR.pult`, подтверждённое закрытие редактора группы при переключении, маршрутизация в панели/слой/настройки, отрисовка полосы потока; `scrollToStation` — делегат `Pult.scrollToStation`; в «Пульте» Hover Proximity тепловой карты выключен (`activate`/`deactivate` зовут `MR.statsHeat.setHoverProximity(false)`); `capabilities().timeMachine` — `true` (тайм-машина в полосе потока) | `MR.layouts.register(...)`: `capabilities`, `init`, `activate`, `deactivate`, `openView`, `openSettings`, `focusSearch`, `isOverlayOpen`, `drawStream`, `openGroupEditor`, `openPanel`, `closePanel`, `isPanelOpen`, `scrollToStation` |
@@ -1208,6 +1213,15 @@ replace-импорт восстанавливает её через `hydrate`, m
 компоновок ≤ `maxTotalBytes`; количество не ограничено, при переполнении —
 честный отказ с предложением удалить компоновку.
 
+Панель Ф2 формат не меняет: она не пишет ни основное состояние, ни снимок,
+ни ключи `multiradio:layout:<id>` напрямую — только `MR.layoutLoader`
+(`install`/`remove`/`rename`/`activate`) и действия стора через загрузчик.
+Список вариантов в `#setting-layout` собирается из `config.layouts` +
+`layoutLabels` (`settings.js::syncLayoutOptions`) при открытии и по событию
+`ui`, поэтому установленная компоновка сразу доступна в переключателе;
+выбранное значение сохраняется. Экспорт JSON по-прежнему содержит только
+метаданные `ui.customLayouts`.
+
 `ui.recordingsMode` — единый режим прослушивания архива записей:
 `"off"` (без перехода, дефолт) | `"next"` (следующая запись) | `"repeat"`
 (повторять с начала). Пишется в снимок (`serialize`/`exportData`), переживает
@@ -1395,6 +1409,7 @@ genre, emoji, seconds, lastAt), genres, totalSeconds и `days`; CSV экрани
 | `record:toggle` | `ui/recorder.js` |
 | `recordings:clear`, `recordings:autoplay`, `recordings:repeat` | `ui/recordings.js` (`autoplay`/`repeat` — кнопки `#recordings-autoplay`/`#recordings-repeat` в шапке: переключают `ui.recordingsMode` через `store.setRecordingsMode`, режимы взаимоисключающие; нажатие активной кнопки → `off`) |
 | `settings:open`, `settings:open-legacy`, `settings:export`, `settings:import`, `settings:reset`, `settings:restore-stations`, `settings:restore-backup`, `playlist:export`, `playlist:export-xspf` | `ui/settings.js` (`settings:open` сначала идёт через `MR.layouts.route("openSettings", tab)`; «Пульт» открывает свои настройки, «Карточки» — прежнее окно; `settings:open-legacy` — всегда старое окно) |
+| `layouts:custom-panel` | `ui/custom-layouts.js` (`MR.customLayoutsUI.open()`; идемпотентна: открытая панель получает фокус, дубль не строится. Точки входа — меню «Пульт → Свои компоновки…» в `ui/pult/menus.js` и меню «Вид → Интерфейс» в `index.html`) |
 | `timemachine:export`, `timemachine:clip` | `ui/timemachine.js` (кнопки `#timemachine-export`/`#timemachine-clip` в «Карточках» и `#pult-timemachine-export`/`#pult-timemachine-clip` в «Пульте» — одна логика; `clip` включает/выключает режим выбора фрагмента F3) |
 | `ui:toggle-bg`, `ui:mode`, `ui:mini-mode`, `ui:viz-mode` | `visualizer/index.js` (в «Пультах» `ui:toggle-bg`/`ui:mode` скрыты, фоновая визуализация и `viz-mode` не работают, полоса потока рисуется в `#pult-wave`) |
 | `ui:panel-opacity` | `ui/panels.js` |
@@ -2496,6 +2511,34 @@ resize/смене модели/`dispose` hover сбрасывается, пов�
 `MR.lifecycle.createScope`, команды при удалении снимает
 `MR.commands.unregister`.
 
+### Панель «Свои компоновки»: DOM-контракт (3.23.0, Ф2)
+
+Один контент `.custom-layouts` (id `#custom-layouts-content`) живёт либо в
+теле контентного слоя `#pult-layer-body` (широкий слой:
+`MR.layouts.route("openPanel", {id:"custom-layouts", wide:true})`), либо в
+`#modal-custom-layouts .modal__body` (id тела —
+`#custom-layouts-modal-body`). Модалка статическая: `role="dialog"`,
+`aria-modal="true"`, `.modal__panel--wide`, кнопка `[data-close-modal]`,
+заголовок `#custom-layouts-modal-title`; изначально `hidden`.
+
+Внутри: `h3.custom-layouts__heading`, `.custom-layouts__hint`,
+`.custom-layouts__limits`; скрытый `input#custom-layouts-file`
+(`type="file"`, `accept=".json,application/json"`), кнопка
+`#custom-layouts-attach` («Прикрепить файл…»), зона
+`#custom-layouts-drop.custom-layouts-drop` (`dragover`/`dragleave`/`drop`,
+класс `.is-dragover`, клик/Enter/Space открывают выбор файла);
+`#custom-layouts-error.custom-layouts-error[role="alert"]` (скрыт, пока пуст),
+`#custom-layouts-usage` («Занято X из Y · компоновок N»),
+`ul#custom-layouts-list.custom-layouts__list` и
+`#custom-layouts-empty`; строка списка — `li.custom-layouts__item`
+с `data-layout-id`, внутри `.custom-layouts__name`,
+`.custom-layouts__details` (`.custom-layouts__meta`, `.custom-layouts__status`
+с `.is-active`/`.is-missing`), `.custom-layouts__actions` и кнопки
+`[data-action="activate|rename|delete"]`; у `ready:false` —
+`.custom-layouts__missing` и только «Удалить». Inline-поле переименования —
+`input.custom-layouts__rename`. Стили — только
+`css/layouts/custom.css`, классы `.custom-layouts-*`; тема — на токенах.
+
 ---
 
 ## 8. Аудио: как устроено и что не сломать
@@ -3159,7 +3202,7 @@ VPN точно определить нельзя — не обещать это�
 | Переход при смене компоновки (анимация) | `ui/layouts/transition.js`, `ui/layouts/manager.js` (обёртка `run(performSwap)`, `pendingId`), `ui/settings.js` (мгновенное закрытие панели с `#setting-layout` до `store.setLayout` + `whenIdle` перед тостом), `css/layout-transition.css`, `index.html` (`data-layout-surface`, порядок css/script) | те же | `tests/layout-transition.test.js` (12): out → заморозка `HOLD_MS` → swap → in (1400 мс), очистка классов/`aria-busy`, частые клики, `prefers-reduced-motion`, ошибка `activate`, `whenIdle`, origin по нетрансформированному rect и его сохранение при перехвате, специфичность CSS-правила in (720 мс / ease-out), синхронность CSS-дублей с `OUT_MS`/`IN_MS`, статический контракт; `tests/layout-switch-safety.test.js` (8): панель с `#setting-layout` закрывается мгновенно, переход стартует уже без неё, компоновка меняется после заморозки; вручную — 390/720/1440, обе темы, прокрутка, без горизонтального скролла, звук не прерывается |
 | Новая компоновка / представление | §23 плана, `ui/layouts/manager.js` (контракт), `ui/layouts/console.js` (пример), `core/lifecycle.js`, `ui/shared/dom-host.js`, `css/layouts/console.css` | новый `ui/layouts/<id>.js`, `index.html` (скрипт после manager), `config/app.js` (`layouts`), новый `css/layouts/<id>.css` | `tests/mock-layout.test.js`; чек-лист §23: 11 ключей capabilities, `init` без активации, подписки через scope, узлы только через domHost, `manager.js`/`state.js`/`main.js` не меняются |
 | Свои компоновки — фундамент Ф0/Ф1 (манифест, промпт, метаданные, загрузчик) | `ui/layouts/manifest.js`, `ui/layouts/prompt.js`, `ui/layouts/loader.js`, `ui/layouts/manager.js` (`has`/`unregister`), `config/app.js` (`limits.layoutFiles`, `layoutKeyPrefix`), `core/state.js` (`ui.customLayouts`, `get/upsert/removeCustomLayout`, `serializeNavMemory`), `commands.js` (`unregister`), §18 | те же + `index.html` (скрипты после `layouts/prompt.js`), `css/layouts/custom.css`, `tests/custom-layout-manifest.test.js`, `tests/custom-layout-loader.test.js`, `tests/layouts.test.js`, `tests/store.test.js` | `node tests/custom-layout-manifest.test.js` (26), `node tests/custom-layout-loader.test.js` (17), `node tests/layouts.test.js` (21), `node tests/store.test.js` (63): parse/validate/normalize/toAdapter, границы id/размера и скоуп CSS, 11 capabilities, `requires`, промпт, `has`/`unregister`, hydrate без лимита количества, загрузчик — восстановление до `store.init()`, install/replace, квота, `readFile`, `<script>`-инъекция, откат активации, удаление активной/неактивной, rename, dispose |
-| Свои компоновки — панель управления (Ф2, план) | §18, `ui/layouts/loader.js`, `js/ui/pult/panels.js`, `js/ui/pult/settings.js`, `js/ui/settings.js`, `ui/modal.js`, `index.html` (`#setting-layout`) | панель в «Пульте» (контентный слой `Pult.panels.open`) и общая модалка «Карточек»; список, drop/attach, ошибки, удаление, переключение | план §18; после Ф2 — тест `custom-layouts-ui` и browser-smoke |
+| Свои компоновки — панель управления (Ф2, готово) | §18, `ui/layouts/loader.js`, `js/ui/custom-layouts.js`, `js/ui/pult/panels.js`, `js/ui/pult/menus.js`, `js/ui/settings.js`, `ui/modal.js`, `index.html` (`#modal-custom-layouts`, меню «Вид → Интерфейс», `#setting-layout`) | общий `js/ui/custom-layouts.js`; контентный слой активного представления через `MR.layouts.route("openPanel")` и модалка-фолбэк; список, attach/drop, дубль → confirm/replace, переименование, удаление, ошибки; команда `layouts:custom-panel`; точки входа в обоих меню | `tests/custom-layouts-ui.test.js` (25): модалка/слой, пустое состояние, лимиты, attach через подменённый `FileReader`, drop, дубль/replace, включение, rename Enter/blur/Esc, удаление, `ready:false`, событие `ui`, dispose, меню; browser-smoke `customLayouts` (реальный файл через `DOM.setFileInputFiles`, reload, удаление активной) |
 | Панели «Карточек»: порядок, ширины, видимость, перетаскивание | `js/ui/cards-panels.js`, `js/ui/shared/ghost-tilt.js`, `css/layouts/cards-panels.css`, `css/reorder.css` (общий призрак/щель), `css/nav-view.css` (пункт-меню «Интерфейс» и подменю: flyout/inline), `js/core/state.js` (`ui.cardsPanels.hidden`, `getCardsPanels`/`setCardsPanels`/`setCardsPanelHidden`/`moveCardsPanel`), `js/config/app.js` (`cardsPanels`), `index.html` (script/link, меню «Вид»), `js/ui/nav.js` (aria-checked/disabled, раскрытие подменю, переключатели не закрывают меню), `js/main.js` (init после `layouts.init`) | те же + `AI_PROMPT.md` | `tests/cards-panels.test.js` (58): дефолт, hydrate/serialize/мусор, set/move, hidden и setCardsPanelHidden, apply скрывает/возвращает и пересчитывает упаковку, команда `cards:panel-toggle` + aria-checked/disabled, drop на eye-off-зону, Esc над зоной, запрет последней панели, автоупаковка без дыр, брейкпоинты, insertion index, ширины drop, DOM/перерисовка/#info-card, общая пружина наклона, отсутствие ручек и озвучивание drop в aria-live, фиксированный призрак 272×106/240×96/208×86, reduced-motion, аудит 3.20.6 (Esc до удержания, второй указатель, pointer capture, пустой drop, скрытая панель в предпросмотре, ширины на планшете/телефоне, resize, aria-live по видимым, идемпотентность apply, повторный init/dispose, отсутствующая в #main панель без дыры, eye-off при двух видимых), 3.20.15 (26b: viz-режим гасит сетку `#main` — специфичность скрытия выше `display:grid`), 3.20.16 (29a: подъём/отпускание без движения не меняют ширину, стор, DOM и `#cards-panels-live`; 41: FLIP-трансформации соседей не попадают в кеш слотов при scroll/resize; 42: не больше 2·N замеров `getBoundingClientRect` за pointermove и ранний выход вне смены зоны); 3.20.17 (38: drop при отсутствующем `#info-card` совпадает с предпросмотром и live «4 из 4»; 43: внешнее изменение порядка во время жеста отменяет drop без записи; 44: фокус возвращается к цели из `prepare`; 45: статический аудит мёртвых полей/классов; 46: fallback `moveCardsPanel` по полному `order` с hidden); 3.20.19 (47: отпущенная до удержания кнопка `buttons=0` не поднимает панель; 48: `visibilitychange` гасит подготовку и активный жест без записи и объявления; 49: `dispose()` во время жеста не оставляет призрака, зоны, `#cards-panels-live` и отложенных таймеров); 3.20.22 (50: две полноширинные панели друг над другом — drag в бок делит строку 8+4; 51: ширина зоны и место не зависят от ширины соседа; 52: движение внутри своей панели не переупаковывает сетку, уход и возврат дают своё место; 8/9/9a/40: `buildRows`, `resolveZoneSpan` (четверти и сторона происхождения), `resolvePlacement` (строки, сосед, сторона, «герой»/конец)); `tests/cards-panel-visibility.test.js` (13): раздел «Интерфейс», подменю (flyout на десктопе / inline в drawer), PiP/perf, nav-синхронизация, геометрия и CSS eye-off-зоны (3.20.18: hit-test по `clientWidth`/`hideZoneViewport`, формулы ширины/центрирования синхронны JS) и perf-гейт quick/groups только под `html[data-layout="cards"]`; 3.20.12: чекбоксы панели/фона/perf/PiP и `aria-pressed` не закрывают меню/подменю, Enter/Space, обычный пункт и радиопункт закрывают, drawer; `tests/layout-routing.test.js` (нет литералов компоновок), `tests/hover-proximity.test.js` (панели без scale), `tests/drag-visual.js` (общий призрак не сломан) |
 | Навигация и категории (T04) | `core/state.js` (`nav`, `getNav`, `setNav`, `deriveFilters`, `deriveView`, `getNavMemory`, `setNavMemory`), `ui/pult/index.js`, `ui/layouts/cards.js` | те же | `tests/nav-model.test.js` (49), `tests/layout-baseline.test.js`; `setNav` эмитит `filters` всегда, `view` — только для `equalizer`/`recordings`; память — `ui.nav.<layout>`; B21: `settings`/`stats`/`recordings` — равноправные scope, память «Пульта» обновляется на каждое изменение nav; выход из `recordings` возвращает `view` к текущей навигации |
 | Панельные слои «Пульта» (B03/T11/B21/B10-возврат) | `ui/pult/panels.js` (`open`/`close`/`isOpen`/`has`/`isStacked` — стек возврата слоёв), `ui/pult/index.js` (`syncPageLayer`, `openSettings`/`openStatsPage`/`openRecordingsPage`/`openRecordingsLayer`, `openGeneralSettings`, `Pult.isPageLayerOpen`, `capturePanelSource`/`restorePanelSource`), `ui/stats.js` (`mountPanel`/`unmountPanel`), `ui/recordings.js` (`load`), `ui/station-search.js` (`returns: true`), `ui/pult/group-edit.js` (`returns`/`resumable`, ранний выход в `onClose` по `isStacked`), `css/layouts/console.css` (`.pult-panel-layer`, `.pult-main--layered`, `.pult-layer__*`, `html[data-layout="console"] .toast-region` с `--pult-player-offset`), `css/components.css` (`.pult-recordings-panel`: `min-height: 100%` — панель на всю высоту тела слоя), `ui/pult/icons.js` (`arrowLeft`), `index.html` (`#info-card`, `#panel-recordings`, `#pult-panel-modal`) | те же | `tests/pult-panels.test.js` (36), `tests/pult.test.js` (секции 8, 8.5, 8.7 + 3.18.8): API-контракт, CSS-контракт, open/close/reuse на FakeNode-DOM, `#pult-info` (иконка станции в плеере) → плавающая панель «Источники и сеть», №4: слой без `.pult-layer__close`; B21: настройки/статистика — scope, без «Назад», «Записи» — scope с «Назад»/Esc и возвратом узла через domHost, плавающие панели не сбрасывают; 3.20.23: страница записей растянута на всю высоту тела слоя, прокрутка одна (у тела), правила заскоплены, чужие страницы слоя не задеты; «Общие настройки…» — плавающая панель с `#settings-panel-general` и возвратом узла; B10-возврат (3.21.x): поиск из настроек/статистики/записей/редактора группы/категории/плавающей панели → «Назад»/Esc возвращает источник (страница монтируется заново, черновик редактора жив, nav/модалка восстановлены), повторный `openPanel` фокусирует поле без пересборки, модалка-фолбэк «Карточек» не задета; вручную — плеер кликабелен при открытом слое, тосты не наезжают на плеер/статус, 390/720/1440 без горизонтального скролла |
@@ -4513,10 +4556,10 @@ Windows с обратными слэшами в headless иногда видит
 Падение smoke (exit≠0, консоль-ошибки/исключения в его гейтах) делает весь
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
-Актуальные числа после загрузчика «Своих компоновок» (3.23.0, Ф1: `loader.js`,
-`limits.layoutFiles` без `maxCount`, `validateStyles`, `commands.unregister`):
-**81 JS-файл**, **112 наборов** `*.test.js`, синтаксис `81/81`,
-тесты `112/112` (эталон —
+Актуальные числа после панели «Своих компоновок» (3.23.0, Ф2:
+`js/ui/custom-layouts.js`, обе поверхности, команда `layouts:custom-panel`):
+**82 JS-файла**, **113 наборов** `*.test.js`, синтаксис `82/82`,
+тесты `113/113`, browser-smoke `144/144` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -4527,6 +4570,7 @@ smoke-скрипты ниже) запускаются отдельно.
 node tests/store.test.js        # 63 passed — ui.customLayouts (hydrate мусора/дубликатов без лимита количества, upsert/remove, emit только при изменении, serialize ui.nav/newyear по config.layouts)
 node tests/custom-layout-manifest.test.js # 26 passed — parse/validate/normalize/toAdapter, границы id/размера, скоуп CSS, зарезервированные id, 11 capabilities, requires, промпт (формат/ключи/запреты/80–140 строк)
 node tests/custom-layout-loader.test.js   # 17 passed — загрузчик: восстановление до store.init, install/replace/квота, readFile, script-инъекция, откат активации, удаление, rename, dispose
+node tests/custom-layouts-ui.test.js      # 25 проверок — панель Ф2: модалка и слой через route(openPanel), пустое состояние/лимиты/занятое место, attach через FileReader и drop, несколько файлов, дубль → confirm/replace, «Включить», inline rename (Enter/blur/Esc), удаление, ready:false, событие ui, dispose, меню «Пульт», textContent
 node tests/layouts.test.js      # 21 passed — плюс Ф0: has()/unregister() (неактивный/активный/повтор/до init/после _reset)
 node tests/autocheck.test.js    # 29 passed — A5 + H1: планировщик с управляемыми часами (200 станций, видимые 8, скрытые проверяются, повтор только видимых; №9: хвост доходит до первичной проверки, повторные не голодают; run({stationIds}) проверяет все источники станции)
 node tests/search.test.js       # 23 passed
@@ -4848,16 +4892,21 @@ SVG-иконки палитры и её команды «Эквалайзер»/
 время звука без обрыва, мобильную раскрываемую библиотеку (`inert`, focus trap,
 Esc, возврат фокуса),
 масштаб 200% (720×450: одна колонка, без горизонтального скролла),
+«Свои компоновки» (Ф2): временный JSON-файл пишется Node-стороной,
+прикрепляется через CDP `DOM.setFileInputFiles`, проверяются установка и
+«Включить», `data-layout`/поверхность/текст, восстановление после
+`Page.reload`, затем удаление активной с подтверждением и возврат на «Пульт»,
 подвал с GitHub, `console.error`/исключения.
 Ожидается `consoleErrors: []`, `exceptions: []`, `localPlayback.state: "playing"`,
 сводка `newChecks` (eqBandReset, recordingsSpeed, stationRowShare, stationRowEdit,
 favoritesViewToggle, vizModeHide, searchPreview, pultDefault, pultLayout, pultSort, pultSearch,
 pultFavorite, pultRowMenu, pultRowEdit, pultPanelToggle, pultSettings, pultPanels,
 pultBackground, pultBackgroundRestored, pultSearchFocus, pultPalette, pultPaletteEqualizer,
-pultPaletteSettings, pultBack, pultAudio, pultMobile, pultZoom) без `false`.
+pultPaletteSettings, pultBack, pultAudio, pultMobile, pultZoom, customLayouts)
+без `false`.
 `vizModeHide` (3.20.15): в viz-режиме скрыты `#main` и подвал, видна только
 группа «Вид» (старая запись `vizMode` только логировалась — баг 3.20.15
-прошёл мимо гейта). Полный прогон smoke: 137 проверок (счётчик в выводе).
+прошёл мимо гейта). Полный прогон smoke: 144 проверки (счётчик в выводе).
 
 **Фоны (CDP):**
 ```bash
@@ -5275,11 +5324,6 @@ error при живой позиции, настоящая тишина/ошиб
   голосовой поиск включаются своими путями. Либо потребители, либо убрать
   ключи из контракта — сейчас манифест может объявить `voiceSearch: true`
   без всякого эффекта.
-- [ ] **`index.html` (`#setting-layout`, строки ~805–813) — статичные
-  `<option>`.** В списке только «Пульт» и «Карточки»; установленная своя
-  компоновка не появится и не может быть выбрана. Ф1 обязана собирать
-  options из `config.layouts` + `store.getCustomLayouts()` (и не терять
-  выбор при hydrate).
 - [ ] **`js/ui/stations.js` жёстко сообщает health-owner `"cards"`.**
   `setObservableStations(map, "cards")` (несколько мест) закреплён контрактом
   T05 и исключением из статической проверки T13. Своя компоновка,
@@ -5291,6 +5335,22 @@ error при живой позиции, настоящая тишина/ошиб
   числе файлов это стоит времени и побочных эффектов в глобальном
   пространстве. Возможное решение — ленивая регистрация с проверкой кода при
   первом включении и отдельным безопастным «preflight» без исполнения.
+
+#### Техдолг после Ф2 «Своих компоновок» (2026-12-30)
+
+- [ ] **`getInstalled()` смешивает два источника.** Установленные записи
+  берут `updatedAt` из `store.getCustomLayouts()`, а «сироты» (`ready:false`)
+  — из сырого снимка `MR.storage.peek`. После `store.upsertCustomLayout`
+  (импорт/внешнее действие) новая запись появится в панели только после
+  отложенного `save()` (300 мс), хотя событие `ui` уже пришло. Панель
+  обновляется по `ui` и следующей операции, но источник стоит унифицировать:
+  при живом сторе читать его, снимок — только до `store.init()`.
+- [ ] **«Включить» из модалки «Карточек» не закрывает панель.** `ui/settings.js`
+  гасит модалку с `#setting-layout` до старта перехода; панель Ф2 в
+  модальной поверхности остаётся открытой поверх смены компоновки (в слое
+  «Пульта» её закрывает `deactivate`). Решение — закрывать свою поверхность
+  в `activateItem` после успешного `loader.activate` (как это делает
+  переключатель настроек), либо явно оставить панель для серии операций.
 
 #### Техдолг после задач 3.22.0 (2026-12-30)
 
@@ -5356,9 +5416,9 @@ error при живой позиции, настоящая тишина/ошиб
 
 ## 18. Свои компоновки (план)
 
-> Статус на 2026-12-30 (3.23.0): готовы **Ф0** и **Ф1** (загрузчик,
-> хранилище, активация, откат). **Ф2** (панель в обеих компоновках) и
-> **Ф3** (кнопка «Скопировать промпт») — план, отдельные коммиты.
+> Статус на 2026-12-30 (3.23.0): готовы **Ф0**, **Ф1** (загрузчик,
+> хранилище, активация, откат) и **Ф2** (панель в обеих компоновках).
+> **Ф3** (кнопка «Скопировать промпт») — план, отдельный коммит.
 
 **Цель.** Пользователь прикрепляет JSON-файл своей компоновки; она
 интегрируется в среду с полным API: собственные CSS и IIFE-код получают
@@ -5370,6 +5430,8 @@ error при живой позиции, настоящая тишина/ошиб
 `route()`, 11 ключей `capabilities`, `has`/`unregister`; `js/ui/layouts/
 manifest.js` — разбор/валидация/адаптер; `prompt.js` — текст для нейросети;
 `loader.js` — установка, хранение, активация и удаление (Ф1);
+`js/ui/custom-layouts.js` — панель управления в обеих встроенных
+поверхностях (Ф2);
 `js/ui/shared/dom-host.js`; `js/core/lifecycle.js`; `js/ui/layouts/
 transition.js` (переход 1400 мс, `data-layout` пишет только менеджер).
 
@@ -5420,6 +5482,36 @@ focusSearch?, isOverlayOpen?, drawStream?, scrollToStation?}`.
   причину в тосте отката); `dispose()` снимает поверхность и
   `MR.lifecycle.createScope("layout:<id>")`.
 
+**Ф2: панель `MR.customLayoutsUI` (`js/ui/custom-layouts.js`).**
+
+- Один контент для обеих поверхностей: сначала
+  `MR.layouts.route("openPanel", {id:"custom-layouts", title:"Свои
+  компоновки", subtitle, wide:true, mount, onClose})`; `true` — контент
+  занял слой активного представления (в «Пульте» это существующий
+  `Pult.panels.open`). `false` — `MR.modal.open("#modal-custom-layouts")` и
+  render в `.modal__body`; `onClose` очищает контент. Модуль не содержит
+  названий компоновок и не вызывает `MR.pult` напрямую.
+- Команда `layouts:custom-panel` регистрируется в `init()`; повторный вызов
+  при открытой панели фокусирует её, а не строит дубль. Точки входа: меню
+  «Пульт → Свои компоновки…» (`ui/pult/menus.js`, `data-command`) и меню
+  «Вид → Интерфейс → Свои компоновки…» (`index.html`).
+- `input#custom-layouts-file` (скрыт) + `#custom-layouts-attach` +
+  `.custom-layouts-drop` → `MR.layoutLoader.readFile` → `install`; ошибки —
+  `.custom-layouts-error[role="alert"]` и тост. Дубль id →
+  `MR.modal.confirm` → `install(text,{replace:true})`.
+- Список: `getInstalled()` (имя, версия, `formatBytes`, `formatRelative`,
+  «Активна»/«Не активна»/«Не загружена»), `activate`, inline `rename`
+  (Enter/blur — сохранить, Esc — отмена), `remove` после confirm (активную
+  можно — загрузчик сам вернёт «Пульт»); `ready:false` — только «Удалить» и
+  подсказка. Пустое состояние, лимиты из `getUsage()` и строка
+  «Занято X из Y · компоновок N».
+- Фокус при открытии — на «Прикрепить файл…»; Esc и focus trap — средствами
+  `MR.modal`/`Pult.panels`; подписка на `ui` живёт в
+  `MR.lifecycle.createScope` и снимается в `onClose`/`dispose()`.
+- `ui/settings.js::syncLayoutOptions()` собирает `#setting-layout` из
+  `config.layouts`/`config.layoutLabels` (установленные компоновки
+  появляются сразу) и сохраняет выбранное значение.
+
 **Хранение и экспорт.** Метаданные — `ui.customLayouts`; код и CSS — отдельные
 ключи `MR.storage` (`config.layoutKeyPrefix` = `multiradio:layout:`), поэтому
 снимок, экспорт JSON и резервная копия не раздуваются. Код по умолчанию НЕ
@@ -5434,10 +5526,11 @@ memory-fallback (`set` → `persisted:false`) установка разреше�
    — только id с адаптером; загрузчик решает это расширением списка до
    `store.init()`. Нельзя переносить `MR.layoutLoader.init()` после
    `store.init()`.
-2. `index.html` — статическая разметка. `#setting-layout` (строки ~805–813)
-   пока содержит только «Пульт»/«Карточки»; Ф2 обязана собирать `<option>`
-   из `config.layouts`/`MR.layoutLoader.getInstalled()` и не терять выбор.
-   Общие DOM-id переименовывать нельзя.
+2. `index.html` — статическая разметка. `#setting-layout` сохраняет
+   «Пульт»/«Карточки» как первый кадр; `ui/settings.js::syncLayoutOptions()`
+   при init и по событию `ui` собирает `<option>` из `config.layouts` и не
+   теряет выбор. Общие DOM-id переименовывать нельзя. Модалка
+   `#modal-custom-layouts` статическая, её тело заполняет модуль панели.
 3. Бюджеты CSS: правила своей компоновки не попадают в общие файлы (они в
    `<style>` из файла); `console.css` не трогается.
 4. Порядок `<script>`: `layouts/manifest.js` → `layouts/prompt.js` →
@@ -5458,13 +5551,17 @@ memory-fallback (`set` → `persisted:false`) установка разреше�
   ошибке, удаление активной/неактивной, `rename`, `dispose`,
   `commands.unregister`, `css/layouts/custom.css`, тесты
   `tests/custom-layout-loader.test.js` (17).
-- **Ф2 (план).** Панель «Свои компоновки» в обеих компоновках: в «Пульте» —
-  контентный слой `Pult.panels.open({id:"custom-layouts", panelHost:true})`,
-  в «Карточках» — общая модалка; точки входа — меню/настройки своей
-  компоновки. Attach `<input type=file>` + drag&drop → `loader.readFile` →
-  `loader.install`; список (имя, версия, размер, дата, активна), переключение,
-  переименование, удаление, пустое состояние, лимиты/занятое место, ошибки;
-  только `textContent`/`dom.el`, фокус/Esc/возврат как у существующих панелей.
+- **Ф2 (готово, 3.23.0).** `js/ui/custom-layouts.js` (`MR.customLayoutsUI`):
+  одна панель, поверхность выбирается через
+  `MR.layouts.route("openPanel", spec)` (слой «Пульта») или модалку
+  `#modal-custom-layouts` («Карточки»/своя компоновка без `openPanel`).
+  Attach `<input type=file>` + drag&drop → `loader.readFile` → `install`,
+  дубль → `MR.modal.confirm`/`replace`, список с activate/rename/remove,
+  пустое состояние, лимиты/занятое место, ошибки, фокус/Esc, подписка на
+  `ui` через `MR.lifecycle.createScope`; точки входа — меню «Пульт» и
+  «Вид → Интерфейс», команда `layouts:custom-panel`; тесты
+  `tests/custom-layouts-ui.test.js` (25) и browser-smoke `customLayouts`
+  (реальный файл, `DOM.setFileInputFiles`, reload, удаление активной).
 - **Ф3 (план).** Кнопка «Скопировать промпт» в панели обеих компоновок:
   `MR.layoutPrompt.build()` + `navigator.clipboard` с fallback как у
   `MR.share.copy`, успешный тост; без сети. Промпт обязан быть
