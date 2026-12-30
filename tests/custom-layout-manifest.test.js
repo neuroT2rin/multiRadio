@@ -43,7 +43,7 @@ function test(name, fn) {
 }
 
 function manifest(overrides) {
-  return Object.assign({
+  const value = Object.assign({
     format: ML.FORMAT,
     api: ML.API_VERSION,
     id: "my-layout",
@@ -53,6 +53,13 @@ function manifest(overrides) {
     styles: "html[data-layout=\"my-layout\"] .root { display: grid; }",
     code: "(function () { return { activate: function () {}, deactivate: function () {} }; })();",
   }, overrides || {});
+  // Скоуп CSS обязан совпадать с id: helper пересобирает styles, если id
+  // изменён, а явные styles в overrides остаются как есть (для негативных проб).
+  if (!(overrides && Object.prototype.hasOwnProperty.call(overrides, "styles")) &&
+      value.id !== "my-layout") {
+    value.styles = "html[data-layout=\"" + value.id + "\"] .root { display: grid; }";
+  }
+  return value;
 }
 
 function parseOf(overrides) {
@@ -85,9 +92,10 @@ test("1. константы формата, API, зарезервированн�
 
 test("2. лимиты файла заданы в config.limits.layoutFiles", function () {
   assert.deepStrictEqual(config.limits.layoutFiles, {
-    maxCount: 8,
-    maxBytes: 262144,
+    maxBytes: 393216,
     maxCssBytes: 131072,
+    maxCodeBytes: 262144,
+    maxTotalBytes: 4194304,
   });
 });
 
@@ -313,7 +321,8 @@ test("21. build возвращает строку с форматом, API и л
   assert.ok(text.indexOf("\"api\": " + ML.API_VERSION) !== -1);
   assert.ok(text.indexOf(String(config.limits.layoutFiles.maxBytes)) !== -1);
   assert.ok(text.indexOf(String(config.limits.layoutFiles.maxCssBytes)) !== -1);
-  assert.ok(text.indexOf(String(config.limits.layoutFiles.maxCount)) !== -1);
+  assert.ok(text.indexOf(String(config.limits.layoutFiles.maxCodeBytes)) !== -1);
+  assert.ok(text.indexOf(String(config.limits.layoutFiles.maxTotalBytes)) !== -1);
 });
 
 test("22. промпт перечисляет все 11 возможностей с назначением", function () {

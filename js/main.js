@@ -151,6 +151,7 @@
     if (MR.newyear && typeof MR.newyear.dispose === "function") MR.newyear.dispose();
     if (MR.pip) MR.pip.dispose();
     if (MR.vizFocus) MR.vizFocus.dispose();
+    if (MR.layoutLoader && typeof MR.layoutLoader.dispose === "function") MR.layoutLoader.dispose();
     if (MR.pult && typeof MR.pult.dispose === "function") MR.pult.dispose();
     if (MR.cardsPanels && typeof MR.cardsPanels.dispose === "function") MR.cardsPanels.dispose();
     MR.visualizer.dispose();
@@ -182,10 +183,18 @@
     booted = true;
     cleanedUp = false;
 
+    // 0. Свои компоновки (Ф1): до store.init() — метаданные расширяют
+    // config.layouts, иначе hydrate откатил бы ui.layout к «Пульту».
+    if (MR.layoutLoader && typeof MR.layoutLoader.init === "function") MR.layoutLoader.init();
+
     // 1. Данные и сервисы уведомлений/окон.
     store.init();
 
     MR.toast.init();
+    // Предупреждения загрузчика (потерянный/повреждённый файл) — после тостов.
+    if (MR.layoutLoader && typeof MR.layoutLoader.flushNotices === "function") {
+      MR.layoutLoader.flushNotices();
+    }
     MR.modal.init();
     MR.commands.init();
 

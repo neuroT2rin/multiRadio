@@ -107,9 +107,11 @@
     const source = isPlainObject(spec) ? spec : {};
     const maxBytes = Number(source.maxBytes);
     const maxCssBytes = Number(source.maxCssBytes);
+    const maxCodeBytes = Number(source.maxCodeBytes);
     return {
       maxBytes: Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : 0,
       maxCssBytes: Number.isFinite(maxCssBytes) && maxCssBytes > 0 ? maxCssBytes : 0,
+      maxCodeBytes: Number.isFinite(maxCodeBytes) && maxCodeBytes > 0 ? maxCodeBytes : 0,
     };
   }
 
@@ -140,6 +142,125 @@
 
   function isReserved(id) {
     return RESERVED_IDS.indexOf(id) !== -1;
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Скоуп CSS                                                                  */
+  /* ------------------------------------------------------------------------ */
+
+  /** Убрать комментарии: на разбор селекторов они не влияют, но мешают. */
+  function stripCssComments(css) {
+    return String(css).replace(/\/\*[\s\S]*?\*\//g, " ");
+  }
+
+  /** Нормализованный селектор и ожидаемый префикс скоупа (без пробелов/кавычек). */
+  function selectorNeedle(id) {
+    return "html[data-layout=" + id + "]";
+  }
+
+  function normalizeSelector(text) {
+    return String(text).replace(/\s+/g, "").replace(/["']/g, "");
+  }
+
+  /** Разделить список селекторов по запятым вне скобок (для `:is(a, b)`). */
+  function splitSelectors(selector) {
+    const parts = [];
+    let depth = 0;
+    let current = "";
+    for (let i = 0; i < selector.length; i += 1) {
+      const ch = selector[i];
+      if (ch === "(" || ch === "[") depth += 1;
+      else if ((ch === ")" || ch === "]") && depth > 0) depth -= 1;
+      if (ch === "," && depth === 0) {
+        parts.push(current);
+        current = "";
+        continue;
+      }
+      current += ch;
+    }
+    parts.push(current);
+    return parts;
+  }
+
+  /** Индекс закрывающей скобки блока, начиная с открывающей (brace counting). */
+  function blockEnd(css, start) {
+    let depth = 0;
+    for (let i = start; i < css.length; i += 1) {
+      const ch = css[i];
+      if (ch === "{") depth += 1;
+      else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) return i;
+      }
+    }
+    return -1;
+  }
+
+  const NESTED_AT_RULES = Object.freeze(["media", "supports", "container", "layer"]);
+  const SKIPPED_AT_RULES = Object.freeze(["keyframes", "-webkit-keyframes"]);
+
+  /**
+   * Проверить, что каждое правило CSS начинается со скоупа
+   * `html[data-layout="<id>"]`. Вложенные `@media`/`@supports`/`@container`/
+   * `@layer` проверяются внутри; `@keyframes` разрешены как есть; остальные
+   * `@`-правила (`@import`, `@font-face`, …) запрещены.
+   * @returns {{ok: boolean, errors: string[]}}
+   */
+  function validateStyles(styles, id) {
+    const errors = [];
+    const layoutId = cleanString(id);
+    if (!layoutId) return { ok: false, errors: ["Нельзя проверить CSS без id компоновки."] };
+    const css = stripCssComments(styles);
+    if (!css.trim()) return { ok: true, errors: [] };
+    if (/!important/i.test(css)) {
+      errors.push("CSS: `!important` запрещён контрактом компоновок.");
+    }
+    const needle = selectorNeedle(layoutId);
+
+    function checkSelector(selector) {
+      splitSelectors(selector).forEach(function (part) {
+        const text = part.trim();
+        if (!text) return;
+        if (normalizeSelector(text).indexOf(needle) !== 0) {
+          errors.push("CSS: правило «" + text + "» вне скоупа html[data-layout=\"" + layoutId + "\"].");
+        }
+      });
+    }
+
+    function walk(source) {
+      let index = 0;
+      let prelude = "";
+      while (index < source.length) {
+        const ch = source[index];
+        if (ch === "{") {
+          const head = prelude.trim();
+          prelude = "";
+          const end = blockEnd(source, index);
+          if (end === -1) {
+            errors.push("CSS: незакрытый блок «" + head + "».");
+            return;
+          }
+          const body = source.slice(index + 1, end);
+          if (head.charAt(0) === "@") {
+            const name = head.slice(1).split(/[\s({]/)[0].toLowerCase();
+            if (NESTED_AT_RULES.indexOf(name) !== -1) {
+              walk(body);
+            } else if (SKIPPED_AT_RULES.indexOf(name) === -1) {
+              errors.push("CSS: @" + name + " запрещён — правило должно быть заскоплено.");
+            }
+          } else if (head) {
+            checkSelector(head);
+          }
+          index = end + 1;
+          continue;
+        }
+        prelude += ch;
+        index += 1;
+      }
+    }
+
+    walk(css);
+    return { ok: errors.length === 0, errors: errors };
   }
 
   /* ------------------------------------------------------------------------ */
@@ -240,6 +361,9 @@
       errors.push("Поле «styles» должно быть строкой CSS.");
     } else if (limits.maxCssBytes && byteLength(value.styles) > limits.maxCssBytes) {
       errors.push("styles больше лимита " + formatBytes(limits.maxCssBytes) + ".");
+    } else if (id) {
+      const scope = validateStyles(value.styles, id);
+      if (!scope.ok) errors.push.apply(errors, scope.errors);
     }
 
     if (typeof value.code !== "string") {
@@ -248,6 +372,8 @@
       errors.push("Поле «code» не должно быть пустым.");
     } else if (limits.maxBytes && byteLength(value.code) > limits.maxBytes) {
       errors.push("code больше лимита " + formatBytes(limits.maxBytes) + ".");
+    } else if (limits.maxCodeBytes && byteLength(value.code) > limits.maxCodeBytes) {
+      errors.push("code больше лимита " + formatBytes(limits.maxCodeBytes) + ".");
     }
 
     if (errors.length) return { ok: false, errors: errors, manifest: null };
@@ -434,8 +560,11 @@
     API_VERSION: API_VERSION,
     RESERVED_IDS: RESERVED_IDS,
     ID_PATTERN: ID_PATTERN,
+    LABEL_MAX: LABEL_MAX,
     CAPABILITY_TYPES: CAPABILITY_TYPES,
     CAPABILITY_KEYS: CAPABILITY_KEYS,
+    byteLength: byteLength,
+    validateStyles: validateStyles,
     parse: parse,
     validate: validate,
     normalize: normalize,

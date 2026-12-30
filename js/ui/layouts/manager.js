@@ -84,11 +84,9 @@
   /* ------------------------------------------------------------------------ */
 
   /**
-   * T04 (store.getNav/setNav/getNavMemory/setNavMemory) ещё не влит. Пока его
-   * нет, шаги 3 и 5 §11.2 пропускаются: проекцию категории «Пульта» в
-   * «Карточки» и обратно выполняет console.deactivate() через существующие
-   * setView/setFilters — поведение прежнее. Реестр не мутирует state.ui сам:
-   * память навигации — только через API стора (§11.4).
+   * Память навигации — только через API стора T04 (§11.4): шаги 3 и 5
+   * §11.2 (saveNav/restoreNav) активны, если `getNav/setNav/getNavMemory/
+   * setNavMemory` загружены. Реестр не мутирует state.ui сам.
    */
   function navSupported() {
     return Boolean(store &&
@@ -300,7 +298,11 @@
 
     writeLayoutAttr(previous.id);
     if (MR.toast && typeof MR.toast.error === "function") {
-      MR.toast.error("Не удалось открыть представление. Осталось прежнее.");
+      // Своя компоновка (Ф1) кладёт в ошибку человекочитаемую причину.
+      const message = error && typeof error.layoutMessage === "string" && error.layoutMessage
+        ? error.layoutMessage
+        : "Не удалось открыть представление. Осталось прежнее.";
+      MR.toast.error(message);
     }
     console.error("[MultiRadio] layouts: activate «" + failedId + "»:", error);
     notify();

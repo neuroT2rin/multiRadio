@@ -1149,7 +1149,7 @@ test("по умолчанию список пуст и сохраняется в
   assert.deepStrictEqual(store.serialize().ui.customLayouts, []);
 });
 
-test("hydrate: мусор, зарезервированные id, дубликаты и лимит maxCount", () => {
+test("hydrate: мусор, зарезервированные id, дубликаты; количество не ограничено", () => {
   reset();
   const stations = store.serialize().stations;
   const list = [
@@ -1170,7 +1170,9 @@ test("hydrate: мусор, зарезервированные id, дублика
 
   store.hydrate({ app: "MultiRadio", version: 2, stations: stations, ui: { customLayouts: list } });
   const applied = store.getCustomLayouts();
-  assert.strictEqual(applied.length, configLimit());
+  // Валидные: lay-a, lay-b, lay-c и 10 extra-* — 13 записей, лимита по
+  // количеству нет (Ф1: ограничивают размеры файлов и суммарная квота).
+  assert.strictEqual(applied.length, 13);
   assert.strictEqual(applied[0].id, "lay-a");
   assert.strictEqual(applied[0].label, "Первая");
   assert.strictEqual(applied[1].label, "Вторая");
@@ -1242,18 +1244,17 @@ test("upsert: валидация, копия, emit только при изме�
   }
 });
 
-test("upsert: девятая запись отклоняется по maxCount", () => {
+test("upsert: количество не ограничено, все записи сохраняются", () => {
   reset();
   const events = [];
   const off = store.on("ui", () => events.push("ui"));
   try {
-    for (let i = 0; i < configLimit(); i += 1) {
+    for (let i = 0; i < 20; i += 1) {
       assert.ok(store.upsertCustomLayout({ id: "lay-" + i, label: "Своя " + i }));
     }
-    assert.strictEqual(store.getCustomLayouts().length, configLimit());
-    assert.strictEqual(store.upsertCustomLayout({ id: "lay-over", label: "Лишняя" }), null);
-    assert.strictEqual(store.getCustomLayouts().length, configLimit());
-    assert.strictEqual(events.length, configLimit());
+    assert.strictEqual(store.getCustomLayouts().length, 20);
+    assert.strictEqual(events.length, 20);
+    assert.strictEqual(store.getCustomLayouts()[19].id, "lay-19");
   } finally {
     off();
   }
@@ -1284,10 +1285,6 @@ test("remove: удаляет запись, молчит при повторе, �
     off();
   }
 });
-
-function configLimit() {
-  return MR.config.limits.layoutFiles.maxCount;
-}
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 

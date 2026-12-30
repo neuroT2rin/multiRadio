@@ -8,8 +8,14 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-  version: "3.22.8",
+  version: "3.23.0",
     storageKey: "multiradio:state:v2",
+    /**
+     * Префикс ключей хранилища собственных компоновок (Ф1): полный код и CSS
+     * лежат в `multiradio:layout:<id>`, чтобы не раздувать основной снимок и
+     * экспорт JSON. Метаданные — в `ui.customLayouts`.
+     */
+    layoutKeyPrefix: "multiradio:layout:",
     /** Слот резервной копии перед «Заменить», «Сбросить всё» и возвратом станций. */
     backupKey: "multiradio:backup:v1",
     statsKey: "multiradio:stats:v1",
@@ -167,15 +173,20 @@
       eqCustomPresets: 20,
       eqPresetNameLength: 24,
       /**
-       * Свои компоновки (Ф0 «Свои компоновки»): сколько файлов разрешено,
-       * предельный размер файла и отдельный предел для строки `styles`.
-       * Лимиты читают `js/ui/layouts/manifest.js` и `prompt.js`, а также
-       * hydrate `ui.customLayouts` в `js/core/state.js`.
+       * Свои компоновки (Ф1 «Свои компоновки»): количество не ограничено —
+       * только размеры и суммарная квота. Лимиты читают
+       * `js/ui/layouts/manifest.js`, `loader.js` и `prompt.js`; hydrate
+       * `ui.customLayouts` в `js/core/state.js` больше не режет список.
        */
       layoutFiles: {
-        maxCount: 8,
-        maxBytes: 262144,
+        /** Размер файла целиком (JSON с кодом и CSS). */
+        maxBytes: 393216,
+        /** Строка `styles`. */
         maxCssBytes: 131072,
+        /** Строка `code` (IIFE). */
+        maxCodeBytes: 262144,
+        /** Суммарная квота кода и CSS всех установленных компоновок. */
+        maxTotalBytes: 4194304,
       },
     },
   };

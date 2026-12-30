@@ -20,6 +20,16 @@
     Object.keys(map || {}).forEach(function (name) { register(name, map[name]); });
   }
 
+  /**
+   * Снять команду (Ф1 «Свои компоновки»): своя компоновка при удалении
+   * обязана убрать за собой обработчики, иначе `has()` продолжит их видеть.
+   * @returns {boolean} была ли команда зарегистрирована.
+   */
+  function unregister(name) {
+    if (!name) return false;
+    return handlers.delete(String(name));
+  }
+
   function run(name, payload) {
     const handler = handlers.get(name);
     if (!handler) {
@@ -58,6 +68,7 @@
     init: init,
     register: register,
     registerMany: registerMany,
+    unregister: unregister,
     run: run,
     has: function (name) { return handlers.has(name); },
   };

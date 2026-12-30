@@ -35,9 +35,10 @@
     const spec = MR.config && MR.config.limits && MR.config.limits.layoutFiles;
     const source = spec && typeof spec === "object" ? spec : {};
     return {
-      maxCount: Number(source.maxCount) || 0,
       maxBytes: Number(source.maxBytes) || 0,
       maxCssBytes: Number(source.maxCssBytes) || 0,
+      maxCodeBytes: Number(source.maxCodeBytes) || 0,
+      maxTotalBytes: Number(source.maxTotalBytes) || 0,
     };
   }
 
@@ -87,9 +88,10 @@
     lines.push("- label: 1–60 символов, человекочитаемое название.");
     lines.push("- capabilities: объект, только 11 ключей из раздела 4 и правильные типы.");
     lines.push("- styles: строка CSS не больше " + limits.maxCssBytes + " Б.");
-    lines.push("- code: непустая строка не больше " + limits.maxBytes + " Б — IIFE, возвращающая методы.");
+    lines.push("- code: непустая строка не больше " + limits.maxCodeBytes + " Б — IIFE, возвращающая методы.");
     lines.push("- requires (необязательно): объект булевых с теми же 11 ключами.");
-    lines.push("Лимиты установки: не больше " + limits.maxCount + " своих компоновок.");
+    lines.push("Лимиты установки: файл ≤ " + limits.maxBytes + " Б, общая квота кода и CSS — " +
+      limits.maxTotalBytes + " Б; количество компоновок не ограничено.");
     lines.push("");
     lines.push("Пример (id «" + id + "»):");
     lines.push("{");

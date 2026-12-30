@@ -1,0 +1,21 @@
+/**
+ * layouts/custom.css — каркас собственной компоновки (Ф1 «Свои компоновки»).
+ *
+ * Пока активна пользовательская компоновка (`html[data-custom-layout]`, атрибут
+ * ставит только загрузчик рядом с созданием поверхности), встроенные экраны
+ * скрыты: у компоновки своя поверхность
+ * `#custom-layout-root[data-layout-surface="<id>"]`, которую создаёт
+ * `js/ui/layouts/loader.js`. Пользовательский CSS приходит из файла и обязан
+ * быть заскоплен `html[data-layout="<id>"]` — общие файлы не трогаются.
+ */
+html[data-custom-layout] .app-header,
+html[data-custom-layout] .app-container,
+html[data-custom-layout] .app-footer,
+html[data-custom-layout] #pult-root {
+  display: none !important;
+}
+
+.custom-layout {
+  position: relative;
+  min-height: 100vh;
+}

@@ -1111,6 +1111,15 @@
     return { layouts: layouts };
   }
 
+  /** Память навигации всех компоновок (config.layouts — включая свои). */
+  function serializeNavMemory() {
+    const nav = {};
+    config.layouts.forEach(function (id) {
+      nav[id] = copyNav(state.ui.nav && state.ui.nav[id]);
+    });
+    return nav;
+  }
+
   function serialize() {
     return {
       app: "MultiRadio",
@@ -1201,10 +1210,9 @@
           manualUrl: state.ui.quality.manualUrl,
         },
         // Память навигации по представлениям (T04, §11.4).
-        nav: {
-          console: copyNav(state.ui.nav && state.ui.nav.console),
-          cards: copyNav(state.ui.nav && state.ui.nav.cards),
-        },
+        // Набор компоновок — производный от `config.layouts` (Ф1): свои
+        // компоновки получают память навигации наравне со встроенными.
+        nav: serializeNavMemory(),
       },
     };
   }
@@ -3384,12 +3392,6 @@
       : CUSTOM_LAYOUT_RESERVED_FALLBACK;
   }
 
-  function customLayoutsLimit() {
-    const spec = config.limits && config.limits.layoutFiles;
-    const numeric = spec ? Number(spec.maxCount) : 0;
-    return Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : 8;
-  }
-
   function isCustomLayoutId(value) {
     const id = typeof value === "string" ? value.trim() : "";
     if (!id || !customLayoutIdPattern().test(id)) return false;
@@ -3416,14 +3418,13 @@
 
   /**
    * Нормализация списка: известные записи, дубликаты id — только первая,
-   * не больше `config.limits.layoutFiles.maxCount`.
+   * количество не ограничено (Ф1: лимит по количеству снят, ограничивают
+   * размеры файлов и суммарная квота загрузчика).
    */
   function normalizeCustomLayouts(raw) {
     const list = [];
     const seen = new Set();
-    const limit = customLayoutsLimit();
     (Array.isArray(raw) ? raw : []).forEach(function (value) {
-      if (list.length >= limit) return;
       const meta = normalizeCustomLayoutMeta(value);
       if (!meta || seen.has(meta.id)) return;
       seen.add(meta.id);
@@ -3449,7 +3450,7 @@
 
   /**
    * Добавить/обновить метаданные своей компоновки. Валидирует id по шаблону
-   * манифеста и лимиту `maxCount`; emit `ui` + save только при реальном
+   * манифеста; количество не ограничено; emit `ui` + save только при реальном
    * изменении. @returns копия применённой записи или null.
    */
   function upsertCustomLayout(meta) {
@@ -3459,7 +3460,6 @@
 
     const current = getCustomLayouts();
     const index = current.findIndex(function (item) { return item.id === record.id; });
-    if (index === -1 && current.length >= customLayoutsLimit()) return null;
 
     if (index !== -1) {
       const previous = current[index];

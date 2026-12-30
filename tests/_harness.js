@@ -1415,7 +1415,8 @@ function indexBodyMarkup() {
  * (чтобы снять baseline подписок до первого apply).
  *
  * @param {{html?: string, localStorage?: object, modules?: string[],
- *          initStore?: boolean, initPult?: boolean, initSurfaces?: boolean}} [options]
+ *          initStore?: boolean, initPult?: boolean, initSurfaces?: boolean,
+ *          beforeStore?: (MR: object, env: object) => void}} [options]
  */
 function mountRealPult(options) {
   const opts = options || {};
@@ -1427,6 +1428,9 @@ function mountRealPult(options) {
   loadModules(modules, { fresh: true });
 
   const MR = global.MR;
+  if (typeof opts.beforeStore === "function") {
+    opts.beforeStore(MR, env);
+  }
   if (opts.initStore !== false && MR.store && typeof MR.store.init === "function") {
     MR.store.init();
   }
@@ -1460,6 +1464,7 @@ module.exports = {
   countListeners,
   fakeTimers,
   mountRealPult,
+  REAL_APP_MODULES,
   FakeNode,
   FakeDocument,
   ClassList,
