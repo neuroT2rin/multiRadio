@@ -117,12 +117,14 @@
     const id = exampleId(options);
     const limits = fileLimits();
     const wishes = normalizeWishes(options && options.wishes);
+    const version = cleanString(MR.config && MR.config.version);
     const L = [];
 
     /* -------------------------------------------------------------------- */
     /* 1. Роль, миссия, формат ответа                                       */
     /* -------------------------------------------------------------------- */
-    L.push("# Задание: собственная компоновка MultiRadio (v3.23.3)");
+    L.push("# Задание: собственная компоновка MultiRadio" +
+      (version ? " (v" + version + ")" : ""));
     L.push("");
     L.push("## 1. Роль, миссия и формат ответа");
     L.push("");

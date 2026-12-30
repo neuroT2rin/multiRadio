@@ -612,6 +612,22 @@ test("35. пожелания: раздел после §1, trim, лимит 4000
   assert.ok(lines >= 320 && lines <= 700, "строк: " + lines);
 });
 
+test("36. версия в заголовке промпта берётся из config.version", function () {
+  const before = config.version;
+  try {
+    config.version = "9.9.9";
+    const text = MP.build();
+    assert.strictEqual(text.split("\n")[0],
+      "# Задание: собственная компоновка MultiRadio (v9.9.9)",
+      "заголовок не отражает config.version");
+  } finally {
+    config.version = before;
+  }
+  assert.strictEqual(MP.build().split("\n")[0],
+    "# Задание: собственная компоновка MultiRadio (v" + config.version + ")",
+    "заголовок не вернулся к фактической версии");
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 
 if (failures.length > 0) {
