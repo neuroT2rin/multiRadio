@@ -13,7 +13,7 @@
   <a href="https://github.com/neuroT2rin/multiRadio/stargazers"><img src="https://img.shields.io/github/stars/neuroT2rin/multiRadio?style=flat-square&label=%D0%B7%D0%B2%D1%91%D0%B7%D0%B4%D1%8B&labelColor=0e1013&color=9a6428" alt="Звёзды на GitHub"></a>
 </p>
 
-Одностраничное радио на чистом HTML/CSS/JavaScript: 8 станций с источниками
+Одностраничное радио на чистом HTML/CSS/JavaScript: 8 станций в стартовом наборе с источниками
 разного битрейта и выбором качества, группы и избранное, буфер эфира с
 перемоткой и вырезанием фрагмента, 10-полосный эквалайзер с предусилением,
 живая визуализация спектра, строка «что сейчас в эфире», статистика
