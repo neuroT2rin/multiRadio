@@ -83,6 +83,7 @@ const MODULES = [
   "js/ui/pult/group-edit.js",
   "js/ui/pult/panels.js",
   "js/ui/pult/sidebar.js",
+  "js/ui/pult/player-fullscreen.js",
   "js/ui/pult/index.js",
 ];
 

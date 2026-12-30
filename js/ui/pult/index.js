@@ -858,6 +858,7 @@
     if (Pult.groupEdit) Pult.groupEdit.close();
     if (Pult.table && typeof Pult.table.dispose === "function") Pult.table.dispose();
     if (Pult.player) Pult.player.stop();
+    if (Pult.playerFullscreen) Pult.playerFullscreen.close(false);
     if (Pult.panels.isOpen()) Pult.panels.close(false);
     // Страница «Записей» закрыта вместе с «Пультом» — флаг выхода не тащим
     // в следующую активацию (иначе сбросили бы вкладку «Карточек» зря).
@@ -967,8 +968,14 @@
         onGroupEditorClose: function () { if (active) renderZones(ALL_ZONES); }, }, };
     if (Pult.panels) Pult.panels.init(ctx);
     if (Pult.sidebar) Pult.sidebar.init(ctx);
+    // Полноэкранный плеер: init до bindDomEvents — его Esc-обработчик должен
+    // стоять раньше общего обработчика «Пульта» и гасить событие.
+    if (Pult.playerFullscreen) Pult.playerFullscreen.init(ctx);
     bindDomEvents();
     MR.commands.registerMany({ "pult:show-all": showAllStations, "pult:clear-search": clearSearch });
+    MR.commands.register("pult:player-fullscreen", function () {
+      if (Pult.playerFullscreen) Pult.playerFullscreen.toggle();
+    });
     if (Pult.menus) Pult.menus.init(ctx);
     if (Pult.library) Pult.library.init(ctx);
     if (Pult.table) Pult.table.init(ctx);
@@ -990,6 +997,7 @@
     if (Pult.player) { Pult.player.stop(); Pult.player.dispose(); }
     if (Pult.panels) Pult.panels.dispose();
     if (Pult.sidebar) Pult.sidebar.dispose();
+    if (Pult.playerFullscreen) Pult.playerFullscreen.dispose();
     closePultModals();
     if (MR.domHost) MR.domHost.returnAll();
     tableRenderPending = false;
