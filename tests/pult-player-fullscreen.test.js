@@ -142,6 +142,24 @@ test("CSS: иконка радио занимает обложку, а не 16 p
     "глиф обложки должен занимать не меньше 40% её ширины");
 });
 
+test("CSS: панель занимает весь экран, виджеты не масштабируются", () => {
+  const panel = MODULE_CSS.match(/\.pult-fs__panel\s*\{([\s\S]*?)\}/);
+  assert.ok(panel, "нет правила .pult-fs__panel");
+  assert.ok(/width:\s*100%/.test(panel[1]), "панель должна занимать всю ширину");
+  assert.ok(/height:\s*100%/.test(panel[1]), "панель должна занимать всю высоту");
+  assert.ok(/max-height:\s*none/.test(panel[1]),
+    "у полноэкранной панели не должно быть потолка высоты карточки");
+  assert.ok(/border-radius:\s*0/.test(panel[1]),
+    "у поверхности на весь экран не должно быть скруглений карточки");
+  assert.ok(!/min\(520px/.test(panel[1]),
+    "панель не должна оставаться карточкой 520 px");
+  // «Размеры виджетов не менять»: обложка сохраняет прежний размер.
+  const cover = MODULE_CSS.match(/\.pult-fs__cover\s*\{([\s\S]*?)\}/);
+  assert.ok(cover, "нет правила .pult-fs__cover");
+  assert.ok(/min\(240px,\s*38vh,\s*100%\)/.test(cover[1]),
+    "обложка при переходе на весь экран не должна менять размер");
+});
+
 test("JS: публичный API MR.pult.playerFullscreen", () => {
   const api = MODULE_JS.slice(MODULE_JS.indexOf("Pult.playerFullscreen ="));
   ["init", "dispose", "open", "close", "toggle", "isOpen"].forEach(function (name) {
