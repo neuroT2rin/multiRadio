@@ -373,10 +373,10 @@ test("25. options.layoutId подставляется в пример, нева�
   assert.ok(fallback.indexOf("\"id\": \"my-layout\"") !== -1);
 });
 
-test("26. промпт — 120–220 строк (самодостаточный контракт)", function () {
+test("26. промпт — 320–700 строк (самодостаточный инженерный контракт)", function () {
   const lines = MP.build().split("\n");
-  assert.ok(lines.length >= 120, "строк: " + lines.length);
-  assert.ok(lines.length <= 220, "строк: " + lines.length);
+  assert.ok(lines.length >= 320, "строк: " + lines.length);
+  assert.ok(lines.length <= 700, "строк: " + lines.length);
 });
 
 test("27. пример из промпта проходит parse и содержит контракт поверхности", function () {
@@ -392,6 +392,172 @@ test("27. пример из промпта проходит parse и содер�
   const parsed = ML.parse(example);
   assert.strictEqual(parsed.ok, true, parsed.error);
   assert.strictEqual(parsed.manifest.id, "night-radio");
+});
+
+console.log("\nПромпт: репозиторий, эталоны и планка качества");
+
+test("28. промпт задаёт маршрут чтения репозитория, а не всё подряд", function () {
+  const text = MP.build();
+  [
+    "AI_PROMPT.md §0.0",
+    "js/ui/layouts/manager.js",
+    "js/ui/layouts/manifest.js",
+    "js/ui/layouts/console.js",
+    "js/ui/layouts/cards.js",
+    "js/ui/pult/index.js",
+    "js/ui/pult/library.js",
+    "js/ui/pult/table.js",
+    "js/ui/pult/player.js",
+    "js/ui/pult/menus.js",
+    "js/ui/pult/panels.js",
+    "js/ui/pult/settings.js",
+    "js/ui/cards-panels.js",
+    "js/ui/stations.js",
+    "js/ui/player.js",
+    "js/ui/nav.js",
+    "js/ui/settings.js",
+    "css/layouts/base.css",
+    "css/layouts/console.css",
+    "css/layouts/cards.css",
+    "css/layouts/custom.css",
+    "js/main.js",
+    "tests/custom-layout-loader.test.js",
+    "tests/custom-layouts-ui.test.js",
+    "tests/custom-layout-manifest.test.js",
+  ].forEach(function (token) {
+    assert.ok(text.indexOf(token) !== -1, "в промпте нет «" + token + "»");
+  });
+  assert.ok(/grep/i.test(text), "нет правила поиска по именам");
+  assert.ok(/не читай проект\s+целиком/i.test(text), "нет запрета читать всё");
+  assert.ok(/самодостаточ/i.test(text), "нет оговорки про отсутствие репозитория");
+});
+
+test("29. оба эталона описаны одним контрактом адаптера", function () {
+  const text = MP.build();
+  [
+    "MR.layouts.register",
+    "capabilities",
+    "init",
+    "activate",
+    "deactivate",
+    "openView",
+    "openSettings",
+    "focusSearch",
+    "isOverlayOpen",
+    "drawStream",
+    "scrollToStation",
+    "data-layout",
+    "менеджер",
+    "Пульт",
+    "Карточки",
+    "console.js",
+    "cards.js",
+    "MR.pult",
+    "cardsPanels",
+  ].forEach(function (token) {
+    assert.ok(text.indexOf(token) !== -1, "в промпте нет «" + token + "»");
+  });
+  assert.ok(/пишет ТОЛЬКО менеджер|только менеджер/i.test(text),
+    "не сказано, что data-layout пишет только менеджер");
+  assert.ok(/у обеих есть|обе регистрируются|одинаково по контракту/i.test(text),
+    "нет утверждения об общем контракте эталонов");
+});
+
+test("30. есть планка качества и обязательства возможностей", function () {
+  const text = MP.build();
+  [
+    "Планка качества",
+    "список станций",
+    "поиск",
+    "транспорт",
+    "громкость",
+    "избранн",
+    "health",
+    "настройки",
+    "клавиатур",
+    "адаптив",
+    "prefers-reduced-motion",
+    "panelHost",
+    "openPanel",
+    "streamWave",
+    "drawStream",
+    "timeMachine",
+    "MR.timemachine",
+    "perfMode",
+    "voiceSearch",
+    "backgroundVisualizer",
+  ].forEach(function (token) {
+    assert.ok(text.indexOf(token) !== -1, "в промпте нет «" + token + "»");
+  });
+  assert.ok(/пуст/i.test(text), "нет пустых состояний");
+  assert.ok(/утечк|очистк/i.test(text), "нет требования очистки ресурсов");
+});
+
+test("31. API-справочник содержит стор, события, команды и сервисы", function () {
+  const text = MP.build();
+  [
+    "MR.store.state",
+    "getVisibleStations",
+    "getCurrentStation",
+    "getHealth",
+    "isPerfModeActive",
+    "setNav",
+    "setVolume",
+    "toggleMute",
+    "toggleFavorite",
+    "markStationPlayed",
+    "scope.store",
+    "playback:toggle",
+    "playback:next",
+    "station:play",
+    "player:favorite",
+    "record:toggle",
+    "settings:open",
+    "stats:open",
+    "health:check",
+    "view:stations",
+    "MR.audio",
+    "MR.domHost",
+    "MR.toast",
+    "MR.modal",
+    "MR.utils",
+    "MR.config",
+    "setObservableStations",
+    "MR.layoutLoader",
+    "MR.layouts.route",
+  ].forEach(function (token) {
+    assert.ok(text.indexOf(token) !== -1, "в промпте нет «" + token + "»");
+  });
+  assert.ok(/console\.log/.test(text), "нет запрета console.log");
+  assert.ok(/AudioContext/.test(text), "нет запрета второго AudioContext");
+});
+
+test("32. пример styles/code — строки, запреты §2 и размер на месте", function () {
+  const text = MP.build({ layoutId: "night-radio" });
+  assert.ok(text.indexOf('"styles": "html[data-layout=\\"night-radio\\"]') !== -1,
+    "styles не строка или не совпадает со скоупом id");
+  assert.ok(text.indexOf('"code": "(function ()') !== -1, "code не строка с IIFE");
+  [
+    "ES-модули",
+    "innerHTML",
+    "eval",
+    "localStorage",
+    "!important",
+    "@import",
+    "@font-face",
+    "переименование",
+    "network|сеть",
+  ].forEach(function (token) {
+    if (token === "network|сеть") {
+      assert.ok(/сеть/.test(text), "нет запрета сети");
+      return;
+    }
+    assert.ok(text.indexOf(token) !== -1, "в промпте нет «" + token + "»");
+  });
+  const lines = text.split("\n").length;
+  const bytes = Buffer.byteLength(text, "utf8");
+  assert.ok(lines >= 320 && lines <= 700, "строк: " + lines);
+  assert.ok(bytes > 20000 && bytes < 131072, "байт: " + bytes);
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
