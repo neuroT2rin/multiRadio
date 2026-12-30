@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="banner-title banner-desc">
+  <title id="banner-title">MultiRadio — многофункциональное интернет-радио</title>
+  <desc id="banner-desc">Баннер GitHub: знак проекта — радиоприёмник с волнами эфира — на тёмной плите «Пульта», название, описание и технические ярлыки.</desc>
+
+  <defs>
+    <!-- Плита «Пульта»: тот же #0e1013, что у favicon, с мягким градиентом -->
+    <linearGradient id="panel" x1="24" y1="24" x2="1256" y2="616" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#13171c"/>
+      <stop offset="0.5" stop-color="#0e1013"/>
+      <stop offset="1" stop-color="#0a0c0f"/>
+    </linearGradient>
+    <!-- Тёплый акцент логотипа как ореол за знаком -->
+    <radialGradient id="halo" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+                    gradientTransform="translate(208 320) scale(255)">
+      <stop offset="0" stop-color="#d2a05e" stop-opacity="0.26"/>
+      <stop offset="0.55" stop-color="#d2a05e" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#d2a05e" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Лёгкое тепло в левом верхнем углу: плита не выглядит пустой -->
+    <radialGradient id="warmth" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+                    gradientTransform="translate(96 80) scale(520)">
+      <stop offset="0" stop-color="#d2a05e" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#d2a05e" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Полоски «спектра»: снизу прозрачные, сверху акцентные -->
+    <linearGradient id="bar" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#d2a05e" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#d2a05e" stop-opacity="0.62"/>
+    </linearGradient>
+    <clipPath id="frame-clip">
+      <rect x="24" y="24" width="1232" height="592" rx="36"/>
+    </clipPath>
+  </defs>
+
+  <rect width="1280" height="640" fill="#0e1013"/>
+
+  <g clip-path="url(#frame-clip)">
+    <rect x="24" y="24" width="1232" height="592" rx="36" fill="url(#panel)"/>
+
+    <!-- Волны эфира из правого верхнего угла: тот же приём, что в favicon -->
+    <g fill="none" stroke="#d2a05e">
+      <circle cx="1256" cy="24" r="120" stroke-width="7" opacity="0.34"/>
+      <circle cx="1256" cy="24" r="190" stroke-width="7" opacity="0.20"/>
+      <circle cx="1256" cy="24" r="260" stroke-width="7" opacity="0.11"/>
+    </g>
+
+    <!-- Тёплый угол и ореол за знаком проекта: круги, чтобы у градиента не было шва -->
+    <circle cx="96" cy="80" r="520" fill="url(#warmth)"/>
+    <circle cx="208" cy="320" r="272" fill="url(#halo)"/>
+
+    <!-- Полоса «спектра» внизу справа — намёк на визуализатор эфира -->
+    <g fill="url(#bar)">
+      <rect x="1040" y="536" width="8" height="26" rx="4"/>
+      <rect x="1057" y="510" width="8" height="52" rx="4"/>
+      <rect x="1074" y="524" width="8" height="38" rx="4"/>
+      <rect x="1091" y="492" width="8" height="70" rx="4"/>
+      <rect x="1108" y="514" width="8" height="48" rx="4"/>
+      <rect x="1125" y="478" width="8" height="84" rx="4"/>
+      <rect x="1142" y="506" width="8" height="56" rx="4"/>
+      <rect x="1159" y="528" width="8" height="34" rx="4"/>
+      <rect x="1176" y="500" width="8" height="62" rx="4"/>
+      <rect x="1193" y="532" width="8" height="30" rx="4"/>
+    </g>
+  </g>
+
+  <!-- Рамка плиты: та же, что у favicon (#2a2f36) -->
+  <rect x="24" y="24" width="1232" height="592" rx="36" fill="none" stroke="#2a2f36" stroke-width="2"/>
+
+  <!-- Знак проекта: те же фигуры, что в favicon.svg, увеличенные в 3.5 раза -->
+  <g transform="translate(96 208) scale(3.5)">
+    <rect x="2" y="2" width="60" height="60" rx="14" fill="#0e1013"/>
+    <rect x="1" y="1" width="62" height="62" rx="15" fill="none" stroke="#2a2f36" stroke-width="2"/>
+    <path d="M14 14a18 18 0 0 1 12.7-5.2" fill="none" stroke="#d2a05e" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+    <path d="M14 14a26 26 0 0 1 18.4-7.6" fill="none" stroke="#d2a05e" stroke-width="4" stroke-linecap="round" opacity="0.28"/>
+    <rect x="12" y="20" width="40" height="30" rx="6" fill="#d2a05e"/>
+    <circle cx="25" cy="35" r="8" fill="#0e1013"/>
+    <circle cx="25" cy="35" r="3.2" fill="#d2a05e"/>
+    <circle cx="44" cy="29.5" r="2.4" fill="#0e1013"/>
+    <circle cx="44" cy="40.5" r="2.4" fill="#0e1013"/>
+  </g>
+
+  <!-- Текстовая колонка -->
+  <g font-family="'Segoe UI','Inter',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif">
+    <text x="392" y="232" fill="#d2a05e" font-size="20" font-weight="600" letter-spacing="7">ИНТЕРНЕТ-РАДИО</text>
+
+    <text x="386" y="328" fill="#f4f7fa" font-size="104" font-weight="700" letter-spacing="-1.5">MultiRadio</text>
+
+    <text x="392" y="380" fill="#9aa4b0" font-size="29" font-weight="400">Пульт и «Карточки», эквалайзер, спектр эфира</text>
+  </g>
+
+  <!-- Ярлыки под описанием: та же плитка и акцент, что в логотипе -->
+  <g font-family="'Segoe UI','Inter',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif"
+     font-size="18" font-weight="500">
+    <g>
+      <rect x="392" y="410" width="142" height="44" rx="22" fill="#151a20" stroke="#2a2f36"/>
+      <circle cx="416" cy="432" r="4" fill="#d2a05e"/>
+      <text x="430" y="438" fill="#cfd6de">8 станций</text>
+    </g>
+    <g>
+      <rect x="548" y="410" width="232" height="44" rx="22" fill="#151a20" stroke="#2a2f36"/>
+      <circle cx="572" cy="432" r="4" fill="#d2a05e"/>
+      <text x="586" y="438" fill="#cfd6de">эквалайзер 10 полос</text>
+    </g>
+    <g>
+      <rect x="794" y="410" width="153" height="44" rx="22" fill="#151a20" stroke="#2a2f36"/>
+      <circle cx="818" cy="432" r="4" fill="#d2a05e"/>
+      <text x="832" y="438" fill="#cfd6de">без сборки</text>
+    </g>
+  </g>
+</svg>
