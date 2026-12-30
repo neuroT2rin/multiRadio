@@ -73,6 +73,25 @@ html[data-layout="console"] .pult-fs__body {
   gap: 16px;
   width: 100%;
   max-width: 560px;
+  /* Авто-отступы держат контент по центру, а полосу потока — у нижнего края. */
+  margin: auto 0;
+}
+
+/* 3.22.4: дубль визуализатора внизу оверлея — крупнее нижней полосы
+   (44 px), тот же кадр и режим ui.pult.waveMode. */
+html[data-layout="console"] .pult-fs__wave {
+  width: 100%;
+  max-width: 720px;
+  height: 64px;
+  margin-top: 4px;
+  color: var(--pult-accent);
+}
+
+html[data-layout="console"] .pult-fs__wave-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: var(--pult-accent);
 }
 
 html[data-layout="console"] .pult-fs__favorite {
@@ -266,6 +285,10 @@ html[data-layout="console"] .pult-fs__range:focus-visible {
 
   html[data-layout="console"] .pult-fs__station {
     font-size: 17px;
+  }
+
+  html[data-layout="console"] .pult-fs__wave {
+    height: 40px;
   }
 }
 

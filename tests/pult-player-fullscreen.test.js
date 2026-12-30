@@ -154,6 +154,23 @@ test("3.22.3: заливка громкости симметрична ходу 
     "ряд громкости не отцентрован");
 });
 
+test("3.22.4: дубль визуализатора внизу оверлея — тот же кадр", () => {
+  assert.ok(MODULE_JS.indexOf('"pult-fs-wave"') !== -1,
+    "в оверлее нет canvas #pult-fs-wave");
+  assert.ok(MODULE_JS.indexOf("waveCanvas: function") !== -1,
+    "нет API waveCanvas() для единственного rAF-цикла");
+  assert.ok(MODULE_JS.indexOf("player.refreshWave") !== -1,
+    "открытие/закрытие не переключает поверхность полосы");
+  assert.ok(PULT_PLAYER_JS.indexOf("refreshWave: refreshWave") !== -1,
+    "MR.pult.player.refreshWave не экспортирован");
+  assert.ok(PULT_PLAYER_JS.indexOf("waveSurface") !== -1,
+    "полоса не умеет рисовать в поверхность оверлея");
+  assert.ok(/\.pult-fs__wave\s*\{[^}]*height:\s*64px/.test(MODULE_CSS),
+    "виджет визуализатора должен быть крупнее нижней полосы (44 px)");
+  assert.ok(/\.pult-fs__wave-canvas\s*\{[^}]*width:\s*100%/.test(MODULE_CSS),
+    "canvas визуализатора не растянут на виджет");
+});
+
 test("CSS: панель занимает весь экран, виджеты не масштабируются", () => {
   const panel = MODULE_CSS.match(/\.pult-fs__panel\s*\{([\s\S]*?)\}/);
   assert.ok(panel, "нет правила .pult-fs__panel");
@@ -178,7 +195,7 @@ test("CSS: панель занимает весь экран, виджеты н�
 
 test("JS: публичный API MR.pult.playerFullscreen", () => {
   const api = MODULE_JS.slice(MODULE_JS.indexOf("Pult.playerFullscreen ="));
-  ["init", "dispose", "open", "close", "toggle", "isOpen"].forEach(function (name) {
+  ["init", "dispose", "open", "close", "toggle", "isOpen", "waveCanvas"].forEach(function (name) {
     assert.ok(new RegExp("\\b" + name + ":\\s*([A-Za-z_$][\\w$]*|function)").test(api),
       "в API нет метода " + name);
   });
@@ -246,7 +263,7 @@ const api = MR.pult.playerFullscreen;
 
 test("модуль инициализирован: MR.pult.playerFullscreen с API", () => {
   assert.ok(api, "MR.pult.playerFullscreen не создан");
-  ["init", "dispose", "open", "close", "toggle", "isOpen"].forEach(function (name) {
+  ["init", "dispose", "open", "close", "toggle", "isOpen", "waveCanvas"].forEach(function (name) {
     assert.strictEqual(typeof api[name], "function", "нет метода " + name);
   });
   assert.strictEqual(api.SWIPE_THRESHOLD, 48, "порог жеста должен быть 48 px");
@@ -281,6 +298,9 @@ test("оверлей: dialog с aria-modal и скрыт до жеста", () =>
   assert.ok(dialog.querySelector("#pult-fs-meta"), "нет жанра/meta");
   assert.ok(dialog.querySelector("#pult-fs-status"), "нет строки состояния потока");
   assert.ok(dialog.querySelector("#pult-fs-track"), "нет строки трека");
+  assert.ok(dialog.querySelector("#pult-fs-wave"), "нет виджета визуализатора");
+  assert.strictEqual(api.waveCanvas(), dialog.querySelector("#pult-fs-wave"),
+    "waveCanvas() должен отдавать canvas оверлея");
   assert.ok(dialog.querySelector("#pult-fs-volume"), "нет ползунка громкости");
   assert.ok(dialog.querySelector("#pult-fs-close"), "нет кнопки закрытия");
 });

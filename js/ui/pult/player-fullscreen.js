@@ -216,7 +216,19 @@
         text: "Свайп вниз, Esc или кнопка — закрыть",
       }));
 
-    const panel = dom.el("div", { class: "pult-fs__panel" }, close, favorite, body);
+    // 3.22.4: дубль полосы потока внизу оверлея — тот же кадр единственного
+    // rAF-цикла (MR.pult.player.drawWave), но крупнее нижней полосы.
+    const waveCanvas = dom.el("canvas", {
+      class: "pult-fs__wave-canvas",
+      attrs: { id: "pult-fs-wave", "aria-hidden": "true" },
+    });
+    const wave = dom.el("div", {
+      class: "pult-fs__wave",
+      attrs: { "aria-hidden": "true" },
+    }, waveCanvas);
+
+    const panel = dom.el("div", { class: "pult-fs__panel" },
+      close, favorite, body, wave);
 
     const backdrop = dom.el("div", {
       class: "pult-fs__backdrop",
@@ -251,6 +263,7 @@
       volume: volume,
       volumeValue: volumeValue,
       record: record,
+      waveCanvas: waveCanvas,
     };
   }
 
@@ -467,6 +480,16 @@
   /* Открытие/закрытие                                                         */
   /* ------------------------------------------------------------------------ */
 
+  /**
+   * 3.22.4: полоса потока живёт в нижнем плеере; пока оверлей открыт, тот же
+   * кадр рисуется в его виджет (#pult-fs-wave). Переключение поверхности —
+   * в MR.pult.player.refreshWave(), своего rAF здесь нет.
+   */
+  function refreshWave() {
+    const player = MR.pult && MR.pult.player;
+    if (player && typeof player.refreshWave === "function") player.refreshWave();
+  }
+
   function openFullscreen() {
     if (!nodes || isOpenFlag) return false;
     if (MR.modal && MR.modal.hasOpen) return false;
@@ -481,6 +504,7 @@
     setBackgroundInert(true);
     render();
     focusNode(nodes.close);
+    refreshWave();
     return true;
   }
 
@@ -495,6 +519,7 @@
     nodes.dialog.classList.remove("is-open");
     nodes.dialog.hidden = true;
     setBackgroundInert(false);
+    if (restoreFocus !== false) refreshWave();
     if (restoreFocus !== false) restoreFocusToPlayer();
     else lastFocus = null;
     return true;
@@ -576,6 +601,7 @@
     scope.on(global, "pointerup", cancelGesture);
     scope.on(global, "pointercancel", cancelGesture);
     scope.on(global, "blur", cancelGesture);
+    scope.on(global, "resize", refreshWave);
 
     scope.on(global.document, "keydown", onDocumentKeydown);
     scope.on(global.document, "visibilitychange", onVisibilityChange);
@@ -665,6 +691,8 @@
     close: closeFullscreen,
     toggle: toggle,
     isOpen: function () { return isOpenFlag; },
+    // 3.22.4: canvas полосы потока для единственного rAF-цикла «Пульта».
+    waveCanvas: function () { return nodes ? nodes.waveCanvas : null; },
     // Чистая геометрия жеста — для регрессионных тестов.
     swipeDirection: swipeDirection,
     SWIPE_THRESHOLD: SWIPE_THRESHOLD,

@@ -128,6 +128,7 @@
   let wheelHintTimer = null;
 
   // Canvas полосы потока.
+  let bottomCanvas = null;
   let canvas = null;
   let c2d = null;
   let waveWidth = 0;
@@ -631,6 +632,7 @@
   }
 
   function measureWave(force) {
+    syncWaveSurface();
     if (!canvas) return false;
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return false;
@@ -1355,7 +1357,46 @@
 
   /* --------------------------- Точка входа кадра -------------------------- */
 
+  /**
+   * 3.22.4: поверхность полосы. Пока открыт полноэкранный плеер «Пульта»,
+   * тот же кадр рисуется в его более крупный виджет (дубль визуализатора
+   * внизу оверлея); когда оверлей закрыт — снова нижняя полоса. Кадр один:
+   * второго rAF/AudioContext нет, состояние модуля переключается на лету.
+   */
+  function waveSurface() {
+    const fs = MR.pult && MR.pult.playerFullscreen;
+    if (fs && typeof fs.isOpen === "function" && fs.isOpen() &&
+        typeof fs.waveCanvas === "function") {
+      const node = fs.waveCanvas();
+      if (node) return node;
+    }
+    return bottomCanvas;
+  }
+
+  /** Переключить canvas/контекст, если активная поверхность сменилась. */
+  function syncWaveSurface() {
+    const next = waveSurface();
+    if (!next || next === canvas) return false;
+    canvas = next;
+    c2d = typeof next.getContext === "function" ? next.getContext("2d") : null;
+    // Геометрия/цвет другой поверхности: следующий кадр перемерит её.
+    measured = false;
+    return true;
+  }
+
+  /**
+   * Принудительно перемерить активную поверхность и перерисовать кадр —
+   * вызывается при открытии/закрытии оверлея и resize, вне rAF.
+   */
+  function refreshWave() {
+    syncWaveSurface();
+    measured = false;
+    measureWave(true);
+    drawWave(lastAnalysis);
+  }
+
   function drawWave(analysis) {
+    syncWaveSurface();
     if (!canvas || !c2d) return;
     // Размер/цвет читаем не каждый кадр: при resize его сбрасывает
     // ResizeObserver, а при смене темы/акцента — refreshWaveColors().
@@ -1465,7 +1506,8 @@
       checkOff = ctx.store.on("health:progress", renderCheck);
     }
 
-    canvas = dom.$("#pult-wave", ctx.root);
+    bottomCanvas = dom.$("#pult-wave", ctx.root);
+    canvas = bottomCanvas;
     if (canvas && canvas.getContext) c2d = canvas.getContext("2d");
 
     if (els.volume) {
@@ -1551,6 +1593,7 @@
     start: start,
     stop: stop,
     drawWave: drawWave,
+    refreshWave: refreshWave,
     // B20: чистый профиль краевого затухания — для регрессионного теста.
     mistEdgeMask: mistEdgeMask,
     dispose: dispose,
