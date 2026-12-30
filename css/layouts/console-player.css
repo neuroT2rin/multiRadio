@@ -109,6 +109,33 @@ html[data-layout="console"] .pult-fs__favorite:disabled {
   cursor: default;
 }
 
+/* 3.22.8: квадрат с иконкой радио (как «обложка» вместо фото плейлиста).
+   Размер прежний — 240 px; иконка растягивает контейнер .pult-icon до 100%,
+   глиф занимает 46% (иначе в «Пульте» он остаётся 16 px). */
+html[data-layout="console"] .pult-fs__cover {
+  display: grid;
+  place-items: center;
+  width: min(240px, 38vh, 100%);
+  aspect-ratio: 1 / 1;
+  border: 1px solid var(--pult-line);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 50% 28%, var(--pult-accent-soft), transparent 72%),
+    var(--pult-input);
+  color: var(--pult-accent);
+}
+
+html[data-layout="console"] .pult-fs__cover .pult-svg {
+  width: 46%;
+  height: 46%;
+  stroke-width: 1.2;
+}
+
+html[data-layout="console"] .pult-fs__cover .pult-icon {
+  width: 100%;
+  height: 100%;
+}
+
 html[data-layout="console"] .pult-fs__info {
   display: flex;
   flex-direction: column;
@@ -286,6 +313,10 @@ html[data-layout="console"] .pult-fs__range:focus-visible {
 
   html[data-layout="console"] .pult-fs__station {
     font-size: 17px;
+  }
+
+  html[data-layout="console"] .pult-fs__cover {
+    width: min(180px, 30vh);
   }
 
   html[data-layout="console"] .pult-fs__wave {

@@ -2,13 +2,13 @@
 
 <p align="center">
   <img src="assets/github-banner.svg"
-       alt="MultiRadio — интернет-радио: радиоприёмник с волнами эфира на тёмной плите «Пульта», название проекта и подпись «Пульт и «Карточки», эквалайзер, спектр эфира»">
+       alt="Баннер MultiRadio: радиоприёмник с волнами эфира на тёмной плите «Пульта», название проекта и подпись о компоновках «Пульт» и «Карточки», эквалайзере и спектре эфира">
 </p>
 
 <p align="center">
   <a href="#технологии"><img src="https://img.shields.io/badge/%D1%81%D1%82%D0%B5%D0%BA-HTML5%20%C2%B7%20CSS3%20%C2%B7%20JS-9a6428?style=flat-square&labelColor=0e1013" alt="Стек: HTML5, CSS3, JavaScript"></a>
   <a href="#быстрый-старт"><img src="https://img.shields.io/badge/%D1%81%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D0%BD%D0%B5%20%D1%82%D1%80%D0%B5%D0%B1%D1%83%D0%B5%D1%82%D1%81%D1%8F-9a6428?style=flat-square&labelColor=0e1013" alt="Сборка не требуется"></a>
-  <a href="#возможности"><img src="https://img.shields.io/badge/%D1%81%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D0%B8-8-9a6428?style=flat-square&labelColor=0e1013" alt="Восемь станций из коробки"></a>
+  <a href="#возможности"><img src="https://img.shields.io/badge/%D1%81%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D0%B8-%D1%81%D0%B2%D0%BE%D0%B8%20%D0%B8%20%D0%B8%D0%B7%20%D0%BA%D0%B0%D1%82%D0%B0%D0%BB%D0%BE%D0%B3%D0%BE%D0%B2-9a6428?style=flat-square&labelColor=0e1013" alt="Станции: свои и из каталогов"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/neuroT2rin/multiRadio?style=flat-square&label=%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F&labelColor=0e1013&color=9a6428" alt="Лицензия MIT"></a>
   <a href="https://github.com/neuroT2rin/multiRadio/stargazers"><img src="https://img.shields.io/github/stars/neuroT2rin/multiRadio?style=flat-square&label=%D0%B7%D0%B2%D1%91%D0%B7%D0%B4%D1%8B&labelColor=0e1013&color=9a6428" alt="Звёзды на GitHub"></a>
 </p>
@@ -22,7 +22,7 @@
 Настройки экспортируются в JSON и импортируются перетаскиванием файла в окно;
 плейлисты M3U/M3U8/PLS/XSPF тоже можно перетащить — их станции добавятся к коллекции.
 
-**Версия 3.22.7.** При первом запуске открывается «Пульт» — основная компоновка;
+**Версия 3.22.8.** При первом запуске открывается «Пульт» — основная компоновка;
 прежние «Карточки» остаются доступны в настройках.
 
 > **Нейросетям и агентам:** начните с [AI_PROMPT.md](AI_PROMPT.md) — это рабочий

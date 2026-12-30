@@ -122,6 +122,13 @@
     });
     const track = dom.el("div", { class: "pult-fs__track", id: "pult-fs-track", hidden: true });
 
+    // 3.22.8: квадрат с иконкой радио вернулся (как в 3.22.0 вместо
+    // «фотографии плейлиста»); размер — прежний, 240 px.
+    const cover = dom.el("div", {
+      class: "pult-fs__cover",
+      attrs: { "aria-hidden": "true" },
+    }, icon("radio", 96, "pult-fs__cover-icon"));
+
     const favoriteIcon = icon("star", 18);
     favoriteIcon.setAttribute("id", "pult-fs-favorite-icon");
     const favorite = dom.el("button", {
@@ -208,6 +215,7 @@
     }, mute, volume, volumeValue);
 
     const body = dom.el("div", { class: "pult-fs__body" },
+      cover,
       dom.el("div", { class: "pult-fs__info" }, station, meta, track, status),
       transport,
       volumeRow,
@@ -252,6 +260,7 @@
       close: close,
       favorite: favorite,
       favoriteIcon: favoriteIcon,
+      cover: cover,
       station: station,
       meta: meta,
       status: status,

@@ -125,11 +125,24 @@ test("CSS: все селекторы заскоплены под html[data-layou
     "нет reduced-motion-гейта для анимации появления");
 });
 
-test("3.22.2: содержательный и минималистичный экран без большой обложки", () => {
-  assert.ok(MODULE_JS.indexOf("pult-fs__cover") === -1,
-    "декоративная «обложка» осталась в разметке оверлея");
-  assert.ok(MODULE_CSS.indexOf("pult-fs__cover") === -1,
-    "правила «обложки» остались в console-player.css");
+test("3.22.8: квадрат с иконкой радио, содержательный экран", () => {
+  // 3.22.2 убирал обложку, 3.22.8 вернул её: квадрат с иконкой радио,
+  // а не «фотография плейлиста».
+  assert.ok(MODULE_JS.indexOf("pult-fs__cover") !== -1,
+    "квадрат с иконкой радио не вернулся в разметку оверлея");
+  assert.ok(MODULE_JS.indexOf('"radio"') !== -1,
+    "обложка должна использовать иконку radio из MR.pultIcons");
+  const cover = MODULE_CSS.match(/\.pult-fs__cover\s*\{([\s\S]*?)\}/);
+  assert.ok(cover, "нет правила .pult-fs__cover");
+  assert.ok(/min\(240px,\s*38vh,\s*100%\)/.test(cover[1]),
+    "квадрат должен сохранить прежний размер 240 px");
+  const coverIcon = MODULE_CSS.match(/\.pult-fs__cover\s+\.pult-icon\s*\{([\s\S]*?)\}/);
+  assert.ok(coverIcon && /width:\s*100%/.test(coverIcon[1]) &&
+    /height:\s*100%/.test(coverIcon[1]),
+    "контейнер иконки обложки должен растягиваться на квадрат");
+  const coverSvg = MODULE_CSS.match(/\.pult-fs__cover\s+\.pult-svg\s*\{([\s\S]*?)\}/);
+  assert.ok(coverSvg && /width:\s*46%/.test(coverSvg[1]),
+    "глиф радио должен занимать 46% квадрата");
   assert.ok(MODULE_JS.indexOf("pult-fs__favorite") !== -1,
     "нет ★ текущей станции в полноэкранном плеере");
   assert.ok(MODULE_JS.indexOf('"player:favorite"') !== -1,
@@ -301,6 +314,8 @@ test("оверлей: dialog с aria-modal и скрыт до жеста", () =>
   assert.strictEqual(dialog.hidden, true, "оверлей не должен быть виден сразу");
   assert.ok(dialog.querySelector("#pult-fs-favorite [data-pult-icon]"),
     "нет кнопки ★ текущей станции");
+  assert.ok(dialog.querySelector(".pult-fs__cover [data-pult-icon='radio']"),
+    "нет квадрата с иконкой радио");
   assert.ok(dialog.querySelector("#pult-fs-station"), "нет названия станции");
   assert.ok(dialog.querySelector("#pult-fs-meta"), "нет жанра/meta");
   assert.ok(dialog.querySelector("#pult-fs-status"), "нет строки состояния потока");
