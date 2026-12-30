@@ -7,9 +7,10 @@
  *  - setBgLighten: boolean-валидация, emit `ui` и запись только при изменении;
  *  - MR.wallpaper.apply(): атрибут data-bg-lighten на <html> в обоих
  *    состояниях и без выбранного фона (ранний return), обновление по `ui`;
- *  - CSS-контракт: светлый скрим только cards + data-bg-lighten="on",
- *    off-правило «фон как есть», медиа-правило тоже гейтировано, у console
- *    белого скрима нет (проверка каскада настоящими селекторами).
+ *  - CSS-контракт: у «Карточек» светлый скрим только при data-bg-lighten="on",
+ *    off-правило «фон как есть»; у «Пульта» в светлой теме светлый скрим
+ *    включён всегда (и при on, и при off, включая медиа ≤720), тёмная тема
+ *    «Пульта» остаётся на прежнем тёмном скриме (каскад настоящими селекторами).
  */
 "use strict";
 
@@ -362,15 +363,24 @@ test("«Карточки», тёмная тема: засветление не �
   });
 });
 
-test("«Пульт»: белого скрима нет ни при on, ни при off", () => {
+test("«Пульт»: в светлой теме светлый скрим всегда, в тёмной — прежний тёмный", () => {
   ["on", "off"].forEach(function (lighten) {
     const value = winningBackground("light", "console", lighten, 1280);
-    assert.ok(!isLight(value), "«Пульт» получил белый скрим (" + lighten + "): " + value);
-    assert.ok(isDark(value), "«Пульт» потерял базовый тёмный скрим (" + lighten + "): " + value);
+    assert.ok(isLight(value), "«Пульт» не светлеет в светлой теме (" + lighten + "): " + value);
+    ["0.38", "0.66", "0.84"].forEach(function (stop) {
+      assert.ok(value.indexOf(stop) !== -1,
+        "десктопный стоп " + stop + " не применился (" + lighten + "): " + value);
+    });
+  });
+
+  ["on", "off"].forEach(function (lighten) {
+    const value = winningBackground("dark", "console", lighten, 1280);
+    assert.ok(isDark(value), "тёмная тема «Пульта» изменилась (" + lighten + "): " + value);
+    assert.ok(!isLight(value), "тёмная тема «Пульта» получила белый скрим (" + lighten + "): " + value);
   });
 });
 
-test("медиа ≤720: светлое правило и off тоже гейтированы", () => {
+test("медиа ≤720: «Карточки» гейтированы, «Пульт» светлый всегда", () => {
   const on = winningBackground("light", "cards", "on", 720);
   assert.ok(isLight(on), "медиа-правило не светлеет: " + on);
   assert.ok(on.indexOf("0.55") !== -1, "медиа-скрим не применился: " + on);
@@ -378,26 +388,57 @@ test("медиа ≤720: светлое правило и off тоже гейт�
   const off = winningBackground("light", "cards", "off", 720);
   assert.strictEqual(off, "none", "медиа-off не «фон как есть»: " + off);
 
-  const consoleValue = winningBackground("light", "console", "on", 720);
-  assert.ok(!isLight(consoleValue) && isDark(consoleValue),
-    "«Пульт» на ≤720 получил белый скрим: " + consoleValue);
+  ["on", "off"].forEach(function (lighten) {
+    const value = winningBackground("light", "console", lighten, 720);
+    assert.ok(isLight(value), "«Пульт» на ≤720 не светлеет (" + lighten + "): " + value);
+    ["0.55", "0.74", "0.9"].forEach(function (stop) {
+      assert.ok(value.indexOf(stop) !== -1,
+        "медиа-стоп " + stop + " не применился у «Пульта» (" + lighten + "): " + value);
+    });
+  });
+
+  const consoleDark = winningBackground("dark", "console", "on", 720);
+  assert.ok(isDark(consoleDark) && !isLight(consoleDark),
+    "тёмная тема «Пульта» на ≤720 изменилась: " + consoleDark);
 });
 
-test("статика CSS: нет светлого скрима без data-layout/lighten-гейтов", () => {
+test("статика CSS: светлые правила скоуплены компоновкой, «Пульт» без lighten-гейта", () => {
   const lightRules = parseCss(CSS_SOURCE).filter(function (rule) {
     return rule.selector.indexOf(".bg-wallpaper::after") !== -1 &&
       rule.selector.indexOf('data-theme="light"') !== -1;
   });
-  assert.ok(lightRules.length >= 4, "светлых правил меньше четырёх: " + lightRules.length);
-  lightRules.forEach(function (rule) {
-    assert.ok(rule.selector.indexOf('[data-layout="cards"]') !== -1,
-      "светлое правило без гейта компоновки: " + rule.selector);
-    assert.ok(/\[data-bg-lighten="(on|off)"\]/.test(rule.selector),
-      "светлое правило без гейта засветления: " + rule.selector);
-    assert.strictEqual(rule.selector.indexOf("console"), -1,
-      "светлое правило для «Пульта»: " + rule.selector);
+
+  const cardsRules = lightRules.filter(function (rule) {
+    return rule.selector.indexOf('[data-layout="cards"]') !== -1;
   });
-  assert.ok(lightRules.some(function (rule) {
+  const consoleRules = lightRules.filter(function (rule) {
+    return rule.selector.indexOf('[data-layout="console"]') !== -1;
+  });
+
+  assert.strictEqual(lightRules.length, 6, "ожидалось 6 светлых правил: " + lightRules.length);
+  assert.strictEqual(cardsRules.length, 4, "у «Карточек» не 4 светлых правила: " + cardsRules.length);
+  assert.strictEqual(consoleRules.length, 2,
+    "у «Пульта» не 2 светлых правила (десктоп + медиа): " + consoleRules.length);
+
+  lightRules.forEach(function (rule) {
+    assert.ok(rule.selector.indexOf('[data-layout="cards"]') !== -1 ||
+      rule.selector.indexOf('[data-layout="console"]') !== -1,
+      "светлое правило без гейта компоновки: " + rule.selector);
+  });
+
+  cardsRules.forEach(function (rule) {
+    assert.ok(/\[data-bg-lighten="(on|off)"\]/.test(rule.selector),
+      "светлое правило «Карточек» без гейта засветления: " + rule.selector);
+  });
+
+  consoleRules.forEach(function (rule) {
+    assert.ok(rule.selector.indexOf('[data-theme="light"]') !== -1,
+      "светлое правило «Пульта» без data-theme: " + rule.selector);
+    assert.strictEqual(rule.selector.indexOf("[data-bg-lighten"), -1,
+      "у светлого правила «Пульта» появился гейт засветления: " + rule.selector);
+  });
+
+  assert.ok(cardsRules.some(function (rule) {
     return /\[data-bg-lighten="off"\]/.test(rule.selector) &&
       backgroundValue(rule.body) === "none";
   }), "нет off-правила «фон как есть»");
