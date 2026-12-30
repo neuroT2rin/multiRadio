@@ -51,6 +51,26 @@
   const TONE_LIGHT_THRESHOLD = 0.4; // средняя яркость фона: >= — светлый
   const BG_TONES = ["dark", "light", "unknown"];
 
+  /* Локальные контрастные акценты панелей «Карточек» для light+off.
+     Худшая эффективная подложка — самый тёмный стоп панели из cards.css
+     (rgba(240, 246, 253, 0.92)) поверх чистого чёрного; для обычного текста
+     и ссылок нужно >= 4.5:1. H/S сохраняются, L понижается до первого
+     прохождения; S не даём упасть ниже 0.35, чтобы оттенок не выцвел. */
+  const CARDS_INK_VARS = [
+    "--cards-ink-accent",
+    "--cards-ink-accent-2",
+    "--cards-ink-accent-3",
+    "--cards-ink-accent-ink",
+  ];
+  const CARDS_INK_MIN_CONTRAST = 4.5;
+  const CARDS_INK_MIN_SATURATION = 0.35;
+  const CARDS_WORST_PANEL = {
+    r: 240 * 0.92,
+    g: 246 * 0.92,
+    b: 253 * 0.92,
+  };
+  const THEME_LIGHT_ACCENTS = ["#0b78a8", "#6d4fd8", "#0e93a6"]; // base.css light
+
   const DARK_PANEL = { r: 16, g: 26, b: 44 };   // #101a2c — панель тёмной темы
   const INK_DARK = { r: 4, g: 18, b: 31 };      // #04121f
   const INK_LIGHT = { r: 255, g: 255, b: 255 };
@@ -244,6 +264,36 @@
     return isLightTheme()
       ? darkenForLightSurface(rgb)
       : ensureContrast(rgb, DARK_PANEL, MIN_PANEL_CONTRAST);
+  }
+
+  /**
+   * Контрастный акцент для текста/ссылок внутри панелей «Карточек» при
+   * light+off. Оттенок H и насыщенность S сохраняются (S клампится снизу),
+   * светлота L понижается до первого значения с контрастом >= 4.5:1 к
+   * худшей эффективной подложке панели (0.92 самого тёмного стопа поверх
+   * чёрного). Возвращает RGB; null — цвет не разобран.
+   */
+  function inkAccentForCards(rgb) {
+    if (!rgb) return null;
+    const hsl = rgbToHsl(rgb);
+    const saturation = clamp(hsl.s, CARDS_INK_MIN_SATURATION, 1);
+    let lightness = hsl.l;
+    let candidate = hslToRgb({ h: hsl.h, s: saturation, l: lightness });
+
+    if (contrastRatio(candidate, CARDS_WORST_PANEL) >= CARDS_INK_MIN_CONTRAST) {
+      return candidate;
+    }
+
+    // Шаг мелкий: нужно «первое» прохождение, а не максимальное затемнение.
+    for (let i = 0; i < 200; i += 1) {
+      lightness = Math.max(0, lightness - 0.005);
+      candidate = hslToRgb({ h: hsl.h, s: saturation, l: lightness });
+      if (contrastRatio(candidate, CARDS_WORST_PANEL) >= CARDS_INK_MIN_CONTRAST) {
+        return candidate;
+      }
+      if (lightness === 0) break;
+    }
+    return { r: 0, g: 0, b: 0 };
   }
 
   /** Цвет текста на акцентной плашке: тёмный, если он читается, иначе белый. */
@@ -508,6 +558,39 @@
     });
   }
 
+  /**
+   * Пишет локальные контрастные акценты панелей «Карточек» (light+off).
+   * Порядок: accent, accent2, accent3. `--cards-ink-accent-ink` — читаемый
+   * текст на новой акцентной плашке (белый/тёмный по контрасту).
+   */
+  function applyCardsInkAccents(accent, accent2, accent3) {
+    const source = [accent, accent2, accent3];
+    const inks = source.map(inkAccentForCards);
+    if (!inks[0]) {
+      clearCardsInkAccents();
+      return;
+    }
+
+    const style = document.documentElement.style;
+    inks.forEach(function (rgb, index) {
+      if (!rgb) return;
+      style.setProperty(CARDS_INK_VARS[index], rgbToHex(rgb));
+    });
+    style.setProperty("--cards-ink-accent-ink", rgbToHex(pickInkRgb(inks[0])));
+  }
+
+  /** Фолбэк CORS/unknown: тот же алгоритм от дефолтных акцентов светлой темы. */
+  function applyFallbackCardsInkAccents() {
+    const fallback = THEME_LIGHT_ACCENTS.map(hexToRgb);
+    applyCardsInkAccents(fallback[0], fallback[1], fallback[2]);
+  }
+
+  function clearCardsInkAccents() {
+    CARDS_INK_VARS.forEach(function (name) {
+      document.documentElement.style.removeProperty(name);
+    });
+  }
+
   /** Записывает акценты в inline-переменные на <html>. */
   function applyAccents(palette) {
     const base = hexToRgb(palette.accent);
@@ -543,6 +626,10 @@
       accent3: rgbToHex(accent3),
       ink: rgbToHex(ink),
     };
+
+    // Локальные акценты «Карточек» для light+off: оттенок фона сохраняется,
+    // но светлота доводится до контраста на почти белой подложке панели.
+    applyCardsInkAccents(accent, accent2, accent3);
   }
 
   /** Сбрасывает inline-акценты: тема возвращает свои токены из base.css. */
@@ -728,6 +815,7 @@
     // Без картинки возвращаем штатный фон визуализации и акценты темы.
     document.documentElement.classList.remove("has-wallpaper");
     clearAccents();
+    applyFallbackCardsInkAccents();
     applyToneAttribute("unknown");
     console.warn("[MultiRadio] Фон не загрузился: " + url);
   }
@@ -752,6 +840,7 @@
     root.classList.remove("has-wallpaper");
     root.dataset.wallpaper = "off";
     clearToneAttribute();
+    clearCardsInkAccents();
     ACCENT_VARS.forEach(function (name) {
       root.style.removeProperty(name);
     });
@@ -813,7 +902,13 @@
     // 1. Палитра из каталога — применяем сразу; по ней же сразу ставим
     //    начальный тон, чтобы CSS не ждал загрузки картинки.
     const palette = paletteFromBackground(bg);
-    if (palette) applyAccents(palette);
+    if (palette) {
+      applyAccents(palette);
+    } else {
+      // Палитры ещё нет (свой URL/ошибка): локальные акценты «Карточек» —
+      // от дефолтных акцентов светлой темы, чтобы unknown не остался без них.
+      applyFallbackCardsInkAccents();
+    }
 
     // 2. Битая картинка: фона нет, палитры нет — безопасный unknown.
     if (blocked) {
@@ -853,6 +948,7 @@
           applyAccents(result.palette);
         } else {
           clearAccents();
+          applyFallbackCardsInkAccents();
           console.warn("[MultiRadio] Не удалось извлечь палитру фона: " + bg.url);
         }
       }

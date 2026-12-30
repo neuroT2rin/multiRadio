@@ -1662,6 +1662,16 @@ html[data-theme="light"] .volume-wheel-hint {
    Правила заскоплены «Карточками»; тёмная тема и bgLighten=on не матчатся.
    ========================================================================== */
 
+html[data-layout="cards"] {
+  /* Локальные контрастные акценты панелей при light+off: JS кладёт сюда
+     затемнённые варианты палитры фона (H/S сохранены). Fallback — обычные
+     --accent*, поэтому без фона/палитры поведение прежнее. */
+  --cards-panel-accent: var(--cards-ink-accent, var(--accent));
+  --cards-panel-accent-2: var(--cards-ink-accent-2, var(--accent-2));
+  --cards-panel-accent-3: var(--cards-ink-accent-3, var(--accent-3));
+  --cards-panel-accent-ink: var(--cards-ink-accent-ink, var(--accent-ink));
+}
+
 html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"][data-bg-tone] .card {
   --panel-bg-a: rgba(252, 254, 255, 0.94);
   --panel-bg-b: rgba(240, 246, 253, 0.94);
@@ -1671,13 +1681,13 @@ html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"][data-bg-ton
   --text: #101d33;
   --text-muted: #3f5068;
   --text-dim: #4d6079;
-  --accent: #0b5f86;
-  --accent-2: #4b3a9e;
-  --accent-3: #0a6b78;
-  --accent-ink: #ffffff;
-  --accent-soft: rgba(11, 95, 134, 0.12);
-  --accent-softer: rgba(11, 95, 134, 0.07);
-  --glow-accent: 0 0 32px rgba(11, 95, 134, 0.28);
+
+  /* Акцент следует палитре фона, но в затемнённом контрастном варианте
+     (--cards-ink-* из ui/wallpaper.js); без палитры — обычный --accent*. */
+  --accent: var(--cards-panel-accent);
+  --accent-2: var(--cards-panel-accent-2);
+  --accent-3: var(--cards-panel-accent-3);
+  --accent-ink: var(--cards-panel-accent-ink);
 }
 
 html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"][data-bg-tone="dark"] .card,

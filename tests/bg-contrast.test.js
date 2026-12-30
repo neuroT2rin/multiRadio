@@ -50,6 +50,22 @@ const CSS_CONSOLE = fs.readFileSync(path.join(root, "css/layouts/console.css"), 
 const CSS_CONSOLE_PLAYER = fs.readFileSync(
   path.join(root, "css/layouts/console-player.css"), "utf8");
 
+function cssVar(name) {
+  return String(html.style.getPropertyValue(name) || "").trim();
+}
+
+/* Акценты «Карточек» считаются из палитры выбранного фона: берём пресет,
+   чтобы в тесте были реальные H/S, и читаем inline-переменные модуля. */
+const INK_PRESET = MR.backgroundPresets[0];
+store.setWallpaper(INK_PRESET.id);
+MR.wallpaper.apply();
+const CARDS_INK = {
+  accent: cssVar("--cards-ink-accent"),
+  accent2: cssVar("--cards-ink-accent-2"),
+  accent3: cssVar("--cards-ink-accent-3"),
+  ink: cssVar("--cards-ink-accent-ink"),
+};
+
 let passed = 0;
 const failures = [];
 
@@ -124,10 +140,6 @@ const OFF_INK = {
   text: "#101d33",
   muted: "#3f5068",
   dim: "#4d6079",
-  accent: "#0b5f86",
-  accent2: "#4b3a9e",
-  accent3: "#0a6b78",
-  accentInk: "#ffffff",
 };
 
 function checkContrast(label, foregroundHex, backgroundRgb, min) {
@@ -138,6 +150,30 @@ function checkContrast(label, foregroundHex, backgroundRgb, min) {
     [Math.round(backgroundRgb.r), Math.round(backgroundRgb.g), Math.round(backgroundRgb.b)].join(",") + ")");
 }
 
+function hueOf(hex) {
+  return MR.utils.rgbToHsl(MR.utils.hexToRgb(hex)).h;
+}
+
+function hueDistance(a, b) {
+  const diff = Math.abs(a - b) % 360;
+  return diff > 180 ? 360 - diff : diff;
+}
+
+test("акценты «Карточек»: H сохранён (±2°), контраст >= 4.5:1 на худшей подложке", () => {
+  const worst = composite(parseRgba("rgba(240, 246, 253, 0.92)"), BLACK);
+  [["accent", INK_PRESET.accent], ["accent2", INK_PRESET.accent2],
+    ["accent3", INK_PRESET.accent3]].forEach(function (pair) {
+    const key = pair[0];
+    const source = pair[1];
+    const value = CARDS_INK[key];
+    assert.ok(/^#[0-9a-f]{6}$/i.test(value), "нет --cards-ink-" + key + ": " + value);
+    assert.ok(hueDistance(hueOf(value), hueOf(source)) <= 2,
+      key + ": оттенок " + hueOf(value).toFixed(2) + "° != " + hueOf(source).toFixed(2) + "°");
+    const ratio = contrast(MR.utils.hexToRgb(value), worst);
+    assert.ok(ratio >= 4.5, key + ": контраст " + ratio.toFixed(2) + ":1 < 4.5:1");
+  });
+});
+
 Object.keys(OFF_PANEL).forEach(function (tone) {
   test("light + off, тон " + tone + ": solid/soft/glass проходят пороги на чёрном и белом", () => {
     ["solid", "soft", "glass"].forEach(function (level) {
@@ -147,9 +183,9 @@ Object.keys(OFF_PANEL).forEach(function (tone) {
           const where = tone + "/" + level + "/stop" + index +
             (worst === BLACK ? " на чёрном" : " на белом");
           checkContrast("текст " + where, OFF_INK.text, backdrop, 4.5);
-          checkContrast("ссылка " + where, OFF_INK.accent, backdrop, 4.5);
-          checkContrast("accent-2 " + where, OFF_INK.accent2, backdrop, 4.5);
-          checkContrast("accent-3 " + where, OFF_INK.accent3, backdrop, 4.5);
+          checkContrast("ссылка " + where, CARDS_INK.accent, backdrop, 4.5);
+          checkContrast("accent-2 " + where, CARDS_INK.accent2, backdrop, 4.5);
+          checkContrast("accent-3 " + where, CARDS_INK.accent3, backdrop, 4.5);
           checkContrast("muted " + where, OFF_INK.muted, backdrop, 3);
           checkContrast("dim " + where, OFF_INK.dim, backdrop, 3);
         });
@@ -159,8 +195,8 @@ Object.keys(OFF_PANEL).forEach(function (tone) {
 });
 
 test("light + off: чернила на акцентной плашке читаются (accent-ink)", () => {
-  const ink = MR.utils.hexToRgb(OFF_INK.accentInk);
-  [OFF_INK.accent, OFF_INK.accent2, OFF_INK.accent3].forEach(function (hex) {
+  const ink = MR.utils.hexToRgb(CARDS_INK.ink);
+  [CARDS_INK.accent, CARDS_INK.accent2, CARDS_INK.accent3].forEach(function (hex) {
     const ratio = contrast(ink, MR.utils.hexToRgb(hex));
     assert.ok(ratio >= 4.5, "accent-ink на " + hex + ": " + ratio.toFixed(2) + ":1");
   });
@@ -198,6 +234,10 @@ test("без фона data-bg-tone снимается", () => {
   assert.strictEqual(store.state.ui.wallpaper, "");
   MR.wallpaper.apply();
   assert.strictEqual(toneAttr(), null, "без фона остался data-bg-tone: " + toneAttr());
+  ["--cards-ink-accent", "--cards-ink-accent-2", "--cards-ink-accent-3",
+    "--cards-ink-accent-ink"].forEach(function (name) {
+    assert.strictEqual(cssVar(name), "", "без фона остался " + name);
+  });
 });
 
 test("пресет: apply ставит dark|light|unknown", () => {
@@ -236,6 +276,27 @@ test("свой URL без палитры: безопасный unknown до ра
   assert.strictEqual(toneAttr(), "unknown", "ожидался unknown: " + toneAttr());
 });
 
+test("unknown/CORS: контрастные акценты считаются от дефолтных акцентов темы", () => {
+  resetUi();
+  const added = store.addBackground({
+    name: "Без палитры",
+    url: "https://example.com/fallback-ink.jpg",
+  });
+  store.setWallpaper(added.background.id);
+  MR.wallpaper.apply();
+
+  const worst = composite(parseRgba("rgba(240, 246, 253, 0.92)"), BLACK);
+  [["--cards-ink-accent", "#0b78a8"], ["--cards-ink-accent-2", "#6d4fd8"],
+    ["--cards-ink-accent-3", "#0e93a6"]].forEach(function (pair) {
+    const value = cssVar(pair[0]);
+    assert.ok(/^#[0-9a-f]{6}$/i.test(value), "нет " + pair[0] + ": " + value);
+    assert.ok(hueDistance(hueOf(value), hueOf(pair[1])) <= 2,
+      pair[0] + ": оттенок " + hueOf(value).toFixed(2) + "° != " + hueOf(pair[1]).toFixed(2) + "°");
+    const ratio = contrast(MR.utils.hexToRgb(value), worst);
+    assert.ok(ratio >= 4.5, pair[0] + ": контраст " + ratio.toFixed(2) + ":1 < 4.5:1");
+  });
+});
+
 test("смена фона обновляет тон, удаление фона снимает атрибут", () => {
   resetUi();
   const added = store.addBackground({
@@ -251,6 +312,7 @@ test("смена фона обновляет тон, удаление фона �
   store.setWallpaper("");
   MR.wallpaper.apply();
   assert.strictEqual(toneAttr(), null, "атрибут не снят после удаления фона");
+  assert.strictEqual(cssVar("--cards-ink-accent"), "", "акценты «Карточек» не сняты");
 });
 
 /* ------------------------------------------------------------------------ */
@@ -324,10 +386,35 @@ test("значения блока совпадают с тестом (альфы
       assert.ok(body.indexOf(value) !== -1, "в CSS нет " + value);
     });
   ["--text: #101d33", "--text-muted: #3f5068", "--text-dim: #4d6079",
-    "--accent: #0b5f86", "--accent-2: #4b3a9e", "--accent-3: #0a6b78"]
+    "--accent: var(--cards-panel-accent)",
+    "--accent-2: var(--cards-panel-accent-2)",
+    "--accent-3: var(--cards-panel-accent-3)",
+    "--accent-ink: var(--cards-panel-accent-ink)"]
     .forEach(function (value) {
       assert.ok(body.indexOf(value) !== -1, "в CSS нет " + value);
     });
+});
+
+test("CSS использует --cards-ink-* с fallback на обычные --accent*", () => {
+  const bridge = cardsRules.filter(function (rule) {
+    return rule.selector.trim() === 'html[data-layout="cards"]' &&
+      rule.body.indexOf("--cards-panel-accent") !== -1;
+  });
+  assert.strictEqual(bridge.length, 1, "нет моста html[data-layout=\"cards\"]");
+  [
+    "--cards-panel-accent: var(--cards-ink-accent, var(--accent))",
+    "--cards-panel-accent-2: var(--cards-ink-accent-2, var(--accent-2))",
+    "--cards-panel-accent-3: var(--cards-ink-accent-3, var(--accent-3))",
+    "--cards-panel-accent-ink: var(--cards-ink-accent-ink, var(--accent-ink))",
+  ].forEach(function (value) {
+    assert.ok(bridge[0].body.indexOf(value) !== -1, "в мосте нет " + value);
+  });
+
+  const body = contrastRules.map(function (rule) { return rule.body; }).join("\n");
+  ["#0b5f86", "#4b3a9e", "#0a6b78"].forEach(function (color) {
+    assert.strictEqual(body.toLowerCase().indexOf(color), -1,
+      "жёсткий акцент " + color + " остался в правилах light+off");
+  });
 });
 
 test("светлая+on и тёмная тема новыми правилами не матчатся", () => {

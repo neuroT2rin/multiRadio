@@ -2837,8 +2837,18 @@ resize/смене модели/`dispose` hover сбрасывается, пов�
   `html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"][data-bg-tone] .card`
   поднимает `--panel-bg-a/b` до почти непрозрачной светлой подложки (0.94;
   `dark`/`unknown` — 0.97, `light` — 0.92) и задаёт локальные чернила
-  (`--text`/`--text-muted`/`--text-dim`/`--accent*`). Порог — композиция слоя
-  панели поверх чистого чёрного/белого: обычный текст и ссылки ≥ 4.5:1,
+  (`--text`/`--text-muted`/`--text-dim`). Акценты не заменяются на фиксированные:
+  `applyAccents()` пишет inline `--cards-ink-accent`, `--cards-ink-accent-2`,
+  `--cards-ink-accent-3`, `--cards-ink-accent-ink` — варианты текущей палитры
+  с сохранёнными H/S, у которых HSL L понижена до первого контраста ≥ 4.5:1
+  к худшей подложке (0.92 самого тёмного стопа панели поверх чёрного);
+  S клампится снизу 0.35, чтобы оттенок не выцвел. `cards.css` под
+  `html[data-layout="cards"]` строит мост
+  `--cards-panel-accent: var(--cards-ink-accent, var(--accent))` (и так же для
+  `-2`/`-3`/`ink`), а `.card` берёт `--accent*` из моста. Без палитры/CORS
+  акценты считаются от дефолтных акцентов светлой темы (`base.css`),
+  без фона переменные снимаются и работает обычный fallback. Порог текста —
+  композиция панели поверх чёрного/белого: обычный текст и ссылки ≥ 4.5:1,
   приглушённый ≥ 3:1. `unknown` — безопасный дефолт. Тёмная тема и
   `bgLighten="on"` этими правилами не матчатся.
 - **Загрузка фона в два этапа** (`js/ui/wallpaper.js`): сначала 960 px `thumb`
@@ -4255,7 +4265,9 @@ VPN точно определить нельзя — не обещать это�
   полупрозрачными (`panels.css`), поэтому на тёмном кадре эффективная
   подложка серая и тёмный текст не читается. Лечится не возвратом скрима, а
   `data-bg-tone` из `ui/wallpaper.js` + локальными `--panel-bg-a/b` и
-  чернилами в `css/layouts/cards.css` (см. §7). Не переноси эти правила в
+  чернилами в `css/layouts/cards.css` (см. §7). Акценты не хардкодь: JS
+  кладёт затемнённые `--cards-ink-accent*` с сохранённым оттенком палитры,
+  CSS берёт их через fallback-мост `--cards-panel-accent*`. Не переноси эти правила в
   `console.css`, не добавляй правило без `html[data-layout="cards"]` и не
   делай `unknown` прозрачнее безопасного варианта: CORS/ошибка картинки —
   штатный путь, панели обязаны остаться контрастными. Числа — в
@@ -4507,13 +4519,15 @@ node tests/bg-lighten.test.js           # 13 passed — засветление �
                                         #   #setting-bg-lighten в «Фоне»; CSS-каскад:
                                         #   светлый скрим только cards+on, off → none,
                                         #   console без белого (и медиа ≤720 гейтировано)
-node tests/bg-contrast.test.js           # 16 passed — читаемость панелей при light+off:
+node tests/bg-contrast.test.js           # 19 passed — читаемость панелей при light+off:
                                         #   data-bg-tone=dark|light|unknown из apply()
                                         #   (пресет, свой URL, unknown без палитры, снятие
                                         #   без фона), композиция solid/soft/glass поверх
                                         #   чёрного/белого (текст/ссылки ≥4.5:1, muted/dim
                                         #   ≥3:1), неизменность panels.css для light+on и
-                                        #   тёмной темы, CSS-скоуп только cards+off
+                                        #   тёмной темы, CSS-скоуп только cards+off,
+                                        #   --cards-ink-accent*: H ±2°, контраст ≥4.5:1,
+                                        #   fallback от дефолтных акцентов, нет хардкода
 node tests/stats.test.js                # 14 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается; срезы удалённой станции (D8)
 node tests/stats-undo.test.js           # 4 passed — отмена удаления возвращает счётчик станции без удвоения, сброс стирает срез (D8)
 node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)
