@@ -382,7 +382,7 @@ test("26. промпт — 320–700 строк (самодостаточный 
 test("27. пример из промпта проходит parse и содержит контракт поверхности", function () {
   const text = MP.build({ layoutId: "night-radio" });
   ["custom-layout-root", "data-layout-surface", "MR.store", "MR.commands",
-    "scrollToStation", "html[data-theme=\"light\"]", "dispose"].forEach(function (token) {
+    "scrollToStation", "data-theme=\"light\"", "dispose"].forEach(function (token) {
     assert.ok(text.indexOf(token) !== -1, "в промпте нет «" + token + "»");
   });
   const start = text.indexOf("{\n");
@@ -558,6 +558,18 @@ test("32. пример styles/code — строки, запреты §2 и ра�
   const bytes = Buffer.byteLength(text, "utf8");
   assert.ok(lines >= 320 && lines <= 700, "строк: " + lines);
   assert.ok(bytes > 20000 && bytes < 131072, "байт: " + bytes);
+});
+
+test("33. CSS-пример промпта проходит validateStyles для любого id", function () {
+  ["my-layout", "night-radio"].forEach(function (id) {
+    const text = MP.build({ layoutId: id });
+    const start = text.indexOf("```css");
+    const end = text.indexOf("```", start + 6);
+    assert.ok(start !== -1 && end !== -1, "в промпте нет CSS-примера");
+    const css = text.slice(start + 6, end);
+    const result = ML.validateStyles(css, id);
+    assert.strictEqual(result.ok, true, id + ": " + result.errors.join("; "));
+  });
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

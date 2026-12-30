@@ -491,8 +491,10 @@
     L.push("`--success`, `--warning`, `--danger`, `--radius-sm/md/lg/xl/pill`,");
     L.push("`--shadow-sm/md/lg`, `--ease`, `--ease-out`.");
     L.push("Брейкпоинты проекта: 1080, 900, 720, 640 px. Светлая тема —");
-    L.push("`html[data-theme=\"light\"]`; движение — через `--ease`, при");
-    L.push("`prefers-reduced-motion: reduce` анимации отключай.");
+    L.push("`html[data-layout=\"" + id + "\"][data-theme=\"light\"]` (атрибут");
+    L.push("`data-layout` всегда идёт первым — по нему проверяется скоуп);");
+    L.push("движение — через `--ease`, при `prefers-reduced-motion: reduce`");
+    L.push("анимации отключай.");
     L.push("");
     L.push("Рабочий CSS-пример (классы совпадают с примером кода из раздела 10):");
     L.push("```css");
@@ -517,7 +519,7 @@
     L.push("html[data-layout=\"" + id + "\"] .my-station:hover {");
     L.push("  border-color: var(--accent);");
     L.push("}");
-    L.push("html[data-theme=\"light\"][data-layout=\"" + id + "\"] .my-root {");
+    L.push("html[data-layout=\"" + id + "\"][data-theme=\"light\"] .my-root {");
     L.push("  background: var(--bg-0);");
     L.push("}");
     L.push("@media (max-width: 720px) {");

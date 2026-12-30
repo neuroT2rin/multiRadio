@@ -8,7 +8,7 @@
   const MR = (global.MR = global.MR || {});
 
   MR.config = {
-    version: "3.23.3",
+    version: "3.23.4",
     storageKey: "multiradio:state:v2",
     /**
      * Префикс ключей хранилища собственных компоновок (Ф1): полный код и CSS
