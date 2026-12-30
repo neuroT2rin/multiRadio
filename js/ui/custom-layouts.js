@@ -40,6 +40,10 @@
     emptyNode: null,
     titleNode: null,
     copyButton: null,
+    wishesNode: null,
+    // Пожелания живут только в памяти модуля: закрытие/повторное открытие
+    // панели в рамках сессии сохраняет текст; в стор/localStorage не пишем.
+    wishes: "",
   };
 
   function loader() {
@@ -437,9 +441,15 @@
   function copyPrompt() {
     clearError();
     const api = MR.layoutPrompt;
+    const wishes = state.wishesNode
+      ? String(state.wishesNode.value || "")
+      : state.wishes;
+    state.wishes = wishes;
     let text = "";
     try {
-      text = api && typeof api.build === "function" ? String(api.build() || "") : "";
+      text = api && typeof api.build === "function"
+        ? String(api.build({ wishes: wishes }) || "")
+        : "";
     } catch (error) {
       setError("Не удалось собрать промпт: " + (error && error.message ? error.message : "ошибка"));
       return;
@@ -492,6 +502,7 @@
     state.emptyNode = null;
     state.titleNode = null;
     state.copyButton = null;
+    state.wishesNode = null;
   }
 
   function buildContent(host) {
@@ -510,6 +521,25 @@
         "capabilities, styles и code. Количество компоновок не ограничено.",
     });
     const limits = dom.el("p", { class: "custom-layouts__limits", text: limitsText() });
+    const wishesLabel = dom.el("label", {
+      class: "custom-layouts__wishes-label",
+      text: "Пожелания к компоновке (необязательно)",
+      attrs: { for: "custom-layouts-wishes" },
+    });
+    const wishesInput = dom.el("textarea", {
+      id: "custom-layouts-wishes",
+      class: "custom-layouts__wishes",
+      value: state.wishes,
+      attrs: {
+        rows: "3",
+        maxlength: "4000",
+        placeholder: "Например: тёмный минимализм, крупный плеер, сетка карточек, " +
+          "минимум анимаций, акцент на избранном…",
+      },
+    });
+    wishesInput.addEventListener("input", function () {
+      state.wishes = String(wishesInput.value || "");
+    });
     const copyButton = dom.el("button", {
       type: "button",
       id: "custom-layouts-copy-prompt",
@@ -524,7 +554,7 @@
       class: "custom-layouts__prompt-hint",
       text: "Промпт для нейросети: маршрут по репозиторию, эталоны «Пульт» и " +
         "«Карточки», API и рабочий пример. JSON ставится без правок ядра; " +
-        "буфер обмена, без сети.",
+        "пожелания из поля выше добавляются в промпт. Буфер обмена, без сети.",
     });
 
     const fileInput = dom.el("input", {
@@ -606,7 +636,11 @@
     root.appendChild(title);
     root.appendChild(hint);
     root.appendChild(limits);
-    root.appendChild(dom.el("div", { class: "custom-layouts__prompt-row" }, copyButton, promptHint));
+    root.appendChild(dom.el("div", { class: "custom-layouts__prompt" },
+      wishesLabel,
+      wishesInput,
+      dom.el("div", { class: "custom-layouts__prompt-row" }, copyButton, promptHint)
+    ));
     root.appendChild(attachRow);
     root.appendChild(errorNode);
     root.appendChild(usageNode);
@@ -618,6 +652,7 @@
     state.host = host;
     state.titleNode = title;
     state.copyButton = copyButton;
+    state.wishesNode = wishesInput;
     state.fileInput = fileInput;
     state.attachButton = attachButton;
     state.errorNode = errorNode;
@@ -745,6 +780,7 @@
 
   function dispose() {
     close();
+    state.wishes = "";
     if (MR.commands && typeof MR.commands.unregister === "function") {
       MR.commands.unregister(COMMAND);
     }

@@ -572,6 +572,46 @@ test("33. CSS-пример промпта проходит validateStyles для
   });
 });
 
+test("34. без пожеланий нет раздела и маркеров, размер 320–700 строк", function () {
+  const text = MP.build();
+  assert.strictEqual(text.indexOf("Пожелания владельца"), -1, "появился раздел пожеланий");
+  assert.strictEqual(text.indexOf("<<<WISHES"), -1, "появился маркер <<<WISHES");
+  assert.strictEqual(text.indexOf("WISHES>>>"), -1, "появился маркер WISHES>>>");
+  assert.strictEqual(MP.build({ wishes: "" }), text);
+  assert.strictEqual(MP.build({ wishes: "   \r\n " }), text);
+  assert.strictEqual(MP.build({ wishes: 42 }), text);
+  const lines = text.split("\n").length;
+  assert.ok(lines >= 320 && lines <= 700, "строк: " + lines);
+  assert.ok(Buffer.byteLength(text, "utf8") > 20000, "байт: " + Buffer.byteLength(text, "utf8"));
+});
+
+test("35. пожелания: раздел после §1, trim, лимит 4000, детерминированность", function () {
+  const heading = "## 1a. Пожелания владельца (обязательны к выполнению)";
+  const text = MP.build({ wishes: "  Тёмный минимализм  " });
+  assert.ok(text.indexOf(heading) !== -1, "нет раздела пожеланий");
+  assert.ok(text.indexOf("<<<WISHES\nТёмный минимализм\nWISHES>>>") !== -1,
+    "пожелания не обрезаны или не в маркерах");
+  assert.ok(text.indexOf(heading) > text.indexOf("## 1. Роль, миссия и формат ответа"),
+    "раздел пожеланий не после §1");
+  assert.ok(text.indexOf(heading) < text.indexOf("## 2. Если у тебя есть исходники"),
+    "раздел пожеланий не перед §2");
+  assert.strictEqual(text, MP.build({ wishes: "\r\n Тёмный минимализм \r\n" }),
+    "промпт с пожеланиями недетерминирован");
+  assert.strictEqual(text.indexOf("Тёмный минимализм"), text.lastIndexOf("Тёмный минимализм"));
+  assert.ok(MP.build({ wishes: "Строка 1\r\nСтрока 2" })
+    .indexOf("<<<WISHES\nСтрока 1\nСтрока 2\nWISHES>>>") !== -1, "CRLF не нормализован");
+
+  const longText = MP.build({ wishes: "я".repeat(4500) });
+  const start = longText.indexOf("<<<WISHES\n") + "<<<WISHES\n".length;
+  const end = longText.indexOf("\nWISHES>>>", start);
+  assert.ok(start !== -1 && end !== -1, "нет маркеров для длинных пожеланий");
+  const section = longText.slice(start, end);
+  assert.strictEqual(section.length, 4000, "длина пожеланий: " + section.length);
+  assert.strictEqual(section, "я".repeat(4000));
+  const lines = longText.split("\n").length;
+  assert.ok(lines >= 320 && lines <= 700, "строк: " + lines);
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 
 if (failures.length > 0) {

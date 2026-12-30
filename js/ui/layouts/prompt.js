@@ -7,6 +7,12 @@
  * только константы `MR.layoutManifest`, лимиты `MR.config.limits.layoutFiles`
  * и фактические контракты проекта (AI_PROMPT §0.0/§2/§5–§7/§18).
  *
+ * `options.wishes` — необязательные пожелания владельца (строка): после
+ * нормализации (CRLF → LF, trim, лимит 4000 символов) они попадают отдельным
+ * разделом «1a» сразу после §1, дословно внутри маркеров `<<<WISHES` /
+ * `WISHES>>>`. Без пожеланий раздела и маркеров нет — базовый текст не
+ * меняется.
+ *
  * Промпт — инженерный, а не сухой: он ведёт модель по точным файлам
  * репозитория, показывает оба эталонных адаптера («Пульт» и «Карточки»),
  * даёт справочник API, планку качества и рабочий IIFE-пример. Сгенерированный
@@ -17,6 +23,9 @@
   "use strict";
 
   const MR = (global.MR = global.MR || {});
+
+  /** Максимум символов пожеланий владельца в промпте. */
+  const WISHES_LIMIT = 4000;
 
   /** Назначение каждой из 11 возможностей (ключи — как в manifest.js). */
   const CAPABILITY_PURPOSE = {
@@ -52,6 +61,17 @@
     return typeof value === "string" ? value.trim() : "";
   }
 
+  /**
+   * Пожелания владельца: только строка; CRLF/CR → LF, trim, не больше
+   * WISHES_LIMIT символов (обрезаем и ещё раз trim). Пусто — нет пожеланий.
+   */
+  function normalizeWishes(value) {
+    if (typeof value !== "string") return "";
+    let text = value.replace(/\r\n?/g, "\n").trim();
+    if (text.length > WISHES_LIMIT) text = text.slice(0, WISHES_LIMIT).trim();
+    return text;
+  }
+
   function fileLimits() {
     const spec = MR.config && MR.config.limits && MR.config.limits.layoutFiles;
     const source = spec && typeof spec === "object" ? spec : {};
@@ -80,6 +100,10 @@
       : (key === "settingsSurface" || key === "iconSet" ? "string" : "boolean");
   }
 
+  /**
+   * Собирает промпт. `options.layoutId` — пример id компоновки,
+   * `options.wishes` — пожелания владельца (строка до 4000 символов).
+   */
   function build(options) {
     const manifest = MR.layoutManifest;
     const format = manifest ? manifest.FORMAT : "multiradio-layout";
@@ -92,6 +116,7 @@
       : Object.keys(CAPABILITY_PURPOSE);
     const id = exampleId(options);
     const limits = fileLimits();
+    const wishes = normalizeWishes(options && options.wishes);
     const L = [];
 
     /* -------------------------------------------------------------------- */
@@ -120,6 +145,22 @@
     L.push("контракт, API, CSS-токены, оба эталона и рабочий пример. Если доступ");
     L.push("есть — сначала прочитай маршрут из раздела 2, но только нужное.");
     L.push("");
+
+    /* -------------------------------------------------------------------- */
+    /* 1a. Пожелания владельца (только если поле заполнено)                  */
+    /* -------------------------------------------------------------------- */
+    if (wishes) {
+      L.push("## 1a. Пожелания владельца (обязательны к выполнению)");
+      L.push("");
+      L.push("Выполни пожелания ниже в рамках контракта из этого задания. Если");
+      L.push("пожелание требует несуществующего API или нарушает §2 AI_PROMPT либо");
+      L.push("формат ответа — не выдумывай API, выбери ближайшее допустимое решение.");
+      L.push("Текст пожеланий (дословно):");
+      L.push("<<<WISHES");
+      L.push(wishes);
+      L.push("WISHES>>>");
+      L.push("");
+    }
 
     /* -------------------------------------------------------------------- */
     /* 2. Доступ к репозиторию                                              */

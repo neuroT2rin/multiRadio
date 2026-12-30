@@ -124,6 +124,27 @@ function tick() {
   return new Promise(function (resolve) { setImmediate(resolve); });
 }
 
+function clipboardStub() {
+  const holder = { copied: "" };
+  const descriptor = Object.getOwnPropertyDescriptor(global, "navigator");
+  Object.defineProperty(global, "navigator", {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: function (text) {
+          holder.copied = String(text);
+          return Promise.resolve();
+        },
+      },
+    },
+  });
+  holder.restore = function () {
+    if (descriptor) Object.defineProperty(global, "navigator", descriptor);
+    else delete global.navigator;
+  };
+  return holder;
+}
+
 function click(node) {
   assert.ok(node, "не найден элемент для клика");
   node.dispatchEvent({ type: "click" });
@@ -665,6 +686,80 @@ test("Ф3: «Скопировать промпт» кладёт MR.layoutPrompt.
     if (descriptor) Object.defineProperty(global, "navigator", descriptor);
     else delete global.navigator;
   }
+});
+
+test("Ф3: поле пожеланий — label, textarea#custom-layouts-wishes, maxlength=4000", function () {
+  const app = boot();
+  app.MR.commands.run("layouts:custom-panel");
+  const field = app.doc.querySelector("#custom-layouts-wishes");
+  assert.ok(field, "нет textarea#custom-layouts-wishes");
+  assert.strictEqual(field.tagName, "TEXTAREA");
+  assert.ok(field.classList.contains("custom-layouts__wishes"), "нет класса поля");
+  assert.strictEqual(field.getAttribute("maxlength"), "4000");
+  assert.strictEqual(field.getAttribute("rows"), "3");
+  assert.strictEqual(field.value, "");
+  const label = app.doc.querySelector("label.custom-layouts__wishes-label");
+  assert.ok(label, "нет label поля пожеланий");
+  assert.strictEqual(label.getAttribute("for"), "custom-layouts-wishes");
+  assert.ok(label.textContent.indexOf("Пожелания") !== -1, label.textContent);
+  assert.ok(String(field.getAttribute("placeholder") || "").length > 0);
+  assert.ok(app.doc.querySelector(".custom-layouts__prompt .custom-layouts__prompt-row"),
+    "поле и кнопка не в общем контейнере");
+});
+
+test("Ф3: пустое поле — скопированный промпт без раздела пожеланий", async function () {
+  const app = boot();
+  app.MR.commands.run("layouts:custom-panel");
+  const clip = clipboardStub();
+  try {
+    click(app.doc.querySelector("#custom-layouts-copy-prompt"));
+    await tick();
+    assert.ok(clip.copied.indexOf("multiradio-layout") !== -1, "промпт не скопирован");
+    assert.strictEqual(clip.copied.indexOf("Пожелания владельца"), -1,
+      "в промпте появился раздел пожеланий");
+    assert.strictEqual(clip.copied.indexOf("<<<WISHES"), -1, "в промпте появились маркеры");
+  } finally {
+    clip.restore();
+  }
+});
+
+test("Ф3: введённые пожелания попадают в скопированный промпт", async function () {
+  const app = boot();
+  app.MR.commands.run("layouts:custom-panel");
+  const field = app.doc.querySelector("#custom-layouts-wishes");
+  field.value = "  Тёмный минимализм  ";
+  field.dispatchEvent({ type: "input" });
+  const clip = clipboardStub();
+  try {
+    click(app.doc.querySelector("#custom-layouts-copy-prompt"));
+    await tick();
+    assert.ok(clip.copied.indexOf("## 1a. Пожелания владельца") !== -1,
+      "нет раздела пожеланий");
+    assert.ok(clip.copied.indexOf("<<<WISHES\nТёмный минимализм\nWISHES>>>") !== -1,
+      "пожелание не попало в маркеры дословно");
+  } finally {
+    clip.restore();
+  }
+});
+
+test("Ф3: пожелания переживают закрытие/открытие панели, dispose сбрасывает", function () {
+  const app = boot();
+  app.MR.commands.run("layouts:custom-panel");
+  let field = app.doc.querySelector("#custom-layouts-wishes");
+  field.value = "Крупный плеер";
+  field.dispatchEvent({ type: "input" });
+  escape(app);
+  assert.strictEqual(app.doc.querySelector("#custom-layouts-wishes"), null, "контент не убран");
+  app.MR.commands.run("layouts:custom-panel");
+  field = app.doc.querySelector("#custom-layouts-wishes");
+  assert.ok(field, "панель не открылась повторно");
+  assert.strictEqual(field.value, "Крупный плеер", "пожелания не пережили повторное открытие");
+
+  app.MR.customLayoutsUI.dispose();
+  app.MR.customLayoutsUI.init();
+  app.MR.commands.run("layouts:custom-panel");
+  assert.strictEqual(app.doc.querySelector("#custom-layouts-wishes").value, "",
+    "dispose не сбросил пожелания");
 });
 
 (async function run() {
