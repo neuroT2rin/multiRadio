@@ -1713,7 +1713,9 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
     ".pult-group-edit__searchclear",
     ".pult-group-edit__sortbtn",
     ".pult-group-edit__sortarrow",
-    ".pult-group-edit__footer",
+    // Замечание владельца: кнопки/счётчик — в шапке редактора, над поиском
+    // и списком, а не в нижнем футере.
+    ".pult-group-edit__meta",
     ".pult-group-edit__actions",
     ".pult-group-edit__check",
     ".pult-group-edit__row",
@@ -1732,8 +1734,10 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
   // Адаптив по тем же порогам, что и таблица.
   assert.ok(/@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.pult-group-edit__header/.test(pultCss),
     "нет адаптива 760px для шапки редактора");
-  assert.ok(/@media \(max-width:\s*600px\)\s*\{[\s\S]*?\.pult-group-edit__footer/.test(pultCss),
-    "нет адаптива 600px для футера редактора");
+  assert.ok(/@media \(max-width:\s*600px\)\s*\{[\s\S]*?\.pult-group-edit__actions/.test(pultCss),
+    "нет адаптива 600px для панели действий редактора");
+  assert.ok(/@media \(max-width:\s*600px\)\s*\{[\s\S]*?\.pult-group-edit__meta/.test(pultCss),
+    "нет адаптива 600px для счётчика редактора");
   // Подсветка выбранной строки — через акцент (работает в обеих темах).
   assert.ok(pultCss.includes(".pult-group-edit__row.is-checked {\n  background: var(--pult-accent-soft);"));
   assert.ok(pultCss.includes("accent-color: var(--pult-accent)"));
@@ -1750,6 +1754,54 @@ test("B02: CSS-контракт режима (.pult-group-edit*, адаптив,
     "сетка редактора должна быть чек-бокс + название + жанр + битрейт");
   assert.ok(/\.pult-group-edit__columnhead,\s*\n\s*\.pult-group-edit__row \{\s*\n\s*grid-template-columns: 34px minmax\(0, 1fr\);/.test(pultCss),
     "на ≤760px в сетке редактора остаются только чек-бокс и название");
+});
+
+test("замечание владельца: акцентные .pult-btn--primary сохраняют контраст на hover", () => {
+  const css = pultCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [];
+  const ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+  let match;
+  while ((match = ruleRe.exec(css))) {
+    rules.push({ selector: match[1].trim(), body: match[2] });
+  }
+  const primaryRules = rules.filter(function (rule) {
+    return rule.selector.indexOf(".pult-btn--primary") !== -1;
+  });
+  assert.ok(primaryRules.length >= 2,
+    "нужны базовое и hover-правила .pult-btn--primary");
+
+  const hover = primaryRules.filter(function (rule) {
+    return rule.selector.indexOf(":hover") !== -1;
+  });
+  assert.strictEqual(hover.length, 1,
+    "у .pult-btn--primary должно быть ровно одно hover-правило");
+  const hoverBody = hover[0].body;
+  // Комбинация «тёмный фон --pult-active + тёмный --pult-accent-ink» и была
+  // багом: текст акцентной кнопки пропадал при наведении.
+  assert.ok(!/var\(--pult-active\)/.test(hoverBody),
+    "hover акцентной кнопки не должен брать фон --pult-active");
+  assert.ok(/color:\s*var\(--pult-accent-ink\)/.test(hoverBody),
+    "hover обязан сохранять читаемый цвет --pult-accent-ink");
+  assert.ok(/background:\s*color-mix\([^;]*var\(--pult-accent\)[^;]*var\(--pult-accent-ink\)/.test(hoverBody),
+    "hover-фон primary должен выводиться из --pult-accent и --pult-accent-ink");
+  assert.ok(/border-color:\s*color-mix\([^;]*var\(--pult-accent\)/.test(hoverBody),
+    "hover-рамка primary должна оставаться акцентной");
+
+  // Ни одно правило primary не перекрашивает фон в --pult-active.
+  primaryRules.forEach(function (rule) {
+    assert.ok(!/background:\s*var\(--pult-active\)/.test(rule.body),
+      "primary получает --pult-active: " + rule.selector);
+  });
+
+  // Общий hover и остальные варианты кнопок не сломаны.
+  assert.ok(/\.pult-btn:hover\s*\{[^}]*background:\s*var\(--pult-active\)/.test(css),
+    "общий hover .pult-btn потерял --pult-active");
+  assert.ok(/\.pult-btn--danger:hover\s*\{[^}]*color:\s*var\(--pult-accent-ink\)[^}]*background:\s*var\(--pult-danger\)/.test(css),
+    "hover danger-кнопки должен остаться контрастным");
+  assert.ok(/\.pult-btn--ghost\s*\{[^}]*background:\s*transparent/.test(css),
+    "ghost-кнопка потеряла прозрачный фон");
+  assert.ok(/\.pult-btn--outline\s*\{[^}]*background:\s*transparent/.test(css),
+    "outline-кнопка потеряла прозрачный фон");
 });
 
 /* --------------------------------------------------------------------------
@@ -4313,6 +4365,83 @@ test("T10: dispose возвращает все узлы, перенесённы�
     groupEdit.close();
   });
 
+  test("замечание владельца: действия и счётчик — выше поиска и списка станций", () => {
+    store.resetAll();
+    const stations = store.state.stations;
+    const stationA = stations[0];
+    const stationB = stations[1];
+    const created = store.addGroup({ name: "top-actions", stationIds: [stationA.id] });
+    assert.ok(created.ok);
+
+    const env = buildContext();
+    groupEdit.init(env.ctx);
+    const built = groupEdit.buildDom(created.group.id, {});
+    const root = built.root;
+
+    const nodes = root.querySelectorAll(
+      "#pult-ge-meta, #pult-ge-cancel, #pult-ge-delete, #pult-ge-save, #pult-ge-search, #pult-ge-list"
+    );
+    const indexOf = function (selector) {
+      return nodes.indexOf(root.querySelector(selector));
+    };
+    // Порядок в DOM: счётчик → кнопки → поиск → таблица станций.
+    assert.ok(indexOf("#pult-ge-meta") !== -1, "нет счётчика отмеченных станций");
+    assert.ok(indexOf("#pult-ge-meta") < indexOf("#pult-ge-save"),
+      "счётчик должен идти до кнопок");
+    ["#pult-ge-cancel", "#pult-ge-delete", "#pult-ge-save"].forEach(function (selector) {
+      assert.ok(indexOf(selector) !== -1, "нет " + selector);
+      assert.ok(indexOf(selector) < indexOf("#pult-ge-search"),
+        selector + " должен быть выше поиска станций");
+      assert.ok(indexOf(selector) < indexOf("#pult-ge-list"),
+        selector + " должен быть выше таблицы станций");
+    });
+    // Блок действий живёт в шапке редактора, а не в таблице и не в футере.
+    // FakeNode этого блока не разбирает className в classList, поэтому
+    // структуру проверяем по тегам, а не по классам.
+    const header = root.children[0];
+    assert.strictEqual(header.tagName, "HEADER", "первым блоком должна идти шапка");
+    assert.ok(header.contains(root.querySelector("#pult-ge-meta")),
+      "счётчик должен быть в шапке редактора");
+    assert.strictEqual(root.querySelector("#pult-ge-save").parentNode.parentNode, header,
+      "кнопки должны быть в шапке редактора");
+    assert.strictEqual(
+      root.querySelector("#pult-ge-list").contains(root.querySelector("#pult-ge-save")),
+      false, "кнопки не должны попадать в таблицу станций");
+    assert.strictEqual(root.querySelectorAll("footer").length, 0,
+      "нижний футер редактора должен быть убран");
+
+    // Счётчик на месте, обновляется и объявляется скрин-ридеру.
+    const meta = root.querySelector("#pult-ge-meta");
+    assert.strictEqual(meta.textContent, "Отмечено 1 станция из " + stations.length);
+    assert.strictEqual(meta.getAttribute("aria-live"), "polite");
+    fire(root.querySelector('[data-station-id="' + stationB.id + '"]'), "click");
+    assert.strictEqual(meta.textContent, "Отмечено 2 станции из " + stations.length);
+
+    // Правка: «Сохранить/Отмена/Удалить группу».
+    assert.strictEqual(root.querySelector("#pult-ge-save").textContent, "Сохранить");
+    assert.strictEqual(root.querySelector("#pult-ge-cancel").hidden, false);
+    assert.strictEqual(root.querySelector("#pult-ge-delete").hidden, false);
+
+    // Создание: «Создать» без «Отмены»/«Удалить группу», блок так же сверху.
+    groupEdit.close();
+    const createRoot = groupEdit.buildDom(null, {}).root;
+    assert.strictEqual(createRoot.querySelector("#pult-ge-save").textContent, "Создать");
+    assert.strictEqual(createRoot.querySelector("#pult-ge-cancel").hidden, true);
+    assert.strictEqual(createRoot.querySelector("#pult-ge-delete").hidden, true);
+    assert.deepStrictEqual(
+      createRoot.querySelectorAll("#pult-ge-save, #pult-ge-search, #pult-ge-list")
+        .map(function (node) { return node.getAttribute("id"); }),
+      ["pult-ge-save", "pult-ge-search", "pult-ge-list"],
+      "в создании действия должны идти до поиска и таблицы");
+    // Кнопка в верхней панели действительно работает, а не только стоит выше.
+    const groupsBefore = store.state.groups.length;
+    createRoot.querySelector("#pult-ge-name").value = "top-create";
+    fire(createRoot.querySelector("#pult-ge-save"), "click");
+    assert.strictEqual(store.state.groups.length, groupsBefore + 1,
+      "«Создать» из верхней панели не создаёт группу");
+    groupEdit.close();
+  });
+
   test("B02: клик по строке переключает чек-бокс", () => {
     store.resetAll();
     const stationA = store.state.stations[0];
@@ -5127,7 +5256,7 @@ test("3.18.0/3.18.6 статика: области общей модалки и 
   assert.ok(!pultCss.includes("pult-general-slot"), "остались стили слота .pult-general-slot");
 });
 
-test("3.18.3 статика: минималистичный режим — настройка «Карточек», в «Пульте» выключен", () => {
+test("3.18.3 статика: минималистичный режим — производное свойство «Карточек»", () => {
   // index.html: строка режима — внутри #settings-panel-layout и вне #settings-panel-general,
   // сразу после «Визуализации потока» (#setting-mini-mode).
   const generalIdx = index.indexOf('id="settings-panel-general"');

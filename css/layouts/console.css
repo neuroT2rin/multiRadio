@@ -1096,6 +1096,12 @@ html[data-layout="console"] .pult-group-drag-copy { /* 3.20.7: копия 1:1, �
   border-color: var(--pult-accent);
 }
 
+/* Замечание владельца: на hover акцентная кнопка не должна уходить в тёмную
+   заливку `--pult-active` с тёмным `--pult-accent-ink` (текст пропадал).
+   Фон сдвигаем к цвету текста через color-mix — контраст сохраняется в обеих
+   темах, правило перебивает общий `.pult-btn:hover` по специфичности. */
+.pult-btn--primary:hover { color: var(--pult-accent-ink); background: color-mix(in srgb, var(--pult-accent) 88%, var(--pult-accent-ink)); border-color: color-mix(in srgb, var(--pult-accent) 74%, var(--pult-accent-ink)); }
+
 /* --------------------------------------------------------------------------
    Контентный слой поверх основной панели (B03): #pult-panel-layer.
    Не модалка и не плеер: шапка/таблица/пусто скрыты классом
@@ -2778,8 +2784,10 @@ html[data-layout="console"] .health-progress {
 .pult-group-edit__field:focus-within { border-color: var(--pult-accent); }
 .pult-group-edit__input { width: 100%; height: 100%; padding: 0 9px; color: var(--pult-text); font-size: 12px; background: transparent; border: 0; outline: 0; }
 .pult-group-edit__input::placeholder { color: var(--pult-text-dim); }
-/* B27: поиск по станциям в редакторе группы — как .pult-search «Пульта». */
-.pult-group-edit__search { position: relative; display: flex; flex: 1 1 200px; align-items: center; min-width: 120px; height: 28px; background: var(--pult-input); border: 1px solid var(--pult-line); border-radius: 2px; }
+/* B27: поиск по станциям в редакторе группы — как .pult-search «Пульта».
+   Замечание владельца: кнопки/счётчик стоят в первой строке шапки, поиск
+   занимает отдельную строку под ними (100% → перенос во flex-wrap). */
+.pult-group-edit__search { position: relative; display: flex; flex: 1 1 100%; align-items: center; min-width: 120px; height: 28px; background: var(--pult-input); border: 1px solid var(--pult-line); border-radius: 2px; }
 .pult-group-edit__search:focus-within { border-color: var(--pult-accent); }
 .pult-group-edit__search-icon { position: absolute; top: 50%; left: 8px; width: 13px; height: 13px; color: var(--pult-text-dim); transform: translateY(-50%); pointer-events: none; }
 .pult-group-edit__searchinput { width: 100%; height: 100%; padding: 0 26px 0 27px; color: var(--pult-text); font-size: 12px; background: transparent; border: 0; outline: 0; }
@@ -2834,8 +2842,7 @@ html[data-layout="console"] .health-progress {
 .pult-group-edit__row:focus-visible { outline: 1px solid var(--pult-accent); outline-offset: -1px; }
 .pult-group-edit__empty { flex: 1 1 auto; padding: 32px 20px; }
 
-.pult-group-edit__footer { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 46px; padding: 7px 12px; border-top: 1px solid var(--pult-line); }
-.pult-group-edit__meta { flex: 1 1 auto; min-width: 0; color: var(--pult-text-dim); font-size: 11px; white-space: nowrap; }
+.pult-group-edit__meta { flex: 0 0 auto; margin-left: auto; min-width: 0; color: var(--pult-text-dim); font-size: 11px; white-space: nowrap; }
 .pult-group-edit__actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 6px; }
 .pult-btn--danger { color: var(--pult-danger); border-color: color-mix(in srgb, var(--pult-danger) 45%, transparent); background: transparent; }
 .pult-btn--danger:hover { color: var(--pult-accent-ink); background: var(--pult-danger); border-color: var(--pult-danger); }
@@ -2974,18 +2981,6 @@ html[data-layout="console"] .health-progress {
   html[data-layout="console"] {
     --pult-player-offset: 123px;
   }
-
-  /* B02: редактор группы — компактный вид */
-  .pult-group-edit__header { gap: 6px; }
-  .pult-group-edit__footer { gap: 6px; }
-  .pult-group-edit__meta { flex: 1 1 100%;
-    order: 2;
-    font-size: 10px; }
-  .pult-group-edit__actions { flex: 1 1 100%;
-    justify-content: flex-end; }
-  .pult-group-edit__actions .pult-btn { flex: 1 1 auto; }
-  /* «Удалить группу» — в отдельный ряд (B02). */
-  .pult-btn--danger { order: 3; }
 }
 
 @media (max-width: 760px) {
@@ -3067,8 +3062,7 @@ html[data-layout="console"] .health-progress {
   /* B02: редактор группы — компактный вид */
   .pult-group-edit__header { padding: 8px 10px 6px; }
   .pult-group-edit__field { flex: 1 1 auto; }
-  .pult-group-edit__search { flex: 1 1 auto; }
-  .pult-group-edit__footer { padding: 6px 10px; }
+  .pult-group-edit__search { flex: 1 1 100%; }
   .pult-group-edit__meta { font-size: 10px; }
 }
 
@@ -3271,6 +3265,14 @@ html[data-layout="console"] .health-progress {
      .modal__panel получает горизонтальный скролл. */
   #pult-panel-modal .modal__header { flex-wrap: wrap; }
   #pult-panel-actions { order: 3; flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
+
+  /* B02: редактор группы — действия и счётчик сверху, каждый блок в свою
+     строку; «Удалить группу» уходит вниз (order), как и раньше. */
+  .pult-group-edit__field { flex: 1 1 100%; max-width: none; }
+  .pult-group-edit__actions { flex: 1 1 100%; justify-content: flex-end; }
+  .pult-group-edit__actions .pult-btn { flex: 1 1 auto; }
+  .pult-group-edit__meta { flex: 1 1 100%; margin-left: 0; font-size: 10px; }
+  .pult-btn--danger { order: 3; }
 }
 
 @media (max-width: 420px) {

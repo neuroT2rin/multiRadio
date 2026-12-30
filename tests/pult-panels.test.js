@@ -821,6 +821,13 @@ test("B02/№20: создание группы — контентный слой
   assert.strictEqual(body.querySelector("#pult-ge-delete").hidden, true,
     "у создания не должно быть «Удалить группу»");
   assert.ok(body.querySelector("#pult-ge-list"), "таблица станций не смонтирована в панель");
+  // Замечание владельца: счётчик и действия — в верхней части редактора,
+  // до поиска и списка станций (видны без прокрутки).
+  assert.deepStrictEqual(
+    body.querySelectorAll("#pult-ge-meta, #pult-ge-save, #pult-ge-search, #pult-ge-list")
+      .map(function (node) { return node.getAttribute("id"); }),
+    ["pult-ge-meta", "pult-ge-save", "pult-ge-search", "pult-ge-list"],
+    "кнопки/счётчик должны идти до поиска и таблицы станций");
   assert.strictEqual(MR.domHost.isMounted("group-edit"), true, "контейнер не перенесён через domHost");
   assert.strictEqual(MR.store.state.groups.length, groupsBefore, "группа создана до «Создать»");
 

@@ -2952,7 +2952,7 @@ VPN точно определить нельзя — не обещать это�
 | Конфликты двух вкладок (T2) | `core/state.js` (rev, `checkForeignWrite`, `resolveTabConflict`, `applyDiskData`, storage-событие), `core/storage.js` (`peek`), `ui/settings.js` (тосты «Перечитать»/«Скачать мою копию JSON») | те же | `tests/tab-conflict.test.js` (9 проверок: ревизии, merge настроек, конфликт данных, reload/keep/export — одна запись, подавление спама), `tests/storage.test.js`, `tests/backup.test.js`, `tests/store.test.js`; ручной чек: две вкладки браузера, A добавляет станцию, B меняет громкость → после перезагрузки B станция A жива |
 | Источники и битрейт станции | `state.js` (`normalizeStationSources`, `getPlaybackSources`, `validateStationInput`), `ui/station-form.js`, `services/audio.js` | те же + `config/stations.js`, `config/app.js` | тесты порядка/валидации, smoke формы |
 | Поля станции в хранилище | `state.js::normalizeStation`, `serialize`, `hydrate` | те же + `config/stations.js`, форма | тесты, reload |
-| Редактор группы в «Пульте» (B02/№20/B15/B27) | `js/ui/pult/group-edit.js`, `js/ui/pult/index.js` (`Pult.groupEdit`, `closePanelModal`, `isPageLayerOpen`), `js/ui/groups.js` (маршрутизатор `group:edit`/`group:create`), `js/ui/pult/library.js` (is-editing), `js/ui/pult/menus.js` («Создать группу…»), `css/layouts/console.css` | те же | `tests/pult.test.js` (статика + FakeNode: сортировка, поиск без сброса состава, отсутствие ★/⋯ и «Отмены» в создании), `tests/pult-panels.test.js` (слой group-edit в #pult-main, модалка-фолбэк поверх страниц, domHost, Esc-меню, создание/правка) |
+| Редактор группы в «Пульте» (B02/№20/B15/B27) | `js/ui/pult/group-edit.js`, `js/ui/pult/index.js` (`Pult.groupEdit`, `closePanelModal`, `isPageLayerOpen`), `js/ui/groups.js` (маршрутизатор `group:edit`/`group:create`), `js/ui/pult/library.js` (is-editing), `js/ui/pult/menus.js` («Создать группу…»), `css/layouts/console.css` | те же | `tests/pult.test.js` (статика + FakeNode: сортировка, поиск без сброса состава, отсутствие ★/⋯ и «Отмены» в создании; контракт «действия/счётчик → поиск → таблица» в DOM, контраст `.pult-btn--primary:hover`), `tests/pult-panels.test.js` (слой group-edit в #pult-main, модалка-фолбэк поверх страниц, domHost, Esc-меню, создание/правка, порядок верхней панели действий в слое) |
 | Группы и фильтр группы | `state.js` (group actions), `ui/groups.js`, `ui/stations.js`, `ui/pult/library.js` (порядок групп в «Пульте») | те же + modal в HTML | тесты, создание/фильтр, прокрутка/поиск, `tests/pult-group-drag.test.js` |
 | Отмена удаления станции/группы | `state.js` (`createStationSnapshot`, `restoreStation`, `createGroupSnapshot`, `restoreGroup`), `ui/station-form.js`, `ui/groups.js`, `ui/toast.js` (action), `index.html` | те же + `components.css` (`.toast__action`) | `tests/undo.test.js`, `tests/undo-smoke.js` (`ok: true`), удалить → «Вернуть», конфликты id/имени/URL |
 | Плеер, play/pause, громкость | `ui/player.js`, `services/audio.js` | те же | клик, статус, звук, кнопка ★ и `player:favorite` |
@@ -3265,6 +3265,15 @@ VPN точно определить нельзя — не обещать это�
   (`keepSource` → `Pult.panels.isSwitching()`), поэтому `schedulePageExit` не
   сбрасывает `state.nav`; после закрытия редактора `restorePageLayer()`
   (микрозадача) зовёт `Pult.syncPageLayer()` и возвращает контент страницы.
+  **Действия и счётчик — сверху, не в футере:** `#pult-ge-meta` и
+  `.pult-group-edit__actions` живут в `.pult-group-edit__header` ДО поиска и
+  таблицы станций (порядок DOM проверяют `tests/pult.test.js`/
+  `tests/pult-panels.test.js`), поэтому кнопки видны без прокрутки; на мобильном
+  блоки переносятся строками, а не прячутся. Акцентные кнопки «Пульта» на
+  hover не должны получать `--pult-active` с тёмным `--pult-accent-ink`:
+  контраст держит отдельное `.pult-btn--primary:hover` (фон — `color-mix` от
+  `--pult-accent`/`--pult-accent-ink`), общий `.pult-btn:hover` действует только
+  на остальные варианты.
   `ui.nav.console`
   обновляется на каждое изменение nav («Пульта»), иначе reload не восстановит
   состояние; `perfMode` выводит из `settings`/`stats`/`recordings` в `all`.

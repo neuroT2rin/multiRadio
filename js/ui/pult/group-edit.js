@@ -2,12 +2,14 @@
  * ui/pult/group-edit.js — редактор группы «Пульта» в контентном слое (B02/№20/B15).
  *
  * Редактор группы (и редактирование, и СОЗДАНИЕ — open(null)): шапка с полем
- * имени, поиском по станциям и списком ВСЕХ станций коллекции — у каждой
- * строки слева чек-бокс (отмечена = станция состоит в группе), клик по строке
- * переключает чек-бокс (НЕ запускает воспроизведение), внизу — панель
- * управления: «Сохранить» (в создании — «Создать»), «Удалить группу» (у новой
- * группы скрыта). «Отмена» есть только в режиме редактирования (B27): у новой
- * группы панель закрывают Esc/«Назад». Плеер и статус не перекрываются.
+ * имени и панелью управления, строкой поиска и списком ВСЕХ станций коллекции —
+ * у каждой строки слева чек-бокс (отмечена = станция состоит в группе), клик по
+ * строке переключает чек-бокс (НЕ запускает воспроизведение). Панель управления
+ * и счётчик «Отмечено N станций» — СВЕРХУ, над поиском и списком (замечание
+ * владельца: не нужно прокручивать список, чтобы увидеть кнопки): «Сохранить»
+ * (в создании — «Создать»), «Удалить группу» (у новой группы скрыта). «Отмена»
+ * есть только в режиме редактирования (B27): у новой группы панель закрывают
+ * Esc/«Назад». Плеер и статус не перекрываются.
  *
  * B27: колонки «Название/Жанр/Битрейт» сортируются кликом по заголовку —
  * порядок и направление те же, что у таблицы «Пульта» (`ui.pult.sort`),
@@ -413,7 +415,7 @@
 
     syncSelectionFromDom();
     buildTable();
-    updateFooterMeta();
+    updateSelectionMeta();
 
     if (focusSort && root) {
       const next = dom.$('[data-pult-ge-sort="' + focusSort + '"]', root);
@@ -444,7 +446,8 @@
     if (saveButton) saveButton.textContent = group ? "Сохранить" : "Создать";
   }
 
-  function updateFooterMeta() {
+  /** Счётчик отмеченных станций — в верхней панели, рядом с кнопками. */
+  function updateSelectionMeta() {
     if (!root || !ctx) return;
     const meta = dom.$("#pult-ge-meta", root);
     const total = ctx.store.state.stations.length;
@@ -743,6 +746,34 @@
           },
         })
       ),
+      // Замечание владельца: счётчик и кнопки — ВВЕРХУ, до поиска и списка
+      // станций, чтобы действия были видны без прокрутки. Заголовок режима
+      // по-прежнему только в шапке слоя (#pult-layer-title) — не дублируем.
+      dom.el("span", {
+        class: "pult-group-edit__meta",
+        id: "pult-ge-meta",
+        attrs: { "aria-live": "polite" },
+      }),
+      dom.el("div", { class: "pult-group-edit__actions" },
+        dom.el("button", {
+          type: "button",
+          class: "pult-btn pult-btn--ghost",
+          id: "pult-ge-cancel",
+          text: "Отмена",
+        }),
+        dom.el("button", {
+          type: "button",
+          class: "pult-btn pult-btn--danger",
+          id: "pult-ge-delete",
+          text: "Удалить группу",
+        }),
+        dom.el("button", {
+          type: "button",
+          class: "pult-btn pult-btn--primary",
+          id: "pult-ge-save",
+          text: "Сохранить",
+        })
+      ),
       // B27: поиск по станциям — как в «Все станции», но фильтрует только
       // список редактора; на отмеченный состав не влияет.
       dom.el("label", { class: "pult-group-edit__search" },
@@ -800,33 +831,8 @@
       )
     );
 
-    const footer = dom.el("footer", { class: "pult-group-edit__footer" },
-      dom.el("span", { class: "pult-group-edit__meta", id: "pult-ge-meta", attrs: { "aria-live": "polite" } }),
-      dom.el("div", { class: "pult-group-edit__actions" },
-        dom.el("button", {
-          type: "button",
-          class: "pult-btn pult-btn--ghost",
-          id: "pult-ge-cancel",
-          text: "Отмена",
-        }),
-        dom.el("button", {
-          type: "button",
-          class: "pult-btn pult-btn--danger",
-          id: "pult-ge-delete",
-          text: "Удалить группу",
-        }),
-        dom.el("button", {
-          type: "button",
-          class: "pult-btn pult-btn--primary",
-          id: "pult-ge-save",
-          text: "Сохранить",
-        })
-      )
-    );
-
     node.appendChild(header);
     node.appendChild(tableWrap);
-    node.appendChild(footer);
     return node;
   }
 
