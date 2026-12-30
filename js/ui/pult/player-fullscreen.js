@@ -37,7 +37,7 @@
     "#pult-topbar", "#pult-main", "#pult-player", "#pult-status", "#pult-sidebar",
   ];
   /** События стора, на которые перерисовывается оверлей. */
-  const STORE_EVENTS = ["playback", "stations", "volume", "nowplaying", "record"];
+  const STORE_EVENTS = ["playback", "stations", "volume", "nowplaying", "record", "favorites"];
   /** Focusable-узлы внутри диалога — для Tab-ловушки. */
   const FOCUSABLE_SELECTOR =
     'button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
@@ -113,14 +113,28 @@
       },
     }, closeIcon);
 
-    const cover = dom.el("div", {
-      class: "pult-fs__cover",
-      attrs: { "aria-hidden": "true" },
-    }, icon("radio", 96, "pult-fs__cover-icon"));
-
     const station = dom.el("div", { class: "pult-fs__station", id: "pult-fs-station" });
     const meta = dom.el("div", { class: "pult-fs__meta", id: "pult-fs-meta" });
+    const status = dom.el("div", {
+      class: "pult-fs__status",
+      id: "pult-fs-status",
+      attrs: { "data-state": "idle" },
+    });
     const track = dom.el("div", { class: "pult-fs__track", id: "pult-fs-track", hidden: true });
+
+    const favoriteIcon = icon("star", 18);
+    favoriteIcon.setAttribute("id", "pult-fs-favorite-icon");
+    const favorite = dom.el("button", {
+      class: "pult-iconbtn pult-fs__favorite",
+      id: "pult-fs-favorite",
+      attrs: {
+        type: "button",
+        "data-command": "player:favorite",
+        "aria-label": "Добавить в избранное",
+        "aria-pressed": "false",
+        title: "Избранное (F)",
+      },
+    }, favoriteIcon);
 
     const playIcon = icon("play", 26, "pult-fs__play-icon");
     playIcon.setAttribute("id", "pult-fs-play-icon");
@@ -193,16 +207,16 @@
       attrs: { role: "group", "aria-label": "Громкость" },
     }, mute, volume, volumeValue);
 
-    const panel = dom.el("div", { class: "pult-fs__panel" },
-      close,
-      cover,
-      dom.el("div", { class: "pult-fs__info" }, station, meta, track),
+    const body = dom.el("div", { class: "pult-fs__body" },
+      dom.el("div", { class: "pult-fs__info" }, station, meta, track, status),
       transport,
       volumeRow,
       dom.el("p", {
         class: "pult-fs__hint",
         text: "Свайп вниз, Esc или кнопка — закрыть",
       }));
+
+    const panel = dom.el("div", { class: "pult-fs__panel" }, close, favorite, body);
 
     const backdrop = dom.el("div", {
       class: "pult-fs__backdrop",
@@ -224,8 +238,11 @@
       dialog: dialog,
       panel: panel,
       close: close,
+      favorite: favorite,
+      favoriteIcon: favoriteIcon,
       station: station,
       meta: meta,
+      status: status,
       track: track,
       play: play,
       playIcon: playIcon,
@@ -245,20 +262,38 @@
     const store = ctx.store;
     const station = typeof store.getCurrentStation === "function" ? store.getCurrentStation() : null;
     const playback = store.state.playback || {};
+    const labels = (MR.config && MR.config.playbackLabels) || {};
+    const status = playback.status || "idle";
+
     const label = station ? "Полноэкранный плеер: " + station.name : "Полноэкранный плеер";
     nodes.dialog.setAttribute("aria-label", label);
 
     if (!station) {
       nodes.station.textContent = "Выберите станцию";
       nodes.meta.textContent = "Список станций — в таблице";
+      nodes.status.textContent = "";
+      nodes.status.setAttribute("data-state", "idle");
+      nodes.status.removeAttribute("title");
       nodes.track.hidden = true;
       return;
     }
 
     nodes.station.textContent = station.name;
-    nodes.meta.textContent = station.genre || "Без жанра";
-    if (playback.status === "error" && playback.error) {
-      nodes.meta.textContent = "Ошибка потока: " + playback.error;
+
+    // Содержательная, но минималистичная строка: жанр · качество/источник.
+    const bits = [];
+    if (station.genre) bits.push(station.genre);
+    const source = playback.sourceLabel ||
+      (playback.bitrate ? playback.bitrate + " kbps" : "");
+    if (source) bits.push(source);
+    nodes.meta.textContent = bits.join(" · ") || "Без жанра";
+
+    nodes.status.textContent = labels[status] || "Готов к запуску";
+    nodes.status.setAttribute("data-state", status);
+    if (status === "error" && playback.error) {
+      nodes.status.setAttribute("title", playback.error);
+    } else {
+      nodes.status.removeAttribute("title");
     }
 
     const track = MR.nowPlaying && typeof MR.nowPlaying.get === "function"
@@ -270,6 +305,24 @@
     } else {
       nodes.track.hidden = true;
     }
+  }
+
+  /** ★ текущей станции: та же команда player:favorite, состояние из стора. */
+  function renderFavorite() {
+    const store = ctx.store;
+    const station = typeof store.getCurrentStation === "function" ? store.getCurrentStation() : null;
+    const active = Boolean(station && store.state.favorites && store.state.favorites.has(station.id));
+
+    nodes.favorite.disabled = !station;
+    nodes.favorite.setAttribute("aria-pressed", String(active));
+    nodes.favorite.setAttribute("aria-label", !station
+      ? "Нет выбранной станции"
+      : active ? "Убрать из избранного" : "Добавить в избранное");
+    nodes.favorite.title = !station
+      ? "Сначала выберите станцию"
+      : active ? "Убрать из избранного (F)" : "Добавить в избранное (F)";
+
+    if (ctx.icons) ctx.icons.set(nodes.favoriteIcon, active ? "starFill" : "star", 18);
   }
 
   function renderTransport() {
@@ -313,6 +366,7 @@
   function render() {
     if (!ctx || !nodes || !isOpenFlag) return;
     renderStation();
+    renderFavorite();
     renderTransport();
     renderVolume();
     renderRecord();

@@ -63,32 +63,31 @@ html[data-layout="console"] .pult-fs__close {
   right: 10px;
 }
 
-html[data-layout="console"] .pult-fs__cover {
-  display: grid;
-  place-items: center;
-  width: min(240px, 38vh, 100%);
-  aspect-ratio: 1 / 1;
-  border: 1px solid var(--pult-line);
-  border-radius: 20px;
-  background:
-    radial-gradient(circle at 50% 28%, var(--pult-accent-soft), transparent 72%),
-    var(--pult-input);
+/* 3.22.2: содержательный, но минималистичный экран — без крупной
+   декоративной «обложки». Контент собран в центральную колонку, ★ и
+   закрытие — компактные угловые действия. */
+html[data-layout="console"] .pult-fs__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  max-width: 560px;
+}
+
+html[data-layout="console"] .pult-fs__favorite {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+}
+
+html[data-layout="console"] .pult-fs__favorite[aria-pressed="true"] {
   color: var(--pult-accent);
 }
 
-html[data-layout="console"] .pult-fs__cover .pult-svg {
-  width: 46%;
-  height: 46%;
-  stroke-width: 1.2;
-}
-
-/* Иконка радио — «обложка»: .pult-icon в «Пульте» всегда 16×16, поэтому
-   без растягивания самого контейнера SVG (100% его ширины) остаётся 7 px.
-   Обложка задаёт размер, иконка занимает её целиком, глиф — 46% (≈110 px
-   на 240 px обложке). */
-html[data-layout="console"] .pult-fs__cover .pult-icon {
-  width: 100%;
-  height: 100%;
+html[data-layout="console"] .pult-fs__favorite:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 html[data-layout="console"] .pult-fs__info {
@@ -130,6 +129,39 @@ html[data-layout="console"] .pult-fs__track {
 
 html[data-layout="console"] .pult-fs__track[hidden] {
   display: none;
+}
+
+html[data-layout="console"] .pult-fs__status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--pult-text-dim);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+}
+
+html[data-layout="console"] .pult-fs__status::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+html[data-layout="console"] .pult-fs__status[data-state="playing"] {
+  color: var(--pult-accent);
+}
+
+html[data-layout="console"] .pult-fs__status[data-state="buffering"],
+html[data-layout="console"] .pult-fs__status[data-state="connecting"] {
+  color: var(--pult-warning, var(--pult-text-muted));
+}
+
+html[data-layout="console"] .pult-fs__status[data-state="error"] {
+  color: var(--pult-danger);
 }
 
 html[data-layout="console"] .pult-fs__transport {
@@ -223,10 +255,6 @@ html[data-layout="console"] .pult-fs__range:focus-visible {
   html[data-layout="console"] .pult-fs__panel {
     gap: 12px;
     padding: 18px 16px 16px;
-  }
-
-  html[data-layout="console"] .pult-fs__cover {
-    width: min(180px, 30vh);
   }
 
   html[data-layout="console"] .pult-fs__station {

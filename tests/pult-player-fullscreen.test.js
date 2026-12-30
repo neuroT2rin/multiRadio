@@ -124,22 +124,21 @@ test("CSS: все селекторы заскоплены под html[data-layou
     "нет reduced-motion-гейта для анимации появления");
 });
 
-test("CSS: иконка радио занимает обложку, а не 16 px контейнера", () => {
-  // `.pult-icon` в «Пульте» всегда 16×16, а SVG — 100% его ширины. Обложка
-  // 240 px, поэтому без растягивания контейнера глиф остаётся 7 px
-  // (проверено CDP-замером) — «фото плейлиста» не читается.
-  const coverIcon = MODULE_CSS.match(
-    /\.pult-fs__cover\s+\.pult-icon\s*\{([\s\S]*?)\}/);
-  assert.ok(coverIcon, "нет правила .pult-fs__cover .pult-icon");
-  assert.ok(/width:\s*100%/.test(coverIcon[1]),
-    "контейнер иконки обложки должен растягиваться на 100% ширины");
-  assert.ok(/height:\s*100%/.test(coverIcon[1]),
-    "контейнер иконки обложки должен растягиваться на 100% высоты обложки");
-  const svgRule = MODULE_CSS.match(/\.pult-fs__cover\s+\.pult-svg\s*\{([\s\S]*?)\}/);
-  assert.ok(svgRule, "нет правила .pult-fs__cover .pult-svg");
-  const width = svgRule[1].match(/width:\s*(\d+)%/);
-  assert.ok(width && Number(width[1]) >= 40,
-    "глиф обложки должен занимать не меньше 40% её ширины");
+test("3.22.2: содержательный и минималистичный экран без большой обложки", () => {
+  assert.ok(MODULE_JS.indexOf("pult-fs__cover") === -1,
+    "декоративная «обложка» осталась в разметке оверлея");
+  assert.ok(MODULE_CSS.indexOf("pult-fs__cover") === -1,
+    "правила «обложки» остались в console-player.css");
+  assert.ok(MODULE_JS.indexOf("pult-fs__favorite") !== -1,
+    "нет ★ текущей станции в полноэкранном плеере");
+  assert.ok(MODULE_JS.indexOf('"player:favorite"') !== -1,
+    "★ должна работать той же командой player:favorite");
+  assert.ok(MODULE_JS.indexOf("pult-fs__status") !== -1,
+    "нет строки состояния потока");
+  assert.ok(MODULE_JS.indexOf("playbackLabels") !== -1,
+    "статус должен брать подписи из MR.config.playbackLabels");
+  assert.ok(/\.pult-fs__status\[data-state="error"\]/.test(MODULE_CSS),
+    "нет цветового состояния ошибки у строки статуса");
 });
 
 test("CSS: панель занимает весь экран, виджеты не масштабируются", () => {
@@ -153,11 +152,15 @@ test("CSS: панель занимает весь экран, виджеты н�
     "у поверхности на весь экран не должно быть скруглений карточки");
   assert.ok(!/min\(520px/.test(panel[1]),
     "панель не должна оставаться карточкой 520 px");
-  // «Размеры виджетов не менять»: обложка сохраняет прежний размер.
-  const cover = MODULE_CSS.match(/\.pult-fs__cover\s*\{([\s\S]*?)\}/);
-  assert.ok(cover, "нет правила .pult-fs__cover");
-  assert.ok(/min\(240px,\s*38vh,\s*100%\)/.test(cover[1]),
-    "обложка при переходе на весь экран не должна менять размер");
+  // «Размеры виджетов не менять»: транспорт и ползунок сохраняют размеры.
+  const play = MODULE_CSS.match(/\.pult-fs__playbtn\s*\{([\s\S]*?)\}/);
+  assert.ok(play, "нет правила .pult-fs__playbtn");
+  assert.ok(/width:\s*58px/.test(play[1]) && /height:\s*58px/.test(play[1]),
+    "главная кнопка не должна масштабироваться под полный экран");
+  const btn = MODULE_CSS.match(/\.pult-fs__btn\s*\{([\s\S]*?)\}/);
+  assert.ok(btn, "нет правила .pult-fs__btn");
+  assert.ok(/width:\s*40px/.test(btn[1]) && /height:\s*40px/.test(btn[1]),
+    "кнопки транспорта не должны масштабироваться под полный экран");
 });
 
 test("JS: публичный API MR.pult.playerFullscreen", () => {
@@ -172,7 +175,7 @@ test("JS: публичный API MR.pult.playerFullscreen", () => {
     "порог свайпа должен быть 48 px");
   assert.ok(MODULE_JS.indexOf("MR.layouts.onChange") !== -1,
     "смена компоновки должна закрывать оверлей");
-  ["playback", "stations", "volume", "nowplaying", "record"].forEach(function (event) {
+  ["playback", "stations", "volume", "nowplaying", "record", "favorites"].forEach(function (event) {
     assert.ok(MODULE_JS.indexOf('"' + event + '"') !== -1,
       "нет подписки на событие стора " + event);
   });
@@ -200,10 +203,11 @@ test("JS: никаких запрещённых приёмов", () => {
 
 test("JS: разметка строится через MR.dom.el, подписи — из SVG-иконок", () => {
   assert.ok(/dom\.el\(/.test(MODULE_JS), "разметка должна строиться через dom.el");
-  assert.ok(MODULE_JS.indexOf('"radio"') !== -1,
-    "обложка должна использовать иконку radio из MR.pultIcons");
+  assert.ok(MODULE_JS.indexOf('"star"') !== -1 &&
+    MODULE_JS.indexOf('"starFill"') !== -1,
+    "★ станции должна использовать иконки star/starFill из MR.pultIcons");
   ["playback:prev", "playback:toggle", "playback:stop", "playback:next",
-    "record:toggle", "playback:mute"].forEach(function (command) {
+    "record:toggle", "playback:mute", "player:favorite"].forEach(function (command) {
     assert.ok(MODULE_JS.indexOf('"' + command + '"') !== -1,
       "нет кнопки с командой " + command);
   });
@@ -258,10 +262,11 @@ test("оверлей: dialog с aria-modal и скрыт до жеста", () =>
   assert.ok(/Полноэкранный плеер/.test(dialog.getAttribute("aria-label") || ""),
     "нет aria-label у диалога");
   assert.strictEqual(dialog.hidden, true, "оверлей не должен быть виден сразу");
-  assert.ok(dialog.querySelector(".pult-fs__cover [data-pult-icon]"),
-    "нет крупной SVG-иконки радио на обложке");
+  assert.ok(dialog.querySelector("#pult-fs-favorite [data-pult-icon]"),
+    "нет кнопки ★ текущей станции");
   assert.ok(dialog.querySelector("#pult-fs-station"), "нет названия станции");
   assert.ok(dialog.querySelector("#pult-fs-meta"), "нет жанра/meta");
+  assert.ok(dialog.querySelector("#pult-fs-status"), "нет строки состояния потока");
   assert.ok(dialog.querySelector("#pult-fs-track"), "нет строки трека");
   assert.ok(dialog.querySelector("#pult-fs-volume"), "нет ползунка громкости");
   assert.ok(dialog.querySelector("#pult-fs-close"), "нет кнопки закрытия");
@@ -273,10 +278,10 @@ test("транспорт оверлея — те же data-command через ш
     function (node) { return node.getAttribute("data-command"); }
   );
   ["playback:prev", "playback:toggle", "playback:stop", "playback:next",
-    "record:toggle", "playback:mute"].forEach(function (command) {
+    "record:toggle", "playback:mute", "player:favorite"].forEach(function (command) {
     assert.ok(commands.indexOf(command) !== -1, "нет кнопки " + command);
   });
-  assert.ok(commands.length >= 6, "транспорт неполный");
+  assert.ok(commands.length >= 7, "транспорт неполный");
 });
 
 /* --- 4. Жест и открытие/закрытие ------------------------------------------ */
@@ -403,15 +408,32 @@ test("перерисовка по событиям стора: станция, �
   api.open();
   const station = MR.store.state.stations[0];
   MR.store.state.playback.stationId = station.id;
+  MR.store.state.playback.bitrate = 320;
+  MR.store.state.playback.sourceLabel = "320 kbps · лучший источник";
   MR.store.setVolume(0.35);
   assert.strictEqual(dialog.querySelector("#pult-fs-station").textContent, station.name,
     "имя станции не обновилось");
   assert.strictEqual(dialog.querySelector("#pult-fs-meta").textContent,
-    station.genre || "Без жанра", "жанр не обновился");
+    (station.genre ? station.genre + " · " : "") + "320 kbps · лучший источник",
+    "жанр/качество/источник не обновились");
+  assert.strictEqual(dialog.querySelector("#pult-fs-status").textContent, "Готов к запуску",
+    "строка состояния не обновилась");
+  assert.strictEqual(dialog.querySelector("#pult-fs-status").getAttribute("data-state"),
+    "idle", "data-state статуса не обновился");
   assert.strictEqual(dialog.querySelector("#pult-fs-volume-value").textContent, "35%",
     "громкость не обновилась по событию volume");
   assert.ok(/Полноэкранный плеер: /.test(dialog.getAttribute("aria-label")),
     "aria-label не содержит станцию");
+
+  // ★: состояние из избранного, обновление по событию favorites.
+  const favorite = dialog.querySelector("#pult-fs-favorite");
+  MR.store.toggleFavorite(station.id);
+  assert.strictEqual(favorite.getAttribute("aria-pressed"), "true",
+    "★ не отразила избранное по событию favorites");
+  assert.strictEqual(favorite.getAttribute("aria-label"), "Убрать из избранного");
+  MR.store.toggleFavorite(station.id);
+  assert.strictEqual(favorite.getAttribute("aria-pressed"), "false",
+    "★ не снялась вместе с избранным");
   api.close();
 });
 
