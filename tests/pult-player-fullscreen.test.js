@@ -124,6 +124,24 @@ test("CSS: все селекторы заскоплены под html[data-layou
     "нет reduced-motion-гейта для анимации появления");
 });
 
+test("CSS: иконка радио занимает обложку, а не 16 px контейнера", () => {
+  // `.pult-icon` в «Пульте» всегда 16×16, а SVG — 100% его ширины. Обложка
+  // 240 px, поэтому без растягивания контейнера глиф остаётся 7 px
+  // (проверено CDP-замером) — «фото плейлиста» не читается.
+  const coverIcon = MODULE_CSS.match(
+    /\.pult-fs__cover\s+\.pult-icon\s*\{([\s\S]*?)\}/);
+  assert.ok(coverIcon, "нет правила .pult-fs__cover .pult-icon");
+  assert.ok(/width:\s*100%/.test(coverIcon[1]),
+    "контейнер иконки обложки должен растягиваться на 100% ширины");
+  assert.ok(/height:\s*100%/.test(coverIcon[1]),
+    "контейнер иконки обложки должен растягиваться на 100% высоты обложки");
+  const svgRule = MODULE_CSS.match(/\.pult-fs__cover\s+\.pult-svg\s*\{([\s\S]*?)\}/);
+  assert.ok(svgRule, "нет правила .pult-fs__cover .pult-svg");
+  const width = svgRule[1].match(/width:\s*(\d+)%/);
+  assert.ok(width && Number(width[1]) >= 40,
+    "глиф обложки должен занимать не меньше 40% её ширины");
+});
+
 test("JS: публичный API MR.pult.playerFullscreen", () => {
   const api = MODULE_JS.slice(MODULE_JS.indexOf("Pult.playerFullscreen ="));
   ["init", "dispose", "open", "close", "toggle", "isOpen"].forEach(function (name) {

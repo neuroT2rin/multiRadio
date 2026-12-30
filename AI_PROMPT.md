@@ -1933,7 +1933,11 @@ fade/scale 160–180 мс, `prefers-reduced-motion` — без анимации.
   `index.html` его нет. Состав: `.pult-fs__backdrop` (затемнённый фон, клик
   закрывает), `.pult-fs__panel` (карточка `min(520px, 100%)`), `.pult-fs__close`
   (`#pult-fs-close`, первый фокус), `.pult-fs__cover` с иконкой
-  `data-pult-icon="radio"` (крупная «обложка» вместо фото плейлиста),
+  `data-pult-icon="radio"` (крупная «обложка» вместо фото плейлиста; важное:
+  `.pult-icon` в «Пульте» — всегда 16×16, а `.pult-svg` — 100% его ширины,
+  поэтому обложка растягивает сам контейнер `.pult-fs__cover .pult-icon`
+  до 100%, а глиф занимает 46% — иначе иконка остаётся 7 px; регресс ловит
+  `tests/pult-player-fullscreen.test.js`),
   `.pult-fs__station`/`__meta`/`__track` (имя станции, жанр/ошибка потока,
   «Исполнитель — Трек» из `MR.nowPlaying`), `.pult-fs__transport`
   (prev/play-pause/stop/next/запись — `data-command` `playback:*`/`record:toggle`,
