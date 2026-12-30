@@ -833,6 +833,23 @@ test("3.20.22: «Статистика» в «Карточках» — min(94vw, 
     "в «Пульте» у статистики появилась модальная ширина");
 });
 
+/* --- 3.21.x: прокрутка «Карточек» не двигает каркас --- */
+
+test("3.21.x: «Карточки» не «пружинят» документ — overscroll снят только под cards", () => {
+  const block = extractRuleAt(cardsCss, 'html[data-layout="cards"] {');
+  const lines = declarations(block.body);
+  assert.ok(findLine(lines, "overscroll-behavior-y: none"),
+    "у корневого скроллера «Карточек» должен быть overscroll-behavior-y: none");
+
+  const bodyBlock = extractRuleAt(cardsCss, 'html[data-layout="cards"] body {');
+  assert.ok(findLine(declarations(bodyBlock.body), "overscroll-behavior-y: none"),
+    "body «Карточек» тоже не должен участвовать в цепочке отскока");
+
+  const baseCss = fs.readFileSync(path.join(__dirname, "..", "css", "base.css"), "utf8");
+  assert.ok(!/overscroll-behavior-y:\s*none/.test(baseCss + consoleCss),
+    "запрет отскока не должен быть общим или попадать в «Пульт» (там только contain у скролл-контейнеров)");
+});
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 if (failures.length) {
   failures.forEach((item) => console.error(item.error));
