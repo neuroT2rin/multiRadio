@@ -18,7 +18,9 @@
  *     кнопки-владельцы масштабируемой карточки исключены (нет двойного scale).
  *  5. prefers-reduced-motion и reorder-жест отключают scale; списки с
  *     overflow-y:auto получают горизонтальный запас, чтобы увеличение не
- *     рождало полосу прокрутки.
+ *     рождало полосу прокрутки, и вертикальный запас сверху, чтобы
+ *     увеличенная первая строка/плитка не срезалась верхней кромкой
+ *     прокручиваемого списка (overflow-y:auto обрезает по padding box).
  *  6. panels.css (подключается позже) не возвращает панелям scale.
  *  7. Разметка «Карточек»: 4 кнопки .quick-action и 5 секций .card.
  */
@@ -37,6 +39,8 @@ function readCss(file) {
 
 const cardsCss = readCss(path.join("layouts", "cards.css"));
 const consoleCss = readCss(path.join("layouts", "console.css"));
+const componentsCss = readCss("components.css");
+const playerCss = readCss("player.css");
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 
 /* --- Минимальный разбор CSS (как в css-isolation.test.js) --------------- */

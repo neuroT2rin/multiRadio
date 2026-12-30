@@ -33,6 +33,15 @@
     if (!Pult.panels) return false;
     return PAGE_SCOPES.some(function (scope) { return Pult.panels.isOpen(scope); });
   }
+  /**
+   * 3.21.1: активный слой сейчас — именно «страница» (settings/stats/
+   * recordings), а не поиск/редактор поверх неё. Нужен Esc: scope ещё может
+   * быть страничным, пока верхний слой — обычный (например, поиск каталогов).
+   */
+  function activePageLayer() {
+    if (!Pult.panels || !Pult.panels.isOpen()) return false;
+    return PAGE_SCOPES.some(function (scope) { return Pult.panels.isOpen(scope); });
+  }
   function rememberPageReturn(current) {
     if (!current || isPageScope(current.scope)) return;
     if (["all", "favorites", "recent", "group"].indexOf(current.scope) === -1) return;
@@ -374,6 +383,8 @@
       MR.recordingsUI.load();
       return true;
     }
+    if (typeof Pult.panels.has === "function" && Pult.panels.has("recordings")) return true;
+    if (Pult.panels.isOpen()) Pult.panels.close(false);
     const source = dom.$("#panel-recordings");
     if (!source) return false;
     return Pult.panels.open({
@@ -441,11 +452,6 @@
   function syncPageLayer() {
     if (!active || !Pult.panels) return false;
     const scope = nav().scope;
-    // В минималистичном режиме «страницы» недоступны: возвращаемся к станциям.
-    if (isPageScope(scope) && store.state.ui.perfMode) {
-      syncFilters({ scope: "all", groupId: null });
-      return false;
-    }
     if (isPageScope(scope)) {
       lastPageScope = scope;
       if (scope === "settings") return openSettingsLayer(settingsTab);
@@ -528,7 +534,6 @@
       // B21: пункт библиотеки/команда view:recordings ведут в состояние
       // навигации; модалка — только фолбэк при недоступном слое.
       if (openRecordingsPage()) return;
-      if (store.state.ui.perfMode) return;
       openPanelModal(kind);
       return;
     }
@@ -644,10 +649,6 @@
     root.classList.toggle("pult--no-wave", prefs.panels.wave === false);
     root.classList.toggle("pult--no-status", prefs.panels.status === false);
     root.classList.toggle("pult--no-groups", prefs.panels.groups === false);
-    root.classList.toggle("pult--perf", Boolean(ui.perfMode));
-    if (ui.perfMode && Pult.sidebar.isOpen()) Pult.sidebar.close(false);
-    if (ui.perfMode && Pult.panels.isOpen()) Pult.panels.close(false);
-    if (ui.perfMode) closePanelModal();
     const sidebarToggle = dom.$("#pult-sidebar-toggle", root);
     if (sidebarToggle) sidebarToggle.hidden = prefs.panels.sidebar === false;
     if (prefs.panels.sidebar === false && Pult.sidebar.isOpen()) Pult.sidebar.close(false); }
@@ -656,8 +657,7 @@
     if (!heading) return;
     const current = nav();
     let label = "Все станции";
-    if (store.state.ui.perfMode) label = "Избранные";
-    else if (current.scope === "favorites") label = "Избранные";
+    if (current.scope === "favorites") label = "Избранные";
     else if (current.scope === "recent") label = "Недавние";
     else if (current.scope === "group") { const group = store.getGroup(current.groupId); label = group ? group.name : "Группа"; }
     else if (current.scope === "settings") label = "Настройки";
@@ -726,7 +726,7 @@
     const ui = store.state.ui;
     const prefs = ui.pult || {};
     return {
-      theme: String(ui.theme || ""), perfMode: Boolean(ui.perfMode), layout: String(ui.layout || ""),
+      theme: String(ui.theme || ""), layout: String(ui.layout || ""),
       columns: JSON.stringify(prefs.columns || {}), sort: JSON.stringify(prefs.sort || {}),
       panels: JSON.stringify(prefs.panels || {}), accent: String(prefs.accent || ""),
       waveMode: String(prefs.waveMode || ""), playerColor: String(prefs.playerColor || ""), }; }
@@ -776,7 +776,9 @@
         }
         // B21: «страницы» закрываются возвратом в прежнюю категорию (слой
         // гаснет по state.nav), обычные контентные слои — как раньше.
-        if (isPageScope(nav().scope)) returnFromPage();
+        // 3.21.1: страница — только если она САМА сейчас сверху; поиск
+        // каталогов поверх неё закрывается возвратом к странице (стек).
+        if (isPageScope(nav().scope) && activePageLayer()) returnFromPage();
         else Pult.panels.close(true);
         return;
       }
@@ -848,7 +850,6 @@
     uiSnapshot = next;
     if (!previous || previous.layout !== next.layout) { renderZones(ALL_ZONES); return; }
     const zones = ["prefs", "settings"];
-    if (previous.perfMode !== next.perfMode) zones.push("heading", "library", "table");
     if (previous.sort !== next.sort || previous.columns !== next.columns) zones.push("table");
     if (previous.theme !== next.theme || previous.accent !== next.accent ||
     previous.waveMode !== next.waveMode || previous.playerColor !== next.playerColor ||

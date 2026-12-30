@@ -318,7 +318,7 @@
   function start() {
     if (recorder) return false;
 
-    if (store.state.ui.perfMode) {
+    if (store.isPerfModeActive()) {
       store.emit("notice", {
         level: "info",
         message: "В минималистичном режиме запись отключена.",

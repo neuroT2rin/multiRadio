@@ -200,7 +200,7 @@
   function applyUi() {
     const ui = store.state.ui;
     bgEnabled = Boolean(ui.bgEnabled);
-    perfMode = Boolean(ui.perfMode);
+    perfMode = store.isPerfModeActive();
 
     const container = dom.$("#bg-visualizer");
     if (container) container.classList.toggle("is-hidden", !showBackground());

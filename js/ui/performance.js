@@ -7,12 +7,13 @@
  *  • отключаются проверки станций, буфер эфира, запись и статистика;
  *  • прячется всё «тяжёлое» и второстепенное в интерфейсе (css/performance.css).
  *
- * Режим — настройка визуализации компоновки «Карточки». Доступность берётся
- * из `MR.layouts.capabilities().perfMode` (названия компоновок модуль не
- * знает): в «Пульте» флаг false, поэтому при входе режим выключается
- * автоматически (тихо), а переключатель/команда отвечают info-тостом.
- *
- * Режим хранится в state.ui.perfMode, поэтому переживает перезагрузку.
+ * Режим — свойство компоновки «Карточки»: доступность берётся из
+ * `MR.layouts.capabilities().perfMode` (названия компоновок модуль не знает).
+ * Активность — производное состояние: `store.isPerfModeActive()` =
+ * пользовательское предпочтение `ui.perfMode` И поддержка активной
+ * компоновкой. В «Пульте» предпочтение сохраняется, но режим не применяется
+ * и в стор при переключении компоновки ничего не пишется; сам «Пульт» не
+ * содержит ни переключателя режима, ни его disabled-заглушки.
  */
 (function (global) {
   "use strict";
@@ -23,8 +24,8 @@
 
   let checkbox = null;
   let badge = null;
-
-  const CONSOLE_NOTICE = "Минималистичный режим доступен только в компоновке «Карточки».";
+  /** Последнее применённое состояние — чтобы сообщить сервисам о смене. */
+  let activeApplied = null;
 
   function isOn() {
     return Boolean(store.state.ui.perfMode);
@@ -35,22 +36,14 @@
    * capabilities (perfMode), а не литерал названия компоновки.
    */
   function isAvailable() {
-    if (!MR.layouts || typeof MR.layouts.capabilities !== "function") return true;
-    const caps = MR.layouts.capabilities();
-    return !caps || caps.perfMode !== false;
+    return store.isPerfModeAvailable();
   }
 
-  /** Приводит DOM к текущему значению режима. */
+  /** Приводит DOM к производному значению режима (без записи в стор). */
   function apply() {
-    // «Пульт»: режим не работает. Выключаем тихо; setPerfMode эмитит «ui»
-    // и синхронно вызывает apply() заново — вложенный вызов применяет
-    // «выключено», внешний сразу выходит (рекурсии нет).
-    if (isOn() && !isAvailable()) {
-      store.setPerfMode(false);
-      return;
-    }
-
-    const on = isOn();
+    const on = store.isPerfModeActive();
+    const changed = activeApplied !== null && activeApplied !== on;
+    activeApplied = on;
 
     document.body.classList.toggle("is-perf-mode", on);
     document.documentElement.dataset.perf = on ? "on" : "off";
@@ -78,22 +71,26 @@
     }
 
     if (MR.visualizer && typeof MR.visualizer.setPerfMode === "function") {
-      MR.visualizer.setPerfMode(on);
+      MR.visualizer.setPerfMode();
     }
 
     if (checkbox) {
-      const disabled = !isAvailable();
-      checkbox.disabled = disabled;
       const row = typeof checkbox.closest === "function" ? checkbox.closest(".settings-row") : null;
-      if (row && row.classList) row.classList.toggle("is-disabled", disabled);
+      // В «Пульте» строки режима нет: это конфигурация «Карточек».
+      if (row) row.hidden = !isAvailable();
       checkbox.checked = on;
     }
     if (badge) badge.setAttribute("aria-pressed", String(on));
+
+    // Смена компоновки не эмитит `ui` после завершения перехода; сервисы
+    // (статистика, планировщик проверок, буфер, визуализация) должны узнать
+    // о фактической смене режима. `ui` уже разослан до commit, поэтому
+    // сообщаем один раз, когда производное состояние действительно изменилось.
+    if (changed) store.emit("ui");
   }
 
   function toggle() {
     if (!isAvailable()) {
-      store.emit("notice", { level: "info", message: CONSOLE_NOTICE });
       return false;
     }
     const next = store.setPerfMode(!isOn());
@@ -115,8 +112,7 @@
     if (checkbox) {
       checkbox.addEventListener("change", function () {
         if (!isAvailable()) {
-          store.emit("notice", { level: "info", message: CONSOLE_NOTICE });
-          checkbox.checked = isOn();
+          checkbox.checked = store.isPerfModeActive();
           return;
         }
         store.setPerfMode(checkbox.checked);
@@ -131,6 +127,14 @@
 
     store.on("ui", apply);
     store.on("view", apply);
+    if (MR.layouts && typeof MR.layouts.onChange === "function") {
+      MR.layouts.onChange(apply);
+    }
+    // Сервисы инициализируются до `layouts.init()` и до первого применения
+    // видят только сохранённое предпочтение. Если активная компоновка режим
+    // не поддерживает, первый `apply()` должен сообщить им фактическое
+    // состояние — иначе «Пульт» стартовал бы с заглушёнными сервисами.
+    activeApplied = isOn();
     apply();
   }
 
@@ -138,6 +142,6 @@
     init: init,
     apply: apply,
     toggle: toggle,
-    get isEnabled() { return isOn(); },
+    get isEnabled() { return store.isPerfModeActive(); },
   };
 })(window);

@@ -375,7 +375,8 @@ test("css: адаптив и круглые транспорт/индикато�
     "заливка .input в «Пульте» должна быть background-color, иначе селекты без стрелок");
   assert.ok(!/html\[data-layout="console"\] \.input[^{]*\{[^}]*background:\s*var\(--pult-input\)/.test(pultCss),
     "shorthand background у .input стирает стрелку select");
-  assert.ok(pultCss.includes(".pult--perf .pult-sidebar"));
+  assert.ok(!pultCss.includes(".pult--perf"),
+    "минималистичный режим не должен иметь правил для «Пульта»");
 });
 
 test("B05: эквалайзер в модалке «Пульта» без горизонтального скролла", () => {
@@ -602,7 +603,6 @@ test("контроллер: активность, связка фильтров,
     "pult:clear-search",
     "settings:open-legacy",
     "setVizMode(false)",
-    "pult--perf",
   ].forEach(function (needle) {
     if (needle === "body.console-lib-open") {
       assert.ok(!pultIndexJs.includes(needle), "старый drawer-класс не должен остаться");
@@ -2753,13 +2753,13 @@ test("B14 контракт: #info-card один, переносится и во�
     "закрытие модалки не возвращает узел через domHost");
 });
 
-test("B14 контракт: категория/группа и perfMode закрывают модалку info", () => {
+test("B14 контракт: категория/группа закрывают модалку info, perf-режима в «Пульте» нет", () => {
   assert.ok(/function applyCategory\(category\) \{[\s\S]{0,160}closePanelModal\(\)/.test(pultIndexJs),
     "переход в категорию не закрывает модалку info");
   assert.ok(/function applyGroup\(groupId\) \{[\s\S]{0,160}closePanelModal\(\)/.test(pultIndexJs),
     "переход в группу не закрывает модалку info");
-  assert.ok(/if \(ui\.perfMode\) closePanelModal\(\)/.test(pultIndexJs),
-    "perfMode не закрывает модалку info");
+  assert.ok(!/perfMode|pult--perf/.test(pultIndexJs),
+    "в «Пульте» остались ветки минималистичного режима");
   // dispose/deactivate идут через closePultModals → closePanelModal → restorePanel.
   assert.ok(/function closePanelModal\(\)[\s\S]{0,200}MR\.modal\.close\(panelModal/.test(pultIndexJs),
     "нет общего закрытия модалки панели");
@@ -5143,31 +5143,47 @@ test("3.18.3 статика: минималистичный режим — на�
   assert.ok(perfRowIdx > miniIdx && perfRowIdx < opacityIdx,
     "строка режима должна идти сразу после #setting-mini-mode в секции «Карточек»");
   const perfRowHtml = index.slice(perfRowIdx, perfInputIdx + 200);
-  assert.ok(perfRowHtml.includes("только в компоновке «Карточки»") &&
-    perfRowHtml.includes("в «Пульте» режим не применяется"),
-    "подсказка строки не говорит об ограничении «Карточками»");
+  assert.ok(perfRowHtml.includes("Настройка компоновки «Карточки»"),
+    "подсказка строки не называет её настройкой «Карточек»");
 
-// performance.js: доступность — из capabilities().perfMode (без литералов
-// компоновок), тихое выключение, тост и disabled.
-const performanceJs = read("js/ui/performance.js");
-assert.ok(/function isAvailable\(\)/.test(performanceJs), "нет isAvailable()");
-assert.ok(/capabilities\(\)/.test(performanceJs) && /perfMode !== false/.test(performanceJs),
-  "isAvailable() не спрашивает capabilities().perfMode");
-assert.ok(!/["']console["']|["']cards["']/.test(performanceJs),
-  "performance.js знает название компоновки литералом");
-assert.ok(/if \(isOn\(\) && !isAvailable\(\)\)/.test(performanceJs) &&
-  performanceJs.includes("store.setPerfMode(false)"),
-  "apply() не выключает режим в «Пульте»");
-  assert.ok(performanceJs.includes("Минималистичный режим доступен только в компоновке «Карточки»."),
-    "нет info-тоста для «Пульта»");
-assert.ok(performanceJs.includes("checkbox.disabled = disabled") &&
-  performanceJs.includes("const disabled = !isAvailable()"),
-  "чекбокс не блокируется в «Пульте»");
+  // performance.js: доступность — из capabilities().perfMode (без литералов
+  // компоновок), активность — производное состояние без записи в стор.
+  const performanceJs = read("js/ui/performance.js");
+  assert.ok(performanceJs.includes("function isAvailable()"), "нет isAvailable()");
+  assert.ok(performanceJs.includes("store.isPerfModeAvailable()"),
+    "isAvailable() не спрашивает доступность у стора");
+  assert.ok(!/["']console["']|["']cards["']/.test(performanceJs),
+    "performance.js знает название компоновки литералом");
+  assert.ok(performanceJs.includes("store.isPerfModeActive()"),
+    "apply() не использует производное состояние");
+  assert.ok(!performanceJs.includes("store.setPerfMode(false)"),
+    "смена компоновки пишет в стор");
+  assert.ok(!performanceJs.includes("Минималистичный режим доступен только в компоновке «Карточки»."),
+    "остался info-тост-заглушка для «Пульта»");
+  assert.ok(!performanceJs.includes("checkbox.disabled"),
+    "чекбокс блокируется вместо скрытия строки");
+  assert.ok(performanceJs.includes("row.hidden = !isAvailable()"),
+    "строка режима не скрывается в неподдерживающей компоновке");
   assert.ok(performanceJs.includes('MR.commands.register("ui:perf-mode", toggle)'),
     "ui:perf-mode не зарегистрирована");
+  assert.ok(performanceJs.includes("MR.layouts.onChange(apply)"),
+    "режим не переприменяется после смены компоновки");
 
-  // Спящий CSS-фолбэк «Пульта» не удалён.
-assert.ok(pultCss.includes(".pult--perf"), ".pult--perf удалён из console.css");
+  // В палитре нет пункта режима там, где компоновка его не поддерживает.
+  const paletteJs = read("js/ui/command-palette.js");
+  assert.ok(paletteJs.includes("store.isPerfModeAvailable()") &&
+    paletteJs.includes('command.id !== "ui:perf-mode"'),
+    "палитра не скрывает пункт минималистичного режима");
+
+  // В стор — единая точка активности и сохранённое предпочтение.
+  const stateJs = read("js/core/state.js");
+  assert.ok(/function isPerfModeActive\(\)[\s\S]{0,200}isPerfModeAvailable/.test(stateJs),
+    "нет store.isPerfModeActive = ui.perfMode && доступность");
+  assert.ok(stateJs.includes("isPerfModeActive: isPerfModeActive"),
+    "store.isPerfModeActive не экспортирован");
+
+  // У «Пульта» нет отдельного минималистичного оформления.
+  assert.ok(!pultCss.includes(".pult--perf"), ".pult--perf остался в console.css");
 
 // Capability perfMode: «Карточки» true, «Пульт»/база false.
 assert.ok(read("js/ui/layouts/cards.js").includes("perfMode: true"),

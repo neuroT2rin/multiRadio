@@ -77,6 +77,9 @@ grep -n "function getOrderedStations\|function isStationWorking" js/core/state.j
 `streamWave`, `rowReorder`, `timeMachine`, `voiceSearch`, `panelHost`,
 `inlineHealthProgress`, `perfMode`, `settingsSurface`, `iconSet`). Исключение — `ui/stations.js`:
 owner-литералы `"cards"`/`"console"` закреплены контрактом health.
+`perfMode` — не глобальная настройка, а capability компоновки: активность
+всегда `store.isPerfModeActive()` = `ui.perfMode && capabilities().perfMode`,
+и при смене компоновки в стор ничего не пишется (§10.1).
 `timeMachine` — `true` у обеих компоновок: тайм-машина общая
 (`ui/timemachine.js`), у «Пульта» она открывается в фокус-режиме полосы
 потока (`pult-timemachine-*`).
@@ -650,7 +653,7 @@ css/  base.css · components.css · palette.css · player.css · visualizer.css
       layouts/cards.css        — представление «Карточки» (deck поверх каркаса)
       layouts/cards-panels.css — сетка/призрак/щель перетаскивания панелей
                                  «Карточек» (после cards.css и reorder.css)
-      layouts/console.css      — «Пульт», бывший pult.css (T08), 3947 строк
+      layouts/console.css      — «Пульт», бывший pult.css (T08), 3933 строки
                                  (жёсткий бюджет теста < 3950 — см. §17)
       layout-transition.css    — пространственный переход компоновки
                                  (transform/opacity, reduced-motion)
@@ -932,7 +935,8 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
         bufferEnabled, bufferMinutes,   // 1|2|3|5|10, по умолчанию 3
         autoHealthCheck,                // по умолчанию true
         panelOpacity: 'solid'|'soft'|'glass',   // по умолчанию 'soft'
-        perfMode,                       // минималистичный режим, по умолчанию false
+        perfMode,                       // предпочтение минималистичного режима (настройка «Карточек»),
+                                        //   по умолчанию false; активен только при capabilities().perfMode
         recordingsMode: 'off'|'next'|'repeat', // режим прослушивания архива записей; дефолт/мусор → 'off'
         stationHotkeys,               // радиокнопки 1–9 (F15): { "1": stationId, … }
         pult,                         // настройки «Пульта» (U3): panels/columns/sort/accent +
@@ -985,17 +989,17 @@ layouts/cards-panels → layouts/console → layout-transition → performance �
 `Set` (поэтому `moveFavorite` пересобирает Set). С фильтром `recentOnly`
 (вне минималистичного режима) порядок — `state.recent` (новые первыми);
 если одновременно выбран `groupId`, остаются только станции этой группы.
-В минималистичном режиме `recentOnly` (и остальные скрытые фильтры — группа,
-`workingOnly`, поиск) игнорируется: `getVisibleStations()` оставляет только
-избранное в порядке вставки `Set` (как в «Избранных»), этот порядок можно
-перетаскивать (`moveFavorite`).
+В активном минималистичном режиме (`store.isPerfModeActive()`) `recentOnly`
+(и остальные скрытые фильтры — группа, `workingOnly`, поиск) игнорируется:
+`getVisibleStations()` оставляет только избранное в порядке вставки `Set`
+(как в «Избранных»), этот порядок можно перетаскивать (`moveFavorite`).
 
 ### 5.2 Методы
 
 | Группа | Сигнатуры |
 |---|---|
 | Жизненный цикл | `init()`, `on(event, fn) → off`, `emit(event, detail)`, `save()`, `saveNow() → {ok, persisted}`, `serialize()`, `hydrate(data)`, `checkForeignWrite() → {conflict, diskRev, diskData}` (T2: сверка ревизий вкладок), `resolveTabConflictChoice('reload'\|'keep'\|'export')` (T2), `getTabConflict()` (T2: отложенный конфликт или null), `dismissTabConflict()` (T2: закрыть уведомление без выбора, подавление до новой ревизии) |
-| Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `getPanelStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getRecentStations()`, `getHealth(id)`, `getHealthSummary()`, `listBackgrounds()`, `findBackground(id)` |
+| Селекторы | `findStation(id)`, `getStationIndex(id)`, `getCurrentStation()`, `getGroup(id)`, `getGroupOfStation(id)`, `getVisibleStations()`, `getPanelStations()`, `isStationWorking(id)`, `getStationSources(station)`, `getStationUrls(station)`, `getPlaybackOrder(station)`, `getPlaybackSources(station)`, `getStationBitrate(station)`, `getRecentStations()`, `getHealth(id)`, `getHealthSummary()`, `listBackgrounds()`, `findBackground(id)`, `isPerfModeAvailable()` (активная компоновка поддерживает `capabilities().perfMode`), `isPerfModeActive()` (`ui.perfMode && isPerfModeAvailable()`; читать вместо `state.ui.perfMode` всем гейтам) |
 | Станции | `addStation(input) → {ok, station?, errors}`, `updateStation(id, input) → {ok, station, errors, streamChanged}`, `removeStation(id)`, `createStationSnapshot(id) → snapshot\|null`, `restoreStation(snapshot) → {ok, station?, errors}`, `validateStationInput(input, excludeId?)` |
 | Избранное | `toggleFavorite(id)`, `clearFavorites()`, `moveFavorite(stationId, targetId\|null, place)` |
 | Недавние | `markStationPlayed(id)` (вызывается из `setPlayback` при `status === 'playing'`), `clearRecent()` |
@@ -1592,7 +1596,8 @@ compat, буфер, качество, проверка станций, данн�
 «Компоновка» — интерфейс «Карточек»: `#setting-bg`, `#setting-mode`,
 `#setting-mini-mode`, `#setting-perf-mode` (3.18.3: минималистичный режим
 перенесён сюда, в секцию визуализации «Карточек», сразу после «Визуализации
-потока»; в «Пульте» не применяется и выключается автоматически),
+потока»; в «Пульте» не применяется, строка скрыта по
+`store.isPerfModeAvailable()` — без `disabled` и тоста),
 `#setting-panel-opacity` и раздел «Фон» (`#settings-wallpaper`,
 `#setting-bg-lighten`, `#bg-gallery`, `#bg-url`, `#bg-name`, `#bg-hint`). `aria-selected`/`hidden`/`tabIndex` переключает
 `js/ui/settings.js` (делегирование на `#modal-settings`,
@@ -2030,10 +2035,10 @@ fade/scale 160–180 мс, `prefers-reduced-motion` — без анимации.
 - Только визуализация полосы потока и фон: фоновая визуализация и полноэкранный
   `viz-mode` запрещены (`showBackground()` false, `V`/`ui:viz-mode` дают
   info-тост), фон-обои остаётся. Звук, стор, команды и сервисы — общие.
-- `ui.perfMode` в «Пульте» не применяется (3.18.3): при входе режим тихо
-  выключается (`apply()` в `ui/performance.js`), `ui:perf-mode` и чекбокс
-  отвечают info-тостом. Спящий CSS-фолбэк `.pult--perf` (библиотека/поиск/
-  запись скрыты, «Избранные», только ★) остаётся, но состояние не включается.
+- `ui.perfMode` в «Пульте» не применяется: режим — свойство «Карточек»
+  (`store.isPerfModeActive()`), предпочтение сохраняется, но в стор при
+  переходе ничего не пишется и в «Пульте» нет ни переключателя режима, ни
+  disabled-строки/тоста-заглушки. Отдельного оформления `.pult--perf` нет.
 - Общая командная палитра в «Пультах» рисует SVG-иконки
   (`MR.pultIcons.forCommand`, выбор по `capabilities().iconSet`), а команды
   `view:*`/`settings:open` через `MR.layouts.route("openView"/"openSettings")`
@@ -2843,13 +2848,26 @@ VPN точно определить нельзя — не обещать это�
 
 Включается в меню «Вид» (`ui:perf-mode`), в настройках «Карточек»
 (`#setting-perf-mode` — область «Компоновка», секция визуализации «Карточек»)
-и бейджем `#perf-badge` в шапке (он же — быстрый выход). Это настройка
-визуализации «Карточек»: в «Пульте» режим не применяется — при входе
-выключается автоматически, а `ui:perf-mode`/чекбокс отвечают info-тостом
-«Минималистичный режим доступен только в компоновке «Карточки».».
-Доступность берётся из `MR.layouts.capabilities().perfMode` («Карточки» —
+и бейджем `#perf-badge` в шапке (он же — быстрый выход). Это свойство
+компоновки «Карточки», а не глобальный переключатель приложения:
+доступность берётся из `MR.layouts.capabilities().perfMode` («Карточки» —
 `true`, «Пульт» и `EMPTY_CAPS` — `false`), без литералов названий компоновок.
-Оркестратор — `js/ui/performance.js`, оформление — `css/performance.css`.
+
+**Активность — производное состояние**, единая точка —
+`store.isPerfModeActive()` = `Boolean(ui.perfMode) && store.isPerfModeAvailable()`.
+`ui.perfMode` — только сохранённое предпочтение пользователя: при переходе
+в «Пульт» оно НЕ сбрасывается и в стор ничего не пишется; режим просто
+перестаёт действовать, а при возврате в «Карточки» включается снова.
+`apply()` в `js/ui/performance.js` переключает `body.is-perf-mode` /
+`html[data-perf]` по производному значению, переприменяется через
+`MR.layouts.onChange()` (переход компоновки завершается позже события `ui`)
+и один раз эмитит `ui`, когда фактическое состояние сменилось, — сервисы
+пересчитывают гейты. В «Пульте» нет ни пункта/команды-заглушки, ни
+`disabled`-строки, ни info-тоста: палитра скрывает `ui:perf-mode`
+по `isPerfModeAvailable()`, строка `#setting-perf-mode` скрывается
+(`row.hidden`), `toggle()` возвращает `false` молча. Отдельного оформления
+«Пульта» у режима нет (`.pult--perf` удалён). Оркестратор —
+`js/ui/performance.js`, оформление — `css/performance.css`.
 
 №29: режим переименован для пользователя в «Минималистичный» (было
 «Минималистичный»). **Технические имена НЕ переименованы** и остаются
@@ -2905,7 +2923,8 @@ VPN точно определить нельзя — не обещать это�
 
 Не добавляй в режим новых «тяжёлых» путей и не забывай гейтить новый сервис:
 правило простое — если сервис тратит CPU/сеть/память в фоне, он должен
-проверять `store.state.ui.perfMode`.
+проверять `store.isPerfModeActive()` (не `state.ui.perfMode`: предпочтение
+может быть включено, пока активна компоновка без поддержки режима).
 
 ---
 
@@ -3056,7 +3075,7 @@ VPN точно определить нельзя — не обещать это�
 
 ### I. Добавить фоновый сервис (таймер, сеть, буфер)
 1. Если сервис работает постоянно — предусмотри `perfMode`-гейт
-   (`store.state.ui.perfMode`) и `dispose()`.
+   (`store.isPerfModeActive()`) и `dispose()`.
 2. Тяжёлую работу не запускай в `init()` без задержки: дай интерфейсу
    отрисоваться (`setTimeout(..., 250)`).
 3. Не плоди таймеры: один `setInterval` на сервис, очистка в `dispose()`.
@@ -3135,8 +3154,8 @@ VPN точно определить нельзя — не обещать это�
    переносятся в `#pult-panel-modal`.
 6. CSS — только `html[data-layout="console"]`, `css/layouts/console.css` до `performance.css`;
    вспомогательные `.pult-only`/`.cards-only`/`.shortcut-row--cards-only`
-   управляют подписями и справкой; `.pult--perf` (при `ui.perfMode`) скрывает
-   библиотеку/тулбар/запись и оставляет таблицу избранного. На ≤900 px библиотека — оверлей с `inert`
+   управляют подписями и справкой; минималистичного режима у «Пульта» нет
+   (`.pult--perf` удалён — это свойство «Карточек»). На ≤900 px библиотека — оверлей с `inert`
    фона и focus trap, возврат фокуса на `#pult-sidebar-toggle`.
 7. Таблица: сортировка по `ui.pult.sort`, колонки по `ui.pult.columns`, без
    reorder/drag; меню строки строит `menus.js` через `dom.el`/`textContent`,
@@ -3887,7 +3906,9 @@ VPN точно определить нельзя — не обещать это�
   слушатель iOS Safari не учитывает для текущего жеста — `touch-action: pan-y`
   разрешает композитору скролл, и страница со списком «едут» под призраком.
 - **Минималистичный режим** глушит сервисы (§10.1). Если добавляешь фоновую
-  работу (таймер, сеть, canvas, аудио-захват) — проверь `ui.perfMode`.
+  работу (таймер, сеть, canvas, аудио-захват) — проверь
+  `store.isPerfModeActive()`: `ui.perfMode` — лишь предпочтение «Карточек»,
+  в «Пульте» оно не означает активный режим.
 - В минималистичном режиме фильтр избранного применяется в сторе
   (`getVisibleStations`), а не в UI: не дублируй фильтрацию в `stations.js`.
 - Колесо громкости: `preventDefault()` только когда курсор реально над
@@ -4185,7 +4206,7 @@ node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся 
 node tests/share.test.js        # 44 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 10 passed — плюс №28: Backquote → ui:command-palette,
                                  #   B01: пункт меню «⌘ Командная палитра» без «(Ё)»
-node tests/pult.test.js         # 131 passed — A1/A2: кнопка #pult-info на иконке станции и тайм-машина в полосе «Пульта»; U3: ui.layout/ui.pult (default/serialize/
+node tests/pult.test.js         # 133 passed — A1/A2: кнопка #pult-info на иконке станции и тайм-машина в полосе «Пульта»; U3: ui.layout/ui.pult (default/serialize/
                                   #   контракт разметки/команд/CSS «Пульта», маршрутизация
                                   #   палитры/разделов/настроек/поиска, модули-связки;
                                    #   Ё/Backquote открывает палитру на «странице» настроек,
@@ -4376,7 +4397,7 @@ node tests/cards-panel-visibility.test.js # 13 passed — меню «Вид → 
                                         #   не закрывают меню/подменю, Enter/Space, обычный пункт
                                         #   и радиопункт закрывают, мобильный drawer
 node tests/ui-drawer-inert.test.js      # 6 passed — inert/focus-trap drawer, fallback, возврат фокуса на #nav-toggle
-node tests/ui-fixes.test.js             # 47 passed — B1–B3 (CSS-контракт): fixed-полоса прогресса
+node tests/ui-fixes.test.js             # 48 passed — B1–B3 (CSS-контракт): fixed-полоса прогресса
                                         #   (z-index, pointer-events, safe-area, отсутствие height-анимации,
                                         #   разметка вне шапки с role=status), стабильная ячейка счётчика
                                         #   станций (min-width/высота/выравнивание), фон активной кнопки
@@ -4829,7 +4850,7 @@ DOM-id, режим визуализации), **сразу обнови §3–§
 B2 — стабильная ячейка счётчика станций; B3 — фон активной кнопки периода
 статистики; B6 — гейт живости перед остановками в `services/audio.js`
 (§8, `tests/audio-watchdog.test.js`). Тесты контракта —
-`tests/ui-fixes.test.js` (47 проверок); для B6 —
+`tests/ui-fixes.test.js` (48 проверок); для B6 —
 `tests/audio-watchdog.test.js` (10 сценариев: спуриозные waiting/stalled/
 error при живой позиции, настоящая тишина/ошибка, возврат playing без
 события, пауза/таймер сна, connect-фаза).

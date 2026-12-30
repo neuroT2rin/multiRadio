@@ -364,7 +364,8 @@
       timer = null;
       return;
     }
-    const perf = Boolean(store.state.ui && store.state.ui.perfMode);
+    const perf = Boolean(store && typeof store.isPerfModeActive === "function" &&
+      store.isPerfModeActive());
     if (perf) {
       if (timer) clearInterval(timer);
       timer = null;

@@ -196,6 +196,8 @@ function bootVisualizer(initial) {
     },
     on: function () { return function () {}; },
     setLayout: function (id) { store.state.ui.layout = id; return id; },
+    isPerfModeActive: function () { return Boolean(store.state.ui.perfMode); },
+    isPerfModeAvailable: function () { return true; },
   };
 
   MR.store = store;

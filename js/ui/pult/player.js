@@ -26,8 +26,7 @@
  * свечение — globalAlpha + globalCompositeOperation:"lighter" одним
  * акцентным цветом waveColor (кроме «sparkle»: №6 — частицы без свечения,
  * чистые линии/точки, чтобы не подсвечивать границы виджета).
- * Perf-гейт уже в visualizer/index.js
- * (`.pult--no-wave`/`.pult--perf` полосу скрывают).
+ * Perf-гейт уже в visualizer/index.js (`.pult--no-wave` скрывает полосу).
  */
 (function (global) {
   "use strict";

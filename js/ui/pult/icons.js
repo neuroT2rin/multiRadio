@@ -36,7 +36,6 @@
     "settings:open": "settings",
     "shortcuts:open": "help",
     "ui:theme": "theme",
-    "ui:perf-mode": "wave",
     "ui:viz-mode": "wave",
     "ui:pip": "external",
   };

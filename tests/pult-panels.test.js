@@ -42,6 +42,7 @@ const MODULES = [
   "js/ui/views.js",
   "js/ui/station-form.js",
   "js/ui/shared/dom-host.js",
+  "js/ui/station-search.js",
   "js/ui/layouts/manager.js",
   "js/ui/layouts/cards.js",
   "js/ui/layouts/console.js",
@@ -662,22 +663,25 @@ test("B21: категория и смена компоновки закрыва�
     .classList.contains("is-active"), "подсветка «Записей» не восстановлена");
 });
 
-test("B21: perfMode-гейт — страница записей недоступна, модалка не открывается", function () {
+test("B21: сохранённый perfMode «Карточек» не гейтит страницы «Пульта»", function () {
   const app = boot();
   const doc = app.doc;
   const MR = app.MR;
   const pult = MR.pult;
-  const modal = doc.querySelector("#pult-panel-modal");
   MR.recordingsUI = { load: function () {} };
   MR.store.setNav({ scope: "all" });
+  // Предпочтение включено, но активная компоновка «Пульт» режим не поддерживает.
   MR.store.setPerfMode(true);
+  assert.strictEqual(MR.store.isPerfModeActive(), false,
+    "в «Пульте» минималистичный режим активен");
 
-  assert.strictEqual(pult.openView("recordings"), true, "openView(recordings) не обработал гейт");
-  assert.strictEqual(pult.panels.isOpen(), false, "в perfMode открылась страница записей");
-  assert.strictEqual(MR.modal.isOpen(modal), false,
-    "в perfMode «Записи» открылись модалкой-фолбэком");
-  assert.strictEqual(MR.store.getNav().scope, "all",
-    "в perfMode навигация осталась на странице записей");
+  assert.strictEqual(pult.openView("recordings"), true, "openView(recordings) не открыл страницу");
+  assert.strictEqual(pult.panels.isOpen(), true,
+    "сохранённая настройка «Карточек» заблокировала страницу «Записей»");
+  assert.strictEqual(MR.store.getNav().scope, "recordings",
+    "страница «Записей» не стала состоянием навигации");
+  assert.strictEqual(MR.store.state.ui.perfMode, true,
+    "открытие страницы «Пульта» сбросило настройку «Карточек»");
 });
 
 test("B21: переключение компоновки сохраняет settings и открывает слой заново", function () {

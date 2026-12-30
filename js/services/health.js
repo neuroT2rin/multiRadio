@@ -191,7 +191,7 @@
    */
   function backgroundAllowed() {
     if (paused) return false;
-    if (store.state.ui.perfMode) return false;
+    if (store.isPerfModeActive()) return false;
     if (!autoCheckEnabled()) return false;
     const doc = global.document;
     if (doc && doc.visibilityState === "hidden") return false;
@@ -944,7 +944,7 @@
     const station = store.findStation(stationId);
     if (!station) return Promise.resolve({ ok: false, reason: "empty" });
 
-    if (store.state.ui.perfMode) {
+    if (store.isPerfModeActive()) {
       store.emit("notice", {
         level: "info",
         message: "В минималистичном режиме проверки отключены.",
@@ -1262,7 +1262,7 @@
 
   /** Планировщик включён, только пока автопроверка включена и не perfMode. */
   function gateScheduler() {
-    const should = autoCheckEnabled() && !store.state.ui.perfMode;
+    const should = autoCheckEnabled() && !store.isPerfModeActive();
     if (should && !schedulerOn) {
       schedulerOn = true;
       kick();
@@ -1450,7 +1450,7 @@
     const requestedIds = options && Array.isArray(options.stationIds) ? options.stationIds : null;
 
     // Минималистичный режим: никаких проверок и сетевых запросов.
-    if (store.state.ui.perfMode) {
+    if (store.isPerfModeActive()) {
       if (manual) {
         store.emit("notice", {
           level: "info",

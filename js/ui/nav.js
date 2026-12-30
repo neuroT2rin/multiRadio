@@ -355,7 +355,7 @@
     });
 
     nav.querySelectorAll('[data-command="ui:perf-mode"]').forEach(function (item) {
-      item.setAttribute("aria-checked", String(Boolean(state.ui.perfMode)));
+      item.setAttribute("aria-checked", String(store.isPerfModeActive()));
     });
 
     // «Вид → Интерфейс»: галочки видимости панелей «Карточек». Последняя

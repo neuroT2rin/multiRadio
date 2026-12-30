@@ -82,21 +82,13 @@
     return layerState.nodes;
   }
 
-  function openPanelLayer(spec) {
+  /** Показать слой (или обновить уже открытый слой с тем же id) без стека. */
+  function showPanelLayer(spec) {
     const nodes = ensureLayerNodes();
     if (!nodes) return false;
 
-    // Снимок фокуса до первого открытия: сюда вернём его при закрытии.
-    // T11: при смене слоя исходный source больше не обнуляется.
-    if (!layerState.id) {
-      layerState.source = document.activeElement &&
-        root.contains(document.activeElement) ? document.activeElement : null;
-    }
-
     const sameLayer = layerState.id === spec.id;
     if (!sameLayer) {
-      // Другой слой открыт — закрываем его, сохраняя исходный фокус.
-      if (layerState.id) closePanelLayer(false, true);
       layerState.id = spec.id;
       layerState.spec = spec;
       layerState.mountCalled = false;

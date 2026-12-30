@@ -504,7 +504,8 @@
   }
 
   function isPerfMode() {
-    return readUi().perfMode === true;
+    return Boolean(store && typeof store.isPerfModeActive === "function" &&
+      store.isPerfModeActive());
   }
 
   /**

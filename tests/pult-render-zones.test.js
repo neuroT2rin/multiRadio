@@ -54,6 +54,7 @@ const MODULES = [
   "js/ui/layouts/manager.js",
   "js/ui/layouts/cards.js",
   "js/ui/layouts/console.js",
+  "js/ui/performance.js",
   "js/ui/pult/icons.js",
   "js/ui/pult/library.js",
   "js/ui/pult/table.js",
@@ -81,6 +82,7 @@ function boot() {
   MR.views.init();
   MR.pult.init();
   MR.layouts.init();
+  MR.performance.init();
   MR.stationForm.init();
   return { env: env, MR: MR, doc: env.document };
 }
@@ -437,6 +439,52 @@ test("ж) render() без аргументов эквивалентен render(�
   assert.ok(warnings.some(function (message) {
     return message.indexOf("no-such-zone") !== -1;
   }), "нет предупреждения о неизвестной зоне");
+});
+
+/* --------------------------------------------------------------------------
+   з) минималистичный режим из «Карточек» не протекает в «Пульт»
+   -------------------------------------------------------------------------- */
+
+test("з) перф-режим «Карточек» не оставляет «Пульт» в минималистичном состоянии", function () {
+  const app = boot();
+  const doc = app.doc;
+  const MR = app.MR;
+  const store = MR.store;
+
+  const allStations = store.state.stations.length;
+  assert.ok(allStations > store.state.favorites.size,
+    "предусловие: станций должно быть больше, чем избранных");
+
+  // Владелец включает режим в «Карточках» и переходит в «Пульт».
+  store.setLayout("cards");
+  store.setPerfMode(true);
+  assert.strictEqual(store.isPerfModeActive(), true, "режим не включился в «Карточках»");
+  assert.ok(doc.body.classList.contains("is-perf-mode"), "нет body.is-perf-mode в «Карточках»");
+
+  store.setLayout("console");
+
+  // Предпочтение сохранено, но в «Пульте» режим не активен и ничего не пишется.
+  assert.strictEqual(store.state.ui.perfMode, true, "переключение компоновки сбросило настройку");
+  assert.strictEqual(store.isPerfModeActive(), false, "в «Пульте» режим активен");
+  assert.strictEqual(doc.body.classList.contains("is-perf-mode"), false,
+    "в «Пульте» остался body.is-perf-mode");
+  assert.strictEqual(doc.documentElement.dataset.perf, "off",
+    "в «Пульте» остался html[data-perf=\"on\"]");
+  assert.strictEqual(doc.querySelector("#pult-root").classList.contains("pult--perf"), false,
+    "на «Пульта» остался класс pult--perf");
+
+  // «Пульт» полностью рабочий: таблица со всеми станциями, а не только избранным.
+  assert.strictEqual(rows(doc).length, allStations,
+    "таблица «Пульта» осталась в минималистичном списке");
+  assert.strictEqual(doc.querySelector("#pult-heading").textContent, "Все станции",
+    "заголовок «Пульта» остался «Избранные»");
+  assert.ok(doc.querySelector("#pult-sidebar"), "библиотека «Пульта» недоступна");
+  assert.ok(doc.querySelector("#pult-search"), "поиск «Пульта» недоступен");
+
+  // Возврат в «Карточки» возвращает сохранённый режим.
+  store.setLayout("cards");
+  assert.strictEqual(store.isPerfModeActive(), true, "режим не вернулся в «Карточки»");
+  assert.strictEqual(store.state.ui.perfMode, true, "настройка режима потерялась");
 });
 
 /* -------------------------------------------------------------------------- */

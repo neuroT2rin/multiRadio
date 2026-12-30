@@ -493,7 +493,7 @@
     if (input.checked) selectedIds.add(stationId);
     else selectedIds.delete(stationId);
     syncRowState(input);
-    updateFooterMeta();
+    updateSelectionMeta();
   }
 
   function syncRowState(input) {
@@ -534,7 +534,7 @@
     if (input.checked) selectedIds.add(id);
     else selectedIds.delete(id);
     syncRowState(input);
-    updateFooterMeta();
+    updateSelectionMeta();
   }
 
   /* ------------------------------------------------------------------------ */
@@ -682,11 +682,11 @@
         // форму «грязной» (№22).
         selectedIds = new Set(group ? group.stationIds : []);
         buildTable();
-        updateFooterMeta();
+        updateSelectionMeta();
         baseline = baselineFor(group);
       }
       buildHeader();
-      updateFooterMeta();
+      updateSelectionMeta();
     });
     ["stations", "health"].forEach(function (name) {
       scope.store(name, function () {
@@ -696,7 +696,7 @@
           if (!ctx.store.findStation(id)) selectedIds.delete(id);
         });
         buildTable();
-        updateFooterMeta();
+        updateSelectionMeta();
         // Удалённая извне станция исчезает и из группы в сторе — точка
         // отсчёта не должна её помнить, иначе выход спросит подтверждение
         // без реальных правок (№22).
@@ -919,7 +919,7 @@
 
     buildHeader();
     buildTable();
-    updateFooterMeta();
+    updateSelectionMeta();
     bindEvents(node);
     baseline = baselineFor(editingGroup());
     bindStoreEvents();
@@ -932,7 +932,7 @@
         syncSelectionFromDom();
         buildTable();
         buildHeader();
-        updateFooterMeta();
+        updateSelectionMeta();
       },
       getDirty: function () { return root === node ? isDirty() : false; },
       requestClose: function (reason) {

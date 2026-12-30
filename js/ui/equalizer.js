@@ -190,7 +190,7 @@
    */
   function eqOfferEligible(playback) {
     if (!playback || playback.status !== "playing" || !playback.stationId) return false;
-    if (store.state.ui.perfMode) return false;
+    if (store.isPerfModeActive()) return false;
     if (!store.state.ui.compatMode) return false;
 
     const audio = MR.audio;

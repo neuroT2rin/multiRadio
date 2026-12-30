@@ -387,10 +387,10 @@ test("15. поздняя регистрация после init() сразу п�
 });
 
 /* --------------------------------------------------------------------------
-   15b. Минималистичный режим — только «Карточки» (3.18.3)
+   15b. Минималистичный режим — свойство «Карточек» (3.18.3)
    -------------------------------------------------------------------------- */
 
-test("15b. perfMode: в «Карточках» включается, в «Пульте» авто-выключается и не включается", function () {
+test("15b. perfMode: в «Карточках» включается, в «Пульте» не применяется без записи в стор", function () {
   const app = boot({ layout: "cards" });
   const MR = app.MR;
 
@@ -412,33 +412,47 @@ test("15b. perfMode: в «Карточках» включается, в «Пул
   // «Карточки»: режим включается как раньше.
   assert.strictEqual(MR.performance.toggle(), true, "в «Карточках» режим не включился");
   assert.strictEqual(app.store.state.ui.perfMode, true, "ui.perfMode не выставлен");
-  assert.strictEqual(checkbox.disabled, false, "в «Карточках» чекбокс заблокирован");
-  assert.strictEqual(row.classList.contains("is-disabled"), false,
-    "в «Карточках» на строке остался .is-disabled");
+  assert.strictEqual(app.store.isPerfModeActive(), true, "в «Карточках» режим не активен");
+  assert.strictEqual(row.hidden, false, "в «Карточках» строка режима скрыта");
+  assert.strictEqual(app.doc.body.classList.contains("is-perf-mode"), true,
+    "в «Карточках» нет body.is-perf-mode");
 
-  // «Пульт»: режим выключается автоматически, чекбокс заблокирован.
+  // «Пульт»: режим не применяется, предпочтение в сторе сохраняется —
+  // при переключении компоновки в стор ничего не пишется.
   app.store.setLayout("console");
-  assert.strictEqual(app.store.state.ui.perfMode, false,
-    "при входе в «Пульт» режим остался включённым");
-  assert.strictEqual(checkbox.disabled, true, "в «Пульте» чекбокс не заблокирован");
-  assert.strictEqual(row.classList.contains("is-disabled"), true,
-    "в «Пульте» на строке нет .is-disabled");
+  assert.strictEqual(app.store.state.ui.perfMode, true,
+    "предпочтение «Карточек» потерялось при переходе в «Пульт»");
+  assert.strictEqual(app.store.isPerfModeActive(), false,
+    "в «Пульте» минималистичный режим активен");
+  assert.strictEqual(row.hidden, true, "в «Пульте» строка режима осталась видимой");
+  assert.strictEqual(checkbox.disabled, false, "в «Пульте» чекбокс заблокирован вместо скрытия");
   assert.strictEqual(app.doc.body.classList.contains("is-perf-mode"), false,
     "в «Пульте» остался body.is-perf-mode");
+  assert.strictEqual(app.doc.documentElement.dataset.perf, "off",
+    "в «Пульте» остался html[data-perf=\"on\"]");
 
-  // Команда/переключатель в «Пульте» — info-тост, режим не включается.
+  // Список «Пульта» снова полный: фильтр избранного не действует.
+  assert.ok(app.store.state.stations.length > app.store.state.favorites.size,
+    "предусловие: станций больше, чем избранных");
+  assert.strictEqual(app.store.getVisibleStations().length,
+    app.store.state.stations.length, "в «Пульте» список остался минималистичным");
+
+  // Команда в «Пульте» — тихий отказ, без info-тоста-заглушки.
   const before = notices.length;
   assert.strictEqual(MR.performance.toggle(), false, "toggle() в «Пульте» вернул true");
-  assert.strictEqual(app.store.state.ui.perfMode, false, "toggle() включил режим в «Пульте»");
-  assert.strictEqual(notices.length, before + 1, "в «Пульте» нет info-тоста");
-  assert.strictEqual(notices[notices.length - 1].level, "info", "тост не info");
-  assert.ok(notices[notices.length - 1].message.indexOf("только в компоновке «Карточки»") !== -1,
-    "тост не объясняет ограничение «Карточками»");
+  assert.strictEqual(app.store.state.ui.perfMode, true,
+    "toggle() в «Пульте» изменил предпочтение");
+  assert.strictEqual(notices.length, before, "в «Пульте» показан info-тост-заглушка");
 
-  // Возврат в «Карточки»: переключатель снова доступен и включает режим.
+  // Возврат в «Карточки»: сохранённое предпочтение снова действует.
   app.store.setLayout("cards");
-  assert.strictEqual(checkbox.disabled, false, "после возврата в «Карточки» чекбокс заблокирован");
-  assert.strictEqual(MR.performance.toggle(), true, "после возврата в «Карточки» режим не включился");
+  assert.strictEqual(app.store.isPerfModeActive(), true,
+    "после возврата в «Карточки» режим не восстановился");
+  assert.strictEqual(row.hidden, false, "после возврата в «Карточки» строка режима скрыта");
+  assert.strictEqual(app.doc.body.classList.contains("is-perf-mode"), true,
+    "после возврата в «Карточки» нет body.is-perf-mode");
+  assert.strictEqual(app.store.getVisibleStations().length,
+    app.store.state.favorites.size, "в «Карточках» список не сузился до избранного");
 });
 
 /* --------------------------------------------------------------------------

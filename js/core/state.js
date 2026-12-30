@@ -1532,6 +1532,33 @@
   };
 
   /**
+   * Доступен ли минималистичный режим в активной компоновке.
+   *
+   * Режим — свойство компоновки «Карточки», а не приложение-глобальный
+   * переключатель: адаптер объявляет его в `capabilities().perfMode`.
+   * Пока реестр ещё не активировал представление (`activeId()` пуст),
+   * доступность не ограничиваем — иначе стор, загруженный отдельно в
+   * тестах/ранних модулях, не увидел бы сохранённую настройку.
+   */
+  function isPerfModeAvailable() {
+    const layouts = MR.layouts;
+    if (!layouts || typeof layouts.capabilities !== "function") return true;
+    if (typeof layouts.activeId === "function" && !layouts.activeId()) return true;
+    const caps = layouts.capabilities();
+    return !caps || caps.perfMode !== false;
+  }
+
+  /**
+   * Минималистичный режим активен = пользователь включил его (`ui.perfMode`,
+   * настройка «Карточек», переживает reload) И активная компоновка его
+   * поддерживает. В «Пульте» предпочтение сохраняется, но режим не
+   * применяется — без записи в стор при переключении компоновки.
+   */
+  function isPerfModeActive() {
+    return Boolean(state.ui.perfMode) && isPerfModeAvailable();
+  }
+
+  /**
    * Порядок станций для показа: сначала группы в порядке `state.groups`
    * (внутри — `group.stationIds`), затем станции без группы в порядке
    * `state.stations`. Если включён фильтр группы — только она.
@@ -1540,6 +1567,7 @@
     const byId = new Map(state.stations.map(function (station) { return [station.id, station]; }));
     const seen = new Set();
     const ordered = [];
+    const perf = isPerfModeActive();
 
     function push(stationId) {
       if (seen.has(stationId)) return;
@@ -1551,7 +1579,7 @@
 
     // «Недавние»: порядок по времени прослушивания, новые первыми.
     // В минималистичном режиме фильтр не действует — там только избранное.
-    if (state.filters.recentOnly && !state.ui.perfMode) {
+    if (state.filters.recentOnly && !perf) {
       state.recent.forEach(function (entry) { push(entry.id); });
       return ordered;
     }
@@ -1560,7 +1588,7 @@
     // в «Избранных» (порядок вставки Set — его меняет перетаскивание).
     // Скрытые фильтры (группа, «Только рабочие», поиск, «Недавние»)
     // не действуют, поэтому порядок групп здесь не нужен.
-    if (state.ui.perfMode) {
+    if (perf) {
       state.favorites.forEach(function (stationId) { push(stationId); });
       return ordered;
     }
@@ -1592,7 +1620,8 @@
   function getVisibleStations() {
     // Общий разбор запроса (F13): ё→е и поиск по всем словам, как в палитре.
     const queryTerms = utils.parseSearchQuery(state.filters.query);
-    const recentOnly = state.filters.recentOnly && !state.ui.perfMode;
+    const perf = isPerfModeActive();
+    const recentOnly = state.filters.recentOnly && !perf;
     const recentIds = recentOnly
       ? new Set(state.recent.map(function (entry) { return entry.id; }))
       : null;
@@ -1602,7 +1631,7 @@
     return getOrderedStations().filter(function (station) {
       // Минималистичный режим оставляет только избранные станции и
       // игнорирует фильтры, чьи элементы управления скрыты в этом режиме.
-      if (state.ui.perfMode) return state.favorites.has(station.id);
+      if (perf) return state.favorites.has(station.id);
       if (state.filters.favoritesOnly && !state.favorites.has(station.id)) return false;
       if (recentOnly && !recentIds.has(station.id)) return false;
       // «Недавние» вместе с выбранной группой показывают только её станции.
@@ -4329,6 +4358,8 @@
     listBackgrounds: listBackgrounds,
     findBackground: findBackground,
     getVisibleStations: getVisibleStations,
+    isPerfModeAvailable: isPerfModeAvailable,
+    isPerfModeActive: isPerfModeActive,
     getPanelStations: getPanelStations,
     getRandomPool: getRandomPool,
     isStationWorking: isStationWorking,

@@ -305,11 +305,7 @@
       ? ctx.store.getGroup(local.groupId)
       : null;
 
-    if (state.ui.perfMode && !state.favorites.size) {
-      emptyTitle.textContent = "В избранном пусто";
-      emptyText.textContent = "Минималистичный режим показывает только избранные станции.";
-      setEmptyAction("", "");
-    } else if (!state.stations.length) {
+    if (!state.stations.length) {
       emptyTitle.textContent = "Станций пока нет";
       emptyText.textContent = "Добавьте первую станцию — она появится в библиотеке.";
       setEmptyAction("Добавить станцию", "station:add");

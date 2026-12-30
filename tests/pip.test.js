@@ -180,6 +180,8 @@ store.init();
 const handlers = {};
 const notices = [];
 const audioCalls = [];
+/** Состояние «звука» для проверки «открытие PiP не трогает эфир». */
+const audioState = { paused: false, graphRebuilds: 0, graphReady: true, compat: false };
 
 MR.commands = {
   register(name, handler) { handlers[name] = handler; },
@@ -199,6 +201,16 @@ MR.toast = {
 MR.audio = {
   toggle() { audioCalls.push("toggle"); },
   next() { audioCalls.push("next"); },
+  pause() { audioState.paused = true; audioCalls.push("pause"); },
+  stop() { audioState.paused = true; audioCalls.push("stop"); },
+  playStation(id) { audioCalls.push("playStation:" + id); },
+  prev() { audioCalls.push("prev"); },
+  fadeOut() { audioCalls.push("fadeOut"); },
+  cancelFade() { audioCalls.push("cancelFade"); },
+  /** Пересборка графа Web Audio (ensureGraph/teardownGraph) — под запретом. */
+  ensureGraph() { audioState.graphRebuilds += 1; },
+  get isGraphReady() { return audioState.graphReady; },
+  get isCompat() { return audioState.compat; },
 };
 
 MR.dom = {

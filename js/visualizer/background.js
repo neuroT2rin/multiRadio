@@ -1787,7 +1787,8 @@
     if (!ctx) return;
     // В минималистичном режиме кадры не рисуем (resize()/setMode() зовут draw
     // напрямую, поэтому проверка нужна и здесь).
-    if (MR.store && MR.store.state.ui && MR.store.state.ui.perfMode) return;
+    if (MR.store && typeof MR.store.isPerfModeActive === "function" &&
+        MR.store.isPerfModeActive()) return;
     if (!width || !height) {
       if (!resize()) return;
     }

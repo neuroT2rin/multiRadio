@@ -884,7 +884,7 @@
 
     // Единый гейт с авто-пробами и предпрослушиванием: в минималистичном
     // режиме проверок и сетевых запросов нет.
-    if (store.state.ui.perfMode) {
+    if (store.isPerfModeActive()) {
       store.emit("notice", {
         level: "info",
         message: "В минималистичном режиме проверки отключены.",
@@ -965,7 +965,7 @@
   /** Видимость кнопки: минималистичный режим и пустой список её скрывают. */
   function syncRecheckVisibility() {
     if (!recheckButton) return;
-    recheckButton.hidden = Boolean(store.state.ui.perfMode) || !state.cardNodes.size;
+    recheckButton.hidden = store.isPerfModeActive() || !state.cardNodes.size;
   }
 
   function maybeProbe(record, key) {
@@ -1596,7 +1596,7 @@
   function openPanel() {
     if (!modal) return;
 
-    if (store.state.ui.perfMode) {
+    if (store.isPerfModeActive()) {
       store.emit("notice", {
         level: "info",
         message: "В минималистичном режиме поиск по каталогам отключён.",

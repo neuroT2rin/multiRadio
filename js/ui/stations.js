@@ -559,7 +559,7 @@
     if (favToken) restoreFocus(favoritesList, favToken);
 
     let emptyMessage = { title: "Ничего не найдено", text: "Попробуйте изменить запрос или сбросить фильтры." };
-    if (store.state.ui.perfMode) {
+    if (store.isPerfModeActive()) {
       emptyMessage = {
         title: "В избранном пусто",
         text: "Минималистичный режим показывает только избранные станции. Выключите его в меню «Вид», чтобы увидеть все.",
@@ -600,7 +600,7 @@
     if (countLabel) {
       const current = navState();
       const filtered = current.scope !== "all" || current.workingOnly ||
-        current.groupId || current.query || store.state.ui.perfMode;
+        current.groupId || current.query || store.isPerfModeActive();
       const text = filtered
         ? visible.length + " из " + all.length + " " + utils.pluralRu(all.length, "stationGen")
         : all.length + " " + utils.pluralRu(all.length, "station");
@@ -788,7 +788,7 @@
   function allowGroupDrop(sourceId, groupId) {
     if (!sourceId || !groupId) return false;
     // В минималистичном режиме (и при скрытых группах) карточек групп нет.
-    if (store.state.ui && store.state.ui.perfMode) return false;
+    if (store.isPerfModeActive()) return false;
     if (!store.findStation(sourceId)) return false;
     return Boolean(store.getGroup(groupId));
   }
@@ -816,7 +816,7 @@
   }
 
   function isRecentOnlyView() {
-    return navState().scope === "recent" && !store.state.ui.perfMode;
+    return navState().scope === "recent" && !store.isPerfModeActive();
   }
 
   /** Перетаскивание: станции внутри выбранной группы или избранного. */
@@ -829,7 +829,7 @@
       allowDrop: function () {
         // В минималистичном режиме список — это избранное (вкладки скрыты):
         // разрешаем перестановку порядка избранного без фильтра группы.
-        if (store.state.ui.perfMode) return true;
+        if (store.isPerfModeActive()) return true;
         return Boolean(navState().groupId) && !isRecentOnlyView();
       },
       allowGroupDrop: allowGroupDrop,
@@ -840,7 +840,7 @@
         if (isRecentOnlyView()) return false;
         // В минималистичном режиме видимые строки — избранное: порядок
         // живёт в store.moveFavorite и переживает выход из режима и reload.
-        if (store.state.ui.perfMode) {
+        if (store.isPerfModeActive()) {
           return store.moveFavorite(sourceId, targetId, place);
         }
         const groupId = navState().groupId;
@@ -857,7 +857,7 @@
         }
         // В минималистичном режиме drop разрешён всегда — сюда попасть
         // не должны, но тост про «Все станции» там будет ложным.
-        if (store.state.ui.perfMode) return;
+        if (store.isPerfModeActive()) return;
         MR.toast.info(
           "Порядок в «Все станции» задаётся группами — перетащите внутри группы или в «Избранных».",
           { timeout: 4200 }

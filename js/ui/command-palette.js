@@ -242,8 +242,16 @@
   function commandItems() {
     const pipSupported = MR.pip && MR.pip.supported;
     const optional = pipSupported ? OPTIONAL_COMMANDS : [];
+    const perfAvailable = typeof store.isPerfModeAvailable === "function"
+      ? store.isPerfModeAvailable()
+      : true;
+    // Пункт минималистичного режима — настройка «Карточек»: в компоновке,
+    // которая его не поддерживает, команды в палитре нет.
+    const commands = COMMANDS.filter(function (command) {
+      return perfAvailable || command.id !== "ui:perf-mode";
+    });
 
-    return COMMANDS.concat(optional).map(function (command) {
+    return commands.concat(optional).map(function (command) {
       return {
         id: command.id,
         title: command.title,
@@ -260,7 +268,7 @@
 
   function stationItems() {
     const state = store.state;
-    const stations = state.ui && state.ui.perfMode && typeof store.getVisibleStations === "function"
+    const stations = store.isPerfModeActive() && typeof store.getVisibleStations === "function"
       ? store.getVisibleStations()
       : state.stations;
     const playback = state.playback || {};

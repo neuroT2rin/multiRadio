@@ -1811,20 +1811,6 @@ html[data-layout="console"] .pult-player__wave .viz-hint {
   display: none;
 }
 
-/* Минималистичный режим: остаются плеер, статус и таблица избранного. */
-.pult--perf .pult-sidebar,
-.pult--perf .pult-sidebar-scrim,
-.pult--perf .pult-toolbar,
-.pult--perf .pult-record-btn {
-  display: none;
-}
-
-html[data-layout="console"] .pult--perf #pult-sidebar-toggle {
-  /* Без !important: id-селектор (1,2,1) и так сильнее медиа-правила
-     .pult-iconbtn.pult-topbar__mobile (0,2,0) на ≤900px. */
-  display: none;
-}
-
 /* --------------------------------------------------------------------------
    Меню (верхние и строки)
    -------------------------------------------------------------------------- */

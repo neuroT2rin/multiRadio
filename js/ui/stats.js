@@ -64,7 +64,8 @@
   }
 
   function isPerfMode() {
-    return Boolean(store.state.ui && store.state.ui.perfMode);
+    return Boolean(store && typeof store.isPerfModeActive === "function" &&
+      store.isPerfModeActive());
   }
 
   function exportStats(format) {

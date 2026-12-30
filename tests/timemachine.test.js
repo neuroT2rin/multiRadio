@@ -99,6 +99,8 @@ MR.store = {
     };
   },
   emit: function () {},
+  isPerfModeActive: function () { return Boolean(MR.store.state.ui.perfMode); },
+  isPerfModeAvailable: function () { return true; },
 };
 
 /** Ручная доставка события стора подписчикам (как store.emit). */

@@ -134,7 +134,7 @@
    * поэтому показываем подсказку.
    */
   function focusSearch() {
-    if (store.state.ui && store.state.ui.perfMode) {
+    if (store.isPerfModeActive()) {
       MR.toast.info("В минималистичном режиме поиск отключён.");
       return;
     }
@@ -199,7 +199,7 @@
       return true;
     }
 
-    if (store.state.ui && store.state.ui.perfMode) {
+    if (store.isPerfModeActive()) {
       // В минималистичном режиме список видимых = избранное: не-★ станцию
       // из пула запускать нельзя (гейт как у next/prev).
       const visible = typeof store.getVisibleStations === "function"

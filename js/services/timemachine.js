@@ -86,7 +86,7 @@
 
   /** Запись буфера включена в настройках (по умолчанию — да) и не запрещена минималистичным режимом. */
   function isEnabled() {
-    if (store.state.ui.perfMode) return false;
+    if (store.isPerfModeActive()) return false;
     return store.state.ui.bufferEnabled !== false;
   }
 
@@ -330,7 +330,7 @@
   function exportClip(secondsBack, durationSeconds) {
     const ui = store.state.ui;
 
-    if (ui.perfMode) return { ok: false, error: "perf-mode" };
+    if (store.isPerfModeActive()) return { ok: false, error: "perf-mode" };
     if (!isEnabled()) return { ok: false, error: "disabled" };
     if (ui.compatMode) return { ok: false, error: "unavailable" };
 
