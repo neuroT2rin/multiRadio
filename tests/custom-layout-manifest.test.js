@@ -373,10 +373,25 @@ test("25. options.layoutId подставляется в пример, нева�
   assert.ok(fallback.indexOf("\"id\": \"my-layout\"") !== -1);
 });
 
-test("26. промпт — 80–140 строк", function () {
+test("26. промпт — 120–220 строк (самодостаточный контракт)", function () {
   const lines = MP.build().split("\n");
-  assert.ok(lines.length >= 80, "строк: " + lines.length);
-  assert.ok(lines.length <= 140, "строк: " + lines.length);
+  assert.ok(lines.length >= 120, "строк: " + lines.length);
+  assert.ok(lines.length <= 220, "строк: " + lines.length);
+});
+
+test("27. пример из промпта проходит parse и содержит контракт поверхности", function () {
+  const text = MP.build({ layoutId: "night-radio" });
+  ["custom-layout-root", "data-layout-surface", "MR.store", "MR.commands",
+    "scrollToStation", "html[data-theme=\"light\"]", "dispose"].forEach(function (token) {
+    assert.ok(text.indexOf(token) !== -1, "в промпте нет «" + token + "»");
+  });
+  const start = text.indexOf("{\n");
+  const end = text.indexOf("\n}", start);
+  assert.ok(start !== -1 && end !== -1, "в промпте нет JSON-примера");
+  const example = text.slice(start, end + 2);
+  const parsed = ML.parse(example);
+  assert.strictEqual(parsed.ok, true, parsed.error);
+  assert.strictEqual(parsed.manifest.id, "night-radio");
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

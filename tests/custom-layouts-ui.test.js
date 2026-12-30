@@ -48,6 +48,7 @@ const MODULES = [
   "js/ui/layouts/cards.js",
   "js/ui/layouts/console.js",
   "js/ui/layouts/manifest.js",
+  "js/ui/layouts/prompt.js",
   "js/ui/layouts/loader.js",
   "js/ui/custom-layouts.js",
   "js/ui/pult/icons.js",
@@ -380,6 +381,9 @@ test("«Включить» вызывает loader.activate; у активной
   click(itemFor(app, "lay-one").querySelector('[data-action="activate"]'));
   assert.deepStrictEqual(calls, ["lay-one"]);
   app.MR.layoutLoader.activate = original;
+  // Панель не висит поверх смены компоновки.
+  assert.strictEqual(app.MR.customLayoutsUI.isOpen(), false);
+  app.MR.commands.run("layouts:custom-panel");
 
   const originalList = app.MR.layoutLoader.getInstalled;
   app.MR.layoutLoader.getInstalled = function () {
@@ -463,17 +467,10 @@ test("удаление: отказ в confirm ничего не удаляет",
 
 test("ready:false — только «Удалить» и подсказка про потерянный файл", function () {
   const app = boot();
-  const snapshot = {
-    app: "MultiRadio",
-    version: 2,
-    ui: {
-      layout: "cards",
-      customLayouts: [{
-        id: "ghost-layout", label: "Призрак", version: "2.0.0", size: 12, updatedAt: Date.now(),
-      }],
-    },
-  };
-  app.MR.storage.set(app.MR.config.storageKey, snapshot);
+  // Метаданные есть (например, после импорта JSON), файла компоновки — нет.
+  app.store.upsertCustomLayout({
+    id: "ghost-layout", label: "Призрак", version: "2.0.0", size: 12, updatedAt: Date.now(),
+  });
   app.store.setLayout("cards");
   app.MR.customLayoutsUI.open();
   const item = itemFor(app, "ghost-layout");
@@ -535,6 +532,41 @@ test("текст пользовательских данных выводитс�
   const name = itemFor(app, "lay-one").querySelector(".custom-layouts__name");
   assert.strictEqual(name.textContent, "<b>Жирный</b> & <i>опасный</i>");
   assert.strictEqual(name.children.length, 0, "имя разобрано как разметка");
+});
+
+test("Ф3: «Скопировать промпт» кладёт MR.layoutPrompt.build в буфер и тост", async function () {
+  const app = boot();
+  app.MR.commands.run("layouts:custom-panel");
+  const button = app.doc.querySelector("#custom-layouts-copy-prompt");
+  assert.ok(button, "нет кнопки «Скопировать промпт»");
+  assert.strictEqual(button.textContent, "Скопировать промпт");
+
+  let copied = "";
+  const descriptor = Object.getOwnPropertyDescriptor(global, "navigator");
+  Object.defineProperty(global, "navigator", {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: function (text) {
+          copied = String(text);
+          return Promise.resolve();
+        },
+      },
+    },
+  });
+  const success = harness.spy(app.MR.toast, "success");
+  try {
+    click(button);
+    await tick();
+    assert.ok(copied.indexOf("multiradio-layout") !== -1, "промпт не скопирован");
+    assert.ok(copied.indexOf("data-layout-surface") !== -1);
+    assert.strictEqual(success.count(), 1, "нет успешного тоста");
+    assert.strictEqual(button.disabled, false, "кнопка осталась disabled");
+  } finally {
+    success.restore();
+    if (descriptor) Object.defineProperty(global, "navigator", descriptor);
+    else delete global.navigator;
+  }
 });
 
 (async function run() {

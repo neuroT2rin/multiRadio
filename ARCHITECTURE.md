@@ -158,6 +158,48 @@ B21: «Настройки пульта», «Статистика» и «Запи
 контент страницы. Остальные контентные слои (поиск станций) сохраняют прежнее
 поведение.
 
+## Свои компоновки (Ф0–Ф3, 3.23.0)
+
+Пользователь прикрепляет JSON-файл компоновки; она становится равноправным
+представлением в реестре `MR.layouts`, получает весь `MR` и собственную
+поверхность. Слои:
+
+- **Манифест** (`js/ui/layouts/manifest.js`) — чистый разбор без DOM/eval:
+  `format: "multiradio-layout"`, `api: 1`, id-слаг 2–24 (не `console`/`cards`),
+  label 1–60, 11 capabilities, `requires`, `styles`/`code`. `validateStyles`
+  требует, чтобы каждое правило начиналось со `html[data-layout="<id>"]`, и
+  запрещает `!important`/`@import`/`@font-face`. `toAdapter` собирает адаптер
+  менеджера вокруг фабрики, возвращающей методы экземпляра.
+- **Загрузчик** (`js/ui/layouts/loader.js`, `MR.layoutLoader`) — установка,
+  хранение, активация, откат и удаление. `init()` вызывается в `main.js`
+  ДО `store.init()`: читает `ui.customLayouts` из сырого снимка, проверяет
+  файлы `MR.storage` (`multiradio:layout:<id>`), исполняет код и дописывает id
+  в `config.layouts`/`layoutLabels` — иначе `hydrate` откатил бы `ui.layout`
+  к «Пульту». Код исполняется инлайновым `<script data-layout-code>` с
+  `textContent` (обёртка кладёт результат IIFE в
+  `window.__MR_LAYOUT_MODULES__[id]`); CSS — `<style data-layout-style>`.
+  Поверхность `#custom-layout-root[data-layout-surface="<id>"]` создаётся в
+  `activate()` до вызова кода; на время активности на `<html>` стоит
+  `data-custom-layout` (пишет только загрузчик), `data-layout` — только
+  менеджер. Ошибка активации получает `error.layoutMessage` и откатывается
+  менеджером. Удаление активной компоновки сначала переключает на «Пульт»,
+  затем снимает адаптер/стиль/ключ после `MR.layoutTransition.whenIdle`.
+- **Хранение** — метаданные в `ui.customLayouts`, код и CSS в отдельных
+  ключах `MR.storage`; в снимок/экспорт JSON они не входят. Количество
+  компоновок не ограничено, ограничивают `maxBytes`, `maxCssBytes`,
+  `maxCodeBytes` и `maxTotalBytes`; при переполнении — отказ без тихой
+  потери, memory-fallback даёт предупреждение «до перезагрузки».
+- **Панель** (`js/ui/custom-layouts.js`, `MR.customLayoutsUI`) — один контент
+  на две поверхности: `MR.layouts.route("openPanel", spec)` (слой «Пульта»)
+  или `#modal-custom-layouts` (фолбэк). Attach `<input type=file>` + drop,
+  список, activate/rename/remove, лимиты, ошибки, копирование промпта.
+  Команда `layouts:custom-panel`, точки входа — меню «Пульт» и
+  «Вид → Интерфейс».
+- **Промпт** (`js/ui/layouts/prompt.js`) — детерминированный самодостаточный
+  текст для нейросети: контракт манифеста, доступный `MR.*`, DOM/CSS,
+  capabilities, запреты §2, дерево проекта, JSON-пример (валиден для
+  `manifest.parse`) и пример IIFE.
+
 ## Карта модулей
 
 | Файл | Ответственность |
@@ -1590,7 +1632,7 @@ strict TypeError). Смена режима/интервала пересозда
 
 **Единый прогон:** `node tests/run-all.js` — `node --check` для
 всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 113 наборов,
-81 JS-файл) и затем браузерный smoke: скрипт сам находит Chrome
+82 JS-файла) и затем браузерный smoke: скрипт сам находит Chrome
 (стандартные пути Windows, затем PATH), поднимает headless-экземпляр со
 свободным CDP-портом и запускает `tests/browser-smoke.js` (T4). Chrome не
 найден — блок пропускается с отчётом «chrome not found», прогон не падает;

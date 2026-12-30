@@ -72,6 +72,8 @@ function boot(options) {
 
   const MR = global.MR;
   const toasts = [];
+  const audioCalls = [];
+  let healthOwner = null;
   MR.toast = {
     info: function (text) { toasts.push({ type: "info", text: text }); },
     success: function (text) { toasts.push({ type: "success", text: text }); },
@@ -91,6 +93,16 @@ function boot(options) {
     open: function () {},
     close: function () {},
   };
+  MR.audio = {
+    stop: function () { audioCalls.push("stop"); },
+    pause: function () { audioCalls.push("pause"); },
+    playStation: function () { audioCalls.push("playStation"); },
+  };
+  MR.health = {
+    setObservableOwner: function (id) { healthOwner = id; },
+    getObservableOwner: function () { return healthOwner; },
+    setObservableStations: function () { return true; },
+  };
 
   MR.layoutLoader._setExecutor(function (source) {
     vm.runInThisContext(source);
@@ -109,6 +121,8 @@ function boot(options) {
     doc: env.document,
     html: env.document.documentElement,
     toasts: toasts,
+    audioCalls: audioCalls,
+    healthOwner: function () { return healthOwner; },
     timers: harness.fakeTimers(),
   };
 }
@@ -129,6 +143,7 @@ function codeFor(id, options) {
     lines.push("      throw new Error(\"сломанная активация\");");
   } else {
     lines.push("      window.__mrLayoutLog.push(\"activate:" + id + "\");");
+    lines.push("      window.__mrOwnerAtActivate = MR.health && MR.health.getObservableOwner ? MR.health.getObservableOwner() : null;");
     lines.push("      var surface = document.querySelector('[data-layout-surface=\"" + id + "\"]');");
     lines.push("      if (surface) surface.textContent = \"ready\";");
   }
@@ -381,6 +396,9 @@ async function run() {
     assert.strictEqual(app.html.dataset.layout, LAYOUT_ID);
     assert.strictEqual(app.html.dataset.customLayout, LAYOUT_ID);
     assert.ok(log().indexOf("activate:" + LAYOUT_ID) !== -1);
+    assert.strictEqual(app.healthOwner(), LAYOUT_ID, "health-владелец не назначен до activate");
+    assert.strictEqual(global.__mrOwnerAtActivate, LAYOUT_ID, "код не увидел владельца до activate");
+    assert.deepStrictEqual(app.audioCalls, [], "переключение тронуло звук");
 
     app.store.setLayout("console");
     assert.strictEqual(app.store.state.ui.layout, "console");
@@ -388,6 +406,7 @@ async function run() {
     assert.strictEqual(app.html.dataset.customLayout, undefined);
     assert.strictEqual(app.doc.getElementById("custom-layout-root"), null);
     assert.ok(log().indexOf("deactivate:" + LAYOUT_ID) !== -1);
+    assert.deepStrictEqual(app.audioCalls, [], "возврат на «Пульт» тронул звук");
     // Установленная (но неактивная) компоновка не теряет стиль.
     assert.ok(app.doc.querySelector("[data-layout-style=\"" + LAYOUT_ID + "\"]"));
   });
@@ -497,6 +516,27 @@ async function run() {
     assert.ok(created.indexOf("script") !== -1, "script не создавался");
     assert.strictEqual(app.doc.querySelector(SCRIPT_SELECTOR), null);
     assert.strictEqual(app.store.getCustomLayouts().length, 0);
+  });
+
+  await test("18. getInstalled видит живые метаданные стора сразу", function () {
+    const app = boot();
+    app.store.upsertCustomLayout({ id: "ghost-one", label: "Призрак", version: "1.0.0" });
+    const ghost = app.loader.getInstalled().filter(function (item) {
+      return item.id === "ghost-one";
+    })[0];
+    assert.ok(ghost, "метаданные без файла не попали в список");
+    assert.strictEqual(ghost.ready, false);
+    assert.strictEqual(ghost.active, false);
+  });
+
+  await test("19. загрузчик не пишет data-layout сам (только менеджер)", function () {
+    const source = require("fs").readFileSync(
+      require("path").join(__dirname, "..", "js", "ui", "layouts", "loader.js"),
+      "utf8"
+    );
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    assert.strictEqual(code.indexOf("dataset.layout") === -1, true);
+    assert.strictEqual(code.indexOf("setAttribute(\"data-layout\"") === -1, true);
   });
 
   process.stdout.write("\n" + passed + " passed, " + failures.length + " failed\n\n");

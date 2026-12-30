@@ -208,6 +208,19 @@
     return null;
   }
 
+  /** Метаданные для панели: живой стор, до его инициализации — сырой снимок. */
+  function allMetadata() {
+    const store = MR.store;
+    if (store && store.state && typeof store.getCustomLayouts === "function") {
+      try {
+        return store.getCustomLayouts();
+      } catch (error) {
+        console.warn("[MultiRadio] layouts loader: список метаданных:", error);
+      }
+    }
+    return readSnapshotMetadata();
+  }
+
   function addToConfigLayouts(meta) {
     const list = config().layouts;
     if (Array.isArray(list) && list.indexOf(meta.id) === -1) list.push(meta.id);
@@ -756,7 +769,7 @@
         ready: true,
       });
     });
-    readSnapshotMetadata().forEach(function (meta) {
+    allMetadata().forEach(function (meta) {
       if (records.has(meta.id)) return;
       list.push({
         id: meta.id,

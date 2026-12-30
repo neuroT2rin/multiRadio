@@ -35,6 +35,7 @@
     listNode: null,
     emptyNode: null,
     titleNode: null,
+    copyButton: null,
   };
 
   function loader() {
@@ -158,7 +159,9 @@
       return;
     }
     toast("info", "Включаю компоновку «" + item.label + "»…");
-    renderList();
+    // Панель не должна висеть поверх смены компоновки: закрываем свою
+    // поверхность сразу, как это делает #setting-layout в настройках.
+    close();
     scheduleRefresh();
   }
 
@@ -176,7 +179,7 @@
     return MR.modal.confirm({
       title: "Удалить компоновку?",
       message: "Компоновка «" + item.label + "» будет удалена. " +
-        (item.active ? "Приложение вернётся на «Пульт». " : "") +
+        (item.active ? "Приложение вернётся на основную компоновку. " : "") +
         "Файл можно прикрепить заново.",
       confirmLabel: "Удалить",
       cancelLabel: "Отмена",
@@ -401,6 +404,51 @@
     attachFile(list[0]);
   }
 
+  function copyText(text) {
+    if (MR.share && typeof MR.share.copy === "function") {
+      try {
+        return Promise.resolve(MR.share.copy(text));
+      } catch (error) {
+        return Promise.resolve(false);
+      }
+    }
+    const navigator = global.navigator;
+    if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return false; }
+      );
+    }
+    return Promise.resolve(false);
+  }
+
+  /** Ф3: готовый промпт для нейросети — в буфер обмена, без сети. */
+  function copyPrompt() {
+    clearError();
+    const api = MR.layoutPrompt;
+    let text = "";
+    try {
+      text = api && typeof api.build === "function" ? String(api.build() || "") : "";
+    } catch (error) {
+      setError("Не удалось собрать промпт: " + (error && error.message ? error.message : "ошибка"));
+      return;
+    }
+    if (!text) {
+      setError("Промпт недоступен: модуль MR.layoutPrompt не загружен.");
+      return;
+    }
+    const button = state.copyButton;
+    if (button) button.disabled = true;
+    copyText(text).then(function (ok) {
+      if (button) button.disabled = false;
+      if (ok) toast("success", "Промпт скопирован в буфер обмена.");
+      else setError("Не удалось скопировать промпт — буфер обмена недоступен.");
+    }, function () {
+      if (button) button.disabled = false;
+      setError("Не удалось скопировать промпт — буфер обмена недоступен.");
+    });
+  }
+
   /* ------------------------------------------------------------------------ */
   /* Контент                                                                    */
   /* ------------------------------------------------------------------------ */
@@ -432,6 +480,7 @@
     state.listNode = null;
     state.emptyNode = null;
     state.titleNode = null;
+    state.copyButton = null;
   }
 
   function buildContent(host) {
@@ -450,6 +499,21 @@
         "capabilities, styles и code. Количество компоновок не ограничено.",
     });
     const limits = dom.el("p", { class: "custom-layouts__limits", text: limitsText() });
+    const copyButton = dom.el("button", {
+      type: "button",
+      id: "custom-layouts-copy-prompt",
+      class: "btn btn-outline custom-layouts__copy",
+      text: "Скопировать промпт",
+      onClick: function (event) {
+        event.preventDefault();
+        copyPrompt();
+      },
+    });
+    const promptHint = dom.el("p", {
+      class: "custom-layouts__prompt-hint",
+      text: "Промпт для нейросети: сгенерированный по нему JSON устанавливается " +
+        "без правок ядра. Буфер обмена, без сети.",
+    });
 
     const fileInput = dom.el("input", {
       type: "file",
@@ -530,6 +594,7 @@
     root.appendChild(title);
     root.appendChild(hint);
     root.appendChild(limits);
+    root.appendChild(dom.el("div", { class: "custom-layouts__prompt-row" }, copyButton, promptHint));
     root.appendChild(attachRow);
     root.appendChild(errorNode);
     root.appendChild(usageNode);
@@ -540,6 +605,7 @@
     state.root = root;
     state.host = host;
     state.titleNode = title;
+    state.copyButton = copyButton;
     state.fileInput = fileInput;
     state.attachButton = attachButton;
     state.errorNode = errorNode;
