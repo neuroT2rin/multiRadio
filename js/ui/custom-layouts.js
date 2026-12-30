@@ -4,7 +4,8 @@
  * Один и тот же контент показывает любая встроенная поверхность:
  *  - плавающая панель поверх представления — `MR.layouts.route(
  *    "openFloatingPanel", spec)` (адаптер сам решает, есть ли у него такая
- *    панель; в «Пульте» это #pult-panel-modal поверх контентного слоя);
+ *    панель; в «Пульте» это #pult-panel-modal поверх представления, обычный
+ *    контентный слой закрывается, выбранная страница сохраняется);
  *  - контентный слой активного представления — `MR.layouts.route("openPanel",
  *    spec)` для поверхностей без плавающей панели;
  *  - общая модалка `#modal-custom-layouts` — если оба маршрута вернули false.
@@ -156,16 +157,23 @@
       setError("Загрузчик компоновок недоступен.");
       return;
     }
-    const result = api.activate(item.id);
-    if (!result || !result.ok) {
-      setError(result && result.error ? result.error : "Не удалось включить компоновку.");
-      return;
-    }
-    toast("info", "Включаю компоновку «" + item.label + "»…");
-    // Панель не должна висеть поверх смены компоновки: закрываем свою
-    // поверхность сразу, как это делает #setting-layout в настройках.
-    close();
-    scheduleRefresh();
+    const request = typeof api.confirmActivation === "function"
+      ? api.confirmActivation(item.id)
+      : Promise.resolve(true);
+    request.then(function (confirmed) {
+      if (!confirmed) return;
+      const result = api.activate(item.id);
+      if (!result || !result.ok) {
+        setError(result && result.error ? result.error : "Не удалось включить компоновку.");
+        return;
+      }
+      // Панель не должна висеть поверх смены компоновки: закрываем свою
+      // поверхность сразу, как это делает #setting-layout в настройках.
+      close();
+      scheduleRefresh();
+    }, function () {
+      // Отказ/ошибка подтверждения оставляют панель открытой и ничего не включают.
+    });
   }
 
   function removeItem(item) {

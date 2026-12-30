@@ -751,7 +751,116 @@
       return fail("Стор не готов для смены компоновки.");
     }
     MR.store.setLayout(key);
+    announceActivation(key);
     return { ok: true, id: key, pending: true };
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Своя компоновка: распознавание, подтверждение и выход                     */
+  /* ------------------------------------------------------------------------ */
+
+  /** Активный адаптер: источник истины — менеджер, до него — стор. */
+  function activeLayoutId() {
+    if (MR.layouts && typeof MR.layouts.activeId === "function") {
+      try {
+        const id = MR.layouts.activeId();
+        if (typeof id === "string") return id;
+      } catch (error) {
+        console.warn("[MultiRadio] layouts loader: activeId:", error);
+      }
+    }
+    const store = MR.store;
+    return store && store.state && store.state.ui ? store.state.ui.layout : null;
+  }
+
+  /** id — установленная пользовательская (не встроенная) компоновка? */
+  function isCustomLayout(id) {
+    const key = typeof id === "string" ? id.trim() : "";
+    if (!key || key === "console" || key === "cards") return false;
+    return records.has(key) || Boolean(findMetadata(key));
+  }
+
+  /** Активна ли сейчас пользовательская компоновка. */
+  function isCustomActive() {
+    return isCustomLayout(activeLayoutId());
+  }
+
+  /**
+   * Спросить подтверждение перед переходом на свою компоновку.
+   * Не-своя компоновка и отсутствие `MR.modal.confirm` активацию не блокируют.
+   * @returns {Promise<boolean>}
+   */
+  function confirmActivation(id) {
+    const key = typeof id === "string" ? id.trim() : "";
+    if (!isCustomLayout(key)) return Promise.resolve(true);
+    if (!MR.modal || typeof MR.modal.confirm !== "function") {
+      return Promise.resolve(true);
+    }
+    let answer;
+    try {
+      answer = MR.modal.confirm({
+        title: "Включить свою компоновку?",
+        message: "Компоновка «" + layoutLabel(key) + "» установлена из внешнего файла и может " +
+          "работать некорректно или не запуститься. Вернуться в «Пульт» можно будет только " +
+          "сочетанием клавиш Ctrl+Shift+L (⌘+Shift+L на macOS).",
+        confirmLabel: "Включить",
+        cancelLabel: "Отмена",
+        danger: false,
+      });
+    } catch (error) {
+      console.error("[MultiRadio] layouts loader: confirm activation:", error);
+      return Promise.resolve(true);
+    }
+    return Promise.resolve(answer).then(function (confirmed) {
+      return confirmed === true;
+    }, function (error) {
+      console.warn("[MultiRadio] layouts loader: confirm activation:", error);
+      return false;
+    });
+  }
+
+  /**
+   * Тост об успешной активации: дождаться `MR.layoutTransition.whenIdle` и
+   * проверить, что активен именно этот адаптер (при откате — молчим).
+   */
+  function announceActivation(id) {
+    const key = typeof id === "string" ? id.trim() : "";
+    if (!key) return;
+    const check = function () {
+      if (activeLayoutId() !== key || !isCustomLayout(key)) return;
+      if (!MR.toast || typeof MR.toast.info !== "function") return;
+      MR.toast.info("Своя компоновка «" + layoutLabel(key) + "» активна. " +
+        "Выйти в «Пульт» — Ctrl+Shift+L.");
+    };
+    const transition = MR.layoutTransition;
+    if (transition && typeof transition.whenIdle === "function") {
+      transition.whenIdle(check);
+      return;
+    }
+    check();
+  }
+
+  /**
+   * Выйти из активной пользовательской компоновки в «Пульт».
+   * Общие модалки закрываются, чтобы поверх «Пульта» не остался оверлей
+   * закрытого представления. Возвращает false, если активна встроенная.
+   */
+  function exitToDefault() {
+    if (!isCustomActive()) return false;
+    const store = MR.store;
+    if (!store || typeof store.setLayout !== "function") return false;
+    store.setLayout("console");
+    if (MR.modal && typeof MR.modal.closeAll === "function") {
+      try {
+        MR.modal.closeAll();
+      } catch (error) {
+        console.warn("[MultiRadio] layouts loader: closeAll:", error);
+      }
+    }
+    if (MR.toast && typeof MR.toast.info === "function") {
+      MR.toast.info("Открыт «Пульт». Своя компоновка выключена.");
+    }
+    return true;
   }
 
   /** Установленные компоновки + записи метаданных без рабочего файла. */
@@ -880,6 +989,11 @@
     remove: remove,
     rename: rename,
     activate: activate,
+    isCustomLayout: isCustomLayout,
+    isCustomActive: isCustomActive,
+    confirmActivation: confirmActivation,
+    announceActivation: announceActivation,
+    exitToDefault: exitToDefault,
     getInstalled: getInstalled,
     getUsage: getUsage,
     readFile: readFile,

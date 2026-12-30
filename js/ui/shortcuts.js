@@ -77,6 +77,47 @@
     return CODE_ACTIONS[event.code] || null;
   }
 
+  /**
+   * Выход из своей компоновки: Ctrl/⌘+Shift+L по физической клавише KeyL
+   * (раскладка не важна). В общей карте клавиш модификаторы не участвуют —
+   * это отдельная capture-ветка, см. onExitLayoutKeydown.
+   */
+  function isExitLayoutKey(event) {
+    if (!event) return false;
+    if (event.altKey || !event.shiftKey) return false;
+    if (!event.ctrlKey && !event.metaKey) return false;
+    return event.code === "KeyL";
+  }
+
+  /**
+   * Действие выхода: только когда активна установленная пользовательская
+   * компоновка. Общих названий компоновок здесь нет — всё решает загрузчик.
+   */
+  function exitCustomLayout() {
+    const loader = MR.layoutLoader;
+    if (!loader || typeof loader.isCustomActive !== "function" ||
+        typeof loader.exitToDefault !== "function") return false;
+    if (!loader.isCustomActive()) return false;
+    return Boolean(loader.exitToDefault());
+  }
+
+  /**
+   * Отдельный capture-слушатель: выход срабатывает даже при открытом оверлее,
+   * фокусе в поле ввода или собственном keydown-обработчике компоновки.
+   * preventDefault/stopPropagation — только при фактическом выходе.
+   */
+  function onExitLayoutKeydown(event) {
+    if (!listening) return;
+    if (event.repeat) return;
+    if (!isExitLayoutKey(event)) return;
+    if (!exitCustomLayout()) return;
+    event.preventDefault();
+    if (typeof event.stopPropagation === "function") event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === "function") {
+      event.stopImmediatePropagation();
+    }
+  }
+
   function isTypingTarget(target) {
     if (!target) return false;
     if (target.isContentEditable) return true;
@@ -251,6 +292,8 @@
         return true;
       case "palette":
         return MR.commands.run("ui:command-palette");
+      case "exit-layout":
+        return exitCustomLayout();
       default:
         if (action.indexOf("station-") === 0) {
           return runHotkeyDigit(action.slice("station-".length));
@@ -308,12 +351,16 @@
 
     if (listening) return;
     document.addEventListener("keydown", onKeydown);
+    // Слушатель выхода — отдельный и в capture-фазе: он не меняет приоритеты
+    // bubble-обработчика (Esc/меню) и не входит в общую карту клавиш.
+    document.addEventListener("keydown", onExitLayoutKeydown, true);
     listening = true;
   }
 
   function dispose() {
     if (!listening) return;
     document.removeEventListener("keydown", onKeydown);
+    document.removeEventListener("keydown", onExitLayoutKeydown, true);
     listening = false;
   }
 
@@ -322,6 +369,8 @@
     dispose: dispose,
     match: matchShortcut,
     run: runAction,
+    isExitLayoutKey: isExitLayoutKey,
+    exitCustomLayout: exitCustomLayout,
     isTypingTarget: isTypingTarget,
     openHelp: openHelp,
     focusSearch: focusSearch,

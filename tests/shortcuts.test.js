@@ -24,17 +24,23 @@ function createStorage() {
 }
 
 const documentListeners = {};
+const documentListenerCapture = {};
 global.window = global;
 global.localStorage = createStorage();
 global.Audio = function () {};
 global.document = {
-  addEventListener(type, handler) {
+  addEventListener(type, handler, options) {
     (documentListeners[type] = documentListeners[type] || []).push(handler);
+    (documentListenerCapture[type] = documentListenerCapture[type] || []).push(options === true);
   },
-  removeEventListener(type, handler) {
+  removeEventListener(type, handler, options) {
     const list = documentListeners[type] || [];
     const index = list.indexOf(handler);
-    if (index !== -1) list.splice(index, 1);
+    if (index !== -1) {
+      list.splice(index, 1);
+      const capture = documentListenerCapture[type] || [];
+      if (index < capture.length) capture.splice(index, 1);
+    }
   },
   querySelector() { return null; },
 };
@@ -132,6 +138,8 @@ function keyEvent(code, extra) {
     defaultPrevented: false,
     target: { tagName: "BODY" },
     preventDefault() { this.defaultPrevented = true; },
+    stopPropagation() { this.propagationStopped = true; },
+    stopImmediatePropagation() { this.immediatePropagationStopped = true; },
   }, extra || {});
 }
 
@@ -481,6 +489,117 @@ test("B17: палитра узнаёт клавишу по event.key, если e
   assert.strictEqual(shortcuts.match(keyEvent("", { key: "ё", metaKey: true })), null);
 
   shortcuts.dispose();
+});
+
+test("3.23.2: isExitLayoutKey — Ctrl/⌘+Shift+L по физической KeyL, раскладка не важна", () => {
+  assert.strictEqual(
+    shortcuts.isExitLayoutKey(keyEvent("KeyL", { ctrlKey: true, shiftKey: true })), true);
+  assert.strictEqual(
+    shortcuts.isExitLayoutKey(keyEvent("KeyL", { metaKey: true, shiftKey: true })), true);
+  assert.strictEqual(
+    shortcuts.isExitLayoutKey(keyEvent("KeyL", { ctrlKey: true, shiftKey: true, key: "Д" })),
+    true,
+    "раскладка не должна влиять: код физической клавиши KeyL"
+  );
+
+  assert.strictEqual(shortcuts.isExitLayoutKey(keyEvent("KeyL", { ctrlKey: true })), false);
+  assert.strictEqual(shortcuts.isExitLayoutKey(keyEvent("KeyL", { metaKey: true })), false);
+  assert.strictEqual(shortcuts.isExitLayoutKey(keyEvent("KeyL", { shiftKey: true })), false);
+  assert.strictEqual(shortcuts.isExitLayoutKey(keyEvent("KeyL")), false);
+  assert.strictEqual(
+    shortcuts.isExitLayoutKey(keyEvent("KeyK", { ctrlKey: true, shiftKey: true })), false);
+  assert.strictEqual(
+    shortcuts.isExitLayoutKey(keyEvent("KeyL", { ctrlKey: true, shiftKey: true, altKey: true })),
+    false
+  );
+  assert.strictEqual(shortcuts.isExitLayoutKey(null), false);
+
+  // В общую карту клавиш сочетание не входит: обычный L и модификаторы — null.
+  assert.strictEqual(shortcuts.match(keyEvent("KeyL")), null);
+  assert.strictEqual(shortcuts.match(keyEvent("KeyL", { ctrlKey: true, shiftKey: true })), null);
+  assert.strictEqual(shortcuts.match(keyEvent("KeyL", { metaKey: true, shiftKey: true })), null);
+
+  // Строка подсказки — в группе «Вид и навигация».
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const groupStart = html.indexOf('id="shortcuts-view"');
+  const viewGroup = html.slice(groupStart, html.indexOf("</section>", groupStart));
+  assert.ok(viewGroup.indexOf("Выйти из своей компоновки в «Пульт» (когда она активна)") !== -1,
+    "в группе «Вид и навигация» нет строки выхода из своей компоновки");
+  assert.ok(viewGroup.indexOf(">Ctrl</kbd>") !== -1 && viewGroup.indexOf(">⌘</kbd>") !== -1 &&
+    viewGroup.indexOf(">Shift</kbd>") !== -1 && viewGroup.indexOf(">L</kbd>") !== -1,
+    "в строке выхода нет подписи Ctrl/⌘+Shift+L");
+});
+
+test("3.23.2: выход по Ctrl/⌘+Shift+L — capture-слушатель, только при активной своей компоновке", () => {
+  store.resetAll();
+  resetCalls();
+  const previousLoader = MR.layoutLoader;
+  let active = false;
+  let exits = 0;
+  MR.layoutLoader = {
+    isCustomActive: () => active,
+    exitToDefault: () => {
+      exits += 1;
+      active = false;
+      return true;
+    },
+  };
+  shortcuts.init();
+  const capture = documentListeners.keydown[1];
+  assert.strictEqual(typeof capture, "function", "нет отдельного capture-слушателя выхода");
+  assert.strictEqual(documentListeners.keydown.length, 2);
+  assert.strictEqual(documentListenerCapture.keydown[0], false, "bubble-обработчик должен остаться bubble");
+  assert.strictEqual(documentListenerCapture.keydown[1], true, "выход должен слушаться в capture-фазе");
+
+  // Не своя компоновка: ничего не перехватываем и не выходим.
+  const inactive = keyEvent("KeyL", { ctrlKey: true, shiftKey: true });
+  capture(inactive);
+  assert.strictEqual(inactive.defaultPrevented, false);
+  assert.strictEqual(inactive.propagationStopped, undefined);
+  assert.strictEqual(exits, 0);
+  assert.strictEqual(shortcuts.match(inactive), null, "Ctrl+Shift+L не должен быть в общей карте");
+
+  // Своя компоновка: выход срабатывает даже в поле ввода и при открытой модалке.
+  active = true;
+  modalOpen = true;
+  const inInput = keyEvent("KeyL", {
+    ctrlKey: true,
+    shiftKey: true,
+    key: "Д",
+    target: { tagName: "INPUT" },
+  });
+  capture(inInput);
+  modalOpen = false;
+  assert.strictEqual(exits, 1, "выход не сработал в поле ввода/при оверлее");
+  assert.strictEqual(inInput.defaultPrevented, true);
+  assert.strictEqual(inInput.propagationStopped, true);
+
+  // Повтор игнорируется.
+  active = true;
+  capture(keyEvent("KeyL", { ctrlKey: true, shiftKey: true, repeat: true }));
+  assert.strictEqual(exits, 1);
+
+  // Meta-вариант (macOS) работает так же.
+  active = true;
+  const metaEvent = keyEvent("KeyL", { metaKey: true, shiftKey: true });
+  capture(metaEvent);
+  assert.strictEqual(exits, 2);
+  assert.strictEqual(metaEvent.defaultPrevented, true);
+
+  // Без Shift/модификаторов выход не перехватывается.
+  active = true;
+  const plain = keyEvent("KeyL");
+  capture(plain);
+  const shiftOnly = keyEvent("KeyL", { shiftKey: true });
+  capture(shiftOnly);
+  assert.strictEqual(exits, 2);
+  assert.strictEqual(plain.defaultPrevented, false);
+  assert.strictEqual(shiftOnly.defaultPrevented, false);
+
+  shortcuts.dispose();
+  assert.strictEqual((documentListeners.keydown || []).length, 0,
+    "dispose должен снять оба keydown-слушателя");
+  MR.layoutLoader = previousLoader;
 });
 
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");

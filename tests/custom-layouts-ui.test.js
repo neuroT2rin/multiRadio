@@ -426,7 +426,7 @@ test("дубль id: отказ в confirm оставляет прежнюю к�
     "Первая");
 });
 
-test("«Включить» вызывает loader.activate; у активной — disabled и aria-current", function () {
+test("«Включить» вызывает loader.activate; у активной — disabled и aria-current", async function () {
   const app = boot();
   app.MR.commands.run("layouts:custom-panel");
   app.MR.layoutLoader.install(json(manifest("lay-one", "Первая")));
@@ -437,8 +437,13 @@ test("«Включить» вызывает loader.activate; у активной
     calls.push(id);
     return { ok: true, id: id };
   };
+  const confirms = confirmStub(app, true);
   click(itemFor(app, "lay-one").querySelector('[data-action="activate"]'));
+  await tick();
+  await tick();
   assert.deepStrictEqual(calls, ["lay-one"]);
+  assert.strictEqual(confirms.length, 1, "перед включением должен быть confirm");
+  assert.strictEqual(confirms[0].title, "Включить свою компоновку?");
   app.MR.layoutLoader.activate = original;
   // Панель не висит поверх смены компоновки.
   assert.strictEqual(app.MR.customLayoutsUI.isOpen(), false);
@@ -456,6 +461,39 @@ test("«Включить» вызывает loader.activate; у активной
   assert.strictEqual(itemFor(app, "lay-one").querySelector(".custom-layouts__status").textContent,
     "Активна");
   app.MR.layoutLoader.getInstalled = originalList;
+});
+
+test("3.23.2: «Включить» — отмена оставляет панель открытой и компоновку неактивной; согласие активирует и даёт один тост", async function () {
+  const app = boot();
+  app.MR.commands.run("layouts:custom-panel");
+  app.MR.layoutLoader.install(json(manifest("lay-one", "Первая")));
+  app.MR.customLayoutsUI.render();
+
+  const cancelled = confirmStub(app, false);
+  click(itemFor(app, "lay-one").querySelector('[data-action="activate"]'));
+  await tick();
+  await tick();
+  assert.strictEqual(cancelled.length, 1, "confirm должен показываться до активации");
+  assert.strictEqual(app.store.state.ui.layout, "console", "отмена не должна включать компоновку");
+  assert.strictEqual(app.MR.layouts.activeId(), "console");
+  assert.strictEqual(app.MR.customLayoutsUI.isOpen(), true, "после отмены панель должна остаться открытой");
+  assert.ok(itemFor(app, "lay-one").querySelector('[data-action="activate"]'),
+    "после отмены кнопка «Включить» должна остаться");
+
+  const accepted = confirmStub(app, true);
+  const info = harness.spy(app.MR.toast, "info");
+  click(itemFor(app, "lay-one").querySelector('[data-action="activate"]'));
+  await tick();
+  await tick();
+  assert.strictEqual(accepted.length, 1);
+  assert.strictEqual(app.store.state.ui.layout, "lay-one", "согласие должно активировать компоновку");
+  assert.strictEqual(app.MR.layouts.activeId(), "lay-one");
+  assert.strictEqual(app.MR.customLayoutsUI.isOpen(), false, "после включения панель закрывается");
+  const messages = info.calls.map(function (args) { return String(args[0]); });
+  assert.deepStrictEqual(messages, [
+    "Своя компоновка «Первая» активна. Выйти в «Пульт» — Ctrl+Shift+L.",
+  ], "после активации должен быть ровно один info-тост об активной своей компоновке");
+  info.restore();
 });
 
 test("переименование: Enter сохраняет через loader.rename", async function () {

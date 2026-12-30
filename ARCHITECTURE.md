@@ -5,7 +5,7 @@
 > глубокое описание потоков данных и инвариантов; к нему обращаются при
 > изменении архитектуры.
 >
-> Версия: **3.23.1** · обновлено: 2026-12-30.
+> Версия: **3.23.2** · обновлено: 2026-12-30.
 
 Документ для людей и нейросетей: где что лежит, кто за что отвечает,
 как модули общаются и куда добавлять новое.
@@ -163,7 +163,7 @@ B21: «Настройки пульта», «Статистика» и «Запи
 контент страницы. Остальные контентные слои (поиск станций) сохраняют прежнее
 поведение.
 
-## Свои компоновки (Ф0–Ф3, 3.23.0–3.23.1)
+## Свои компоновки (Ф0–Ф3, 3.23.0–3.23.2)
 
 Пользователь прикрепляет JSON-файл компоновки; она становится равноправным
 представлением в реестре `MR.layouts`, получает весь `MR` и собственную
@@ -189,6 +189,13 @@ B21: «Настройки пульта», «Статистика» и «Запи
   менеджер. Ошибка активации получает `error.layoutMessage` и откатывается
   менеджером. Удаление активной компоновки сначала переключает на «Пульт»,
   затем снимает адаптер/стиль/ключ после `MR.layoutTransition.whenIdle`.
+  3.23.2: `isCustomLayout(id)`/`isCustomActive()` (по активному адаптеру),
+  `confirmActivation(id) → Promise<boolean>` — `MR.modal.confirm` с
+  предупреждением, сам не активирует (не-своя/без confirm → `true`);
+  `announceActivation(id)` — один info-тост после `whenIdle`, только при
+  `MR.layouts.activeId() === id`; `exitToDefault() → boolean` — закрывает
+  общие модалки, `store.setLayout("console")`, info-тост; `false`, если
+  активна не своя.
 - **Хранение** — метаданные в `ui.customLayouts`, код и CSS в отдельных
   ключах `MR.storage`; в снимок/экспорт JSON они не входят. Количество
   компоновок не ограничено, ограничивают `maxBytes`, `maxCssBytes`,
@@ -196,12 +203,15 @@ B21: «Настройки пульта», «Статистика» и «Запи
   потери, memory-fallback даёт предупреждение «до перезагрузки».
 - **Панель** (`js/ui/custom-layouts.js`, `MR.customLayoutsUI`) — один контент
   на две поверхности: в «Пульте» — плавающая панель
-  `MR.layouts.route("openFloatingPanel", spec)` (`#pult-panel-modal` поверх
-  контентного слоя и `state.nav`), иначе — `route("openPanel")` (контентный
-  слой) или `#modal-custom-layouts` (фолбэк). Attach `<input type=file>` +
-  drop, список, activate/rename/remove, лимиты, ошибки, копирование
-  промпта. Команда `layouts:custom-panel`, точки входа — меню «Пульт» и
-  «Вид → Интерфейс».
+  `MR.layouts.route("openFloatingPanel", spec)` (в «Пульте» —
+  `#pult-panel-modal` поверх представления; обычный контентный слой
+  закрывается, `state.nav` сохраняется), иначе — `route("openPanel")`
+  (контентный слой) или `#modal-custom-layouts` (фолбэк). Attach
+  `<input type=file>` + drop, список, activate/rename/remove, лимиты,
+  ошибки, копирование промпта. 3.23.2: «Включить» сначала
+  `confirmActivation`, отмена оставляет панель открытой; после `activate` —
+  закрытие панели и один info-тост из загрузчика. Команда
+  `layouts:custom-panel`, точки входа — меню «Пульт» и «Вид → Интерфейс».
 - **Промпт** (`js/ui/layouts/prompt.js`) — детерминированный самодостаточный
   текст для нейросети: контракт манифеста, доступный `MR.*`, DOM/CSS,
   capabilities, запреты §2, дерево проекта, JSON-пример (валиден для
@@ -274,7 +284,7 @@ B21: «Настройки пульта», «Статистика» и «Запи
 | `js/ui/performance.js` | Минималистичный режим: `body.is-perf-mode`, оркестрация сервисов и визуализатора, бейдж в шапке. |
 | `js/ui/pip.js` | Мини-плеер поверх других окон (Document Picture-in-Picture, U4): окно 320×160 с пультом того же `MR.audio` (▶/пауза, ⏭, громкость, mute — только публичные методы, второй поток не создаётся); двустороннее обновление по событиям стора; тема фиксируется при открытии, стили — инлайн-строкой в PiP-документе; закрытие чистит слушатели, повторное открытие пересоздаёт окно без дублей; без API пункт скрыт, `toggle()` — no-op с info-тостом. Грузится после `performance` и до `command-palette`. |
 | `js/ui/command-palette.js` | Командная палитра (хоткей `Ё`/`` ` `` — Backquote, №28): команды + станции стора, фильтрация общим разбором ё→е, пункты радиокнопок «N · Имя» (F15); опциональная команда `ui:pip` (U4) попадает в список только при `MR.pip.supported`; T13: набор иконок — `MR.layouts.capabilities().iconSet` (`"svg"` → `MR.pultIcons.forCommand`, иначе эмодзи), подписка на `MR.layouts.onChange`. |
-| `js/ui/shortcuts.js` | Глобальные горячие клавиши по `event.code` и окно «Горячие клавиши»: `N/P/S/M/R/F`, громкость `=`/`−`, `/` — `MR.layouts.route("focusSearch")` (активный адаптер фокусирует `#pult-search`/`#stations-search`), `?`/`F1` — справка, `Ё`/`` ` `` (Backquote, №28) — командная палитра, радиокнопки станций `Digit1..9` (F15); `isOverlayOpen` — через `route("isOverlayOpen")`; игнорирует поля ввода, модалки, меню строки и библиотеку «Пульта». |
+| `js/ui/shortcuts.js` | Глобальные горячие клавиши по `event.code` и окно «Горячие клавиши»: `N/P/S/M/R/F`, громкость `=`/`−`, `/` — `MR.layouts.route("focusSearch")` (активный адаптер фокусирует `#pult-search`/`#stations-search`), `?`/`F1` — справка, `Ё`/`` ` `` (Backquote, №28) — командная палитра, радиокнопки станций `Digit1..9` (F15); `isOverlayOpen` — через `route("isOverlayOpen")`; игнорирует поля ввода, модалки, меню строки и библиотеку «Пульта». 3.23.2: выход из своей компоновки — отдельный capture-слушатель `keydown` (`Ctrl/⌘+Shift+L`, физическая `KeyL`, `repeat`/раскладка игнорируются) → `MR.layoutLoader.isCustomActive()`/`exitToDefault()`, вне `matchShortcut` и приоритетов Esc/меню; `isExitLayoutKey(event)`, `exitCustomLayout()`. |
 | `js/visualizer/mini.js` | Визуализация потока в плеере: режимы `wave`, `ribbon`, `sparkle`, DPR, ResizeObserver; адаптивное качество `qualityProfile` — DPR-лимит (2/1.5/1.25) и масштаб искр. |
 | `js/visualizer/background.js` | Полноэкранный canvas: `spectrum`, `aurora`, `orbit`, `tunnel` (3D-туннель с bbox-culling и скоростью по BPM), `spiral` (кохлеарный спектр по 64 бинам), `voice` (форманты/осциллограмма речи); адаптивное качество `qualityProfile` — DPR-лимит, `qualityScale` для частиц/звёзд/колец/рёбер/искр, кеш градиентов, кольцевой буфер следа орбит. BUG[7] (3.17.43 → 3.17.49): цвет кольца туннеля привязан к НЕИЗМЕННОЙ мировой `worldZ` (перерождение `worldZ += tunnelRingCount*SPACING`, birth=0) — палитра не «прыгает» на витке камеры; `TUNNEL_RINGS` 44 и `TUNNEL_PANELS_DENSITY` 0.7 (при панелях ~31 кольцо, в viz-mode 44); fade-in `TUNNEL_BIRTH_SECONDS` 0.65 с (alpha и толщина растут от нуля, пол `Math.max` — только на базе до `birth`); при пересборке буферов фазы `birth` разнесены. BUG[9] (3.17.46): светлая тема — поле `lightTheme` (MutationObserver на `html[data-theme]`), единая точка цвета `hsla()` усиливает alpha ×2.5 (потолок 0.95) и насыщенность +8, сбрасывает кеши градиентов при смене темы; чистая функция `MR.bg.hslaLight`, тёмная ветка — passthrough. |
 | `js/visualizer/index.js` | Единственный `requestAnimationFrame`, режим визуализации, остановка цикла в минималистичном режиме, раздача данных анализатора; T13: возможности — `MR.layouts.capabilities()` (`backgroundVisualizer`/`fullscreenVisualizer`/`streamWave`), кадр в активное представление — `MR.layouts.route("drawStream", analysis)` (в «Пультах» — `#pult-wave`). |
@@ -743,6 +753,16 @@ CORS `*`, без ключа); адаптер выбирается по доме�
 `V`/`М`, `Esc` и стрелки вкладок/меню остаются в `ui/player.js`,
 `visualizer/index.js`, `ui/nav.js`, `ui/views.js` и `ui/modal.js`; дублировать
 их в `shortcuts.js` не нужно.
+
+3.23.2: выход из установленной пользовательской компоновки —
+`Ctrl/⌘+Shift+L` (физическая `KeyL`; `altKey` не участвует, `repeat`
+игнорируется). Это отдельный `keydown`-слушатель в capture-фазе
+(`document.addEventListener("keydown", …, true)`), вне `matchShortcut` и
+общей карты: чистая проверка `isExitLayoutKey(event)`, действие
+`exitCustomLayout()` → `MR.layoutLoader.isCustomActive()`/`exitToDefault()`;
+`preventDefault`/`stopPropagation` — только при состоявшемся выходе.
+Слушатель срабатывает и при открытом оверлее, фокусе в поле ввода и
+собственном keydown-обработчике компоновки.
 
 ### Недавние и последняя станция
 
@@ -1788,7 +1808,8 @@ strict TypeError). Смена режима/интервала пересозда
   системные
   кнопки, отключение без API, `dispose` (8).
 - `tests/shortcuts.test.js` — карта клавиш по `code`, поля ввода/модалки,
-  громкость с повтором, `/`, справка, Ё/` (Backquote, №28) (11).
+  громкость с повтором, `/`, справка, Ё/` (Backquote, №28); 3.23.2 —
+  `isExitLayoutKey` и capture-выход Ctrl/⌘+Shift+L (13).
 - `tests/hotkeys-store.test.js`, `hotkeys-shortcuts.test.js`,
   `hotkeys-palette.test.js` — радиокнопки станций 1–9 (F15) (12/7/7;
   в hotkeys-palette добавлен №28: Ё/` открывает палитру).
@@ -1836,7 +1857,8 @@ strict TypeError). Смена режима/интервала пересозда
   (`setActive`), отсутствие лишних подписок (7).
 - `tests/layout-routing.test.js` — `route` видит только активный адаптер,
   fallback на `false` (7); `layout-switch.test.js` — переключение и звук (6);
-  `layout-switch-safety.test.js` — откат/отмена при ошибке `activate` (8).
+  `layout-switch-safety.test.js` — откат/отмена при ошибке `activate`, 3.23.2
+  — confirm для своей компоновки в `#setting-layout` (9).
 - `tests/nav-model.test.js` — `state.nav`, проекции `deriveFilters`/`deriveView`,
   приоритеты `setFilters`, память `ui.nav` (49).
 - `tests/lifecycle.test.js` — scope: `on`/`store`/таймеры/`raf`, идемпотентный
@@ -1854,7 +1876,7 @@ strict TypeError). Смена режима/интервала пересозда
 
 Браузер (Chrome DevTools Protocol):
 
-- `tests/browser-smoke.js` — основной дымовой тест (144 проверки, в составе
+- `tests/browser-smoke.js` — основной дымовой тест (147 проверок, в составе
   `run-all.js`, см. выше): загрузка и открытие «Пульта» по умолчанию, меню,
   группы, фильтр, станции и вид «плитка», эквалайзер (включая свои пресеты),
   фон, шесть фоновых режимов (включая voice), режим визуализации, настройки

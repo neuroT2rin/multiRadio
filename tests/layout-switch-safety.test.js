@@ -24,6 +24,7 @@
 const path = require("path");
 const fs = require("fs");
 const assert = require("assert");
+const vm = require("vm");
 const harness = require("./_harness.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -63,6 +64,8 @@ const MODULES = [
   "js/ui/layouts/manager.js",
   "js/ui/layouts/cards.js",
   "js/ui/layouts/console.js",
+  "js/ui/layouts/manifest.js",
+  "js/ui/layouts/loader.js",
   "js/ui/pult/icons.js",
   "js/ui/pult/library.js",
   "js/ui/pult/table.js",
@@ -127,8 +130,11 @@ function boot(storage) {
   delete global.MR; // «перезагрузка страницы»: новый граф модулей
   harness.loadModules(MODULES, { fresh: true });
   const MR = global.MR;
+  MR.layoutLoader._setExecutor(function (source) { vm.runInThisContext(source); });
+  MR.layoutLoader.init();
   MR.store.init();
   MR.toast.init();
+  MR.layoutLoader.flushNotices();
   MR.modal.init();
   MR.commands.init();
   MR.views.init();
@@ -379,6 +385,78 @@ test("5b. панель с #setting-layout закрывается сразу, п�
 function flushMicrotasks() {
   return new Promise(function (resolve) { setImmediate(resolve); });
 }
+
+test("5c. 3.23.2: #setting-layout для своей компоновки — confirm, отмена и согласие", async function () {
+  const app = boot(harness.createStorage());
+  const MR = app.MR;
+  const custom = {
+    format: "multiradio-layout",
+    api: 1,
+    id: "lay-confirm",
+    label: "Своя проверка",
+    version: "1.0.0",
+    capabilities: { panelHost: true, streamWave: true, settingsSurface: "panel", iconSet: "svg" },
+    styles: "html[data-layout=\"lay-confirm\"] .confirm-test { display: block; }",
+    code: "(function () { return { activate: function () {}, deactivate: function () {}, " +
+      "dispose: function () {} }; })();",
+  };
+  const installed = MR.layoutLoader.install(JSON.stringify(custom));
+  assert.strictEqual(installed.ok, true, installed.error);
+
+  MR.settingsUI.open();
+  const modal = app.doc.querySelector("#modal-settings");
+  assert.strictEqual(MR.modal.isOpen(modal), true, "общая модалка настроек не открылась");
+  const select = modal.querySelector("#setting-layout");
+  assert.ok(select, "нет #setting-layout");
+
+  const calls = [];
+  let answer = false;
+  MR.modal.confirm = function (options) {
+    calls.push(options);
+    return Promise.resolve(answer);
+  };
+
+  // Отмена: контрол возвращается к фактической компоновке, панель открыта.
+  select.value = "lay-confirm";
+  select.dispatchEvent({ type: "change" });
+  await flushMicrotasks();
+  assert.strictEqual(calls.length, 1, "confirm не показан перед переходом на свою компоновку");
+  assert.strictEqual(calls[0].title, "Включить свою компоновку?");
+  assert.strictEqual(calls[0].confirmLabel, "Включить");
+  assert.strictEqual(calls[0].cancelLabel, "Отмена");
+  assert.strictEqual(calls[0].danger, false);
+  assert.strictEqual(select.value, "console", "отмена не вернула контрол к фактической компоновке");
+  assert.strictEqual(MR.store.state.ui.layout, "console");
+  assert.strictEqual(MR.layouts.activeId(), "console");
+  assert.strictEqual(app.doc.documentElement.dataset.layout, "console");
+  assert.strictEqual(MR.modal.isOpen(modal), true, "отмена закрыла настройки");
+
+  // Согласие: панель-хозяин гаснет, store.setLayout, один info-тост.
+  answer = true;
+  calls.length = 0;
+  const info = harness.spy(MR.toast, "info");
+  select.value = "lay-confirm";
+  select.dispatchEvent({ type: "change" });
+  await flushMicrotasks();
+  await flushMicrotasks();
+  await flushMicrotasks();
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(MR.store.state.ui.layout, "lay-confirm");
+  assert.strictEqual(MR.layouts.activeId(), "lay-confirm");
+  assert.strictEqual(select.value, "lay-confirm");
+  assert.strictEqual(MR.modal.isOpen(modal), false, "панель-хозяин не закрылась при согласии");
+  const messages = info.calls.map(function (args) { return String(args[0]); });
+  const success = messages.filter(function (text) {
+    return text.indexOf("Своя компоновка «Своя проверка» активна") === 0;
+  });
+  assert.strictEqual(success.length, 1,
+    "ожидался один тост активации, пришли: " + JSON.stringify(messages));
+  assert.strictEqual(success[0],
+    "Своя компоновка «Своя проверка» активна. Выйти в «Пульт» — Ctrl+Shift+L.");
+  assert.strictEqual(messages.some(function (text) { return /^Компоновка:/.test(text); }), false,
+    "не должно быть второго generic-тоста «Компоновка: …»");
+  info.restore();
+});
 
 test("6. редактор группы: отказ отменяет переключение, согласие — повторяет", async function () {
   const app = boot(harness.createStorage());

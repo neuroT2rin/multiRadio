@@ -3251,6 +3251,20 @@ async function main() {
     const button = item && item.querySelector('[data-action="activate"]');
     if (button) button.click();
   })()`);
+  await sleep(250);
+  results.customLayoutsActivateConfirm = await evaluate(`(() => {
+    const modal = document.querySelector("#modal-confirm");
+    return {
+      open: Boolean(modal) && !modal.hidden,
+      title: document.querySelector("#confirm-title").textContent,
+      message: document.querySelector("#confirm-message").textContent,
+      confirmLabel: document.querySelector("#confirm-ok").textContent,
+      cancelLabel: document.querySelector("#confirm-cancel").textContent,
+      layout: MR.store.state.ui.layout,
+      activeId: MR.layouts.activeId(),
+    };
+  })()`);
+  await evaluate(`document.querySelector("#confirm-ok").click()`);
   await sleep(2200);
   results.customLayoutsActive = await evaluate(`(() => {
     const root = document.documentElement;
@@ -3264,6 +3278,29 @@ async function main() {
       active: MR.layouts.isActive("${smokeLayoutId}"),
     };
   })()`);
+
+  // 3.23.2: Ctrl+Shift+L выходит из своей компоновки в «Пульт».
+  results.customLayoutsExit = await evaluate(`(() => {
+    const event = new KeyboardEvent("keydown", {
+      code: "KeyL", key: "l", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
+    });
+    document.dispatchEvent(event);
+    return { prevented: event.defaultPrevented, layout: MR.store.state.ui.layout };
+  })()`);
+  await waitLayoutIdle();
+  results.customLayoutsExited = await evaluate(`(() => {
+    const root = document.documentElement;
+    return {
+      layout: root.dataset.layout || "",
+      custom: root.dataset.customLayout || "",
+      surface: document.getElementById("custom-layout-root") ? "present" : "absent",
+      activeConsole: MR.layouts.isActive("console"),
+      store: MR.store.state.ui.layout,
+    };
+  })()`);
+  // Возвращаем свою компоновку: дальше проверяется восстановление после reload.
+  await evaluate(`MR.layoutLoader.activate("${smokeLayoutId}")`);
+  await waitLayoutIdle();
 
   await cdp.send("Page.reload", { ignoreCache: false });
   await sleep(2600);
@@ -3644,6 +3681,15 @@ async function main() {
       results.customLayoutsAttach.item === true &&
       results.customLayoutsAttach.name === "Смоук-компоновка" &&
       results.customLayoutsAttach.error === "" &&
+      results.customLayoutsActivateConfirm &&
+      results.customLayoutsActivateConfirm.open === true &&
+      results.customLayoutsActivateConfirm.title === "Включить свою компоновку?" &&
+      results.customLayoutsActivateConfirm.message.indexOf("Смоук-компоновка") !== -1 &&
+      results.customLayoutsActivateConfirm.message.indexOf("Ctrl+Shift+L") !== -1 &&
+      results.customLayoutsActivateConfirm.confirmLabel === "Включить" &&
+      results.customLayoutsActivateConfirm.cancelLabel === "Отмена" &&
+      results.customLayoutsActivateConfirm.layout === "console" &&
+      results.customLayoutsActivateConfirm.activeId === "console" &&
       results.customLayoutsActive &&
       results.customLayoutsActive.layout === smokeLayoutId &&
       results.customLayoutsActive.custom === smokeLayoutId &&
@@ -3651,6 +3697,15 @@ async function main() {
       results.customLayoutsActive.text === "SMOKE-LAYOUT-ACTIVE" &&
       results.customLayoutsActive.store === smokeLayoutId &&
       results.customLayoutsActive.active === true &&
+      results.customLayoutsExit &&
+      results.customLayoutsExit.prevented === true &&
+      results.customLayoutsExit.layout === "console" &&
+      results.customLayoutsExited &&
+      results.customLayoutsExited.layout === "console" &&
+      results.customLayoutsExited.custom === "" &&
+      results.customLayoutsExited.surface === "absent" &&
+      results.customLayoutsExited.activeConsole === true &&
+      results.customLayoutsExited.store === "console" &&
       results.customLayoutsReload &&
       results.customLayoutsReload.layout === smokeLayoutId &&
       results.customLayoutsReload.custom === smokeLayoutId &&

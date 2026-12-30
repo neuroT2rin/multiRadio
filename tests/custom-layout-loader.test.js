@@ -539,6 +539,133 @@ async function run() {
     assert.strictEqual(code.indexOf("setAttribute(\"data-layout\"") === -1, true);
   });
 
+  process.stdout.write("\nСвои компоновки: подтверждение и выход (3.23.2)\n");
+
+  await test("20. isCustomLayout/isCustomActive: только своя, не console/cards", function () {
+    const app = boot();
+    assert.strictEqual(app.loader.isCustomLayout("console"), false);
+    assert.strictEqual(app.loader.isCustomLayout("cards"), false);
+    assert.strictEqual(app.loader.isCustomLayout("ghost"), false);
+    assert.strictEqual(app.loader.isCustomLayout(""), false);
+    assert.strictEqual(app.loader.isCustomLayout(null), false);
+    assert.strictEqual(app.loader.isCustomLayout(LAYOUT_ID), false, "до установки это не своя компоновка");
+    assert.strictEqual(app.loader.isCustomActive(), false);
+
+    assert.strictEqual(app.loader.install(json(manifest())).ok, true);
+    assert.strictEqual(app.loader.isCustomLayout(LAYOUT_ID), true);
+    assert.strictEqual(app.loader.isCustomLayout("  " + LAYOUT_ID + "  "), true);
+    assert.strictEqual(app.loader.isCustomActive(), false, "установленная, но неактивная — не активна");
+
+    app.loader.activate(LAYOUT_ID);
+    assert.strictEqual(app.loader.isCustomActive(), true);
+
+    app.store.setLayout("cards");
+    assert.strictEqual(app.loader.isCustomActive(), false, "встроенные «Карточки» — не своя");
+    app.store.setLayout("console");
+    assert.strictEqual(app.loader.isCustomActive(), false);
+  });
+
+  await test("21. confirmActivation: точный confirm, отмена → false, согласие → true, не-своя → сразу true", async function () {
+    const app = boot();
+    assert.strictEqual(app.loader.install(json(manifest())).ok, true);
+    const calls = [];
+    let answer = false;
+    app.MR.modal.confirm = function (options) {
+      calls.push(options);
+      return Promise.resolve(answer);
+    };
+
+    const cancelled = await app.loader.confirmActivation(LAYOUT_ID);
+    assert.strictEqual(cancelled, false);
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0].title, "Включить свою компоновку?");
+    assert.strictEqual(calls[0].confirmLabel, "Включить");
+    assert.strictEqual(calls[0].cancelLabel, "Отмена");
+    assert.strictEqual(calls[0].danger, false);
+    assert.strictEqual(
+      calls[0].message,
+      "Компоновка «Своя компоновка» установлена из внешнего файла и может работать " +
+        "некорректно или не запуститься. Вернуться в «Пульт» можно будет только " +
+        "сочетанием клавиш Ctrl+Shift+L (⌘+Shift+L на macOS)."
+    );
+    assert.strictEqual(app.store.state.ui.layout, "console", "подтверждение само ничего не включает");
+
+    answer = true;
+    assert.strictEqual(await app.loader.confirmActivation(LAYOUT_ID), true);
+    assert.strictEqual(calls.length, 2);
+    assert.strictEqual(app.store.state.ui.layout, "console", "confirmActivation только спрашивает");
+
+    assert.strictEqual(await app.loader.confirmActivation("console"), true);
+    assert.strictEqual(await app.loader.confirmActivation("cards"), true);
+    assert.strictEqual(calls.length, 2, "встроенные компоновки confirm не показывают");
+
+    app.MR.modal.confirm = undefined;
+    assert.strictEqual(await app.loader.confirmActivation(LAYOUT_ID), true,
+      "без MR.modal.confirm подтверждение не блокирует");
+    app.MR.modal = undefined;
+    assert.strictEqual(await app.loader.confirmActivation(LAYOUT_ID), true,
+      "без MR.modal подтверждение не блокирует");
+  });
+
+  await test("22. exitToDefault: своя → console и тост; не-своя → false; общие модалки закрываются", function () {
+    const app = boot();
+    assert.strictEqual(app.loader.install(json(manifest())).ok, true);
+    assert.strictEqual(app.loader.exitToDefault(), false, "на «Пульте» выходить неоткуда");
+    app.store.setLayout("cards");
+    assert.strictEqual(app.loader.exitToDefault(), false, "«Карточки» — не своя компоновка");
+
+    app.store.setLayout(LAYOUT_ID);
+    assert.strictEqual(app.loader.isCustomActive(), true);
+    let closed = 0;
+    app.MR.modal.closeAll = function () { closed += 1; };
+    app.toasts.length = 0;
+    assert.strictEqual(app.loader.exitToDefault(), true);
+    assert.strictEqual(app.store.state.ui.layout, "console");
+    assert.strictEqual(app.MR.layouts.activeId(), "console");
+    assert.strictEqual(app.loader.isCustomActive(), false);
+    assert.strictEqual(closed, 1, "общие модалки не закрыты перед выходом");
+    assert.deepStrictEqual(app.toasts, [{
+      type: "info",
+      text: "Открыт «Пульт». Своя компоновка выключена.",
+    }]);
+    assert.strictEqual(app.loader.exitToDefault(), false, "повторный выход без своей компоновки — false");
+  });
+
+  await test("23. activate: тост после whenIdle и только при activeId === id; откат — без тоста", function () {
+    const app = boot();
+    assert.strictEqual(app.loader.install(json(manifest())).ok, true);
+    const queued = [];
+    app.MR.layoutTransition = {
+      whenIdle: function (callback) { queued.push(callback); },
+    };
+    app.loader.activate(LAYOUT_ID);
+    assert.strictEqual(app.MR.layouts.activeId(), LAYOUT_ID);
+    assert.strictEqual(queued.length, 1, "тост должен ждать whenIdle");
+    assert.strictEqual(app.toasts.some(function (item) { return item.type === "info"; }), false,
+      "тост показан до whenIdle");
+    queued.shift()();
+    assert.deepStrictEqual(app.toasts, [{
+      type: "info",
+      text: "Своя компоновка «Своя компоновка» активна. Выйти в «Пульт» — Ctrl+Shift+L.",
+    }]);
+    app.MR.layoutTransition = undefined;
+
+    const broken = boot();
+    assert.strictEqual(broken.loader.install(json(manifest({
+      code: codeFor(LAYOUT_ID, { throwOnActivate: true }),
+    }))).ok, true);
+    const originalError = console.error;
+    console.error = function () {};
+    try {
+      broken.loader.activate(LAYOUT_ID);
+    } finally {
+      console.error = originalError;
+    }
+    assert.strictEqual(broken.store.state.ui.layout, "console", "активация должна откатиться");
+    assert.strictEqual(broken.toasts.some(function (item) { return item.type === "info"; }), false,
+      "при откате тост об активации не показывается");
+  });
+
   process.stdout.write("\n" + passed + " passed, " + failures.length + " failed\n\n");
   if (failures.length > 0) {
     failures.forEach(function (failure) {

@@ -1303,8 +1303,7 @@
       // Ф2: варианты и подписи — из единого реестра (config.layouts/labels),
       // включая установленные пользовательские компоновки.
       syncLayoutOptions();
-      layoutSelect.addEventListener("change", function () {
-        const requested = layoutSelect.value;
+      const applyLayoutChoice = function (requested) {
         // Панель, из которой переключили компоновку, гаснет МГНОВЕННО — до
         // старта пространственного перехода: иначе модалка/плавающая панель
         // висит поверх уменьшающейся поверхности и затемняет эффект. Это
@@ -1317,6 +1316,12 @@
           MR.modal.close(host, { reason: "layout-switch" });
         }
         const applied = store.setLayout(requested);
+        const loader = MR.layoutLoader;
+        const custom = Boolean(loader && typeof loader.isCustomLayout === "function" &&
+          loader.isCustomLayout(requested));
+        if (custom && typeof loader.announceActivation === "function") {
+          loader.announceActivation(requested);
+        }
         // T14: адаптер может отменить переключение (например, редактор группы
         // не дал себя закрыть). Silent-откат не эмитит «ui», поэтому сам
         // контрол возвращаем к фактической компоновке вручную. Переход
@@ -1330,6 +1335,9 @@
             return;
           }
           if (applied && config.layoutLabels[applied]) {
+            // Для своей компоновки тост показывает загрузчик (после перехода и
+            // только если активация не откатилась) — второй не нужен.
+            if (custom) return;
             MR.toast.info("Компоновка: «" + config.layoutLabels[applied] + "».");
           }
         };
@@ -1338,6 +1346,28 @@
         } else {
           report();
         }
+      };
+      layoutSelect.addEventListener("change", function () {
+        const requested = layoutSelect.value;
+        const loader = MR.layoutLoader;
+        // 3.23.2: перед переходом на импортированную компоновку спрашиваем
+        // подтверждение. Отмена возвращает контрол к фактической компоновке,
+        // панель остаётся открытой, ничего не активируется.
+        if (loader && typeof loader.isCustomLayout === "function" &&
+            typeof loader.confirmActivation === "function" &&
+            loader.isCustomLayout(requested)) {
+          Promise.resolve(loader.confirmActivation(requested)).then(function (confirmed) {
+            if (!confirmed) {
+              layoutSelect.value = store.state.ui.layout;
+              return;
+            }
+            applyLayoutChoice(requested);
+          }, function () {
+            layoutSelect.value = store.state.ui.layout;
+          });
+          return;
+        }
+        applyLayoutChoice(requested);
       });
     }
 
