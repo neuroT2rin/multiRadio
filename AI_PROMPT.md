@@ -152,7 +152,7 @@ in → out origin сохраняется); CSS-правило возврата �
 **Окружение:** `node` может отсутствовать в PATH:
 `& $env:DSH_NODE_EXECUTABLE tests/run-all.js --no-browser` (+ профильные тесты);
 полный прогон со smoke/скриншотами — без `--no-browser`.
-Актуальный baseline: синтаксис 78/78, тесты 109/109, browser-smoke 137/137.
+Актуальный baseline: синтаксис 78/78, тесты 110/110, browser-smoke 137/137.
 
 **Панели «Карточек».** Пять панелей (`.player-card`, `.views-card`,
 `#info-card`, `.quick-card`, `.groups-card`) живут в одной 12-колоночной
@@ -693,12 +693,12 @@ js/
               group-edit.js · panels.js · sidebar.js · player-fullscreen.js · index.js
   visualizer/ mini.js · background.js · index.js
   main.js
-tests/  (109 наборов *.test.js, по алфавиту)
+tests/  (110 наборов *.test.js, по алфавиту)
         audio.test.js · audio-continuity.test.js · audio-watchdog.test.js
         autocheck.test.js · autocheck-modes.test.js · autocheck-queue.test.js
         · auto-theme.test.js
         background-catalog.test.js · backgrounds.test.js · backup.test.js
-        bg-lighten.test.js
+        bg-lighten.test.js · bg-contrast.test.js
         boot-t6.test.js · canvas-quality.test.js · cards-panel-visibility.test.js ·
         cards-panels.test.js
         · css-isolation.test.js
@@ -2182,7 +2182,7 @@ console-правил, поэтому обходятся без `!important`. К�
 | Тосты | `.toast-region`, `.toast--success|error|warning|info`, `.toast__action` (кнопка действия) |
 | Импорт | `.import-drop`, `.is-dragover` |
 | Визуализация | `.bg-visualizer.is-hidden`, `.mini-visualizer`, `body.is-viz-mode`, `.nav-group--view`, `.viz-btn[aria-pressed]`, `.mini-visualizer.is-focused` (№26: фокус-режим, `.viz-hint[.is-visible]` — подсказка долгого наведения; вне фокуса элементы тайм-машины скрыты `visibility`), `.mini-visualizer.is-buffer-live` (BUG[8], 3.17.38: звучит буфер → LIVE видна и вне фокуса), `.pult-wave__tm*` («Пульт», №26: `__tm-track`, `__tm-range`, `__tm-btn[--live]`, `__tm-lag`, `__tm-clip`, `__tm-range-clip`, `__tm-handle`, `__tm-label`), `.pult-player__wave.is-focused`, `.pult-player__wave.is-buffer-live` |
-| Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `html[data-bg-lighten="on\|off"]` (светлое засветление — только `html[data-layout="cards"][data-theme="light"][data-bg-lighten="on"]`, `off` — `background: none`; «Пульт» — базовый тёмный скрим), `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default` (BUG[2], 3.17.48: подпись дефолтной плитки зависит от `capabilities().backgroundVisualizer` — в «Пульте» (false) это «Без фона» с нейтральным превью-квадратом, в «Карточках» — «Визуализация»; выбор только через capabilities, не по названию компоновки), `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
+| Фоны | `.bg-wallpaper`, `.bg-wallpaper.is-active`, `.bg-wallpaper__img`, `html.has-wallpaper`, `html[data-wallpaper]`, `html[data-bg-lighten="on\|off"]` (светлое засветление — только `html[data-layout="cards"][data-theme="light"][data-bg-lighten="on"]`, `off` — `background: none`; «Пульт» — базовый тёмный скрим), `html[data-bg-tone="dark\|light\|unknown"]` (тон фона из `ui/wallpaper.js`; контраст панелей при light+off — только `css/layouts/cards.css`), `.bg-gallery`, `.bg-tile[.is-active]`, `.bg-tile--default` (BUG[2], 3.17.48: подпись дефолтной плитки зависит от `capabilities().backgroundVisualizer` — в «Пульте» (false) это «Без фона» с нейтральным превью-квадратом, в «Карточках» — «Визуализация»; выбор только через capabilities, не по названию компоновки), `.bg-tile__select/__preview/__name/__badge/__actions/__remove/__share`, `.bg-gallery__empty`, `.bg-custom`, `.bg-hint[.is-error]`, `.share-preview__image`, `.share-preview__swatches`, `.share-swatch` |
 | Меню «Вид» | `.nav-menu--view` (первый элемент — `.view-submenu` «Интерфейс»), `.view-section`, `.view-submenu`/`.view-submenu__toggle` (`role=menuitem`, `aria-expanded`/`aria-controls`)/`.view-submenu__chev`/`.view-submenu__panel` (`role=group`, `[hidden]`; на десктопе — боковой flyout, в drawer — в потоке), `.view-section--interface`, `.view-panel-list`, `.view-panel-toggle[aria-checked][disabled]` (`__ico/__text/__check`), `.view-grid`, `.view-tile`, `.view-tile__ico/__label`, `.view-segments`, `.view-segment`, `.view-bg-toggle[aria-checked]`, `.view-perf-toggle[aria-checked]`, `.view-pip-toggle[aria-checked]` (U4: скрыт `hidden` без Document PiP API; в «Пульте» `.cards-only` скрывает панели/perf, ряд разворачивается в одну колонку) |
 | Пульт (U3) | `html[data-layout="console"]`, `#pult-root`, `.pult-topbar`, `.pult-menubar*`, `.pult-brand*`, `.pult-iconbtn`, `.pult-tree__item[.is-active]`, `.pult-group*`, `.pult-main*`, `.pult-heading*`, `.pult-toolbar`, `.pult-search*`, `.pult-toolbtn`, `.pult-table`, `.pult-th*`, `.pult-row*`, `.pult-col--*`, `.pult-empty*`, `.pult-player*`, `.pult-playbtn`, `.pult-status*`, `.pult-menu*`, `.pult-modal*`, `.pult-settings*`, `.pult-segmented*`, `.pult-checkbox*`, `.pult-accent*`, `.pult-background`, `.pult--no-sidebar/player/wave/status/groups`, `.pult--sidebar-open`, `.pult-panel-layer` (B03), `.pult-main--layered`, `.pult-layer__head/__title/__subtitle/__back/__body/__actions` (№4: `__close` удалён — закрывают «Назад» и Esc), `.pult-recordings-panel` (страница «Записи»: вторая заливка `--pult-main` до нижнего края — `min-height: 100%`, скрытый внутренний заголовок, список без вложенного скролла; прокрутка у тела слоя; правила лежат в `css/components.css`); плюс скрытие старого экрана в `console` |
 | Переход компоновки | `[data-layout-surface]` (`.app-container#main` — `cards`, `#pult-root` — `console`: весь «Пульт» целиком, включая топбар/библиотеку/плеер/статус), `html.is-layout-transition`, `.is-layout-zooming-out`, `.is-layout-zooming-in`, `--mr-layout-origin-x/y`, `aria-busy` на поверхности; `css/layout-transition.css` |
@@ -2827,6 +2827,20 @@ resize/смене модели/`dispose` hover сбрасывается, пов�
   белого и тёмного скрима). У «Пульта» засветления нет: светлые правила не
   матчат `data-layout="console"`, остаётся базовый тёмный скрим
   `.bg-wallpaper::after` для читаемости. Тёмная тема и дефолт не меняются.
+- **Тон фона и контраст панелей при `bgLighten=off`.** `ui/wallpaper.js::apply()`
+  вместе с акцентами ставит на `<html>` `data-bg-tone="dark|light|unknown"`:
+  для пресета/фона с палитрой — по средней яркости акцентов сразу, затем
+  уточняет по 32×32-сэмплу картинки (`toneFromImage`, средняя
+  `relativeLuminance` пикселей, порог 0.4; используется общий
+  `MR.utils.relativeLuminance`); без палитры/CORS — `unknown`. Без выбранного
+  фона атрибут снимается. CSS-контракт — только в `css/layouts/cards.css`:
+  `html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"][data-bg-tone] .card`
+  поднимает `--panel-bg-a/b` до почти непрозрачной светлой подложки (0.94;
+  `dark`/`unknown` — 0.97, `light` — 0.92) и задаёт локальные чернила
+  (`--text`/`--text-muted`/`--text-dim`/`--accent*`). Порог — композиция слоя
+  панели поверх чистого чёрного/белого: обычный текст и ссылки ≥ 4.5:1,
+  приглушённый ≥ 3:1. `unknown` — безопасный дефолт. Тёмная тема и
+  `bgLighten="on"` этими правилами не матчатся.
 - **Загрузка фона в два этапа** (`js/ui/wallpaper.js`): сначала 960 px `thumb`
   (фон виден почти сразу), после его `load` на тот же `<img>` ставится `srcset`
   пресета (960/1280/1920/3840 с `w`) и `sizes="100vw"` — браузер сам выбирает
@@ -3085,7 +3099,7 @@ VPN точно определить нельзя — не обещать это�
 | Статистика прослушивания | `services/stats.js`, `ui/stats.js`, `ui/stats-heatmap.js` (canvas карты), `index.html` (модалка) | те же + `components.css` | открыть из быстрых действий/меню «Данные», сброс, экспорт JSON/CSV (`tests/stats.test.js`); тепловая карта (`tests/stats-heatmap.test.js`, `tests/stats-heatmap-canvas.test.js`, `tests/stats-heatmap-hover.test.js`) — клик/Enter/стрелки/Esc, hit-test, геометрия без скролла, Hover Proximity в «Карточках»; hover-подсказка (`tests/stats-heatmap-tooltip.test.js`) — портал в body, только длительность/«Нет прослушивания», позиция и скрытие |
 | Поиск станций | `config/search-providers.js`, `services/radio-search.js`, `ui/station-search.js` | те же + `index.html`, `components.css`, `main.js` | открыть из двух точек, фильтры, видимые health-точки, добавление, меню групп, не-JSON/сеть |
 | Передача станции/группы | `services/share.js`, `services/qr.js`, `ui/station-form.js`, `ui/groups.js`, `index.html` | те же + `components.css`, `main.js` | ссылка `#share=`, приём, дубль → предложение «Добавить источники» (по имени и по URL, лимит 6, группа/★ сохраняются, отказ без изменений при конфликте), QR-код кнопкой, длинная ссылка → warning-тост, группа, битая ссылка → тост, `clearLocation()` сохраняет остальной query (`tests/share.test.js`) |
-| Фоны (URL, галерея, акценты) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css` | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/bg-lighten.test.js`, `tests/background-smoke.js` |
+| Фоны (URL, галерея, акценты, светлая тема) | `config/backgrounds.js`, `ui/wallpaper.js`, `ui/settings.js`, `services/share.js`, `css/wallpaper.css`, `css/layouts/cards.css` (контраст панелей при `bgLighten=off`) | те же + `index.html` (настройки, `#bg-wallpaper`) | `tests/background-catalog.test.js`, `tests/backgrounds.test.js`, `tests/bg-lighten.test.js`, `tests/bg-contrast.test.js`, `tests/background-smoke.js`; `data-bg-tone` для пресета/своего URL/unknown, композиция панелей поверх чёрного/белого (4.5:1/3:1), скоуп только `cards` + `off` |
 | Архив записей | `services/recordings.js`, `services/recorder.js` (`startPlayback`/`stopPlayback` — арбитраж A1), `ui/recordings.js`, `ui/views.js`, `core/state.js` (`ui.recordingsMode`, `setRecordingsMode`), `css/components.css` (выравнивание строки действий в слое «Пульта») | те же + `config/app.js`, `index.html`, `player.css`, `main.js` | запись, список, seek, скачивание, переименование (✎/Enter/Esc), удаление, fallback IDB; поиск/сортировка/счётчик найденного (`tests/rec-search-filter.test.js`, `tests/rec-search-smoke.js`); режимы `off`/`next`/`repeat`, кнопки `#recordings-autoplay`/`#recordings-repeat`, команды и `ended` (`tests/recordings-autoplay.test.js`); «Занято» слева, счётчик/«Очистить всё» справа в «Пульте», «Карточки» не тронуты (`tests/recordings-usage-align.test.js`) |
 | Светлая тема | `ui/theme.js`, `css/base.css` (токены), блоки `html[data-theme="light"]` во всех css | те же + `state.js` | переключение, reload, контраст |
 | Запись эфира | `services/recorder.js`, `services/audio.js` (`getCaptureStream`), `ui/recorder.js` | те же + `css/layouts/cards.css` | старт/стоп, файл, CORS-режим, сброс compat из тоста (№17, `tests/recorder.test.js`) |
@@ -4236,6 +4250,16 @@ VPN точно определить нельзя — не обещать это�
   оно засветит и «Пульт», где засветления быть не должно (там остаётся
   базовый тёмный скрим). Медиа-вариант ≤720 гейтится теми же атрибутами.
   Названий компоновок в JS не добавляй — только CSS по `data-layout`.
+- **`bgLighten=off` и читаемость «Карточек».** Выключение засветления убирает
+  светлый скрим, но панели `soft`/`glass` в светлой теме остаются
+  полупрозрачными (`panels.css`), поэтому на тёмном кадре эффективная
+  подложка серая и тёмный текст не читается. Лечится не возвратом скрима, а
+  `data-bg-tone` из `ui/wallpaper.js` + локальными `--panel-bg-a/b` и
+  чернилами в `css/layouts/cards.css` (см. §7). Не переноси эти правила в
+  `console.css`, не добавляй правило без `html[data-layout="cards"]` и не
+  делай `unknown` прозрачнее безопасного варианта: CORS/ошибка картинки —
+  штатный путь, панели обязаны остаться контрастными. Числа — в
+  `tests/bg-contrast.test.js` (4.5:1 обычный текст/ссылки, 3:1 приглушённый).
 - Галерея перерисовывается по событию `backgrounds`, а выделение плитки
   обновляется по `ui` без пересборки DOM: событие `ui` приходит и на смену
   темы/режимов, полная перерисовка там не нужна.
@@ -4365,8 +4389,8 @@ Windows с обратными слэшами в headless иногда видит
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
 Актуальные числа после полноэкранного плеера «Пульта» (3.22.0), панелей
 «Карточек», drag групп «Пульта» и настройки засветления фона:
-**78 JS-файлов**, **109 наборов** `*.test.js`, синтаксис `78/78`,
-тесты `109/109` (эталон —
+**78 JS-файлов**, **110 наборов** `*.test.js`, синтаксис `78/78`,
+тесты `110/110` (эталон —
 `node tests/run-all.js --no-browser`). Меняешь структуру/добавляешь тесты —
 сверь эти числа в `README.md`/`ARCHITECTURE.md`/§3 и обнови вместе с кодом.
 Остальные CDP-сценарии (background-smoke, drag-visual и профильные
@@ -4483,6 +4507,13 @@ node tests/bg-lighten.test.js           # 13 passed — засветление �
                                         #   #setting-bg-lighten в «Фоне»; CSS-каскад:
                                         #   светлый скрим только cards+on, off → none,
                                         #   console без белого (и медиа ≤720 гейтировано)
+node tests/bg-contrast.test.js           # 16 passed — читаемость панелей при light+off:
+                                        #   data-bg-tone=dark|light|unknown из apply()
+                                        #   (пресет, свой URL, unknown без палитры, снятие
+                                        #   без фона), композиция solid/soft/glass поверх
+                                        #   чёрного/белого (текст/ссылки ≥4.5:1, muted/dim
+                                        #   ≥3:1), неизменность panels.css для light+on и
+                                        #   тёмной темы, CSS-скоуп только cards+off
 node tests/stats.test.js                # 14 passed — заморозка в perfMode, buffering не считается, скрытая вкладка считается; срезы удалённой станции (D8)
 node tests/stats-undo.test.js           # 4 passed — отмена удаления возвращает счётчик станции без удвоения, сброс стирает срез (D8)
 node tests/stats-import.test.js         # 9 passed — days в экспорте, деление через полночь, CSV по дням, импорт без удвоения, предпросмотр, perfMode (S4)

@@ -16,6 +16,8 @@
  * подмена не даёт вспышки. На медленной сети (saveData, 2g/3g) крупный
  * вариант не запрашивается — остаётся превью. Палитра акцентов тоже берётся
  * из превью (`thumb` или `currentSrc`): 3840 px ради 32×32-сэмплов не качаем.
+ * Там же считается тон кадра (`data-bg-tone` на <html>): светлая тема
+ * «Карточек» с выключенным засветлением поднимает по нему контраст панелей.
  *
  * Своего rAF и постоянных таймеров нет: единственный таймер — страж загрузки
  * изображения на 8 с. В минималистичном режиме фон скрыт CSS, а загрузка и
@@ -46,6 +48,8 @@
   const SAMPLE_SIZE = 32;          // offscreen-canvas для разбора картинки
   const SECTOR_COUNT = 12;         // секторов тона по 30°
   const PALETTE_TIMEOUT = 8000;    // мс на загрузку изображения
+  const TONE_LIGHT_THRESHOLD = 0.4; // средняя яркость фона: >= — светлый
+  const BG_TONES = ["dark", "light", "unknown"];
 
   const DARK_PANEL = { r: 16, g: 26, b: 44 };   // #101a2c — панель тёмной темы
   const INK_DARK = { r: 4, g: 18, b: 31 };      // #04121f
@@ -67,11 +71,11 @@
   let loadedStage = "none";         // none | thumb (превью) | full (srcset)
   let fullFailedId = "";            // фон, у которого крупный вариант не пришёл
 
-  /* Кеш палитр: адрес сэмпла → Promise<палитра|null>. Ошибки кешируются
-     как null, чтобы не грузить битую картинку повторно на каждое событие
-     `ui`. Ключ — thumb (превью 960 px): повторное применение того же фона
-     не должно повторно грузить картинку ради палитры. */
-  const paletteCache = new Map();
+  /* Кеш разбора картинки: адрес сэмпла → Promise<{palette, tone}|null>.
+     Ошибки кешируются как null, чтобы не грузить битую картинку повторно на
+     каждое событие `ui`. Ключ — thumb (превью 960 px): повторное применение
+     того же фона не должно повторно грузить картинку ради палитры/тона. */
+  const analysisCache = new Map();
 
   /* ------------------------------------------------------------------------
      Цветовые преобразования
@@ -174,6 +178,14 @@
     return 0.2126 * channelLuminance(rgb.r) +
       0.7152 * channelLuminance(rgb.g) +
       0.0722 * channelLuminance(rgb.b);
+  }
+
+  /** Относительная яркость WCAG: общая формула из MR.utils, локальный fallback. */
+  function relativeLuminance(rgb) {
+    if (MR.utils && typeof MR.utils.relativeLuminance === "function") {
+      return MR.utils.relativeLuminance(rgb);
+    }
+    return luminance(rgb);
   }
 
   /** Контраст по WCAG 2.x: 1..21. */
@@ -284,6 +296,24 @@
   }
 
   /**
+   * Синхронный тон палитры (пока картинка не разобрана): средняя яркость
+   * акцентов. Это не яркость кадра, а безопасное начальное значение — после
+   * загрузки его уточняет toneFromImage(). Неизвестная палитра → "unknown":
+   * CSS для unknown включает самый контрастный вариант панелей.
+   */
+  function toneFromPalette(palette) {
+    if (!palette) return "unknown";
+    const colors = [palette.accent, palette.accent2, palette.accent3]
+      .map(hexToRgb)
+      .filter(Boolean);
+    if (!colors.length) return "unknown";
+    const average = colors.reduce(function (sum, rgb) {
+      return sum + relativeLuminance(rgb);
+    }, 0) / colors.length;
+    return average >= TONE_LIGHT_THRESHOLD ? "light" : "dark";
+  }
+
+  /**
    * Разбор изображения: 32×32, пиксели с насыщенностью > 0.25 и светлотой
    * 0.15–0.9, 12 секторов тона, самый «весомый» сектор (вес — насыщенность,
    * с поправкой на среднюю светлоту), усреднение, затем читаемость на тёмной
@@ -356,6 +386,34 @@
   }
 
   /**
+   * Тон текущего фона по картинке: средняя относительная яркость пикселей
+   * 32×32-сэмпла (WCAG). Canvas «испорчен» без CORS — getImageData бросает
+   * SecurityError, вызывающий код превращает это в "unknown".
+   * @returns {"dark"|"light"|"unknown"}
+   */
+  function toneFromImage(img) {
+    const canvas = document.createElement("canvas");
+    canvas.width = SAMPLE_SIZE;
+    canvas.height = SAMPLE_SIZE;
+
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return "unknown";
+
+    context.drawImage(img, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+    const pixels = context.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
+
+    let total = 0;
+    let count = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] < 128) continue;
+      total += relativeLuminance({ r: pixels[i], g: pixels[i + 1], b: pixels[i + 2] });
+      count += 1;
+    }
+    if (!count) return "unknown";
+    return total / count >= TONE_LIGHT_THRESHOLD ? "light" : "dark";
+  }
+
+  /**
    * Выбирает адрес картинки для разбора палитры. Приоритет — лёгкое превью:
    * 32×32-сэмплу всё равно, 960 там px или 3840, а трафик разница заметная.
    * `currentSrc` учитывается, только когда совпадает с thumb/url: после
@@ -377,16 +435,14 @@
   }
 
   /**
-   * Палитра по изображению. Аргумент — описание фона `{url, thumb,
-   * currentSrc}` или адрес-строка (старый контракт, sample = url).
-   * Кешируется по адресу сэмпла (включая null при ошибке), поэтому
-   * повторные вызовы не перезагружают картинку.
-   * @returns {Promise<{accent: string, accent2: string, accent3: string, ink: string}|null>}
+   * Асинхронный разбор изображения: палитра и тон одним сэмплом 32×32.
+   * Аргумент — адрес сэмпла. Кешируется по адресу (включая null при ошибке),
+   * поэтому палитра и тон не грузят картинку дважды.
+   * @returns {Promise<{palette: object|null, tone: "dark"|"light"|"unknown"}|null>}
    */
-  function extractPalette(source) {
-    const src = pickPaletteSource(source);
+  function analyzeSource(src) {
     if (!src) return Promise.resolve(null);
-    if (paletteCache.has(src)) return paletteCache.get(src);
+    if (analysisCache.has(src)) return analysisCache.get(src);
 
     const promise = new Promise(function (resolve) {
       let settled = false;
@@ -412,7 +468,10 @@
       img.onload = function () {
         let result = null;
         try {
-          result = paletteFromImage(img);
+          result = {
+            palette: paletteFromImage(img),
+            tone: toneFromImage(img),
+          };
         } catch (error) {
           console.warn("[MultiRadio] Палитра фона недоступна (CORS): " + src);
           result = null;
@@ -427,8 +486,26 @@
       img.src = src;
     });
 
-    paletteCache.set(src, promise);
+    analysisCache.set(src, promise);
     return promise;
+  }
+
+  /**
+   * Палитра по изображению. Аргумент — описание фона `{url, thumb,
+   * currentSrc}` или адрес-строка (старый контракт, sample = url).
+   * @returns {Promise<{accent: string, accent2: string, accent3: string, ink: string}|null>}
+   */
+  function extractPalette(source) {
+    return analyzeSource(pickPaletteSource(source)).then(function (result) {
+      return result ? result.palette : null;
+    });
+  }
+
+  /** Тон фона по изображению для data-bg-tone. */
+  function extractTone(source) {
+    return analyzeSource(pickPaletteSource(source)).then(function (result) {
+      return result && result.tone ? result.tone : "unknown";
+    });
   }
 
   /** Записывает акценты в inline-переменные на <html>. */
@@ -517,6 +594,22 @@
   function applyLightenAttribute() {
     const enabled = readUi().bgLighten !== false;
     document.documentElement.dataset.bgLighten = enabled ? "on" : "off";
+  }
+
+  /**
+   * Тон текущего фона для CSS: `data-bg-tone="dark|light|unknown"` на <html>.
+   * В «Карточках» светлая тема с выключенным засветлением поднимает по нему
+   * непрозрачность панелей и затемняет локальные чернила. `unknown` — штатный
+   * безопасный вариант (CORS/ошибка разбора): CSS трактует его как худший
+   * случай. Без выбранного фона атрибут снимается — панели не меняются.
+   */
+  function applyToneAttribute(tone) {
+    const value = BG_TONES.indexOf(tone) !== -1 ? tone : "unknown";
+    document.documentElement.dataset.bgTone = value;
+  }
+
+  function clearToneAttribute() {
+    document.documentElement.removeAttribute("data-bg-tone");
   }
 
   function findBackground(id) {
@@ -635,6 +728,7 @@
     // Без картинки возвращаем штатный фон визуализации и акценты темы.
     document.documentElement.classList.remove("has-wallpaper");
     clearAccents();
+    applyToneAttribute("unknown");
     console.warn("[MultiRadio] Фон не загрузился: " + url);
   }
 
@@ -657,6 +751,7 @@
     const root = document.documentElement;
     root.classList.remove("has-wallpaper");
     root.dataset.wallpaper = "off";
+    clearToneAttribute();
     ACCENT_VARS.forEach(function (name) {
       root.style.removeProperty(name);
     });
@@ -715,34 +810,53 @@
     }
     appliedId = id;
 
-    // 1. Палитра из каталога — применяем сразу.
+    // 1. Палитра из каталога — применяем сразу; по ней же сразу ставим
+    //    начальный тон, чтобы CSS не ждал загрузки картинки.
     const palette = paletteFromBackground(bg);
-    if (palette) {
-      applyAccents(palette);
+    if (palette) applyAccents(palette);
+
+    // 2. Битая картинка: фона нет, палитры нет — безопасный unknown.
+    if (blocked) {
+      applyToneAttribute("unknown");
       return;
     }
 
-    // 2. Минималистичный режим: фон скрыт, canvas-разбор не запускаем.
-    //    При битой картинке извлечение тоже бессмысленно.
-    if (perf || blocked) return;
+    applyToneAttribute(palette ? toneFromPalette(palette) : "unknown");
 
-    // 3. Палитра по картинке — асинхронно, с защитой от гонки. Сэмпл берём
-    //    с лёгкого превью: уже загруженный thumb попадает в HTTP-кеш, и
-    //    отдельного запроса 3840 px ради 32×32-сэмпла не будет.
+    // 3. Минималистичный режим: фон скрыт, canvas-разбор не запускаем.
+    //    Синхронный тон палитры уже стоит; реальный кадр не анализируем.
+    if (perf) return;
+
+    // 4. Палитра и реальный тон по картинке — асинхронно, с защитой от гонки.
+    //    Сэмпл берём с лёгкого превью: уже загруженный thumb попадает в
+    //    HTTP-кеш, и отдельного запроса 3840 px ради 32×32-сэмпла не будет.
     const token = paletteToken;
-    extractPalette({
+    const source = {
       url: bg.url,
       thumb: bg.thumb,
       currentSrc: typeof img.currentSrc === "string" ? img.currentSrc : "",
-    }).then(function (result) {
+    };
+    analyzeSource(pickPaletteSource(source)).then(function (result) {
       if (token !== paletteToken) return; // фон или тему успели сменить
       if (!result) {
-        // CORS/ошибка разбора: чужие акценты не оставляем — возвращаем тему.
-        clearAccents();
-        console.warn("[MultiRadio] Не удалось извлечь палитру фона: " + bg.url);
+        // CORS/ошибка разбора: неизвестный тон — безопасный дефолт.
+        if (!palette) {
+          // Чужие акценты не оставляем — возвращаем тему.
+          clearAccents();
+          console.warn("[MultiRadio] Не удалось извлечь палитру фона: " + bg.url);
+        }
+        applyToneAttribute("unknown");
         return;
       }
-      applyAccents(result);
+      if (!palette) {
+        if (result.palette) {
+          applyAccents(result.palette);
+        } else {
+          clearAccents();
+          console.warn("[MultiRadio] Не удалось извлечь палитру фона: " + bg.url);
+        }
+      }
+      applyToneAttribute(result.tone);
     });
   }
 
@@ -767,7 +881,7 @@
 
     clearWallpaper();
     appliedId = "";
-    paletteCache.clear();
+    analysisCache.clear();
 
     if (image) {
       image.onerror = null;
@@ -794,6 +908,7 @@
     apply: apply,
     dispose: dispose,
     extractPalette: extractPalette,
+    extractTone: extractTone,
     getCurrent: getCurrent,
   };
 })(window);

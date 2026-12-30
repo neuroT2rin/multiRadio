@@ -1647,3 +1647,46 @@ html[data-theme="light"] .volume-wheel-hint {
   border-color: var(--border);
   box-shadow: 0 6px 16px rgba(22, 40, 66, 0.14);
 }
+
+/* ==========================================================================
+   Контраст панелей при выключенном засветлении фона (light + bgLighten=off)
+
+   Фон показывается «как есть» (css/wallpaper.css снимает светлый скрим), а
+   панели «Карточек» остаются полупрозрачными. На тёмном/насыщенном кадре
+   эффективная подложка становится серой, и тёмные чернила светлой темы
+   теряют контраст. Поэтому по data-bg-tone (js/ui/wallpaper.js) подложка
+   поднимается до почти непрозрачной светлой, а локальные чернила/акценты
+   затемняются. Гарантия считается по худшему фону: композиция слоя панели
+   поверх чистого чёрного и чистого белого (tests/bg-contrast.test.js).
+   unknown — безопасный дефолт (CORS/ошибка разбора): самый плотный вариант.
+   Правила заскоплены «Карточками»; тёмная тема и bgLighten=on не матчатся.
+   ========================================================================== */
+
+html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"][data-bg-tone] .card {
+  --panel-bg-a: rgba(252, 254, 255, 0.94);
+  --panel-bg-b: rgba(240, 246, 253, 0.94);
+
+  /* Локальные чернила: обычный текст >= 4.5:1, приглушённый >= 3:1
+     даже на серой подложке худшего случая. */
+  --text: #101d33;
+  --text-muted: #3f5068;
+  --text-dim: #4d6079;
+  --accent: #0b5f86;
+  --accent-2: #4b3a9e;
+  --accent-3: #0a6b78;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(11, 95, 134, 0.12);
+  --accent-softer: rgba(11, 95, 134, 0.07);
+  --glow-accent: 0 0 32px rgba(11, 95, 134, 0.28);
+}
+
+html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"][data-bg-tone="dark"] .card,
+html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"][data-bg-tone="unknown"] .card {
+  --panel-bg-a: rgba(252, 254, 255, 0.97);
+  --panel-bg-b: rgba(240, 246, 253, 0.97);
+}
+
+html[data-layout="cards"][data-theme="light"][data-bg-lighten="off"][data-bg-tone="light"] .card {
+  --panel-bg-a: rgba(252, 254, 255, 0.92);
+  --panel-bg-b: rgba(240, 246, 253, 0.92);
+}
