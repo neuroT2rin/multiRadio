@@ -116,6 +116,7 @@
   let els = null;
   let tickTimer = null;
   let resizeObserver = null;
+  let surfaceObserver = null;
   let resizeHandler = null;
   let lastAnalysis = null;
   let checkHideTimer = null;
@@ -1381,7 +1382,25 @@
     c2d = typeof next.getContext === "function" ? next.getContext("2d") : null;
     // Геометрия/цвет другой поверхности: следующий кадр перемерит её.
     measured = false;
+    observeWaveSurface();
     return true;
+  }
+
+  /**
+   * 3.22.4: у поверхности оверлея свой ResizeObserver — ширина может
+   * измениться после первой отрисовки (появление/исчезновение полосы
+   * прокрутки), и без перезамера canvas остаётся растянутым.
+   */
+  function observeWaveSurface() {
+    if (surfaceObserver) {
+      surfaceObserver.disconnect();
+      surfaceObserver = null;
+    }
+    if (!canvas || canvas === bottomCanvas) return;
+    if (typeof global.ResizeObserver === "function") {
+      surfaceObserver = new global.ResizeObserver(onWaveResize);
+      surfaceObserver.observe(canvas);
+    }
   }
 
   /**
@@ -1580,6 +1599,10 @@
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;
+    }
+    if (surfaceObserver) {
+      surfaceObserver.disconnect();
+      surfaceObserver = null;
     }
     if (resizeHandler) {
       global.removeEventListener("resize", resizeHandler);

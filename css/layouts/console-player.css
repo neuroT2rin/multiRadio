@@ -266,14 +266,15 @@ html[data-layout="console"] .pult-fs__range:focus-visible {
   outline-offset: 2px;
 }
 
+/* 3.22.4: только прозрачность — без scale. Canvas полосы потока меряет
+   getBoundingClientRect в первом же кадре, а rect при transform-анимации
+   уменьшен (0.97), из-за чего bitmap оставался 698×62 при коробке 720×64. */
 @keyframes pult-fs-in {
   from {
     opacity: 0;
-    transform: scale(0.97);
   }
   to {
     opacity: 1;
-    transform: scale(1);
   }
 }
 

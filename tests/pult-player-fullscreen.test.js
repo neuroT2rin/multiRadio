@@ -169,6 +169,13 @@ test("3.22.4: дубль визуализатора внизу оверлея �
     "виджет визуализатора должен быть крупнее нижней полосы (44 px)");
   assert.ok(/\.pult-fs__wave-canvas\s*\{[^}]*width:\s*100%/.test(MODULE_CSS),
     "canvas визуализатора не растянут на виджет");
+  // Появление оверлея — только opacity: при transform-анимации первый замер
+  // полосы читает уменьшенный rect (0.97) и bitmap остаётся меньше коробки.
+  const intro = MODULE_CSS.match(/@keyframes pult-fs-in\s*\{([\s\S]*?)\n\}/);
+  assert.ok(intro, "нет @keyframes pult-fs-in");
+  assert.ok(/opacity/.test(intro[1]), "появление должно быть по прозрачности");
+  assert.ok(!/transform/.test(intro[1]),
+    "transform в анимации появления ломает первый замер canvas");
 });
 
 test("CSS: панель занимает весь экран, виджеты не масштабируются", () => {
