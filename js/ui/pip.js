@@ -309,6 +309,63 @@
     return pipWindow ? pipWindow.document : null;
   }
 
+  /**
+   * Элемент документа PiP-окна.
+   *
+   * Построение пульта идёт ровно в тот момент, когда браузер уже
+   * материализовал новое окно: любая лишняя работа main-thread в этом такте
+   * отзывается на идущем эфире. Поэтому узлы создаются в самом PiP-документе,
+   * а не через MR.dom.el — тот по контракту (js/core/utils.js) создаёт узлы
+   * главного документа, и каждый appendChild в чужой документ делает неявное
+   * adoption: лишняя работа в главном документе с открытой панелью
+   * эквалайзера. Соглашения те же, что у utils.el: class/attrs/text/on*,
+   * дети — отдельными аргументами.
+   */
+  function panelEl(doc, tag, props) {
+    const node = doc.createElement(tag);
+    const options = props || {};
+
+    Object.keys(options).forEach(function (key) {
+      const value = options[key];
+      if (value === undefined || value === null || value === false) return;
+
+      if (key === "class" || key === "className") {
+        node.className = value;
+      } else if (key === "id") {
+        node.id = value;
+      } else if (key === "text") {
+        node.textContent = value;
+      } else if (key === "title") {
+        node.title = value;
+      } else if (key === "type") {
+        node.type = value;
+      } else if (key === "value") {
+        node.value = value;
+      } else if (key === "dataset") {
+        Object.assign(node.dataset, value);
+      } else if (key === "style" && typeof value === "object") {
+        Object.assign(node.style, value);
+      } else if (key === "attrs") {
+        Object.keys(value).forEach(function (attr) {
+          if (value[attr] === undefined || value[attr] === null) return;
+          node.setAttribute(attr, String(value[attr]));
+        });
+      } else if (key.slice(0, 2) === "on" && typeof value === "function") {
+        node.addEventListener(key.slice(2).toLowerCase(), value);
+      }
+    });
+
+    // 0 — документ, 1 — тег, 2 — свойства, дальше — дети.
+    for (let i = 3; i < arguments.length; i += 1) {
+      const child = arguments[i];
+      if (child === undefined || child === null || child === false) continue;
+      if (typeof child === "string") node.textContent += child;
+      else node.appendChild(child);
+    }
+
+    return node;
+  }
+
   function statusText(playback) {
     const labels = (MR.config && MR.config.playbackLabels) || {};
     return labels[playback.status] || playback.status || "";
@@ -435,7 +492,8 @@
   /* ------------------------------------------------------------------
      №10: громкость колесом мыши над блоком громкости PiP (паттерн
      js/ui/player.js, но DOM — чужой документ с инлайн-стилями: подсказка
-     строится dom.el в PiP-документе и чистится при закрытии окна).
+     строится panelEl прямо в PiP-документе — без узла в главном документе
+     и adoption — и чистится при закрытии окна).
      ------------------------------------------------------------------ */
 
   /** Нормализует deltaY колеса в пиксели: pixels · lines ×16 · pages ×400. */
@@ -459,7 +517,7 @@
     if (!pipVolumeBox || !pipDoc()) return;
 
     if (!pipWheelHint || pipWheelHint.parentNode !== pipVolumeBox) {
-      pipWheelHint = dom.el("span", {
+      pipWheelHint = panelEl(pipDoc(), "span", {
         class: "pip-volume__hint",
         id: "pip-volume-hint",
         attrs: { "aria-hidden": "true" },
@@ -591,6 +649,21 @@
     }
   }
 
+  /**
+   * Пустой каркас окна: тема и фон видны сразу, до построения пульта.
+   *
+   * Так окно не «мигает» белым, пока строится пульт, и — главное — такт, в
+   * котором браузер создал окно, не содержит разбора ~230 строк инлайн-CSS и
+   * создания узлов пульта. Постройка идёт следующим тактом (см. open()).
+   */
+  function showEmptyFrame(doc) {
+    const theme = currentTheme();
+    doc.documentElement.setAttribute("data-pip-theme", theme);
+    if (doc.body && doc.body.style) {
+      doc.body.style.background = theme === "light" ? "#f4f5f7" : "#0f1114";
+    }
+  }
+
   /** Собирает компактный пульт в документе PiP-окна. */
   function buildPanel(doc) {
     // Стили — инлайн-строкой: окно чужое, внешние css не подключаются.
@@ -598,39 +671,37 @@
     style.textContent = PIP_STYLES;
     doc.head.appendChild(style);
 
-    doc.documentElement.setAttribute("data-pip-theme", currentTheme());
-
-    const emoji = dom.el("span", {
+    const emoji = panelEl(doc, "span", {
       class: "pip-emoji",
       id: "pip-emoji",
       attrs: { "aria-hidden": "true" },
       text: "📻",
     });
 
-    const station = dom.el("span", {
+    const station = panelEl(doc, "span", {
       class: "pip-station",
       id: "pip-station",
     });
 
-    const genre = dom.el("span", {
+    const genre = panelEl(doc, "span", {
       class: "pip-genre",
       id: "pip-genre",
     });
 
-    const status = dom.el("span", {
+    const status = panelEl(doc, "span", {
       class: "pip-status",
       id: "pip-status",
       attrs: { role: "status" },
     });
 
-    const playButton = dom.el("button", {
+    const playButton = panelEl(doc, "button", {
       type: "button",
       class: "pip-btn pip-btn--play",
       id: "pip-play",
       attrs: { "aria-label": "Воспроизвести" },
       onClick: onPlayPauseClick,
     },
-      dom.el("span", {
+      panelEl(doc, "span", {
         class: "pip-btn__icon",
         id: "pip-play-icon",
         attrs: { "aria-hidden": "true" },
@@ -638,7 +709,7 @@
       })
     );
 
-    const nextButton = dom.el("button", {
+    const nextButton = panelEl(doc, "button", {
       type: "button",
       class: "pip-btn pip-btn--next",
       id: "pip-next",
@@ -646,21 +717,21 @@
       title: "Следующая станция",
       onClick: onNextClick,
     },
-      dom.el("span", {
+      panelEl(doc, "span", {
         class: "pip-btn__icon",
         attrs: { "aria-hidden": "true" },
         text: "⏭",
       })
     );
 
-    const muteButton = dom.el("button", {
+    const muteButton = panelEl(doc, "button", {
       type: "button",
       class: "pip-btn pip-btn--mute",
       id: "pip-mute",
       attrs: { "aria-label": "Выключить звук", "aria-pressed": "false" },
       onClick: onMuteClick,
     },
-      dom.el("span", {
+      panelEl(doc, "span", {
         class: "pip-btn__icon",
         id: "pip-mute-icon",
         attrs: { "aria-hidden": "true" },
@@ -668,7 +739,7 @@
       })
     );
 
-    const slider = dom.el("input", {
+    const slider = panelEl(doc, "input", {
       type: "range",
       class: "pip-volume__slider",
       id: "pip-volume",
@@ -681,13 +752,13 @@
       onInput: onVolumeInput,
     });
 
-    const volumeValue = dom.el("span", {
+    const volumeValue = panelEl(doc, "span", {
       class: "pip-volume__value",
       id: "pip-volume-value",
       text: "",
     });
 
-    const volume = dom.el("div", { class: "pip-volume" },
+    const volume = panelEl(doc, "div", { class: "pip-volume" },
       muteButton, slider, volumeValue
     );
 
@@ -696,15 +767,15 @@
     pipVolumeBox = volume;
     volume.addEventListener("wheel", onVolumeWheel, { passive: false });
 
-    const controls = dom.el("div", { class: "pip-controls" },
+    const controls = panelEl(doc, "div", { class: "pip-controls" },
       playButton, nextButton, volume
     );
 
-    const head = dom.el("div", { class: "pip-head" },
+    const head = panelEl(doc, "div", { class: "pip-head" },
       emoji, station, genre, status
     );
 
-    const panel = dom.el("div", { class: "pip" },
+    const panel = panelEl(doc, "div", { class: "pip" },
       head, controls
     );
 
@@ -714,7 +785,9 @@
   /**
    * Открывает PiP-окно с пультом. Вызывается только из клика/команды —
    * requestWindow требует user gesture (дано: кнопки в UI).
-   * @returns {boolean|Promise<boolean>} true при успехе
+   * @returns {boolean|Promise<boolean>} false — API нет или запрос уже в
+   *   полёте; true — окно уже открыто; Promise<boolean> — при фактическом
+   *   открытии: резолвится после сборки пульта (false — окно закрыли до неё).
    */
   function open() {
     if (!isSupported()) {
@@ -764,10 +837,12 @@
       }
 
       pipWindow = win;
-      buildPanel(win.document);
-      render();
+      const doc = win.document;
+      // Окно уже видно: тема и фон выставлены без разбора стилей и DOM.
+      showEmptyFrame(doc);
 
-      // Двусторонность: PiP слушает события стора главного окна.
+      // Двусторонность: PiP слушает события стора главного окна. render()
+      // безопасен и для пустого каркаса (узлы ищутся через getElementById).
       ["playback", "volume", "stations"].forEach(function (event) {
         storeOffs.push(store.on(event, render));
       });
@@ -784,7 +859,31 @@
         menuItem.setAttribute("aria-checked", "true");
       }
 
-      return true;
+      // Пульт строится следующим тактом, а не в такте материализации окна:
+      // разбор 250 строк инлайн-CSS и полсотни узлов не должны делить одну
+      // задачу с созданием окна (в этот момент идёт эфир). open() по-прежнему
+      // резолвится, когда пульт уже собран.
+      return new Promise(function (resolve) {
+        global.setTimeout(function () {
+          if (mySession !== session || !isOpen()) {
+            resolve(false);
+            return;
+          }
+          try {
+            buildPanel(doc);
+            render();
+          } catch (error) {
+            // Сборка не удалась — не оставляем пустое окно и не подвешиваем
+            // Promise: закрываем окно и честно отдаём false.
+            MR.toast.warning("Не удалось построить пульт плавающего окна: " +
+              ((error && error.message) || error));
+            teardown(true);
+            resolve(false);
+            return;
+          }
+          resolve(true);
+        }, 0);
+      });
     }).catch(function (error) {
       pendingOpen = false;
       // NotAllowedError и т.п. — warning-тост, состояние не ломается.

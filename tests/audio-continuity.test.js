@@ -267,6 +267,71 @@ test("5. эквалайзер не менялся (eqGains/eqPreset/eqPreamp)", 
     "предусловие: eqGains не те");
 });
 
+/**
+ * №6: «маленькая остановка» при открытии плавающего мини-плеера.
+ *
+ * Открытие Document PiP уводит фокус, а в части сборок Chrome — и видимость
+ * основной вкладки. Никакой сервис не имеет права реагировать на это
+ * паузой/пересборкой графа: звук живёт в <audio> и Web Audio, а не в
+ * видимости документа. Гейт живости (B6) решает по currentTime, а не по
+ * visibilityState/blur.
+ */
+test("6. visibilitychange/blur не останавливают эфир (сценарий PiP)", function (state) {
+  const MR = state.MR;
+  const doc = global.document;
+  const audio = state.audio;
+  const before = {
+    currentTime: audio.currentTime,
+    pauseCount: audio.pauseCount,
+    instances: FakeAudio.instances.length,
+    status: MR.store.state.playback.status,
+    isPlaying: MR.store.state.playback.isPlaying,
+    graphReady: MR.audio.isGraphReady,
+  };
+  assert.strictEqual(before.status, "playing", "предусловие: эфир не играет");
+
+  // Скрытая вкладка + уход фокуса — так браузер сообщает об открытии PiP.
+  const visibilityDescriptor = Object.getOwnPropertyDescriptor(doc, "visibilityState");
+  const hiddenDescriptor = Object.getOwnPropertyDescriptor(doc, "hidden");
+  Object.defineProperty(doc, "visibilityState", {
+    configurable: true,
+    get: function () { return "hidden"; },
+  });
+  Object.defineProperty(doc, "hidden", {
+    configurable: true,
+    get: function () { return true; },
+  });
+
+  try {
+    doc.dispatchEvent({ type: "visibilitychange" });
+    (doc._listeners.blur || []).slice().forEach(function (handler) {
+      handler({ type: "blur" });
+    });
+    (global._listeners && global._listeners.blur || []).slice().forEach(function (handler) {
+      handler({ type: "blur" });
+    });
+    harness.flushTimers(500);
+  } finally {
+    if (visibilityDescriptor) Object.defineProperty(doc, "visibilityState", visibilityDescriptor);
+    else delete doc.visibilityState;
+    if (hiddenDescriptor) Object.defineProperty(doc, "hidden", hiddenDescriptor);
+    else delete doc.hidden;
+  }
+
+  assert.strictEqual(audio.pauseCount, before.pauseCount,
+    "audio.pause() вызван из-за скрытия вкладки/blur");
+  assert.strictEqual(audio.currentTime, before.currentTime,
+    "позиция элемента сброшена из-за скрытия вкладки/blur");
+  assert.strictEqual(FakeAudio.instances.length, before.instances,
+    "<audio> пересоздан из-за скрытия вкладки/blur");
+  assert.strictEqual(MR.store.state.playback.status, before.status,
+    "статус playback сменился из-за скрытия вкладки/blur");
+  assert.strictEqual(MR.store.state.playback.isPlaying, before.isPlaying,
+    "playback.isPlaying сброшен из-за скрытия вкладки/blur");
+  assert.strictEqual(MR.audio.isGraphReady, before.graphReady,
+    "граф Web Audio пересобран из-за скрытия вкладки/blur");
+});
+
 /* --------------------------------------------------------------------------
    Итог
    -------------------------------------------------------------------------- */

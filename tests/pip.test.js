@@ -7,6 +7,11 @@
  * (toggle/next/setVolume/toggleMute — без дублей в MR.audio);
  * события стора обновляют подписи/иконку/слайдер в PiP; закрытие окна
  * чистит слушатели; повторное открытие без дублей; dispose.
+ * №6: открытие PiP при открытой панели эквалайзера не трогает звук и
+ * состояние playback (нет pause/stop/playStation/пересборки графа, нет
+ * событий playback/volume/eq); пульт собирается в документе PiP-окна, а не
+ * в главном; окно показывается пустым каркасом, пульт дорисовывается
+ * следующим тактом — такт создания окна не содержит построения DOM.
  *
  * Стаб documentPictureInPicture.requestWindow отдаёт Promise с окном-заглушкой
  * (documentElement/body, addEventListener, close → pagehide/unload).
@@ -745,6 +750,242 @@ test("команда ui:pip из шины вызывает toggle", async () => 
   assert.strictEqual(pip.isOpen(), false);
 
   removePiPApi();
+});
+
+/* --------------------------------------------------------------------------
+   №6: открытие мини-плеера не должно трогать звук — ни при открытой панели
+   эквалайзера в «Пульте», ни в любом другом состоянии.
+   -------------------------------------------------------------------------- */
+
+/** Прокручивает микрозадачи: цепочка requestWindow → построение → render. */
+async function flushMicrotasks(times) {
+  const limit = times || 8;
+  for (let i = 0; i < limit; i += 1) await Promise.resolve();
+}
+
+test("№6: открытие PiP при открытой панели эквалайзера не трогает звук и playback", async () => {
+  resetCalls();
+  pipWindowStub = createPipWindow();
+  installPiPApi();
+
+  store.resetAll();
+  store.setVolume(0.4);
+  store.setEqGains([3, -2, 1, 0, 4, -1, 2, 0, -3, 1]);
+  store.setPlayback({
+    status: "playing",
+    stationId: "fip",
+    isPlaying: true,
+    url: "https://example.com/eq-open.mp3",
+  });
+
+  // Панель эквалайзера «Пульта» физически перенесена в #pult-panel-body.
+  const pultBody = createNode("div");
+  pultBody.id = "pult-panel-body";
+  const eqPanel = createNode("div");
+  eqPanel.id = "panel-equalizer";
+  eqPanel.className = "pult-embedded-panel";
+  pultBody.appendChild(eqPanel);
+
+  audioState.paused = false;
+  audioState.graphRebuilds = 0;
+  audioState.graphReady = true;
+  audioState.compat = false;
+
+  const beforePlayback = JSON.parse(JSON.stringify(store.state.playback));
+  const beforeEq = store.state.eqGains.slice();
+  const emitted = [];
+  const originalEmit = store.emit;
+  store.emit = function (event) {
+    emitted.push(String(event));
+    return originalEmit.apply(this, arguments);
+  };
+
+  let opened;
+  try {
+    opened = await pip.open();
+    await tick();
+  } finally {
+    store.emit = originalEmit;
+  }
+
+  assert.strictEqual(opened, true, "окно не открылось");
+  assert.deepStrictEqual(audioCalls, [],
+    "открытие PiP звало публичные методы звука: " + audioCalls.join(", "));
+  assert.strictEqual(audioState.paused, false, "эфир поставлен на паузу при открытии PiP");
+  assert.strictEqual(audioState.graphRebuilds, 0,
+    "граф Web Audio пересобран при открытии PiP");
+  assert.strictEqual(audioState.graphReady, true, "граф Web Audio пропал");
+  assert.deepStrictEqual(emitted, [],
+    "открытие PiP эмитило события стора: " + emitted.join(", "));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(store.state.playback)), beforePlayback,
+    "состояние playback изменилось");
+  assert.deepStrictEqual(store.state.eqGains, beforeEq, "эквалайзер изменился");
+  assert.strictEqual(pip.isOpen(), true);
+  assert.ok(eqPanel.parentNode === pultBody, "панель эквалайзера вынута из модалки");
+
+  pip.close();
+  await tick();
+});
+
+test("№6: пульт собирается в документе PiP-окна, главный документ не трогается", async () => {
+  resetCalls();
+  pipWindowStub = createPipWindow();
+  installPiPApi();
+  store.resetAll();
+
+  let mainElCalls = 0;
+  let mainCreates = 0;
+  let pipCreates = 0;
+
+  const originalEl = MR.dom.el;
+  const originalMainCreate = documentStub.createElement;
+  const originalPipCreate = pipWindowStub.document.createElement;
+  MR.dom.el = function () {
+    mainElCalls += 1;
+    return originalEl.apply(null, arguments);
+  };
+  documentStub.createElement = function (tag) {
+    mainCreates += 1;
+    return originalMainCreate.call(documentStub, tag);
+  };
+  pipWindowStub.document.createElement = function (tag) {
+    pipCreates += 1;
+    return originalPipCreate.call(pipWindowStub.document, tag);
+  };
+
+  try {
+    assert.strictEqual(await pip.open(), true);
+    await tick();
+
+    // №10: подсказка колеса — тоже узел PiP-документа, а не главного.
+    const volume = pipWindowStub.document.body.children[0].children[1].children[2];
+    assert.ok(volume && /(^|\s)pip-volume(\s|$)/.test(volume.className),
+      "блок громкости PiP не найден");
+    volume.dispatch("wheel", wheelEvent(-120));
+    assert.ok(pipWindowStub.document.getElementById("pip-volume-hint"),
+      "подсказка колеса не построена в PiP-документе");
+  } finally {
+    MR.dom.el = originalEl;
+    documentStub.createElement = originalMainCreate;
+    pipWindowStub.document.createElement = originalPipCreate;
+  }
+
+  assert.strictEqual(mainElCalls, 0,
+    "пульт собран через MR.dom.el (узлы главного документа): " + mainElCalls);
+  assert.strictEqual(mainCreates, 0,
+    "в главном документе создавались узлы: " + mainCreates);
+  // Пульт — 17 узлов (style + эмодзи/подписи/кнопки/слайдер/обёртки).
+  assert.ok(pipCreates >= 15,
+    "в документе PiP-окна создано слишком мало узлов: " + pipCreates);
+
+  pip.close();
+  await tick();
+});
+
+test("№6: окно показывается пустым каркасом, пульт дорисовывается следующим тактом", async () => {
+  resetCalls();
+  pipWindowStub = createPipWindow();
+  installPiPApi();
+  store.resetAll();
+
+  const realSetTimeout = global.setTimeout;
+  const scheduled = [];
+  global.setTimeout = function (fn, ms) {
+    scheduled.push({ fn, ms });
+    return scheduled.length;
+  };
+
+  try {
+    const promise = pip.open();
+    await flushMicrotasks(10);
+
+    const doc = pipWindowStub.document;
+    // Окно уже показано: тема и фон есть, пульта ещё нет.
+    assert.strictEqual(doc.documentElement.getAttribute("data-pip-theme"), "dark",
+      "каркас окна без темы");
+    assert.strictEqual(doc.body.style.background, "#0f1114",
+      "каркас окна без фона (окно мигнёт белым)");
+    assert.strictEqual(doc.getElementById("pip-play"), null,
+      "пульт построен в такте создания окна");
+    assert.strictEqual(scheduled.length, 1, "постройка пульта не отложена на такт");
+
+    scheduled[0].fn();
+    assert.strictEqual(await promise, true);
+    assert.ok(doc.getElementById("pip-play"), "пульт не построен следующим тактом");
+    assert.ok(doc.getElementById("pip-station"), "подписи не отрисованы");
+  } finally {
+    global.setTimeout = realSetTimeout;
+    pip.close();
+    await tick();
+  }
+});
+
+test("№6: закрытие окна до отложенной сборки — пульт не строится, promise → false", async () => {
+  resetCalls();
+  pipWindowStub = createPipWindow();
+  installPiPApi();
+  store.resetAll();
+
+  const realSetTimeout = global.setTimeout;
+  const scheduled = [];
+  global.setTimeout = function (fn, ms) {
+    scheduled.push({ fn, ms });
+    return scheduled.length;
+  };
+
+  try {
+    const promise = pip.open();
+    await flushMicrotasks(10);
+    assert.strictEqual(scheduled.length, 1, "постройка пульта не отложена на такт");
+
+    // Пользователь закрыл окно, пока такт сборки ещё не наступил.
+    pip.close();
+    scheduled[0].fn();
+
+    assert.strictEqual(await promise, false,
+      "устаревшая отложенная сборка должна резолвить false");
+    assert.strictEqual(pipWindowStub.document.getElementById("pip-play"), null,
+      "устаревшая сборка построила пульт в уже закрытом окне");
+    assert.strictEqual(pip.isOpen(), false, "закрытое окно снова считается открытым");
+    assert.strictEqual(liveListeners.playback, 0, "подписка на playback осталась");
+    assert.strictEqual(liveListeners.volume, 0, "подписка на volume осталась");
+    assert.strictEqual(liveListeners.stations, 0, "подписка на stations осталась");
+  } finally {
+    global.setTimeout = realSetTimeout;
+    pip.close();
+    await tick();
+  }
+});
+
+test("№6: ошибка сборки пульта закрывает окно и резолвит false (promise не виснет)", async () => {
+  resetCalls();
+  pipWindowStub = createPipWindow();
+  installPiPApi();
+  store.resetAll();
+
+  const originalAppend = pipWindowStub.document.head.appendChild;
+  pipWindowStub.document.head.appendChild = function () {
+    throw new Error("boom");
+  };
+
+  try {
+    assert.strictEqual(await pip.open(), false,
+      "ошибка сборки должна резолвить open() в false");
+    await tick();
+    assert.strictEqual(pip.isOpen(), false, "пустое окно осталось открытым");
+    assert.strictEqual(pipWindowStub.closed, true, "окно не закрыто после ошибки сборки");
+    assert.ok(
+      notices.some((n) => /^warning:Не удалось построить пульт/.test(n)),
+      "warning-тост об ошибке сборки не показан: " + JSON.stringify(notices)
+    );
+    assert.strictEqual(liveListeners.playback, 0, "подписка на playback осталась");
+    assert.strictEqual(liveListeners.volume, 0, "подписка на volume осталась");
+    assert.strictEqual(liveListeners.stations, 0, "подписка на stations осталась");
+  } finally {
+    pipWindowStub.document.head.appendChild = originalAppend;
+    pip.close();
+    await tick();
+  }
 });
 
 (async function run() {

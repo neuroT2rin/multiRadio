@@ -134,8 +134,6 @@
         // B21: «Записи» — страница главной панели (scope "recordings"), а не
         // плавающая модалка. Слой недоступен — прежняя модалка-фолбэк.
         if (openRecordingsPage()) return true;
-        // В минималистичном режиме страницы недоступны (как stats/settings).
-        if (store.state.ui.perfMode) return true;
         if (!isPageScope(nav().scope) && Pult.panels.isOpen()) Pult.panels.close(false);
         openPanelModal("recordings");
         return true;
@@ -420,8 +418,6 @@
   /** B21: открыть «Записи» как состояние навигации (scope "recordings"). */
   function openRecordingsPage() {
     if (!MR.recordingsUI || typeof MR.recordingsUI.load !== "function") return false;
-    // B21: страницы в минималистичном режиме недоступны (как stats/settings).
-    if (store.state.ui.perfMode) return false;
     // Плавающая панель «Записей» — прежний путь; если она открыта, закрываем,
     // чтобы один и тот же узел не оказался в двух хостах одновременно.
     if (panelKind === "recordings") closePanelModal();
