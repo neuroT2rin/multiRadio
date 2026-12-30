@@ -479,6 +479,63 @@ test("16. AI_PROMPT.md §3 перечисляет новые файлы комп
 });
 
 /* --------------------------------------------------------------------------
+   17–20. has()/unregister() — Ф0 «Свои компоновки»
+   -------------------------------------------------------------------------- */
+
+test("17. has(): знает зарегистрированные id и не знает чужие", function () {
+  const app = boot();
+  assert.strictEqual(app.MR.layouts.has("console"), true);
+  assert.strictEqual(app.MR.layouts.has("cards"), true);
+  assert.strictEqual(app.MR.layouts.has("nope"), false);
+  assert.strictEqual(app.MR.layouts.has(""), false);
+});
+
+test("18. unregister неактивного адаптера: удаляет, зовёт dispose, повтор → false", function () {
+  const app = boot();
+  let disposed = 0;
+  const id = "temp-layout";
+  assert.strictEqual(app.MR.layouts.register({
+    id: id,
+    label: "Временная",
+    capabilities: {},
+    init: function () {},
+    activate: function () {},
+    deactivate: function () {},
+    dispose: function () { disposed += 1; },
+  }), true);
+  assert.strictEqual(app.MR.layouts.has(id), true);
+
+  assert.strictEqual(app.MR.layouts.unregister(id), true);
+  assert.strictEqual(disposed, 1);
+  assert.strictEqual(app.MR.layouts.has(id), false);
+  assert.strictEqual(app.MR.layouts.get(id), null);
+  assert.strictEqual(app.MR.layouts.list().indexOf(id), -1);
+  assert.strictEqual(app.MR.layouts.unregister(id), false);
+  assert.strictEqual(disposed, 1);
+});
+
+test("19. unregister активного адаптера → false, реестр не меняется", function () {
+  const app = boot({ layout: "cards" });
+  assert.strictEqual(app.MR.layouts.activeId(), "cards");
+  const adapter = app.MR.layouts.get("cards");
+  assert.strictEqual(app.MR.layouts.unregister("cards"), false);
+  assert.strictEqual(app.MR.layouts.has("cards"), true);
+  assert.strictEqual(app.MR.layouts.get("cards"), adapter);
+  assert.strictEqual(app.MR.layouts.activeId(), "cards");
+});
+
+test("20. unregister до init() и после _reset() → false", function () {
+  const deferred = boot({ defer: true });
+  assert.strictEqual(deferred.MR.layouts.unregister("console"), false);
+  assert.strictEqual(deferred.MR.layouts.has("console"), true);
+
+  const app = boot();
+  app.MR.layouts._reset();
+  assert.strictEqual(app.MR.layouts.has("console"), false);
+  assert.strictEqual(app.MR.layouts.unregister("console"), false);
+});
+
+/* --------------------------------------------------------------------------
    Итог
    -------------------------------------------------------------------------- */
 

@@ -192,7 +192,9 @@ B21: «Настройки пульта», «Статистика» и «Запи
 | `js/ui/toast.js` | Уведомления; подписан на `store.on('notice')`; `show(message, {action:{label,onClick}})` рисует кнопку действия (например, «Вернуть»). |
 | `js/ui/modal.js` | Открытие/закрытие, Escape, backdrop, focus trap, стек модалок (`z-index` по глубине), `confirm()` через Promise. |
 | `js/ui/views.js` | Вкладки «Станции / Избранные / Эквалайзер / Записи», `aria-selected`, клавиши ←/→; в минималистичном режиме пропускает скрытые; T13: `view:*` идут через `MR.layouts.route("openView", view)` — активный адаптер решает, вести в категории библиотеки и панели «Пульта» или в вкладки «Карточек»; fallback `store.setView`. |
-| `js/ui/layouts/manager.js` | `MR.layouts` (T03/T14): реестр адаптеров, `apply()` по `ui.layout` (сохранить навигацию → `deactivate` → владелец health → восстановить навигацию → `activate` → `data-layout`), откат при ошибке активации, отмена переключения через `deactivate() === false`, `capabilities()`, `route()`, `onChange()`, `_reset()`. 3.19.0: `apply()` оборачивает смену в `MR.layoutTransition.run(performSwap)`, `pendingId` не даёт второму событию `ui` запустить параллельный цикл; первичная активация — `apply({instant:true})`; `data-layout` пишет только менеджер. |
+| `js/ui/layouts/manager.js` | `MR.layouts` (T03/T14): реестр адаптеров, `apply()` по `ui.layout` (сохранить навигацию → `deactivate` → владелец health → восстановить навигацию → `activate` → `data-layout`), откат при ошибке активации, отмена переключения через `deactivate() === false`, `capabilities()`, `route()`, `onChange()`, `_reset()`; Ф0: `has(id)` и `unregister(id)` (только неактивный адаптер, `dispose()` в try/catch). 3.19.0: `apply()` оборачивает смену в `MR.layoutTransition.run(performSwap)`, `pendingId` не даёт второму событию `ui` запустить параллельный цикл; первичная активация — `apply({instant:true})`; `data-layout` пишет только менеджер. |
+| `js/ui/layouts/manifest.js` | Ф0 «Свои компоновки»: чистый модуль без DOM/стора/eval. Константы `FORMAT="multiradio-layout"`, `API_VERSION=1`, `RESERVED_IDS=["console","cards"]`, `ID_PATTERN=/^[a-z][a-z0-9-]{1,23}$/`. `parse(text)` — лимит `limits.layoutFiles.maxBytes`, JSON и `validate`; `validate(value)` — format/api/id/label/version, 11 capabilities (9 boolean + строки `settingsSurface`/`iconSet`), `requires`, размеры `styles` (`maxCssBytes`) и `code`; `normalize(value)` — канонический манифест; `toAdapter(manifest, factory)` — адаптер контракта менеджера (`id`, `label`, `capabilities`, `init`, `activate`, `deactivate`, `dispose`, опциональные route-методы), фабрика получает `{id, manifest, capabilities, MR, store, config, layouts}`, её ошибки не глотаются. |
+| `js/ui/layouts/prompt.js` | Ф0 «Свои компоновки»: `MR.layoutPrompt.build({layoutId?})` — детерминированный текст-инструкция для нейросети (формат манифеста и лимиты из конфига, код-IIFE и возвращаемые методы, окружение `MR`/`MR.domHost`/`MR.lifecycle.createScope`, поверхность `[data-layout-surface]`, 11 capabilities, DOM/CSS-контракт с §7, запреты §2, дерево `js/`/`css/`/`tests/`). Без DOM, сети и буфера обмена. |
 | `js/ui/layouts/transition.js` | `MR.layoutTransition` — плавный пространственный переход компоновки: out 420 мс (scale 1 → 0.95, opacity 1 → 0.9) → заморозка `HOLD_MS` 260 мс в нижней точке → commit менеджера → in 720 мс `ease-out` (итого 1400 мс); активная поверхность — `[data-layout-surface="<id>"]` по `dataset.layout` (читает, не пишет): `#main` у «Карточек», `#pult-root` у «Пульта» (масштабируется весь каркас), origin — центр видимой области по нетрансформированному rect; панель с `#setting-layout` закрывается мгновенно до старта (`ui/settings.js`); классы `html.is-layout-transition`/`.is-layout-zooming-out`/`.is-layout-zooming-in`, `aria-busy`; `prefers-reduced-motion`, отсутствие CSS и `document.hidden` — мгновенный путь; частые клики перезапускают цикл, `pendingId` в менеджере не даёт параллельному `ui`-событию запустить второй цикл; `cancel()`/`whenIdle()` и страховочные таймеры снимают классы. Модуль не знает названий компоновок и не пишет `data-layout`. |
 | `js/ui/newyear.js` | `MR.newyear` — сезонное новогоднее оформление (локальная дата 1 декабря – 15 января включительно): в сезон создаёт `#newyear-snow` (24 снежинки, из них резные кристаллы через SVG-маску) и по копии `.newyear-garland` в каждый слот `.newyear-garland-host` (8 дуг × 3 лампочки; шапка «Карточек», топбар «Пульта»), ставит на `<html>` `data-newyear` и `data-newyear-snow/garland/player`; вне сезона нет DOM, подписки и таймеров. Настройки — профиль на компоновку `ui.newyear.layouts[layoutId]` (`enabled` + `snow`/`garland`/`player`), `store.getNewyearPrefs`/`setNewyearPrefs(patch, layoutId)`/`setNewyearLayoutPrefs`; активный профиль — `MR.layouts.activeId()`/`onChange`, без литералов компоновок. `createSettings({idPrefix, hint, layoutId, control, controlClass})` строит сезонную главу для «Карточек» (`setting-newyear-*`, `.switch`) и отдельную вкладку «Новогоднее» «Пульта» (`pult-newyear-*`, `control:"checkbox"`, `pult-checkbox`); мастер выключает три эффекта (`disabled`, `.is-disabled`), значения сохраняются. Граница сезона проверяется таймером ≤6 ч, 16 января всё снимается; старый плоский снимок мигрирует в оба профиля. |
 | `js/ui/layouts/cards.js` | Адаптер «Карточек» (T03/T12): `init` не поднимает подсистему (её инициализирует `main.js`), `setActive` замораживает/размораживает модули, навигация `cards` в `ui.nav`, `openView`/`openSettings`/`focusSearch`/`isOverlayOpen`/`drawStream`, `scrollToStation` (BUG[6/BUG[0]] 3.17.29–3.17.33): случай А — строка `.station-row[data-station-id]` открытой панели, один `scrollIntoView({block:"nearest"})` в кадре; случай Б — `setNav({scope:"all",…})`+`setView("stations")`, затем прокрутка. 3.19.0: `activate()`/`deactivate()` включают и выключают Hover Proximity тепловой карты через `MR.statsHeat.setHoverProximity(...)`. |
@@ -1587,8 +1589,8 @@ strict TypeError). Смена режима/интервала пересозда
 ## Тесты
 
 **Единый прогон:** `node tests/run-all.js` — `node --check` для
-всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 110 наборов,
-78 JS-файлов) и затем браузерный smoke: скрипт сам находит Chrome
+всех `js/**/*.js`, запуск всех `tests/*.test.js` (сейчас 111 наборов,
+80 JS-файлов) и затем браузерный smoke: скрипт сам находит Chrome
 (стандартные пути Windows, затем PATH), поднимает headless-экземпляр со
 свободным CDP-портом и запускает `tests/browser-smoke.js` (T4). Chrome не
 найден — блок пропускается с отчётом «chrome not found», прогон не падает;
@@ -1600,7 +1602,7 @@ strict TypeError). Смена режима/интервала пересозда
 
 - `tests/store.test.js` — валидация, группы, membership и перенос между
   группами, фильтры, сохранение, миграция, сброс, настройки буфера, битрейты
-  и порядок источников (58).
+  и порядок источников, метаданные своих компоновок `ui.customLayouts` (63).
 - `tests/autocheck.test.js` — планировщик автопроверки H1 на управляемых
   часах, A5-сверка подписи (28).
 - `tests/health-queue.test.js` — планировщик: одна проба за раз, чередование,
@@ -1775,7 +1777,8 @@ strict TypeError). Смена режима/интервала пересозда
 - `tests/probe.test.js` — перебор источников, изоляция отмены, dispose (11).
 - `tests/layouts.test.js` — контракт `MR.layouts`: реестр, `capabilities`
   (11 ключей), `route`, порядок `deactivate → activate`, поздняя регистрация,
-  статическая проверка карты `AI_PROMPT.md` §3 (17).
+  `has`/`unregister` (активный/неактивный/повтор/до `init`/после `_reset`),
+  статическая проверка карты `AI_PROMPT.md` §3 (21).
 - `tests/layout-baseline.test.js` — поведенческая базовая линия: дефолт
   `console`, сохранение `cards` после reload, `data-layout`, категории ↔
   вкладки, владелец видимых строк (18).

@@ -24,6 +24,17 @@
   /** Режимы прослушивания архива записей: off — без перехода, next — следующая, repeat — с начала. */
   const RECORDINGS_MODES = ["off", "next", "repeat"];
 
+  /**
+   * Свои компоновки (Ф0): метаданные установленных файлов. id валидируется
+   * тем же шаблоном, что и манифест (`MR.layoutManifest.ID_PATTERN`); локальная
+   * копия нужна, потому что `ui/layouts/manifest.js` грузится позже ядра, а
+   * `tests/store.test.js` подключает только core/config.
+   */
+  const CUSTOM_LAYOUT_ID_FALLBACK = /^[a-z][a-z0-9-]{1,23}$/;
+  const CUSTOM_LAYOUT_RESERVED_FALLBACK = ["console", "cards"];
+  const CUSTOM_LAYOUT_LABEL_MAX = 60;
+  const CUSTOM_LAYOUT_VERSION_MAX = 24;
+
   /* ------------------------------------------------------------------------
      Ревизии для защиты от конфликтов двух вкладок (T2).
 
@@ -235,6 +246,14 @@
          * (normalizeCardsPanels). Меняется только действиями стора.
          */
         cardsPanels: createCardsPanelsDefaults(),
+        /**
+         * Установленные свои компоновки (Ф0): только метаданные
+         * `{id, label, version, size, updatedAt}`. Код и CSS в снимок не
+         * попадают. Неизвестные/зарезервированные id, дубликаты и записи
+         * сверх `config.limits.layoutFiles.maxCount` отбрасываются при
+         * hydrate; меняется только действиями стора.
+         */
+        customLayouts: [],
         /**
          * Сезонное новогоднее оформление (1 декабря – 15 января, локальная
          * дата): отдельный профиль для каждой компоновки. Настройки,
@@ -861,6 +880,9 @@
     // Панели «Карточек»: порядок и ширины; старый снимок без поля → дефолт,
     // мусор/неизвестные id отбрасываются, недостающие панели дописываются.
     const cardsPanels = normalizeCardsPanels(ui.cardsPanels);
+    // Свои компоновки (Ф0): только метаданные; мусор/дубликаты/лишние
+    // записи отбрасываются, зарезервированные id не принимаются.
+    const customLayouts = normalizeCustomLayouts(ui.customLayouts);
     // Новогоднее оформление: отдельные выключатели снега/гирлянды/плеера.
     const newyear = normalizeNewyearPrefs(ui.newyear);
 
@@ -903,6 +925,7 @@
       stationHotkeys: stationHotkeys,
       pult: pult,
       cardsPanels: cardsPanels,
+      customLayouts: customLayouts,
       newyear: newyear,
       quality: quality,
       nav: navMemory,
@@ -1167,6 +1190,8 @@
         pult: JSON.parse(JSON.stringify(state.ui.pult)),
         // Панели «Карточек»: порядок и ширины (переживают reload/экспорт).
         cardsPanels: copyCardsPanels(state.ui.cardsPanels),
+        // Свои компоновки (Ф0): только метаданные установленных файлов.
+        customLayouts: getCustomLayouts(),
         // Сезонное новогоднее оформление: профиль на каждую компоновку.
         newyear: serializeNewyearPrefs(),
         // Качество и экономия трафика (F2).
@@ -3341,6 +3366,144 @@
   }
 
   /* ------------------------------------------------------------------------
+     Свои компоновки (ui.customLayouts): метаданные установленных файлов
+     ------------------------------------------------------------------------ */
+
+  /** Шаблон id своих компоновок: манифест — источник, локальная копия — fallback. */
+  function customLayoutIdPattern() {
+    const manifest = MR.layoutManifest;
+    return manifest && manifest.ID_PATTERN instanceof RegExp
+      ? manifest.ID_PATTERN
+      : CUSTOM_LAYOUT_ID_FALLBACK;
+  }
+
+  function customLayoutReserved() {
+    const manifest = MR.layoutManifest;
+    return manifest && Array.isArray(manifest.RESERVED_IDS)
+      ? manifest.RESERVED_IDS
+      : CUSTOM_LAYOUT_RESERVED_FALLBACK;
+  }
+
+  function customLayoutsLimit() {
+    const spec = config.limits && config.limits.layoutFiles;
+    const numeric = spec ? Number(spec.maxCount) : 0;
+    return Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : 8;
+  }
+
+  function isCustomLayoutId(value) {
+    const id = typeof value === "string" ? value.trim() : "";
+    if (!id || !customLayoutIdPattern().test(id)) return false;
+    return customLayoutReserved().indexOf(id) === -1;
+  }
+
+  /**
+   * Нормализация одной записи метаданных. Мусор (не объект, плохой/
+   * зарезервированный id, пустой label) отбрасывается — null.
+   */
+  function normalizeCustomLayoutMeta(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const id = typeof raw.id === "string" ? raw.id.trim() : "";
+    if (!isCustomLayoutId(id)) return null;
+    const label = cleanText(raw.label, CUSTOM_LAYOUT_LABEL_MAX);
+    if (!label) return null;
+    const version = cleanText(raw.version, CUSTOM_LAYOUT_VERSION_MAX) || "1.0.0";
+    const sizeValue = Number(raw.size);
+    const size = Number.isFinite(sizeValue) && sizeValue >= 0 ? Math.round(sizeValue) : 0;
+    const atValue = Number(raw.updatedAt);
+    const updatedAt = Number.isFinite(atValue) && atValue > 0 ? Math.round(atValue) : 0;
+    return { id: id, label: label, version: version, size: size, updatedAt: updatedAt };
+  }
+
+  /**
+   * Нормализация списка: известные записи, дубликаты id — только первая,
+   * не больше `config.limits.layoutFiles.maxCount`.
+   */
+  function normalizeCustomLayouts(raw) {
+    const list = [];
+    const seen = new Set();
+    const limit = customLayoutsLimit();
+    (Array.isArray(raw) ? raw : []).forEach(function (value) {
+      if (list.length >= limit) return;
+      const meta = normalizeCustomLayoutMeta(value);
+      if (!meta || seen.has(meta.id)) return;
+      seen.add(meta.id);
+      list.push(meta);
+    });
+    return list;
+  }
+
+  function copyCustomLayout(meta) {
+    return {
+      id: meta.id,
+      label: meta.label,
+      version: meta.version,
+      size: meta.size,
+      updatedAt: meta.updatedAt,
+    };
+  }
+
+  /** Копия списка метаданных своих компоновок для UI. */
+  function getCustomLayouts() {
+    return normalizeCustomLayouts(state.ui.customLayouts).map(copyCustomLayout);
+  }
+
+  /**
+   * Добавить/обновить метаданные своей компоновки. Валидирует id по шаблону
+   * манифеста и лимиту `maxCount`; emit `ui` + save только при реальном
+   * изменении. @returns копия применённой записи или null.
+   */
+  function upsertCustomLayout(meta) {
+    if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
+    const record = normalizeCustomLayoutMeta(meta);
+    if (!record) return null;
+
+    const current = getCustomLayouts();
+    const index = current.findIndex(function (item) { return item.id === record.id; });
+    if (index === -1 && current.length >= customLayoutsLimit()) return null;
+
+    if (index !== -1) {
+      const previous = current[index];
+      // Не указанные в патче поля сохраняют прежние значения.
+      if (meta.size === undefined || meta.size === null) record.size = previous.size;
+      if (meta.updatedAt === undefined || meta.updatedAt === null) {
+        record.updatedAt = previous.updatedAt;
+      }
+      if (meta.version === undefined || meta.version === null) {
+        record.version = previous.version;
+      }
+    }
+    if (!record.updatedAt) record.updatedAt = Date.now();
+
+    const next = current.slice();
+    if (index === -1) next.push(record);
+    else next[index] = record;
+
+    if (JSON.stringify(next) === JSON.stringify(current)) {
+      return copyCustomLayout(record);
+    }
+    state.ui = Object.assign({}, state.ui, { customLayouts: next });
+    emit("ui");
+    save();
+    return copyCustomLayout(record);
+  }
+
+  /** Удалить метаданные своей компоновки. @returns удалённая запись или null. */
+  function removeCustomLayout(id) {
+    const key = typeof id === "string" ? id.trim() : "";
+    if (!isCustomLayoutId(key)) return null;
+    const current = getCustomLayouts();
+    const index = current.findIndex(function (item) { return item.id === key; });
+    if (index === -1) return null;
+    const removed = current[index];
+    const next = current.slice();
+    next.splice(index, 1);
+    state.ui = Object.assign({}, state.ui, { customLayouts: next });
+    emit("ui");
+    save();
+    return copyCustomLayout(removed);
+  }
+
+  /* ------------------------------------------------------------------------
      Панели «Карточек» (ui.cardsPanels): порядок + ширины
      ------------------------------------------------------------------------ */
 
@@ -4451,6 +4614,10 @@
     setCardsPanels: setCardsPanels,
     setCardsPanelHidden: setCardsPanelHidden,
     moveCardsPanel: moveCardsPanel,
+    /** Свои компоновки (Ф0): метаданные установленных файлов. */
+    getCustomLayouts: getCustomLayouts,
+    upsertCustomLayout: upsertCustomLayout,
+    removeCustomLayout: removeCustomLayout,
     setNewyearPrefs: setNewyearPrefs,
     setNewyearLayoutPrefs: setNewyearLayoutPrefs,
     getNewyearPrefs: getNewyearPrefs,

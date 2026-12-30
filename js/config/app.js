@@ -166,6 +166,17 @@
       /** Свои пресеты эквалайзера: количество и длина названия. */
       eqCustomPresets: 20,
       eqPresetNameLength: 24,
+      /**
+       * Свои компоновки (Ф0 «Свои компоновки»): сколько файлов разрешено,
+       * предельный размер файла и отдельный предел для строки `styles`.
+       * Лимиты читают `js/ui/layouts/manifest.js` и `prompt.js`, а также
+       * hydrate `ui.customLayouts` в `js/core/state.js`.
+       */
+      layoutFiles: {
+        maxCount: 8,
+        maxBytes: 262144,
+        maxCssBytes: 131072,
+      },
     },
   };
 

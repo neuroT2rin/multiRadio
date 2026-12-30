@@ -1140,6 +1140,155 @@ test("hydrate валидирует качество из снимка", () => {
   });
 });
 
+console.log("\nСвои компоновки");
+
+test("по умолчанию список пуст и сохраняется в снимке", () => {
+  reset();
+  assert.deepStrictEqual(store.state.ui.customLayouts, []);
+  assert.deepStrictEqual(store.getCustomLayouts(), []);
+  assert.deepStrictEqual(store.serialize().ui.customLayouts, []);
+});
+
+test("hydrate: мусор, зарезервированные id, дубликаты и лимит maxCount", () => {
+  reset();
+  const stations = store.serialize().stations;
+  const list = [
+    { id: "lay-a", label: "Первая", version: "1.2.0", size: 120, updatedAt: 111 },
+    { id: "lay-a", label: "Дубль", version: "9.9.9", size: 999, updatedAt: 222 },
+    { id: "console", label: "Чужой id", version: "1.0.0", size: 1, updatedAt: 1 },
+    { id: "Bad", label: "Регистр", version: "1.0.0", size: 1, updatedAt: 1 },
+    { id: "a", label: "Короткий", version: "1.0.0", size: 1, updatedAt: 1 },
+    { id: "no-label", label: "   ", version: "1.0.0", size: 1, updatedAt: 1 },
+    { id: "lay-b", label: "  Вторая  ", version: " 2.0.0 ", size: "42", updatedAt: "333" },
+    { id: "lay-c", label: "Третья" },
+    null,
+    "строка",
+  ];
+  for (let i = 0; i < 10; i += 1) {
+    list.push({ id: "extra-" + i, label: "Лишняя " + i, version: "1.0.0", size: i, updatedAt: 1 });
+  }
+
+  store.hydrate({ app: "MultiRadio", version: 2, stations: stations, ui: { customLayouts: list } });
+  const applied = store.getCustomLayouts();
+  assert.strictEqual(applied.length, configLimit());
+  assert.strictEqual(applied[0].id, "lay-a");
+  assert.strictEqual(applied[0].label, "Первая");
+  assert.strictEqual(applied[1].label, "Вторая");
+  assert.strictEqual(applied[1].size, 42);
+  assert.strictEqual(applied[1].version, "2.0.0");
+  assert.strictEqual(applied[1].updatedAt, 333);
+  assert.strictEqual(applied[2].version, "1.0.0");
+  assert.strictEqual(applied[2].size, 0);
+  assert.strictEqual(applied[2].updatedAt, 0);
+  assert.strictEqual(applied.some((item) => item.id === "console"), false);
+  assert.strictEqual(applied.some((item) => item.label === "Дубль"), false);
+});
+
+test("upsert: валидация, копия, emit только при изменении, сохранение", () => {
+  reset();
+  const events = [];
+  const off = store.on("ui", () => events.push("ui"));
+  try {
+    const applied = store.upsertCustomLayout({
+      id: "  lay-one  ",
+      label: "  Одна  ",
+      version: " 1.2.0 ",
+      size: 1234.6,
+      updatedAt: 777,
+    });
+    assert.deepStrictEqual(applied, {
+      id: "lay-one",
+      label: "Одна",
+      version: "1.2.0",
+      size: 1235,
+      updatedAt: 777,
+    });
+    assert.strictEqual(events.length, 1);
+
+    // Копия: правка результата не меняет состояние.
+    applied.label = "Испорчено";
+    assert.strictEqual(store.getCustomLayouts()[0].label, "Одна");
+
+    // Те же данные — без события.
+    store.upsertCustomLayout({ id: "lay-one", label: "Одна", version: "1.2.0", size: 1235, updatedAt: 777 });
+    assert.strictEqual(events.length, 1);
+
+    // Патч без version/size/updatedAt сохраняет прежние значения.
+    const patched = store.upsertCustomLayout({ id: "lay-one", label: "Обновлено" });
+    assert.strictEqual(patched.label, "Обновлено");
+    assert.strictEqual(patched.version, "1.2.0");
+    assert.strictEqual(patched.size, 1235);
+    assert.strictEqual(patched.updatedAt, 777);
+    assert.strictEqual(events.length, 2);
+
+    // Мусор не меняет состояние и не эмитит.
+    assert.strictEqual(store.upsertCustomLayout({ id: "Bad", label: "Нет" }), null);
+    assert.strictEqual(store.upsertCustomLayout({ id: "console", label: "Нет" }), null);
+    assert.strictEqual(store.upsertCustomLayout({ id: "lay-two" }), null);
+    assert.strictEqual(store.upsertCustomLayout(null), null);
+    assert.strictEqual(events.length, 2);
+
+    store.saveNow();
+    const saved = MR.storage.get(MR.config.storageKey, null);
+    assert.deepStrictEqual(saved.ui.customLayouts, [{
+      id: "lay-one",
+      label: "Обновлено",
+      version: "1.2.0",
+      size: 1235,
+      updatedAt: 777,
+    }]);
+  } finally {
+    off();
+  }
+});
+
+test("upsert: девятая запись отклоняется по maxCount", () => {
+  reset();
+  const events = [];
+  const off = store.on("ui", () => events.push("ui"));
+  try {
+    for (let i = 0; i < configLimit(); i += 1) {
+      assert.ok(store.upsertCustomLayout({ id: "lay-" + i, label: "Своя " + i }));
+    }
+    assert.strictEqual(store.getCustomLayouts().length, configLimit());
+    assert.strictEqual(store.upsertCustomLayout({ id: "lay-over", label: "Лишняя" }), null);
+    assert.strictEqual(store.getCustomLayouts().length, configLimit());
+    assert.strictEqual(events.length, configLimit());
+  } finally {
+    off();
+  }
+});
+
+test("remove: удаляет запись, молчит при повторе, снимок переживает hydrate", () => {
+  reset();
+  store.upsertCustomLayout({ id: "lay-one", label: "Одна", version: "1.0.0", size: 10, updatedAt: 5 });
+  store.upsertCustomLayout({ id: "lay-two", label: "Две", version: "1.0.0", size: 20, updatedAt: 6 });
+
+  const events = [];
+  const off = store.on("ui", () => events.push("ui"));
+  try {
+    const removed = store.removeCustomLayout("lay-one");
+    assert.deepStrictEqual(removed, { id: "lay-one", label: "Одна", version: "1.0.0", size: 10, updatedAt: 5 });
+    assert.strictEqual(events.length, 1);
+    assert.deepStrictEqual(store.getCustomLayouts().map((item) => item.id), ["lay-two"]);
+
+    assert.strictEqual(store.removeCustomLayout("lay-one"), null);
+    assert.strictEqual(store.removeCustomLayout("Bad"), null);
+    assert.strictEqual(events.length, 1);
+
+    const snapshot = store.serialize();
+    assert.deepStrictEqual(snapshot.ui.customLayouts.map((item) => item.id), ["lay-two"]);
+    store.hydrate(snapshot);
+    assert.deepStrictEqual(store.getCustomLayouts().map((item) => item.id), ["lay-two"]);
+  } finally {
+    off();
+  }
+});
+
+function configLimit() {
+  return MR.config.limits.layoutFiles.maxCount;
+}
+
 console.log("\n" + passed + " passed, " + failures.length + " failed\n");
 
 if (failures.length > 0) {

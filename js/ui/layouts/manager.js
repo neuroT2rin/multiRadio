@@ -159,6 +159,11 @@
     return adapters.get(String(id)) || null;
   }
 
+  /** Зарегистрирован ли адаптер с таким id (без учёта активного). */
+  function has(id) {
+    return adapters.has(String(id));
+  }
+
   /** Порядок — как в config.layouts (DoD: ["console", "cards"]), чужие id в конце. */
   function list() {
     const order = MR.config && Array.isArray(MR.config.layouts) ? MR.config.layouts : [];
@@ -448,6 +453,31 @@
     apply({ instant: true });
   }
 
+  /**
+   * Удалить неактивный адаптер из реестра (Ф0 «Свои компоновки»).
+   * Отказ: менеджер ещё не инициализирован, id активен или неизвестен.
+   * `dispose()` вызывается в try/catch и не мешает удалению.
+   * @returns {boolean}
+   */
+  function unregister(id) {
+    if (!initialized) return false;
+    const key = String(id == null ? "" : id);
+    if (!key || key === currentId) return false;
+    const adapter = adapters.get(key);
+    if (!adapter) return false;
+
+    adapters.delete(key);
+    initializedAdapters.delete(key);
+    if (typeof adapter.dispose === "function") {
+      try {
+        adapter.dispose();
+      } catch (error) {
+        console.error("[MultiRadio] layouts: dispose «" + key + "»:", error);
+      }
+    }
+    return true;
+  }
+
   /** Только для тестов: снять подписку, сбросить активный и адаптеры. */
   function _reset() {
     pendingId = null;
@@ -480,7 +510,9 @@
   MR.layouts = {
     register: register,
     get: get,
+    has: has,
     list: list,
+    unregister: unregister,
     active: active,
     activeId: activeId,
     isActive: isActive,
