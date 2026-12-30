@@ -186,6 +186,14 @@ function confirmStub(app, answer) {
   return calls;
 }
 
+function escape(app) {
+  app.doc.dispatchEvent({ type: "keydown", key: "Escape" });
+}
+
+function floatingModal(app) {
+  return app.doc.querySelector("#pult-panel-modal");
+}
+
 console.log("\nФ2: панель «Свои компоновки»");
 
 test("модуль без innerHTML и без названий встроенных компоновок", function () {
@@ -232,19 +240,70 @@ test("повторная команда фокусирует открытую п
   assert.strictEqual(app.doc.activeElement.id, "custom-layouts-attach");
 });
 
-test("в «Пульте» панель открывается слоем через route(openPanel), «Назад» закрывает", function () {
+test("в «Пульте» панель открывается плавающей поверх слоя, Esc закрывает", function () {
   const app = boot();
   assert.ok(app.MR.layouts.isActive("console"));
   assert.strictEqual(app.MR.commands.run("layouts:custom-panel"), true);
-  assert.strictEqual(app.MR.pult.panels.isOpen("custom-layouts"), true);
-  const body = app.doc.querySelector("#pult-layer-body");
-  assert.ok(body.querySelector(".custom-layouts"), "контент не попал в слой «Пульта»");
-  assert.strictEqual(app.doc.querySelector("#pult-layer-title").textContent, "Свои компоновки");
+  assert.strictEqual(app.MR.pult.isFloatingPanelOpen("custom-layouts"), true);
+  assert.strictEqual(app.MR.pult.panels.isOpen("custom-layouts"), false,
+    "панель заняла контентный слой");
+  assert.strictEqual(floatingModal(app).hidden, false, "плавающая панель не открыта");
+  const body = app.doc.querySelector("#pult-panel-body");
+  assert.ok(body.querySelector(".custom-layouts"), "контент не попал в плавающую панель");
+  assert.strictEqual(app.doc.querySelector("#pult-panel-title").textContent, "Свои компоновки");
+  assert.strictEqual(app.doc.querySelector("#pult-panel-subtitle").textContent,
+    "Прикрепление, включение и удаление файлов компоновок");
   assert.strictEqual(app.doc.querySelector("#modal-custom-layouts").hidden, true);
-  click(app.doc.querySelector(".pult-layer__back"));
+  assert.strictEqual(app.doc.querySelector("#pult-panel-body .custom-layouts").parentNode,
+    body);
+  escape(app);
+  assert.strictEqual(app.MR.pult.isFloatingPanelOpen(), false);
   assert.strictEqual(app.MR.pult.panels.isOpen("custom-layouts"), false);
-  assert.strictEqual(app.doc.querySelector("#pult-layer-body").children.length, 0);
+  assert.strictEqual(app.doc.querySelector("#pult-panel-body").children.length, 0);
   assert.strictEqual(app.doc.querySelector(".custom-layouts"), null, "контент не убран");
+  assert.strictEqual(floatingModal(app).hidden, true);
+  assert.strictEqual(app.MR.customLayoutsUI.isOpen(), false);
+  assert.strictEqual(app.MR.layouts.route("isFloatingPanelOpen", "custom-layouts"), false);
+});
+
+test("крестик плавающей панели чистит контент и не сбрасывает страницу настроек", function () {
+  const app = boot();
+  app.MR.pult.openSettings();
+  assert.strictEqual(app.store.getNav().scope, "settings");
+  assert.strictEqual(app.MR.pult.panels.isOpen("settings"), true);
+  app.MR.commands.run("layouts:custom-panel");
+  assert.strictEqual(app.MR.pult.isFloatingPanelOpen("custom-layouts"), true);
+  assert.strictEqual(app.store.getNav().scope, "settings", "навигация сброшена");
+  assert.strictEqual(app.MR.pult.panels.isOpen("settings"), true,
+    "страница настроек закрыта плавающей панелью");
+  click(app.doc.querySelector("#pult-panel-modal .modal__close"));
+  assert.strictEqual(app.MR.pult.isFloatingPanelOpen(), false);
+  assert.strictEqual(app.doc.querySelector("#pult-panel-body").children.length, 0);
+  assert.strictEqual(app.store.getNav().scope, "settings");
+  assert.strictEqual(app.MR.pult.panels.isOpen("settings"), true);
+});
+
+test("повторное открытие фокусирует панель, а не создаёт дубль", function () {
+  const app = boot();
+  app.MR.commands.run("layouts:custom-panel");
+  const first = app.doc.querySelector("#custom-layouts-content");
+  app.MR.commands.run("layouts:custom-panel");
+  assert.strictEqual(app.doc.querySelectorAll("#pult-panel-body .custom-layouts").length, 1);
+  assert.strictEqual(app.doc.querySelector("#custom-layouts-content"), first);
+  assert.strictEqual(app.MR.pult.isFloatingPanelOpen("custom-layouts"), true);
+  assert.strictEqual(app.doc.activeElement.id, "custom-layouts-attach");
+});
+
+test("закрытие плавающей панели снимает подписку контента (без утечки)", function () {
+  const app = boot();
+  const counter = harness.countListeners(app.store, ["ui"]);
+  const base = counter.count("ui");
+  app.MR.commands.run("layouts:custom-panel");
+  assert.strictEqual(counter.count("ui"), base + 1, "контент не подписался на ui");
+  escape(app);
+  assert.strictEqual(counter.count("ui"), base, "onClose не снял подписку");
+  assert.strictEqual(app.doc.querySelector(".custom-layouts"), null);
+  counter.restore();
 });
 
 test("пустое состояние, лимиты и строка занятого места", function () {
@@ -261,7 +320,7 @@ test("пустое состояние, лимиты и строка занято
     "Занято 0 Б из 4.00 МБ · компоновок 0");
 });
 
-test("фокус при открытии слоя «Пульта» — на «Прикрепить файл…»", function () {
+test("фокус при открытии плавающей панели «Пульта» — на «Прикрепить файл…»", function () {
   const app = boot();
   app.MR.commands.run("layouts:custom-panel");
   assert.strictEqual(app.doc.activeElement.id, "custom-layouts-attach");
@@ -511,16 +570,17 @@ test("dispose снимает подписку и команду, закрыва�
   counter.restore();
 });
 
-test("пункт меню «Пульта» открывает слой custom-layouts", function () {
+test("пункт меню «Пульта» открывает плавающую панель custom-layouts", function () {
   const app = boot();
   const anchor = app.doc.querySelector('[data-pult-menu="app"]');
   app.MR.pult.menus.openTop("app", anchor);
   const item = app.doc.querySelector('#pult-menu [data-command="layouts:custom-panel"]');
   assert.ok(item, "в меню «Пульт» нет пункта «Свои компоновки…»");
   click(item);
-  assert.strictEqual(app.MR.pult.panels.isOpen("custom-layouts"), true);
-  assert.ok(app.doc.querySelector("#pult-layer-body .custom-layouts"));
-  click(app.doc.querySelector(".pult-layer__back"));
+  assert.strictEqual(app.MR.pult.isFloatingPanelOpen("custom-layouts"), true);
+  assert.ok(app.doc.querySelector("#pult-panel-body .custom-layouts"));
+  escape(app);
+  assert.strictEqual(app.MR.pult.isFloatingPanelOpen(), false);
   assert.strictEqual(app.MR.pult.panels.isOpen("custom-layouts"), false);
 });
 

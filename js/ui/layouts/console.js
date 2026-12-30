@@ -193,6 +193,29 @@
     return Boolean(pult.panels.isOpen(id));
   }
 
+  /**
+   * Плавающая панель поверх «Пульта» — общий маршрут реестра для контента,
+   * который не должен подменять слой #pult-panel-layer. Реализация —
+   * Pult.openFloatingPanel (тот же #pult-panel-modal и MR.modal).
+   */
+  function openFloatingPanel(spec) {
+    const pult = MR.pult;
+    if (!pult || typeof pult.openFloatingPanel !== "function") return false;
+    return Boolean(pult.openFloatingPanel(spec));
+  }
+
+  function closeFloatingPanel() {
+    const pult = MR.pult;
+    if (!pult || typeof pult.closeFloatingPanel !== "function") return false;
+    return Boolean(pult.closeFloatingPanel());
+  }
+
+  function isFloatingPanelOpen(id) {
+    const pult = MR.pult;
+    if (!pult || typeof pult.isFloatingPanelOpen !== "function") return false;
+    return Boolean(pult.isFloatingPanelOpen(id));
+  }
+
   MR.layouts.register({
     id: "console",
     label: "Пульт",
@@ -210,5 +233,8 @@
     openPanel: openPanel,
     closePanel: closePanel,
     isPanelOpen: isPanelOpen,
+    openFloatingPanel: openFloatingPanel,
+    closeFloatingPanel: closeFloatingPanel,
+    isFloatingPanelOpen: isFloatingPanelOpen,
   });
 })(window);

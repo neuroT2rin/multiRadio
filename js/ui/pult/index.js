@@ -23,6 +23,8 @@
   const PAGE_SCOPES = ["settings", "stats", "recordings"];
   let root = null, ctx = null, initialized = false, active = false, activating = false;
   let offs = [], panelHandle = null, panelKind = null, panelModal = null, documentKeydownHandler = null;
+  /** Плавающая панель общего назначения (не из набора panels): id + spec. */
+  let floatId = null, floatSpec = null;
   let tableRenderPending = false, healthRenderQueued = false, searchSeq = 0, uiSnapshot = null;
   let pageReturn = null, settingsTab = null;
   /** Последняя открытая «страница»: нужна, чтобы вернуть view после «Записей». */
@@ -493,6 +495,7 @@
    */
   function openGeneralSettings() {
     if (panelKind === "general" && MR.modal.isOpen(panelModal)) return;
+    if (floatId) closeFloatingPanel();
     const general = dom.$("#settings-panel-general");
     if (!general) { MR.toast.warning("Общие настройки недоступны."); return false; }
     const body = dom.$("#pult-panel-body", root);
@@ -567,6 +570,7 @@
     // Повторный клик по уже открытой панели не пересобирает модалку:
     // узел остаётся на месте, обработчики и фокус не теряются.
     if (panelKind === kind && MR.modal.isOpen(panelModal)) return;
+    if (floatId) closeFloatingPanel();
     // B21: «Настройки»/«Статистика» — состояния навигации. Плавающая панель
     // открывается поверх них и не закрывает их слой.
     if (Pult.panels.isOpen() && !isPageScope(nav().scope)) Pult.panels.close(false);
@@ -607,6 +611,88 @@
     // старте не в «Карточках»); в «Карточках» остаётся активным.
     if (wasKind === "info") setInfoActive(store.state.ui.layout === "cards"); }
   function closePanelModal() { if (!panelModal) return; if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "pult" }); else restorePanel(); }
+  /** Очистить тело/действия плавающей панели и вызвать её onClose один раз. */
+  function finishFloatingPanel() {
+    const spec = floatSpec;
+    floatSpec = null;
+    floatId = null;
+    const body = dom.$("#pult-panel-body", root);
+    if (body) body.textContent = "";
+    const actions = dom.$("#pult-panel-actions", root);
+    if (actions) actions.hidden = true;
+    if (panelModal && panelModal.dataset) delete panelModal.dataset.pultPanel;
+    if (spec && typeof spec.onClose === "function") {
+      try { spec.onClose(); }
+      catch (error) {
+        if (global.console && typeof global.console.warn === "function") {
+          global.console.warn("[MultiRadio] pult: floating onClose:", error);
+        }
+      }
+    }
+  }
+  /**
+   * Плавающая панель произвольного контента поверх «Пульта»: тот же
+   * #pult-panel-modal и MR.modal, что у эквалайзера/«Источников и сети»,
+   * но контент строит mount(body). Состояние навигации и контентный слой
+   * страниц (settings/stats) не трогаются — панель лишь выше них.
+   */
+  function openFloatingPanel(spec) {
+    if (!spec || !panelModal || !root) return false;
+    const id = String(spec.id || "");
+    if (!id) return false;
+    if (floatId === id && MR.modal.isOpen(panelModal)) return true;
+    const body = dom.$("#pult-panel-body", root);
+    if (!body) return false;
+    // Прежняя плавающая панель закрывается штатно — её onClose вызывается
+    // ровно один раз и снимает собственные обработчики.
+    if (floatId) closeFloatingPanel();
+    if (Pult.panels.isOpen() && !isPageScope(nav().scope)) Pult.panels.close(false);
+    if (panelHandle) {
+      if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "switch-panel" });
+      else restorePanel();
+    }
+    if (Pult.settings && !isPageScope(nav().scope)) Pult.settings.close();
+    const title = dom.$("#pult-panel-title", root);
+    const subtitle = dom.$("#pult-panel-subtitle", root);
+    const actions = dom.$("#pult-panel-actions", root);
+    if (title) title.textContent = spec.title || "";
+    if (subtitle) subtitle.textContent = spec.subtitle || "";
+    if (actions) actions.hidden = true;
+    body.textContent = "";
+    try {
+      if (typeof spec.mount === "function") spec.mount(body);
+    } catch (error) {
+      body.textContent = "";
+      if (global.console && typeof global.console.warn === "function") {
+        global.console.warn("[MultiRadio] pult: floating mount:", error);
+      }
+      if (MR.toast && typeof MR.toast.error === "function") {
+        MR.toast.error("Не удалось открыть панель.");
+      }
+      return false;
+    }
+    floatSpec = spec;
+    floatId = id;
+    if (panelModal.dataset) panelModal.dataset.pultPanel = id;
+    MR.modal.open(panelModal, {
+      onClose: finishFloatingPanel,
+      initialFocus: spec.initialFocus,
+    });
+    return true;
+  }
+  /** Закрыть плавающую панель; false — она не была открыта. */
+  function closeFloatingPanel() {
+    if (!floatId) return false;
+    if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "pult-floating" });
+    else finishFloatingPanel();
+    return true;
+  }
+  /** Открыта ли плавающая панель (опционально — именно с этим id). */
+  function isFloatingPanelOpen(id) {
+    if (!floatId || !panelModal) return false;
+    if (id != null && String(id) !== floatId) return false;
+    return MR.modal.isOpen(panelModal);
+  }
   /**
    * 3.21.1: источник для стека возврата слоёв Pult.panels. Запоминаем
    * навигацию (категория/группа/query/«только рабочие») и, если открыта
@@ -1053,4 +1139,8 @@
   Pult.syncPageLayer = syncPageLayer;
   /** Закрывает плавающую панель (эквалайзер/записи) и возвращает её узел. */
   Pult.closePanelModal = closePanelModal;
+  /** Плавающая панель общего назначения поверх «Пульта» (маршрут layouts). */
+  Pult.openFloatingPanel = openFloatingPanel;
+  Pult.closeFloatingPanel = closeFloatingPanel;
+  Pult.isFloatingPanelOpen = isFloatingPanelOpen;
   })(window);

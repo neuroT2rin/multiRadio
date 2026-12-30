@@ -3215,7 +3215,9 @@ async function main() {
   await evaluate(`MR.commands.run("layouts:custom-panel")`);
   await sleep(300);
   results.customLayoutsPanel = await evaluate(`(() => ({
+    floating: MR.pult.isFloatingPanelOpen("custom-layouts"),
     layer: MR.pult.panels.isOpen("custom-layouts"),
+    panelModalOpen: !document.querySelector("#pult-panel-modal").hidden,
     modalHidden: document.querySelector("#modal-custom-layouts").hidden,
     input: Boolean(document.querySelector("#custom-layouts-file")),
     attachVisible: Boolean(document.querySelector("#custom-layouts-attach")),
@@ -3631,7 +3633,9 @@ async function main() {
       results.pultZoom.statusBarInPult === true,
     customLayouts:
       results.customLayoutsPanel &&
-      results.customLayoutsPanel.layer === true &&
+      results.customLayoutsPanel.floating === true &&
+      results.customLayoutsPanel.layer === false &&
+      results.customLayoutsPanel.panelModalOpen === true &&
       results.customLayoutsPanel.modalHidden === true &&
       results.customLayoutsPanel.input === true &&
       results.customLayoutsPanel.attachVisible === true &&

@@ -5,7 +5,7 @@
 > глубокое описание потоков данных и инвариантов; к нему обращаются при
 > изменении архитектуры.
 >
-> Версия: **3.23.0** · обновлено: 2026-12-30.
+> Версия: **3.23.1** · обновлено: 2026-12-30.
 
 Документ для людей и нейросетей: где что лежит, кто за что отвечает,
 как модули общаются и куда добавлять новое.
@@ -110,6 +110,11 @@ canvas — ResizeObserver переезжает вместе с контейне�
 слой — `js/ui/pult/panels.js` (T11); fallback при недоступном слое — прежние
 модалки. `#pult-panel-layer` и `#pult-layer-title/subtitle/body/actions`
 создаются JS, в `index.html` их нет.
+Поверх контентного слоя и навигации открывается плавающая панель
+`#pult-panel-modal` (маршрут `MR.layouts.route("openFloatingPanel", spec)`,
+реализация — `Pult.openFloatingPanel`): контент строит `mount(body)`,
+`onClose` вызывается один раз, `state.nav` не меняется. Её использует
+панель «Свои компоновки» в «Пульте».
 `--pult-layer-width` остаётся ограничением «летающих» панелей; `wide: true`
 снимает его для настроек, статистики и редактора группы.
 Фон `.pult-panel-layer` — `transparent`: сквозь слой видны `body`/`--pult-bg`
@@ -158,7 +163,7 @@ B21: «Настройки пульта», «Статистика» и «Запи
 контент страницы. Остальные контентные слои (поиск станций) сохраняют прежнее
 поведение.
 
-## Свои компоновки (Ф0–Ф3, 3.23.0)
+## Свои компоновки (Ф0–Ф3, 3.23.0–3.23.1)
 
 Пользователь прикрепляет JSON-файл компоновки; она становится равноправным
 представлением в реестре `MR.layouts`, получает весь `MR` и собственную
@@ -190,10 +195,12 @@ B21: «Настройки пульта», «Статистика» и «Запи
   `maxCodeBytes` и `maxTotalBytes`; при переполнении — отказ без тихой
   потери, memory-fallback даёт предупреждение «до перезагрузки».
 - **Панель** (`js/ui/custom-layouts.js`, `MR.customLayoutsUI`) — один контент
-  на две поверхности: `MR.layouts.route("openPanel", spec)` (слой «Пульта»)
-  или `#modal-custom-layouts` (фолбэк). Attach `<input type=file>` + drop,
-  список, activate/rename/remove, лимиты, ошибки, копирование промпта.
-  Команда `layouts:custom-panel`, точки входа — меню «Пульт» и
+  на две поверхности: в «Пульте» — плавающая панель
+  `MR.layouts.route("openFloatingPanel", spec)` (`#pult-panel-modal` поверх
+  контентного слоя и `state.nav`), иначе — `route("openPanel")` (контентный
+  слой) или `#modal-custom-layouts` (фолбэк). Attach `<input type=file>` +
+  drop, список, activate/rename/remove, лимиты, ошибки, копирование
+  промпта. Команда `layouts:custom-panel`, точки входа — меню «Пульт» и
   «Вид → Интерфейс».
 - **Промпт** (`js/ui/layouts/prompt.js`) — детерминированный самодостаточный
   текст для нейросети: контракт манифеста, доступный `MR.*`, DOM/CSS,
@@ -1446,7 +1453,8 @@ ui.layout ──> MR.layouts.apply()
 Адаптер (`ui/layouts/console.js`, `ui/layouts/cards.js`) объявляет `id`,
 `label`, `capabilities`, `init(ctx)`, `activate`, `deactivate` и опциональные
 маршруты (`openView`, `openSettings`, `focusSearch`, `isOverlayOpen`,
-`drawStream`, `openPanel`, `closePanel`). `init` не активирует представление;
+`drawStream`, `openPanel`, `closePanel`, `openFloatingPanel`,
+`closeFloatingPanel`, `isFloatingPanelOpen`). `init` не активирует представление;
 `activate`/`deactivate` идемпотентны. Общие модули не знают названий
 компоновок: возможности — `MR.layouts.capabilities()` (11 ключей, см.
 `AI_PROMPT.md` §13), действия — `MR.layouts.route(...)`, который видит только

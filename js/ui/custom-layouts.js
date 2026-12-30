@@ -2,9 +2,12 @@
  * ui/custom-layouts.js — панель «Свои компоновки» (Ф2).
  *
  * Один и тот же контент показывает любая встроенная поверхность:
+ *  - плавающая панель поверх представления — `MR.layouts.route(
+ *    "openFloatingPanel", spec)` (адаптер сам решает, есть ли у него такая
+ *    панель; в «Пульте» это #pult-panel-modal поверх контентного слоя);
  *  - контентный слой активного представления — `MR.layouts.route("openPanel",
- *    spec)` (адаптер сам решает, есть ли у него такой слой);
- *  - общая модалка `#modal-custom-layouts` — если маршрут вернул false.
+ *    spec)` для поверхностей без плавающей панели;
+ *  - общая модалка `#modal-custom-layouts` — если оба маршрута вернули false.
  *
  * Модуль не знает названий представлений и не обращается к «Пульту» напрямую.
  * Установка/активация/удаление — только `MR.layoutLoader`; состояние и
@@ -635,6 +638,9 @@
       title: "Свои компоновки",
       subtitle: "Прикрепление, включение и удаление файлов компоновок",
       wide: true,
+      // Фокус плавающей панели — на «Прикрепить файл…» (MR.modal сам
+      // поставит его в следующем кадре, не отбирая у контентного слоя).
+      initialFocus: "#custom-layouts-attach",
       mount: function (body) {
         buildContent(body);
       },
@@ -650,6 +656,15 @@
     const opened = MR.layouts.route("openPanel", panelSpec());
     if (!opened) return false;
     state.surface = "panel";
+    focusContent();
+    return true;
+  }
+
+  function openInFloatingPanel() {
+    if (!MR.layouts || typeof MR.layouts.route !== "function") return false;
+    const opened = MR.layouts.route("openFloatingPanel", panelSpec());
+    if (!opened) return false;
+    state.surface = "floating";
     focusContent();
     return true;
   }
@@ -676,6 +691,7 @@
       focusContent();
       return true;
     }
+    if (openInFloatingPanel()) return true;
     if (openInPanel()) return true;
     if (openInModal()) return true;
     setError("Не удалось открыть панель «Свои компоновки».");
@@ -683,7 +699,9 @@
   }
 
   function close() {
-    if (state.surface === "panel" && MR.layouts && typeof MR.layouts.route === "function") {
+    if (state.surface === "floating" && MR.layouts && typeof MR.layouts.route === "function") {
+      MR.layouts.route("closeFloatingPanel");
+    } else if (state.surface === "panel" && MR.layouts && typeof MR.layouts.route === "function") {
       MR.layouts.route("closePanel");
     } else if (state.surface === "modal") {
       const modal = dom.$("#" + MODAL_ID);
@@ -698,6 +716,10 @@
 
   function isOpen() {
     if (!state.root) return false;
+    if (state.surface === "floating") {
+      if (!MR.layouts || typeof MR.layouts.route !== "function") return false;
+      return Boolean(MR.layouts.route("isFloatingPanelOpen", PANEL_ID));
+    }
     if (state.surface !== "modal") return true;
     const modal = dom.$("#" + MODAL_ID);
     return Boolean(modal && MR.modal && typeof MR.modal.isOpen === "function" &&
