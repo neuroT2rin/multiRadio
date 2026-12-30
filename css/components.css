@@ -2883,6 +2883,22 @@ html[data-theme="light"] .btn-danger {
   background: linear-gradient(135deg, #b8293f, #d95468);
 }
 
+/* Ghost-вариант «Удалить» остаётся прозрачным и с контрастными чернилами:
+   без пары светлая тема перебивала .btn-danger.btn-ghost цветом #fff
+   (специфичность 0,2,1 против 0,2,0) — в «Пульте» белая надпись оставалась
+   на прозрачном фоне. Пара hover обязательна, иначе это правило (0,3,1)
+   погасило бы hover .btn-danger.btn-ghost:hover (0,3,0). */
+html[data-theme="light"] .btn-danger.btn-ghost {
+  color: var(--danger);
+  background: transparent;
+}
+
+html[data-theme="light"] .btn-danger.btn-ghost:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
 html[data-theme="light"] .btn-ghost:hover {
   background: rgba(20, 40, 70, 0.06);
 }

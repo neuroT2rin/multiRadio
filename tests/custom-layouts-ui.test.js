@@ -762,6 +762,45 @@ test("Ф3: пожелания переживают закрытие/открыт
     "dispose не сбросил пожелания");
 });
 
+test("3.23.9: «Удалить» в светлой теме — ghost-кнопка с контрастными чернилами", function () {
+  const components = fs.readFileSync(path.join(ROOT, "css/components.css"), "utf8");
+  const consoleCss = fs.readFileSync(path.join(ROOT, "css/layouts/console.css"), "utf8");
+  function body(selector) {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = new RegExp(escaped + "\\s*\\{([^}]*)\\}").exec(components);
+    return match ? match[1] : "";
+  }
+  function weight(selector) {
+    const ids = (selector.match(/#[\w-]+/g) || []).length;
+    const classes = (selector.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)[\w-]+/g) || []).length;
+    const tags = (selector.match(/(^|[\s>+])[a-zA-Z][\w-]*/g) || []).length;
+    return [ids, classes, tags];
+  }
+  function beats(left, right) {
+    for (let i = 0; i < 3; i += 1) {
+      if (left[i] !== right[i]) return left[i] > right[i];
+    }
+    return false;
+  }
+  const BASE = 'html[data-theme="light"] .btn-danger.btn-ghost';
+  const HOVER = BASE + ":hover";
+  const base = body(BASE);
+  const hover = body(HOVER);
+  assert.ok(/color:\s*var\(--danger\)/.test(base),
+    "светлая тема не вернула «Удалить» контрастные чернила var(--danger)");
+  assert.ok(/background:\s*transparent/.test(base),
+    "«Удалить» в светлой теме получила заливку вместо ghost");
+  assert.ok(/background:\s*var\(--danger-soft\)/.test(hover),
+    "hover «Удалить» в светлой теме потерял var(--danger-soft)");
+  assert.ok(beats(weight(BASE), weight('html[data-theme="light"] .btn-danger')),
+    "пара (0,3,1) обязана бить общее светлое .btn-danger (0,2,1)");
+  assert.ok(beats(weight(HOVER), weight(BASE)),
+    "hover (0,4,1) обязан бить базовую пару (0,3,1)");
+  // «Пульт» цвет не переопределяет: он обязан приходить из этой пары.
+  assert.ok(!/html\[data-layout="console"\] \.btn-danger\.btn-ghost\s*\{[^}]*(?:^|[;{\s])color:/.test(consoleCss),
+    "console.css не должен переопределять цвет «Удалить» — иначе пара разойдётся");
+});
+
 (async function run() {
   for (const next of queue) await next();
   console.log("\nИтого: " + passed + " проверок, " + failures.length + " сбоев");
