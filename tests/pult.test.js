@@ -1804,6 +1804,65 @@ test("замечание владельца: акцентные .pult-btn--prima
     "outline-кнопка потеряла прозрачный фон");
 });
 
+test("3.23.5: кнопка «Удалить» в «Пульте» подсвечивается на hover (каскад)", () => {
+  const css = pultCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [];
+  const ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+  let match;
+  let order = 0;
+  while ((match = ruleRe.exec(css))) {
+    order += 1;
+    match[1].split(",").forEach(function (selector) {
+      rules.push({ selector: selector.trim(), body: match[2], order: order });
+    });
+  }
+  // Специфичность [id, классы/атрибуты/псевдоклассы, теги] — как в
+  // tests/bg-lighten.test.js: каскад проверяем числами, а не глазами.
+  function weight(selector) {
+    const ids = (selector.match(/#[\w-]+/g) || []).length;
+    const classes = (selector.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)[\w-]+/g) || []).length;
+    const tags = (selector.match(/(^|[\s>+])[a-zA-Z][\w-]*/g) || []).length;
+    return [ids, classes, tags];
+  }
+  function beats(left, right) {
+    for (let i = 0; i < 3; i += 1) {
+      if (left[i] !== right[i]) return left[i] > right[i];
+    }
+    return false;
+  }
+  const BASE = 'html[data-layout="console"] .btn-danger.btn-ghost';
+  const HOVER = BASE + ":hover";
+  const plain = rules.filter(function (rule) {
+    return rule.selector === BASE && /background:\s*transparent/.test(rule.body);
+  });
+  const hover = rules.filter(function (rule) {
+    return rule.selector === HOVER;
+  });
+  assert.strictEqual(plain.length, 1,
+    "в console.css нет ровно одного прозрачного правила «Удалить»");
+  assert.strictEqual(hover.length, 1,
+    "в console.css нет правила " + HOVER + " — кнопка «Удалить» в «Пульте» не подсветится");
+  const hoverBody = hover[0].body;
+  // Компоненты «Карточек» задают ту же подсветку; «Пульт» обязан её повторить.
+  assert.ok(/background:\s*var\(--danger-soft\)/.test(hoverBody),
+    "hover-фон «Удалить» должен быть var(--danger-soft), как в components.css");
+  assert.ok(/border-color:\s*var\(--pult-danger\)/.test(hoverBody),
+    "hover-кромка «Удалить» должна быть var(--pult-danger)");
+  assert.ok(/--pult-danger:\s*#/.test(css), "в console.css нет токена --pult-danger");
+  assert.ok(!/!important/.test(hoverBody), "hover-правило «Удалить» не должно быть !important");
+  // Обычное состояние остаётся прозрачным: кнопка не превращается в залитую.
+  assert.ok(!/background:\s*var\(--pult-danger\)/.test(plain[0].body),
+    "базовое правило «Удалить» получило красную заливку");
+  // Именно каскад был багом: прозрачное правило (0,3,1) перебивало hover
+  // components.css (0,3,0). Новое hover-правило обязано быть выше и ниже по
+  // источнику — тогда оно выигрывает при наведении.
+  assert.ok(beats(weight(HOVER), weight(BASE)),
+    "специфичность hover (" + weight(HOVER).join(",") + ") не выше прозрачного (" +
+    weight(BASE).join(",") + ")");
+  assert.ok(hover[0].order > plain[0].order,
+    "hover-правило «Удалить» должно идти после прозрачного");
+});
+
 /* --------------------------------------------------------------------------
    5. Общие модули и чистота «Карточек»
    -------------------------------------------------------------------------- */

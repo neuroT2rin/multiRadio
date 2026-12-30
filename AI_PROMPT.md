@@ -5,14 +5,15 @@
 > DOM/CSS-контракт, подводные камни и маршруты «задача → файлы».
 > Открывай код только по маршруту из §11 и только нужные файлы.
 >
-> Версия проекта: **3.23.4** · обновлено: 2026-12-30 (свои компоновки:
+> Версия проекта: **3.23.5** · обновлено: 2026-12-30 (свои компоновки:
 > загрузчик Ф1, панель Ф2, промпт Ф3; 3.23.1 — панель «Свои компоновки»
 > в «Пульте» плавающая; 3.23.2 — выход из своей компоновки по
 > Ctrl/⌘+Shift+L и подтверждение её включения; 3.23.3 — содержательный
 > инженерный промпт с маршрутом чтения репозитория и эталонами «Пульт»/
 > «Карточки»; 3.23.4 — светлая тема в CSS-примере промпта идёт после
-> скоупа `data-layout`; архитектура компоновок — правила см. §0.0, история —
-> `CHANGELOG.md`)
+> скоупа `data-layout`; 3.23.5 — hover-подсветка кнопки «Удалить» в панели
+> «Свои компоновки» «Пульта» (каскад `console.css`); архитектура
+> компоновок — правила см. §0.0, история — `CHANGELOG.md`)
 > Если этот файл расходится с кодом — прав код; обнови файл.
 
 > **Схема версионирования (обязательна для каждого коммита):**
@@ -2575,6 +2576,11 @@ resize/смене модели/`dispose` hover сбрасывается, пов�
 `.custom-layouts__missing` и только «Удалить». Inline-поле переименования —
 `input.custom-layouts__rename`. Стили — только
 `css/layouts/custom.css`, классы `.custom-layouts-*`; тема — на токенах.
+Исключение — общие кнопки-действия (`btn btn-danger btn-ghost`): hover
+кнопки «Удалить» в «Пульте» задан в `css/layouts/console.css`
+(`html[data-layout="console"] .btn-danger.btn-ghost:hover`, 3.23.5), потому
+что прозрачное правило скоупа «Пульта» (0,3,1) перебивало базовый hover
+`components.css` (0,3,0).
 
 ---
 
@@ -3234,7 +3240,7 @@ VPN точно определить нельзя — не обещать это�
 | Задача | Читать | Править | Проверка |
 |---|---|---|---|
 | Меню, пункты, mobile drawer | `ui/nav.js`, `index.html` (header), `css/layouts/base.css` | те же | клик/клавиатура, mobile resize; переключатели (`menuitemcheckbox`/`aria-pressed`) не закрывают меню, действия/радио закрывают (`tests/cards-panel-visibility.test.js`) |
-| «Пульт» — представление (U3) | `ui/layouts/console.js`, `ui/pult/*`, `css/layouts/console.css`, `index.html` (`#pult-root`, `#info-card`), `state.js` (`ui.layout`, `ui.pult`, `setLayout`, `setPultPrefs`), `ui/command-palette.js` (SVG-иконки), `ui/views.js`/`ui/settings.js` (маршрутизация `view:*`/`settings:*`), `ui/shortcuts.js` (`/`), `visualizer/index.js` (гейт + `drawStream`), `main.js` | те же | `tests/pult.test.js` (133: U3 + полоса потока 6 режимов + №5-миграция + меню строки + B03-слои + №1 индикатор проверки + №4 слой без крестика + сезонная вкладка «Новогоднее» + 3.20.12 переключатели «Вид» + страница «Записи» с «Назад» + 3.20.23 растяжение страницы записей по высоте и одна прокрутка у тела слоя); browser-smoke `pultDefault`/`pultLayout`/`pultSort`/`pultSearch`/`pultFavorite`/`pultRowMenu`/`pultRowEdit`/`pultPanelToggle`/`pultSettings`/`pultPanels`/`pultBackground`/`pultBackgroundRestored`/`pultSearchFocus`/`pultPalette`/`pultPaletteEqualizer`/`pultPaletteSettings`/`pultBack`/`pultAudio`/`pultMobile`/`pultZoom`; обе темы, 390/720/1440, смена на ходу без обрыва звука, reload |
+| «Пульт» — представление (U3) | `ui/layouts/console.js`, `ui/pult/*`, `css/layouts/console.css`, `index.html` (`#pult-root`, `#info-card`), `state.js` (`ui.layout`, `ui.pult`, `setLayout`, `setPultPrefs`), `ui/command-palette.js` (SVG-иконки), `ui/views.js`/`ui/settings.js` (маршрутизация `view:*`/`settings:*`), `ui/shortcuts.js` (`/`), `visualizer/index.js` (гейт + `drawStream`), `main.js` | те же | `tests/pult.test.js` (134: U3 + полоса потока 6 режимов + №5-миграция + меню строки + B03-слои + №1 индикатор проверки + №4 слой без крестика + сезонная вкладка «Новогоднее» + 3.20.12 переключатели «Вид» + страница «Записи» с «Назад» + 3.20.23 растяжение страницы записей по высоте и одна прокрутка у тела слоя); browser-smoke `pultDefault`/`pultLayout`/`pultSort`/`pultSearch`/`pultFavorite`/`pultRowMenu`/`pultRowEdit`/`pultPanelToggle`/`pultSettings`/`pultPanels`/`pultBackground`/`pultBackgroundRestored`/`pultSearchFocus`/`pultPalette`/`pultPaletteEqualizer`/`pultPaletteSettings`/`pultBack`/`pultAudio`/`pultMobile`/`pultZoom`; обе темы, 390/720/1440, смена на ходу без обрыва звука, reload |
 | Реестр компоновок и переключение (T03/T14) | `ui/layouts/manager.js`, `ui/layouts/transition.js`, `core/state.js` (`ui.layout`, `ui.nav`, `setLayout`), `core/lifecycle.js`, `main.js` (порядок `pult.init → layouts.init`), `index.html` (порядок скриптов) | те же + `config/app.js` (`layouts`, `layoutLabels`) + `index.html` (`data-layout-surface` у поверхностей) | `tests/layouts.test.js` (21), `tests/layout-baseline.test.js` (18), `tests/layout-freeze.test.js` (7), `tests/layout-routing.test.js` (7), `tests/layout-switch.test.js` (6), `tests/layout-switch-safety.test.js` (9), `tests/mock-layout.test.js` (6), `tests/layout-transition.test.js` (12); `data-layout` пишет только менеджер, откат при ошибке `activate` |
 | Переход при смене компоновки (анимация) | `ui/layouts/transition.js`, `ui/layouts/manager.js` (обёртка `run(performSwap)`, `pendingId`), `ui/settings.js` (мгновенное закрытие панели с `#setting-layout` до `store.setLayout` + `whenIdle` перед тостом), `css/layout-transition.css`, `index.html` (`data-layout-surface`, порядок css/script) | те же | `tests/layout-transition.test.js` (12): out → заморозка `HOLD_MS` → swap → in (1400 мс), очистка классов/`aria-busy`, частые клики, `prefers-reduced-motion`, ошибка `activate`, `whenIdle`, origin по нетрансформированному rect и его сохранение при перехвате, специфичность CSS-правила in (720 мс / ease-out), синхронность CSS-дублей с `OUT_MS`/`IN_MS`, статический контракт; `tests/layout-switch-safety.test.js` (9): панель с `#setting-layout` закрывается мгновенно, переход стартует уже без неё, компоновка меняется после заморозки; 3.23.2 — confirm для своей компоновки и отмена/согласие; вручную — 390/720/1440, обе темы, прокрутка, без горизонтального скролла, звук не прерывается |
 | Новая компоновка / представление | §23 плана, `ui/layouts/manager.js` (контракт), `ui/layouts/console.js` (пример), `core/lifecycle.js`, `ui/shared/dom-host.js`, `css/layouts/console.css` | новый `ui/layouts/<id>.js`, `index.html` (скрипт после manager), `config/app.js` (`layouts`), новый `css/layouts/<id>.css` | `tests/mock-layout.test.js`; чек-лист §23: 11 ключей capabilities, `init` без активации, подписки через scope, узлы только через domHost, `manager.js`/`state.js`/`main.js` не меняются |
@@ -4593,7 +4599,7 @@ Windows с обратными слэшами в headless иногда видит
 Падение smoke (exit≠0, консоль-ошибки/исключения в его гейтах) делает весь
 прогон ненулевым и называет сценарий «browser-smoke»; Chrome убивается
 в finally даже при ошибке. `--no-browser` — для сред без Chrome.
-Актуальные числа после «Своих компоновок» (3.23.0–3.23.2, Ф1–Ф3:
+Актуальные числа после «Своих компоновок» (3.23.0–3.23.5, Ф1–Ф3:
 `js/ui/custom-layouts.js`, обе поверхности, команда `layouts:custom-panel`):
 **82 JS-файла**, **113 наборов** `*.test.js`, синтаксис `82/82`,
 тесты `113/113`, browser-smoke `147/147` (эталон —
@@ -4619,7 +4625,7 @@ node tests/probe-queue.test.js  # 5 passed — A12: слот достаётся 
 node tests/share.test.js        # 44 passed — ссылки, merge-импорт (по имени/URL, лимит, группа/★, конфликт URL), QR-структура
 node tests/palette.test.js       # 10 passed — плюс №28: Backquote → ui:command-palette,
                                  #   B01: пункт меню «⌘ Командная палитра» без «(Ё)»
-node tests/pult.test.js         # 133 passed — A1/A2: кнопка #pult-info на иконке станции и тайм-машина в полосе «Пульта»; U3: ui.layout/ui.pult (default/serialize/
+node tests/pult.test.js         # 134 passed — A1/A2: кнопка #pult-info на иконке станции и тайм-машина в полосе «Пульта»; U3: ui.layout/ui.pult (default/serialize/
                                   #   контракт разметки/команд/CSS «Пульта», маршрутизация
                                   #   палитры/разделов/настроек/поиска, модули-связки;
                                    #   Ё/Backquote открывает палитру на «странице» настроек,
@@ -5447,14 +5453,15 @@ error при живой позиции, настоящая тишина/ошиб
 
 ## 18. Свои компоновки (Ф0–Ф3 готовы)
 
-> Статус на 2026-12-30 (3.23.0–3.23.4): готовы **Ф0**, **Ф1** (загрузчик,
+> Статус на 2026-12-30 (3.23.0–3.23.5): готовы **Ф0**, **Ф1** (загрузчик,
 > хранилище, активация, откат), **Ф2** (панель в обеих компоновках) и
 > **Ф3** (самодостаточный промпт + копирование в буфер); 3.23.2 —
 > подтверждение включения своей компоновки и выход по Ctrl/⌘+Shift+L;
 > 3.23.3 — инженерный промпт с маршрутом чтения репозитория, эталонами
 > «Пульт»/«Карточки», API-справочником и планкой качества; 3.23.4 —
 > CSS-пример промпта проходит `validateStyles` (светлая тема — после
-> скоупа `data-layout`).
+> скоупа `data-layout`); 3.23.5 — hover-подсветка кнопки «Удалить» в панели
+> «Свои компоновки» («Пульт», каскад `console.css`).
 
 **Цель.** Пользователь прикрепляет JSON-файл своей компоновки; она
 интегрируется в среду с полным API: собственные CSS и IIFE-код получают

@@ -2101,6 +2101,12 @@ html[data-layout="console"] .btn-danger.btn-ghost {
   border-color: var(--pult-line);
 }
 
+html[data-layout="console"] .btn-danger.btn-ghost:hover {
+  /* Каскад: hover-правило (0,4,1) обязано бить прозрачное (0,3,1) выше. */
+  background: var(--danger-soft);
+  border-color: var(--pult-danger);
+}
+
 html[data-layout="console"] .btn-sm {
   height: 26px;
   padding: 0 9px;
