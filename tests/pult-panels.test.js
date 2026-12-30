@@ -1143,6 +1143,376 @@ test("T11 Esc-приоритет: сначала закрывается слой
   assert.strictEqual(MR.pult.sidebar.isOpen(), false, "второй Esc не закрыл сайдбар");
 });
 
+/* --------------------------------------------------------------------------
+   3.21.1: возврат слоя поиска станций туда, откуда его открыли.
+   Поиск — контентный слой с `returns: true`; Pult.panels помнит источник
+   (страницу/редактор группы/plaвающую панель/навигацию категории).
+   -------------------------------------------------------------------------- */
+
+/** Полный boot + инициализированный поиск с заглушкой сервиса каталогов. */
+function bootWithSearch() {
+  const app = boot();
+  const MR = app.MR;
+  MR.radioSearch = {
+    search: function (filters, handlers) {
+      const payload = { results: [], errors: [], aborted: false };
+      if (handlers && typeof handlers.onDone === "function") handlers.onDone(payload);
+      return Promise.resolve(payload);
+    },
+    probeStation: function () { return Promise.resolve({ state: "unknown", title: "" }); },
+    dispose: function () {},
+  };
+  MR.stationSearch.init();
+  return app;
+}
+
+function layerBack(doc) {
+  const back = doc.querySelector("#pult-panel-layer .pult-layer__back");
+  assert.ok(back, "в слое нет кнопки «Назад»");
+  back.dispatchEvent({ type: "click" });
+}
+
+function assertSearchModalHome(doc, panel, home) {
+  assert.strictEqual(panel.parentNode, home,
+    "#modal-search .modal__panel не вернулся в #modal-search");
+  assert.strictEqual(doc.querySelectorAll("#modal-search .modal__panel").length, 1,
+    "панель поиска продублирована/потеряна после возврата");
+}
+
+test("B10 возврат 1: поиск из «Настроек» → «Назад»/Esc → настройки, затем прежняя категория", function () {
+  const app = bootWithSearch();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const panel = doc.querySelector("#modal-search .modal__panel");
+  const home = panel.parentNode;
+
+  MR.store.setNav({ scope: "favorites", query: "рок", workingOnly: true });
+  assert.strictEqual(pult.openSettings(), true, "настройки не открылись");
+  assert.strictEqual(MR.store.getNav().scope, "settings");
+  assert.strictEqual(pult.panels.isOpen("settings"), true);
+
+  MR.stationSearch.open();
+  assert.strictEqual(pult.panels.isOpen("search"), true, "поиск не открылся слоем");
+  assert.strictEqual(pult.panels.isOpen("settings"), false, "страница не уступила слой поиску");
+  assert.strictEqual(MR.store.getNav().scope, "settings",
+    "открытие поиска сбросило scope страницы");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Поиск станций");
+  assert.strictEqual(panel.parentNode, doc.querySelector("#pult-layer-body"),
+    "панель поиска не перенесена в слой");
+
+  // «Назад» поиска — обратно в настройки, а не в «Все станции».
+  layerBack(doc);
+  assert.strictEqual(pult.panels.isOpen("search"), false, "«Назад» не закрыл поиск");
+  assert.strictEqual(pult.panels.isOpen("settings"), true,
+    "«Назад» поиска не вернул страницу настроек");
+  assert.strictEqual(MR.store.getNav().scope, "settings", "возврат потерял scope settings");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Настройки пульта");
+  assert.ok(doc.querySelector("#pult-layer-body .pult-settings"),
+    "контент настроек не восстановлен в слое");
+  assertSearchModalHome(doc, panel, home);
+  assert.strictEqual(MR.domHost.isMounted("search"), false, "слот domHost поиска остался");
+
+  // Esc из поиска поверх настроек — тоже возврат в настройки.
+  MR.stationSearch.open();
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(pult.panels.isOpen("search"), false, "Esc не закрыл поиск");
+  assert.strictEqual(pult.panels.isOpen("settings"), true,
+    "Esc поиска не вернул страницу настроек");
+  assert.strictEqual(MR.store.getNav().scope, "settings");
+
+  // Esc уже на самой странице — выход в прежнюю категорию с query/workingOnly.
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(pult.panels.isOpen(), false, "Esc не закрыл страницу настроек");
+  const nav = MR.store.getNav();
+  assert.strictEqual(nav.scope, "favorites", "после страницы потеряна категория");
+  assert.strictEqual(nav.query, "рок", "потерян поисковый запрос категории");
+  assert.strictEqual(nav.workingOnly, true, "потерян фильтр «Только рабочие»");
+});
+
+test("B10 возврат 2: поиск из «Статистики» → «Назад» → та же страница", function () {
+  const app = bootWithSearch();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const calls = { mount: 0, unmount: 0 };
+  MR.statsUI = {
+    mountPanel: function (body) {
+      calls.mount += 1;
+      const node = doc.createElement("section");
+      node.setAttribute("id", "stats-stub");
+      body.appendChild(node);
+      return true;
+    },
+    unmountPanel: function () { calls.unmount += 1; },
+    refreshPanel: function () {},
+  };
+  MR.store.setNav({ scope: "recent", query: "джаз", workingOnly: true });
+  assert.strictEqual(pult.openView("stats"), true, "статистика не открылась");
+  assert.strictEqual(MR.store.getNav().scope, "stats");
+  assert.strictEqual(pult.panels.isOpen("stats"), true);
+
+  MR.stationSearch.open();
+  assert.strictEqual(pult.panels.isOpen("search"), true);
+  assert.strictEqual(MR.store.getNav().scope, "stats", "поиск сбросил scope статистики");
+
+  layerBack(doc);
+  assert.strictEqual(pult.panels.isOpen("search"), false);
+  assert.strictEqual(pult.panels.isOpen("stats"), true,
+    "поиск не вернул слой статистики");
+  assert.strictEqual(MR.store.getNav().scope, "stats");
+  assert.ok(doc.querySelector("#pult-layer-body #stats-stub"),
+    "контент статистики не восстановлен");
+  assert.ok(calls.mount >= 2, "статистика не перемонтирована при возврате");
+
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(pult.panels.isOpen(), false, "Esc не закрыл страницу статистики");
+  const nav = MR.store.getNav();
+  assert.strictEqual(nav.scope, "recent");
+  assert.strictEqual(nav.query, "джаз");
+  assert.strictEqual(nav.workingOnly, true);
+});
+
+test("B10 возврат 3: поиск из «Записей» → «Назад» → записи; Esc страницы — прежняя категория", function () {
+  const app = bootWithSearch();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const panel = doc.querySelector("#panel-recordings");
+  const home = panel.parentNode;
+  MR.recordingsUI = { load: function () {} };
+  MR.store.setNav({ scope: "recent", query: "эфир", workingOnly: true });
+  assert.strictEqual(pult.openView("recordings"), true, "«Записи» не открылись");
+  assert.strictEqual(MR.store.getNav().scope, "recordings");
+  assert.strictEqual(pult.panels.isOpen("recordings"), true);
+  assert.strictEqual(panel.parentNode, doc.querySelector("#pult-layer-body"));
+
+  MR.stationSearch.open();
+  assert.strictEqual(pult.panels.isOpen("search"), true);
+  assert.strictEqual(MR.store.getNav().scope, "recordings");
+  assert.strictEqual(panel.parentNode, home, "#panel-recordings не вернулся домой при уходе в поиск");
+
+  layerBack(doc);
+  assert.strictEqual(pult.panels.isOpen("search"), false);
+  assert.strictEqual(pult.panels.isOpen("recordings"), true,
+    "поиск не вернул страницу записей");
+  assert.strictEqual(MR.store.getNav().scope, "recordings");
+  assert.strictEqual(panel.parentNode, doc.querySelector("#pult-layer-body"),
+    "#panel-recordings не вернулся в слой страницы записей");
+  assert.strictEqual(MR.domHost.isMounted("panel-recordings"), true);
+
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(pult.panels.isOpen(), false, "Esc не закрыл страницу записей");
+  assert.strictEqual(panel.parentNode, home, "#panel-recordings не вернулся домой");
+  const nav = MR.store.getNav();
+  assert.strictEqual(nav.scope, "recent");
+  assert.strictEqual(nav.query, "эфир");
+  assert.strictEqual(nav.workingOnly, true);
+});
+
+test("B10 возврат 4: поиск поверх редактора группы не теряет несохранённый черновик", function () {
+  const app = bootWithSearch();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+
+  // Создание группы (open(null)).
+  assert.strictEqual(pult.groupEdit.open(null), true, "редактор создания не открылся");
+  assert.strictEqual(pult.panels.isOpen("group-edit"), true);
+  const name = doc.querySelector("#pult-layer-body #pult-ge-name");
+  const searchField = doc.querySelector("#pult-layer-body #pult-ge-search");
+  let box = doc.querySelector("#pult-layer-body [data-pult-ge-check]");
+  assert.ok(name && searchField && box, "нет полей редактора группы");
+  name.value = "Черновик поиска";
+  searchField.value = "рок";
+  searchField.dispatchEvent({ type: "input" });
+  // Поиск редактора перестраивает таблицу — берём чек-бокс уже видимой
+  // строки, чтобы после возврата сравнить тот же отфильтрованный список.
+  box = doc.querySelector("#pult-layer-body [data-pult-ge-check]");
+  assert.ok(box, "поиск редактора не оставил видимых строк");
+  box.checked = !box.checked;
+  box.dispatchEvent({ type: "change" });
+  const checked = box.checked;
+  const checkedId = box.getAttribute("data-pult-ge-check");
+
+  MR.stationSearch.open();
+  assert.strictEqual(pult.panels.isOpen("search"), true, "поиск не открылся поверх редактора");
+  assert.strictEqual(pult.panels.isOpen("group-edit"), false, "редактор не уступил слой поиску");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Поиск станций");
+
+  layerBack(doc);
+  assert.strictEqual(pult.panels.isOpen("search"), false);
+  assert.strictEqual(pult.panels.isOpen("group-edit"), true,
+    "поиск не вернул редактор группы");
+  assert.strictEqual(pult.groupEdit.isOpen(), true);
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Новая группа");
+  assert.strictEqual(doc.querySelector("#pult-layer-body #pult-ge-name").value,
+    "Черновик поиска", "несохранённое имя группы потеряно при возврате из поиска");
+  assert.strictEqual(doc.querySelector("#pult-layer-body #pult-ge-search").value, "рок",
+    "строка поиска редактора потеряна при возврате из поиска");
+  assert.strictEqual(
+    doc.querySelector('#pult-layer-body [data-pult-ge-check="' + checkedId + '"]').checked,
+    checked,
+    "отметка станции потеряна при возврате из поиска");
+  assert.strictEqual(MR.domHost.isMounted("group-edit"), true,
+    "контейнер редактора не перемонтирован после поиска");
+  pult.groupEdit.close();
+});
+
+test("B10 возврат 4: редактирование существующей группы — черновик тоже жив", function () {
+  const app = bootWithSearch();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const created = MR.store.addGroup({ name: "B10-группа", stationIds: [] });
+  assert.ok(created.ok, "предусловие: группа не создана");
+  assert.strictEqual(pult.groupEdit.open(created.group.id), true);
+  const name = doc.querySelector("#pult-layer-body #pult-ge-name");
+  name.value = "B10-переименована";
+  const box = doc.querySelector("#pult-layer-body [data-pult-ge-check]");
+  box.checked = true;
+  box.dispatchEvent({ type: "change" });
+
+  MR.stationSearch.open();
+  doc.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.strictEqual(pult.panels.isOpen("search"), false, "Esc не закрыл поиск");
+  assert.strictEqual(pult.panels.isOpen("group-edit"), true,
+    "Esc поиска не вернул редактор существующей группы");
+  assert.strictEqual(doc.querySelector("#pult-layer-body #pult-ge-name").value,
+    "B10-переименована");
+  assert.strictEqual(
+    doc.querySelector("#pult-layer-body [data-pult-ge-check]").checked, true);
+  pult.groupEdit.close();
+});
+
+test("B10 возврат 5: поиск из категории возвращает её scope/группу/query/workingOnly", function () {
+  const app = bootWithSearch();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const created = MR.store.addGroup({ name: "B10-категория", stationIds: [] });
+  assert.ok(created.ok, "предусловие: группа не создана");
+  const cases = [
+    { scope: "all", groupId: null, query: "", workingOnly: false },
+    { scope: "favorites", groupId: null, query: "рок", workingOnly: true },
+    { scope: "recent", groupId: null, query: "", workingOnly: true },
+    { scope: "group", groupId: created.group.id, query: "джаз", workingOnly: true },
+  ];
+  cases.forEach(function (expected) {
+    MR.store.setNav(expected);
+    MR.stationSearch.open();
+    assert.strictEqual(pult.panels.isOpen("search"), true, "поиск не открылся: " + expected.scope);
+    // Слой поиска не меняет навигацию категории.
+    assert.strictEqual(MR.store.getNav().scope, expected.scope);
+    layerBack(doc);
+    assert.strictEqual(pult.panels.isOpen(), false,
+      "поиск не закрылся из категории: " + expected.scope);
+    assert.strictEqual(doc.querySelector("#pult-main").classList.contains("pult-main--layered"),
+      false, "после возврата остался .pult-main--layered");
+    const nav = MR.store.getNav();
+    assert.strictEqual(nav.scope, expected.scope, "потерян scope " + expected.scope);
+    assert.strictEqual(nav.groupId || null, expected.groupId || null,
+      "потерян groupId категории " + expected.scope);
+    assert.strictEqual(nav.query, expected.query, "потерян query категории " + expected.scope);
+    assert.strictEqual(nav.workingOnly, expected.workingOnly,
+      "потерян workingOnly категории " + expected.scope);
+  });
+
+  // «Пульт» без открытых слоёв не сломан: категория снова открывается.
+  pult.selectCategory("favorites");
+  assert.strictEqual(MR.store.getNav().scope, "favorites");
+  assert.strictEqual(pult.panels.isOpen(), false);
+});
+
+test("B10 возврат 6: поиск поверх плавающей панели закрывает и возвращает её (#pult-panel-modal)", function () {
+  const app = bootWithSearch();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  const modal = doc.querySelector("#pult-panel-modal");
+  const eq = doc.querySelector("#panel-equalizer");
+  const eqHome = eq.parentNode;
+
+  // Эквалайзер — плавающая панель.
+  doc.querySelector('#pult-sidebar [data-pult-open="equalizer"]').dispatchEvent({ type: "click" });
+  assert.strictEqual(MR.modal.isOpen(modal), true, "эквалайзер не открылся");
+  assert.strictEqual(eq.parentNode, doc.querySelector("#pult-panel-body"));
+
+  MR.stationSearch.open();
+  assert.strictEqual(pult.panels.isOpen("search"), true, "поиск не открылся");
+  assert.strictEqual(MR.modal.isOpen(modal), false,
+    "плавающая панель не закрыта при открытии поиска (перекрыла бы слой)");
+  assert.strictEqual(doc.querySelector("#pult-layer-title").textContent, "Поиск станций");
+
+  layerBack(doc);
+  assert.strictEqual(pult.panels.isOpen("search"), false);
+  assert.strictEqual(MR.modal.isOpen(modal), true,
+    "после возврата плавающая панель-источник не открыта заново");
+  assert.strictEqual(eq.parentNode, doc.querySelector("#pult-panel-body"),
+    "#panel-equalizer не вернулся в плавающую панель");
+  MR.modal.close(modal);
+  harness.flushTimers();
+  assert.strictEqual(eq.parentNode, eqHome, "#panel-equalizer не вернулся домой");
+
+  // «Источники и сеть» — та же плавающая панель.
+  const info = doc.querySelector("#info-card");
+  const infoHome = info.parentNode;
+  doc.querySelector("#pult-info").dispatchEvent({ type: "click" });
+  harness.flushTimers();
+  assert.strictEqual(MR.modal.isOpen(modal), true, "«Источники и сеть» не открылись");
+  MR.stationSearch.open();
+  assert.strictEqual(MR.modal.isOpen(modal), false, "инфо-панель не закрыта поиском");
+  assert.strictEqual(pult.panels.isOpen("search"), true);
+  layerBack(doc);
+  assert.strictEqual(MR.modal.isOpen(modal), true,
+    "поиск не вернул «Источники и сеть»");
+  assert.strictEqual(info.parentNode, doc.querySelector("#pult-panel-body"));
+  MR.modal.close(modal);
+  harness.flushTimers();
+  assert.strictEqual(info.parentNode, infoHome);
+});
+
+test("B10: повторный openPanel при открытом поиске фокусирует поле, не пересобирая слой", function () {
+  const app = bootWithSearch();
+  const doc = app.doc;
+  const MR = app.MR;
+  const pult = MR.pult;
+  MR.store.setNav({ scope: "all" });
+  MR.stationSearch.open();
+  assert.strictEqual(pult.panels.isOpen("search"), true);
+  const query = doc.querySelector("#search-query");
+  assert.ok(query, "нет поля поиска");
+  assert.strictEqual(doc.querySelectorAll("#pult-panel-layer").length, 1);
+
+  MR.stationSearch.open();
+  assert.strictEqual(doc.activeElement, query,
+    "повторный openPanel не сфокусировал поле поиска");
+  assert.strictEqual(doc.querySelectorAll("#search-query").length, 1,
+    "повторный openPanel продублировал поле поиска");
+  assert.strictEqual(pult.panels.isOpen("search"), true);
+});
+
+test("B10: модалка-фолбэк поиска в «Карточках» закрывается как раньше, слой «Пульта» не задет", function () {
+  const app = bootWithSearch();
+  const doc = app.doc;
+  const MR = app.MR;
+  const panel = doc.querySelector("#modal-search .modal__panel");
+  const home = panel.parentNode;
+  MR.store.setLayout("cards");
+  MR.stationSearch.open();
+  assert.strictEqual(MR.modal.isOpen(doc.querySelector("#modal-search")), true,
+    "в «Карточках» поиск не открылся модалкой");
+  assert.strictEqual(MR.stationSearch.isPanelMode, false);
+  assert.strictEqual(panel.parentNode, home, "модалка поиска «Карточек» сдвинута");
+  assert.strictEqual(MR.pult.panels.isOpen(), false, "«Карточки» открыли слой «Пульта»");
+
+  MR.stationSearch.close();
+  assert.strictEqual(MR.modal.isOpen(doc.querySelector("#modal-search")), false,
+    "модалка поиска «Карточек» не закрылась");
+  assert.strictEqual(panel.parentNode, home);
+  assert.strictEqual(MR.domHost.isMounted("search"), false);
+});
+
 Promise.all(pending).then(function () {
   console.log("\nИтог: " + passed + "/" + (passed + failures.length) + " проверок ok.");
   if (failures.length) {

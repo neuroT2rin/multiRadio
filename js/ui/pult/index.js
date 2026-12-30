@@ -307,12 +307,20 @@
   function openSettingsLayer(tab) {
     if (!Pult.settings || typeof Pult.settings.buildDom !== "function") return false;
     if (Pult.panels.isOpen("settings")) { Pult.settings.selectTab(tab); return true; }
+    // 3.21.1: страница лежит в стеке возврата под поиском/редактором —
+    // её контент вернёт закрытие верхнего слоя, заново открывать не нужно.
+    if (typeof Pult.panels.has === "function" && Pult.panels.has("settings")) return true;
+    // Любой другой контентный слой уступает странице (как смена категории):
+    // закрываем без возврата к источнику.
+    if (Pult.panels.isOpen()) Pult.panels.close(false);
     return Pult.panels.open({
       id: "settings",
       title: "Настройки пульта",
       subtitle: "Представление, панели, таблица, фон и акцент",
       // B07/B21: полноширинный слой, как статистика и редактор группы.
       wide: true,
+      // 3.21.1: страница возобновляема — поиск/редактор возвращают её из стека.
+      resumable: true,
       // B21: это состояние навигации, а не разовая панель — «Назад» в шапке
       // не нужен; выход — другая категория библиотеки или Esc.
       closable: false,
@@ -334,11 +342,14 @@
       return true;
     }
     if (!MR.statsUI || typeof MR.statsUI.mountPanel !== "function") return false;
+    if (typeof Pult.panels.has === "function" && Pult.panels.has("stats")) return true;
+    if (Pult.panels.isOpen()) Pult.panels.close(false);
     return Pult.panels.open({
       id: "stats",
       title: "Статистика",
       subtitle: "Время прослушивания по станциям и жанрам",
       wide: true,
+      resumable: true,
       closable: false,
       mount: function (body) { MR.statsUI.mountPanel(body); },
       onClose: function () {
@@ -391,6 +402,7 @@
       subtitle: "Личные копии фрагментов эфира",
       // Как настройки/статистика: страница занимает всю ширину #pult-main.
       wide: true,
+      resumable: true,
       // B21: в отличие от настроек/статистики, у страницы записей есть
       // «Назад» в шапке слоя — она возвращает в прежнюю панель/категорию.
       closable: true,
@@ -595,6 +607,47 @@
     // старте не в «Карточках»); в «Карточках» остаётся активным.
     if (wasKind === "info") setInfoActive(store.state.ui.layout === "cards"); }
   function closePanelModal() { if (!panelModal) return; if (MR.modal.isOpen(panelModal)) MR.modal.close(panelModal, { reason: "pult" }); else restorePanel(); }
+  /**
+   * 3.21.1: источник для стека возврата слоёв Pult.panels. Запоминаем
+   * навигацию (категория/группа/query/«только рабочие») и, если открыта
+   * плавающая панель #pult-panel-modal (эквалайзер/«Источники и сеть»/
+   * «Общие настройки»), закрываем её — новый слой должен быть видим, а
+   * restorePanelSource откроет её заново после возврата.
+   */
+  function snapshotNavForReturn() {
+    const current = nav();
+    return {
+      scope: current.scope,
+      groupId: current.groupId || null,
+      query: current.query || "",
+      workingOnly: Boolean(current.workingOnly),
+    };
+  }
+  function sameNav(a, b) {
+    return Boolean(a && b) && a.scope === b.scope &&
+      (a.groupId || null) === (b.groupId || null) &&
+      String(a.query || "") === String(b.query || "") &&
+      Boolean(a.workingOnly) === Boolean(b.workingOnly);
+  }
+  function capturePanelSource() {
+    const token = { nav: snapshotNavForReturn() };
+    if (panelKind) {
+      token.modalKind = panelKind;
+      closePanelModal();
+    }
+    return token;
+  }
+  /**
+   * Возврат источника, сохранённого capturePanelSource: прежняя навигация
+   * (если её успели изменить) и плавающая панель поверх восстановленного слоя.
+   */
+  function restorePanelSource(token) {
+    if (!token) return;
+    if (token.nav && !sameNav(token.nav, nav())) syncFilters(token.nav);
+    if (!token.modalKind) return;
+    if (token.modalKind === "general") openGeneralSettings();
+    else openPanelModal(token.modalKind);
+  }
   function applyPlayerColor() {
     const html = document.documentElement;
     const style = html.style;
@@ -900,6 +953,8 @@
         openRowMenu: openRowMenu, openSettings: openSettings, openLegacySettings: openLegacySettings,
         openGeneralSettings: openGeneralSettings,
         openPanel: openPanel,
+        capturePanelSource: capturePanelSource,
+        restorePanelSource: restorePanelSource,
         closeSidebar: function (restoreFocus) { return Pult.sidebar.close(restoreFocus); },
         menuClosed: flushDeferredTableRender,
         onGroupEditorOpen: function () {

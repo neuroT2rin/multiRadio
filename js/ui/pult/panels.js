@@ -9,6 +9,14 @@
  * дословно; исправлены два дефекта: openPanelModal закрывает живой слой
  * (см. index.js), source сохраняется при переключении слоя до первого
  * открытия.
+ *
+ * 3.21.1: стек возврата слоёв. Слой с `returns: true` (поиск станций,
+ * редактор группы) при открытии поверх другого запоминает источник:
+ * возобновляемый слой (`resumable: true` — страницы настроек/статистики/
+ * записей, редактор группы) + необязательный токен контроллера
+ * (capturePanelSource/restorePanelSource — навигация и плавающая модалка).
+ * «Назад»/Esc закрывают текущий слой и возвращают источник; явное закрытие
+ * close(false) и открытие слоя без `returns` стек сбрасывают/финализируют.
  */
 (function (global) {
   "use strict";
@@ -26,9 +34,21 @@
     source: null,
     /** true — слой закрывается сменой слоя (keepSource), а не выходом. */
     switching: false,
+    /**
+     * Стек возврата: кадры { layer: { id, spec }|null, token }.
+     * layer — возобновляемый слой-источник (вернётся повтором mount),
+     * token — то, что контроллер сохранил про навигацию/плавающую модалку.
+     */
+    returnStack: [],
   };
   let ctx = null;
   let root = null;
+
+  function reportError(context, error) {
+    if (global.console && typeof global.console.warn === "function") {
+      global.console.warn("[MultiRadio] pult.panels: " + context + ":", error);
+    }
+  }
 
   function ensureLayerNodes() {
     if (layerState.nodes || !root) return layerState.nodes;
@@ -140,6 +160,78 @@
   }
 
   /**
+   * Стек возврата: слой с `returns: true` запоминает, куда вернуться.
+   * Возобновляемый слой-источник (`resumable: true`) вернётся повтором mount;
+   * токен контроллера (навигация, плавающая модалка) вернёт
+   * restorePanelSource. Явное открытие слоя без `returns` и закрытие
+   * close(false) стек финализируют (см. dropReturnStack).
+   */
+  function openPanelLayer(spec) {
+    const nodes = ensureLayerNodes();
+    if (!nodes) return false;
+
+    // Снимок фокуса до первого открытия: сюда вернём его при закрытии.
+    // T11: при смене слоя исходный source больше не обнуляется.
+    if (!layerState.id) {
+      layerState.source = document.activeElement &&
+        root.contains(document.activeElement) ? document.activeElement : null;
+    }
+
+    const sameLayer = layerState.id === spec.id;
+    if (!sameLayer) {
+      if (spec.returns === true) {
+        let prev = null;
+        if (layerState.id && layerState.spec && layerState.spec.resumable === true) {
+          prev = { id: layerState.id, spec: layerState.spec };
+        }
+        // Невозобновляемый источник обрывает прежнюю цепочку возврата.
+        if (!prev && layerState.returnStack.length) dropReturnStack();
+        const frame = { layer: prev, token: null };
+        if (ctx && ctx.actions && typeof ctx.actions.capturePanelSource === "function") {
+          try { frame.token = ctx.actions.capturePanelSource(spec); }
+          catch (error) { reportError("capturePanelSource", error); }
+        }
+        layerState.returnStack.push(frame);
+      } else {
+        dropReturnStack();
+      }
+      // Другой слой открыт — закрываем его, сохраняя исходный фокус.
+      // Смена слоя (keepSource) не считается выходом из «страницы».
+      if (layerState.id) closePanelLayer(false, true);
+    }
+    return showPanelLayer(spec);
+  }
+
+  /** Финализирует отложенные слои стека (вызывается вне смены слоя). */
+  function dropReturnStack() {
+    if (!layerState.returnStack.length) return;
+    const frames = layerState.returnStack.splice(0, layerState.returnStack.length).reverse();
+    frames.forEach(function (frame) {
+      const spec = frame && frame.layer && frame.layer.spec;
+      if (!spec || typeof spec.onClose !== "function") return;
+      const switching = layerState.switching;
+      layerState.switching = false;
+      try { spec.onClose(); }
+      catch (error) { reportError("dropReturnStack onClose", error); }
+      finally { layerState.switching = switching; }
+    });
+  }
+
+  /** Вернуть кадр стека: возобновляемый слой + токен контроллера. */
+  function restoreReturnFrame(frame) {
+    if (!frame) return;
+    let restored = false;
+    if (frame.layer && frame.layer.spec) {
+      try { restored = showPanelLayer(frame.layer.spec); }
+      catch (error) { reportError("restoreReturnFrame", error); }
+    }
+    if (ctx && ctx.actions && typeof ctx.actions.restorePanelSource === "function") {
+      try { ctx.actions.restorePanelSource(frame.token, { layerRestored: restored }); }
+      catch (error) { reportError("restorePanelSource", error); }
+    }
+  }
+
+  /**
    * B04: подсветка активной вкладки библиотеки. Кнопка
    * [data-pult-open="<id>"] в #pult-sidebar получает .is-active и
    * aria-current (как у категорий — см. setActive в library.js).
@@ -185,6 +277,12 @@
     // (до сброса id: функция читает layerState.id).
     updateOpenPanelHighlight(false);
 
+    // «Назад»/Esc слоя с returns и стеком → после onClose вернуть источник.
+    const returnFrame = !keepSource && restoreFocus !== false && spec &&
+      spec.returns === true && layerState.returnStack.length > 0
+      ? layerState.returnStack[layerState.returnStack.length - 1] : null;
+    const sourceBefore = layerState.source;
+
     layerState.id = null;
     layerState.spec = null;
     layerState.mountCalled = false;
@@ -215,13 +313,25 @@
       layerState.switching = false;
     }
 
+    if (returnFrame) {
+      layerState.returnStack.pop();
+      // Исходный фокус (до первого открытия) переживает восстановление
+      // слоя-источника: вернём его, когда закроют уже восстановленный слой.
+      layerState.source = sourceBefore;
+      restoreReturnFrame(returnFrame);
+      return true;
+    }
+
     if (restoreFocus !== false && layerState.source &&
         typeof layerState.source.focus === "function" &&
         root.contains(layerState.source)) {
       try { layerState.source.focus({ preventScroll: true }); }
       catch (error) { layerState.source.focus(); }
     }
-    if (!keepSource) layerState.source = null;
+    if (!keepSource) {
+      layerState.source = null;
+      if (layerState.returnStack.length) dropReturnStack();
+    }
     return true;
   }
 
@@ -239,6 +349,9 @@
       onClose: typeof opts.onClose === "function" ? opts.onClose : null,
       closable: opts.closable !== false,
       wide: Boolean(opts.wide),
+      // Стек возврата слоёв (3.21.1): см. шапку файла.
+      returns: opts.returns === true,
+      resumable: opts.resumable === true,
     });
   }
 
@@ -251,6 +364,24 @@
   function isPanelOpenApi(id) {
     if (!layerState.id) return false;
     return id === undefined ? true : layerState.id === String(id);
+  }
+
+  /** Слой сейчас активен ИЛИ лежит в стеке возврата (ждёт «Назад»). */
+  function hasPanelApi(id) {
+    const key = id === undefined ? null : String(id);
+    if (layerState.id && (key === null || layerState.id === key)) return true;
+    return layerState.returnStack.some(function (frame) {
+      return Boolean(frame && frame.layer &&
+        (key === null || frame.layer.id === key));
+    });
+  }
+
+  /** Слой лежит в стеке возврата (не активен) и ждёт «Назад»/Esc. */
+  function isStackedApi(id) {
+    const key = String(id);
+    return layerState.returnStack.some(function (frame) {
+      return Boolean(frame && frame.layer && frame.layer.id === key);
+    });
   }
 
   /** 3.18.10: прямо сейчас слой снимается сменой слоя, а не выходом. */
@@ -266,6 +397,7 @@
   /** T11: снимает слой с DOM и забывает узлы/фокус; повторный init строит заново. */
   function dispose() {
     if (layerState.id) closePanelLayer(false);
+    if (layerState.returnStack.length) dropReturnStack();
     if (layerState.nodes) {
       const nodes = layerState.nodes;
       if (nodes.main) nodes.main.classList.remove("pult-main--layered");
@@ -285,6 +417,10 @@
     open: openPanelLayerApi,
     close: closePanelApi,
     isOpen: isPanelOpenApi,
+    /** Активен или ждёт возврата в стеке (страница под поиском/редактором). */
+    has: hasPanelApi,
+    /** Лежит в стеке возврата (не активен). */
+    isStacked: isStackedApi,
     isSwitching: isSwitching,
     ensureNodes: ensureLayerNodes,
     highlight: updateOpenPanelHighlight,

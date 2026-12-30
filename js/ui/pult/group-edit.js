@@ -1102,6 +1102,10 @@
       subtitle: "",
       // B08: редактору нужна вся ширина рабочей области (все станции+колонки).
       wide: true,
+      // 3.21.1: редактор — возобновляемый слой-источник (поиск возвращает
+      // его из стека с несохранёнными правками) и сам возвращает источник.
+      resumable: true,
+      returns: true,
       mount: function (body) {
         if (!body || !MR.domHost) return;
         MR.domHost.mount({
@@ -1116,6 +1120,13 @@
         // редактора гасим здесь — панельный слой сам чистит #pult-layer-body.
         if (MR.domHost && MR.domHost.isMounted("group-edit")) {
           MR.domHost.unmount("group-edit");
+        }
+        // 3.21.1: слой вытеснен, но лежит в стеке возврата (поиск поверх
+        // редактора). Не гасим состояние/DOM: showPanelLayer вернёт его
+        // повтором mount — несохранённые правки, имя, поиск и scroll живы.
+        if (Pult.panels && typeof Pult.panels.isStacked === "function" &&
+            Pult.panels.isStacked("group-edit")) {
+          return;
         }
         if (container) {
           container.hidden = true;
