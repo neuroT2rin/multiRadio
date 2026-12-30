@@ -1220,6 +1220,22 @@ html[data-layout="cards"] .search-results {
   margin-inline: -8px;
 }
 
+/* Вертикальный запас у прокручиваемых списков. `overflow-y: auto` обрезает
+   содержимое по padding box, а первая строка/плитка при `:hover` растёт
+   вокруг центра и выходит за верхнюю кромку списка: её рамка и скруглённые
+   углы срезались (замер 1440×1000 — ряд списка +0,47 px, плитка
+   `.stations-list--grid` +1,35 px: верхняя кромка строки совпадает с верхом
+   списка, `getBoundingClientRect` уходил выше clip-области). `padding-block-start`
+   оставляет воздух над первой целью; внешняя геометрия панелей не меняется
+   (у списков `max-height`/`height` в border-box), горизонтальный запас
+   `padding-inline`/`margin-inline` не тронут. */
+html[data-layout="cards"] .stations-list,
+html[data-layout="cards"] .recordings-list,
+html[data-layout="cards"] .search-results,
+html[data-layout="cards"] .groups-list.is-scrollable {
+  padding-block-start: 6px;
+}
+
 /* Свои transition-списки этих классов дополняем `scale`, сохраняя исходные
    анимации цвета/фона/тени (иначе scoped-правило перезаписало бы transition
    компонента целиком). */

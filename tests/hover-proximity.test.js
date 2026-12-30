@@ -470,6 +470,85 @@ test("Списки с overflow-y:auto получили горизонтальн�
   });
 });
 
+/* Вертикальный запас: первая цель при hover растёт вокруг центра и выходит
+   за верхнюю кромку списка. `overflow-y: auto` обрезает содержимое по
+   padding box, поэтому рамка и скруглённые углы верхней строки/плитки
+   срезались (замер в Chrome 1440×1000: ряд +0,47 px, плитка +1,35 px).
+   Лечится отступом сверху, а не отключением прокрутки и не слоем списка. */
+
+const VERTICAL_GUTTER = "6px";
+
+function baseRule(text, selector) {
+  return withDeclarations(parseRules(text, [])).filter(function (rule) {
+    return rule.selector.trim() === selector;
+  })[0];
+}
+
+test("Прокручиваемые списки оставляют вертикальный запас под рост hover-цели", () => {
+  const LISTS = [
+    [".stations-list", "список станций (строки и плитки)"],
+    [".groups-list", "прокручиваемый список групп"],
+    [".recordings-list", "список записей"],
+    [".search-results", "результаты поиска"],
+  ];
+  LISTS.forEach(function (pair) {
+    const rule = allRules.filter(function (item) {
+      return !isReducedMotion(item) && !isReorder(item) &&
+        item.selector.indexOf('html[data-layout="cards"]') === 0 &&
+        hasClass(item.selector, pair[0].slice(1)) &&
+        typeof item.decls["padding-block-start"] === "string";
+    })[0];
+    assert.ok(rule, pair[0] + " (" + pair[1] + "): нет вертикального запаса сверху");
+    assert.strictEqual(rule.decls["padding-block-start"], VERTICAL_GUTTER,
+      pair[0] + ": неожиданный padding-block-start " + rule.decls["padding-block-start"]);
+    assert.strictEqual(rule.decls["padding-top"], undefined,
+      pair[0] + ": физическое padding-top вместо логического padding-block-start");
+    /* Запас не заменяет прокрутку слоем/трансформом у всего списка. */
+    ["scale", "transform", "position", "z-index", "overflow", "overflow-y"].forEach(function (property) {
+      assert.strictEqual(rule.decls[property], undefined,
+        pair[0] + ": вертикальный запас не должен задавать " + property);
+    });
+  });
+
+  /* Плитки групп вне прокрутки не клипятся — запас только у .is-scrollable. */
+  const groupsRule = allRules.filter(function (item) {
+    return item.selector.indexOf('html[data-layout="cards"]') === 0 &&
+      hasClass(item.selector, "groups-list") &&
+      typeof item.decls["padding-block-start"] === "string";
+  })[0];
+  assert.ok(groupsRule.selector.indexOf(".is-scrollable") !== -1,
+    "запас групп должен быть только у прокручиваемого .groups-list.is-scrollable");
+});
+
+test("Вертикальный запас перекрывает рост цели вплоть до 300 px высоты", () => {
+  const gutter = parseFloat(VERTICAL_GUTTER);
+  [["--cards-hover-prox-station", ".station-row"],
+    ["--cards-hover-prox-group", ".group-card"]].forEach(function (pair) {
+    const k = parseFloat(scopeRule.decls[pair[0]]);
+    /* Переполнение с каждой стороны = H * (k - 1) / 2; требуем, чтобы
+       запас покрывал плашку высотой не меньше 300 px. */
+    const coveredHeight = (2 * gutter) / (k - 1);
+    assert.ok(coveredHeight >= 300,
+      pair[1] + ": запас " + gutter + "px покрывает только " +
+      coveredHeight.toFixed(0) + "px высоты при k=" + k);
+  });
+});
+
+test("Вертикальный запас не отменяет прокрутку списков", () => {
+  const SCROLL_LISTS = [
+    [cardsCss, ".stations-list"],
+    [componentsCss, ".groups-list.is-scrollable"],
+    [playerCss, ".recordings-list"],
+    [componentsCss, ".search-results"],
+  ];
+  SCROLL_LISTS.forEach(function (pair) {
+    const rule = baseRule(pair[0], pair[1]);
+    assert.ok(rule, "нет базового правила " + pair[1]);
+    assert.strictEqual(rule.decls["overflow-y"], "auto",
+      pair[1] + ": прокрутка должна сохраниться (overflow-y: auto)");
+  });
+});
+
 /* --- 6. Разметка ------------------------------------------------------- */
 
 test("index.html: 4 кнопки .quick-action и 5 секций .card на месте", () => {

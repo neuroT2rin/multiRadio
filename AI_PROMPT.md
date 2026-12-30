@@ -2161,7 +2161,11 @@ transition-списки дополнены `scale` в scoped-правилах с
 (`scale: none`). У `.stations-list`, `.groups-list`, `.recordings-list`,
 `.search-results` (overflow-y:auto) стоят `padding-inline` и компенсирующий
 `margin-inline`, чтобы transform-увеличение не рождало горизонтальную
-прокрутку. Тест: `tests/hover-proximity.test.js` (18 проверок).
+прокрутку. Сверху у прокручиваемых списков — `padding-block-start: 6px`:
+`overflow-y:auto` обрезает содержимое по padding box, и без запаса
+увеличенная первая строка/плитка срезалась верхней кромкой списка
+(в «Карточках» это выглядело как «плашка заходит под соседний виджет»).
+Тест: `tests/hover-proximity.test.js` (21 проверка).
 
 **CSS-файлы:** базовые токены (`--bg-0`, `--surface`, `--accent`, `--danger`,
 `--radius-*`, `--header-height`) — только `base.css`. Не хардкодить цвета в
@@ -2996,7 +3000,7 @@ VPN точно определить нельзя — не обещать это�
 | Громкость колесом | `ui/player.js`, `css/layouts/cards.css` | те же | колесо над `.volume-control`, шаг 5%, preventDefault, подсказка, mute |
 | Подвал / ссылки проекта | `index.html` (footer), `css/layouts/base.css` | те же | ссылка, `rel`, 390/1440, светлая тема |
 | Тема, цвета, отступы | `css/base.css` + конкретный css | css | визуальный просмотр |
-| Hover Proximity «Карточек» (3.19.0) | `css/layouts/cards.css` (блок `Hover Proximity`), `tests/hover-proximity.test.js` | `css/layouts/cards.css`, `AI_PROMPT.md` | `tests/hover-proximity.test.js` (18): только `html[data-layout="cards"]`, панели без `scale`, `scale` без `transform`, `--cards-hover-prox-*`, сохранение transition-списков, `prefers-reduced-motion`, reorder, запас списков |
+| Hover Proximity «Карточек» (3.19.0) | `css/layouts/cards.css` (блок `Hover Proximity`), `tests/hover-proximity.test.js` | `css/layouts/cards.css`, `AI_PROMPT.md` | `tests/hover-proximity.test.js` (21): только `html[data-layout="cards"]`, панели без `scale`, `scale` без `transform`, `--cards-hover-prox-*`, сохранение transition-списков, `prefers-reduced-motion`, reorder, горизонтальный и вертикальный запас списков |
 | Адаптив | `css/layouts/base.css`, `css/layouts/cards.css`, `css/player.css`, `css/components.css` | css | 390/768/1440 |
 | Тесты логики | `tests/store.test.js` + `tests/{autocheck,search,share,recordings}.test.js` | тест + код | 48/48, 20/20, 23/23, 41/41, 10/10 (store, autocheck, search, share, recordings) |
 
@@ -3239,6 +3243,17 @@ VPN точно определить нельзя — не обещать это�
   (его больше нет) и не префиксуй deck-селекторы `.player-card`/`.station-row`:
   их классы уникальны, префикс изменил бы специфичность. `html[data-layout="cards"]`
   несут только layout-правила `.content-grid`/`.content-main`/`.content-side`.
+- **Hover Proximity «Карточек»: верхняя плашка не должна срезаться списком.**
+  `.stations-list` (а также `.groups-list.is-scrollable`, `.recordings-list`,
+  `.search-results`) прокручиваются (`overflow-y: auto`) и обрезают
+  содержимое по padding box. `:hover`-цель растёт через `scale` вокруг
+  центра и выходит за верхнюю кромку на `H·(k−1)/2` — при 192 px плитке это
+  ~1,35 px (ряд списка ~0,47 px), поэтому рамка и скруглённые углы первой
+  строки выглядели срезанными/ушедшими под виджет выше. Лечится только
+  `padding-block-start: 6px` в блоке Hover Proximity `cards.css`; прокрутку
+  не убирай (`overflow: visible` ломает список), слой/z-index списку не
+  нужен: `scale` сам создаёт stacking context, а клип прокрутки его не
+  отменяет. Панели-контейнеры по-прежнему без `scale`.
 - **«Настройки»/«Статистика»/«Записи» «Пульта» — это навигация, а не панели
   (B21).** Их `scope` — `settings`/`stats`/`recordings` в `state.nav`; контент
   показывает `#pult-panel-layer`. У настроек/статистики `closable:false`
@@ -4349,10 +4364,11 @@ node tests/quality.test.js      # 15 passed — F2: 320/128/64 при лимит
 node tests/canvas-quality.test.js # 9 passed — P0: профиль качества canvas (2 / 1.5 / 1.25 DPR, 1 / 0.6 / 0.5 масштаб), согласованность MR.bg и MR.mini
 node tests/ui-space-modal.test.js       # 15 passed — Space плеера (T7) и отложенный фокус модалок (T8)
 node tests/ui-drawer-css.test.js        # 8 passed — safe-area/100dvh drawer, порядок фолбэков env/dvh
-node tests/hover-proximity.test.js      # 18 passed — Hover Proximity «Карточек»: только cards,
+node tests/hover-proximity.test.js      # 21 passed — Hover Proximity «Карточек»: только cards,
                                         #   панели без scale, scale вместо transform,
                                         #   --cards-hover-prox-*, transition-списки, reduced-motion,
-                                        #   reorder, запас списков
+                                        #   reorder, горизонтальный запас и padding-block-start
+                                        #   сверху (верхняя плашка не срезается списком)
 node tests/boot-t6.test.js              # 11 passed — bfcache: pagehide/pageshow persisted не чистят приложение, один boot, uptime жив (T6)
 node tests/cards-panels.test.js         # 55 passed — панели «Карточек»: дефолт (12 / 8+4 / 8+4),
                                         #   hydrate/serialize/мусор + hidden, setCardsPanels/
