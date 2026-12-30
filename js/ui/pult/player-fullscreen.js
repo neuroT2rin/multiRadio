@@ -345,9 +345,12 @@
 
   function renderVolume() {
     const value = Number(ctx.store.state.volume) || 0;
-    const percent = Math.round(value * 100);
+    const level = Math.max(0, Math.min(1, value));
+    const percent = Math.round(level * 100);
     nodes.volume.value = String(percent);
     nodes.volume.style.setProperty("--range-progress", percent + "%");
+    // 3.22.3: та же симметричная заливка, что и в нижнем плеере.
+    nodes.volume.style.setProperty("--range-share", String(level));
     nodes.volumeValue.textContent = percent + "%";
   }
 

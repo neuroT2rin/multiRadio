@@ -36,6 +36,7 @@ const INDEX = read("index.html");
 const MODULE_JS = read("js/ui/pult/player-fullscreen.js");
 const MODULE_CSS = read("css/layouts/console-player.css");
 const CONSOLE_CSS = read("css/layouts/console.css");
+const PULT_PLAYER_JS = read("js/ui/pult/player.js");
 const PULT_INDEX = read("js/ui/pult/index.js");
 
 const SCOPED = 'html[data-layout="console"]';
@@ -139,6 +140,18 @@ test("3.22.2: содержательный и минималистичный э�
     "статус должен брать подписи из MR.config.playbackLabels");
   assert.ok(/\.pult-fs__status\[data-state="error"\]/.test(MODULE_CSS),
     "нет цветового состояния ошибки у строки статуса");
+});
+
+test("3.22.3: заливка громкости симметрична ходу бегунка", () => {
+  const shared = "calc(5.5px + (100% - 11px) * var(--range-share, 0.8))";
+  assert.ok(CONSOLE_CSS.indexOf(shared) !== -1,
+    "остановки градиента не учитывают половину диаметра бегунка");
+  assert.ok(PULT_PLAYER_JS.indexOf('"--range-share"') !== -1,
+    "нижний плеер не пишет --range-share");
+  assert.ok(MODULE_JS.indexOf('"--range-share"') !== -1,
+    "полноэкранный плеер не пишет --range-share");
+  assert.ok(/\.pult-fs__volume\s*\{[^}]*justify-content:\s*center/.test(MODULE_CSS),
+    "ряд громкости не отцентрован");
 });
 
 test("CSS: панель занимает весь экран, виджеты не масштабируются", () => {
@@ -422,6 +435,22 @@ test("перерисовка по событиям стора: станция, �
     "idle", "data-state статуса не обновился");
   assert.strictEqual(dialog.querySelector("#pult-fs-volume-value").textContent, "35%",
     "громкость не обновилась по событию volume");
+  assert.strictEqual(
+    dialog.querySelector("#pult-fs-volume").style.getPropertyValue("--range-share"),
+    "0.35", "полноэкранный ползунок не пишет безразмерную --range-share");
+  // Нижний плеер в «Пульте» перерисовывается контроллером по событию стора.
+  MR.pult.player.render();
+  assert.strictEqual(
+    doc.querySelector("#pult-volume").style.getPropertyValue("--range-share"),
+    "0.35", "нижний ползунок не пишет безразмерную --range-share");
+  MR.store.setVolume(1);
+  assert.strictEqual(
+    dialog.querySelector("#pult-fs-volume").style.getPropertyValue("--range-share"),
+    "1", "на 100% заливка должна доходить ровно до бегунка");
+  MR.store.setVolume(0);
+  assert.strictEqual(
+    dialog.querySelector("#pult-fs-volume").style.getPropertyValue("--range-share"),
+    "0", "на 0% заливка должна начинаться ровно у бегунка");
   assert.ok(/Полноэкранный плеер: /.test(dialog.getAttribute("aria-label")),
     "aria-label не содержит станцию");
 

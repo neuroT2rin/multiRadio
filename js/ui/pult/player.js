@@ -280,9 +280,15 @@
 
   function renderVolume() {
     const store = ctx.store;
-    const percent = Math.round((Number(store.state.volume) || 0) * 100);
+    const level = Math.max(0, Math.min(1, Number(store.state.volume) || 0));
+    const percent = Math.round(level * 100);
     els.volume.value = String(percent);
     els.volume.style.setProperty("--range-progress", percent + "%");
+    // 3.22.3: заливка ползунка идёт по ходу бегунка (у краёв он смещён на
+    // половину своего диаметра), поэтому шкала — безразмерная доля, а
+    // смещение считает CSS. Иначе у 0% заливка короче бегунка, у 100% —
+    // длиннее: казалось, будто громкость меняется несимметрично.
+    els.volume.style.setProperty("--range-share", String(level));
     els.volumeValue.textContent = formatPercent(store.state.volume);
     if (wheelHint) wheelHint.textContent = formatPercent(store.state.volume);
   }

@@ -1620,7 +1620,15 @@ html[data-layout="console"] .pult-player__wave .viz-hint {
   accent-color: var(--pult-accent);
   appearance: none;
   -webkit-appearance: none;
-  background: linear-gradient(90deg, var(--pult-accent) 0 var(--range-progress, 80%), var(--pult-line) var(--range-progress, 80%) 100%);
+  /* 3.22.3: заливка совпадает с центром бегунка. У нативного range бегунок
+     11 px и ходит от 5.5 px до ширины − 5.5 px, поэтому процентная остановка
+     от края не совпадала с ним: у 0% акцент кончался левее бегунка, у 100% —
+     правее. --range-share (0..1) — доля хода бегунка, а не ширины. */
+  background: linear-gradient(
+    90deg,
+    var(--pult-accent) 0 calc(5.5px + (100% - 11px) * var(--range-share, 0.8)),
+    var(--pult-line) calc(5.5px + (100% - 11px) * var(--range-share, 0.8)) 100%
+  );
   border-radius: 3px;
   cursor: pointer;
 }

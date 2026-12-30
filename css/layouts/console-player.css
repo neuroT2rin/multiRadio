@@ -206,10 +206,17 @@ html[data-layout="console"] .pult-fs__record.is-recording {
 html[data-layout="console"] .pult-fs__volume {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   width: 100%;
   max-width: 360px;
   padding-top: 2px;
+}
+
+/* 3.22.3: mute и подпись процентов занимают одинаковую ширину — ползунок
+   стоит по центру, а не смещён влево из-за разной ширины краёв. */
+html[data-layout="console"] .pult-fs__volume .pult-fs__btn {
+  flex: 0 0 40px;
 }
 
 html[data-layout="console"] .pult-fs__range {
@@ -219,10 +226,10 @@ html[data-layout="console"] .pult-fs__range {
 
 html[data-layout="console"] .pult-fs__vol {
   flex: 0 0 auto;
-  min-width: 44px;
+  min-width: 40px;
   color: var(--pult-text-muted);
   font-size: 12px;
-  text-align: right;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
